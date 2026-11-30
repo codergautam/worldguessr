@@ -23,9 +23,15 @@ const PATH_LANGS = { "/es": "es", "/fr": "fr", "/de": "de", "/ru": "ru" };
 export default function Document({ pathname }) {
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
   const backgroundUrl = `${basePath}${DEFAULT_BACKGROUND_PATH}`;
+  // Country Guesser's page opens on a still of its first street, not the
+  // site background: the still is the first frame (preloaded, painted on
+  // <html> where the street view iframe will be) until home.js drops the
+  // class with its title screen. Same file and layout as components/home.js
+  // CG_POSTER and styles/quiz.css .quizLanding__poster.
+  const firstFrame = pathname === '/country-guesser' ? `${basePath}/country-guesser/intro-1908.webp` : null;
 
   return (
-    <Html lang={PATH_LANGS[pathname] || "en"} translate="no" className="notranslate" style={{ backgroundColor: '#000000' }}>
+    <Html lang={PATH_LANGS[pathname] || "en"} translate="no" className={firstFrame ? "notranslate cg-first-frame" : "notranslate"} style={{ backgroundColor: '#000000' }}>
       <Head>
         <meta name="google" content="notranslate" />
         {/* The site background (lib/siteBackground.js) is the LCP asset every
@@ -36,7 +42,12 @@ export default function Document({ pathname }) {
             it builds the offline portal zips, which a runtime-computed URL
             would escape. A purchased background overrides the var after
             hydration (pages/_app.js). */}
-        <link rel="preload" href={backgroundUrl} as="image" type="image/webp" fetchPriority="high" />
+        <link rel="preload" href={firstFrame || backgroundUrl} as="image" type="image/webp" fetchPriority="high" />
+        {firstFrame && (
+          <style dangerouslySetInnerHTML={{ __html:
+            `html.cg-first-frame{background:#000 url("${firstFrame}") center -285px/auto calc(100vh + 300px) no-repeat!important}` +
+            `html.cg-first-frame body{background:transparent!important}html.cg-first-frame body::before{display:none}` }} />
+        )}
 
         {/* An OWNER's purchased background, painted on the first frame instead
             of after the auth round-trip that resolves it — see the cache

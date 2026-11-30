@@ -198,6 +198,14 @@ const isOfficialMap = (opts) => isOfficialMapSlug(opts?.location);
 // The giveaway first round of the /country-guesser page: the tutorial's Times
 // Square, against five countries nothing like it.
 const CG_EASY_FIRST = { lat: 40.7566514, long: -73.986534, heading: 31, country: "US", otherOptions: ["JP", "BR", "IN", "ZA", "AU"] };
+// A still of that exact view, shown from the first paint behind the title so
+// the page never opens on a loading screen. 2:1, rendered with the embed's
+// 100° field of view across its height; styles/quiz.css .quizLanding__poster
+// lays it out like the street view iframe so the two line up on any screen.
+const CG_POSTER = { src: "/country-guesser/intro-1908.webp", srcSet: "/country-guesser/intro-1908.webp 1908w, /country-guesser/intro-3816.webp 3816w" };
+// styles/quiz.css .quizLanding__poster--out
+const CG_POSTER_OUT_MS = 700;
+const CG_PAINT_GRACE_MS = 700;
 
 
 export default function Home({ initialScreen, dailyBootstrap, initialLocation = null } = {}) {
@@ -1260,6 +1268,25 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         cgEasyFirstRef.current = true;
         enterCountryGuessrMode('country');
     }, [initialScreen]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The still covers the live street (and its loading cover) until that
+    // street has loaded, then fades into it, Play or not. Play hides the words
+    // at once; the title screen leaves once the still has gone.
+    const [cgStreetReady, setCgStreetReady] = useState(false);
+    const cgSawLoadingRef = useRef(false);
+    useEffect(() => {
+        if (cgIntro === 'gone' || cgStreetReady) return undefined;
+        if (loading) { cgSawLoadingRef.current = true; return undefined; }
+        if (!cgSawLoadingRef.current) return undefined;
+        // The iframe's load comes a moment before Google paints the street.
+        const t = setTimeout(() => setCgStreetReady(true), CG_PAINT_GRACE_MS);
+        return () => clearTimeout(t);
+    }, [loading, cgIntro, cgStreetReady]);
+    useEffect(() => {
+        if (cgIntro === 'gone') document.documentElement.classList.remove('cg-first-frame'); // pages/_document.js
+        if (cgIntro !== 'leaving' || !cgStreetReady) return undefined;
+        const t = setTimeout(() => setCgIntro('gone'), CG_POSTER_OUT_MS);
+        return () => clearTimeout(t);
+    }, [cgIntro, cgStreetReady]);
     const cgWasOpenRef = useRef(false);
     useEffect(() => {
         if (screen === 'countryGuesser') { cgWasOpenRef.current = true; return; }
@@ -6543,8 +6570,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         heading={text('countryGuesserHeading')}
                         intro={text('countryGuesserIntro')}
                         leaving={cgIntro === 'leaving'}
-                        street
-                        onPlay={() => { setCgIntro('leaving'); setTimeout(() => setCgIntro('gone'), 220); }}
+                        poster={CG_POSTER}
+                        posterOut={cgStreetReady}
+                        onPlay={() => setCgIntro('leaving')}
                     />
                 )}
 

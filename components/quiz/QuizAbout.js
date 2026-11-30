@@ -62,11 +62,14 @@ export function QuizIntro({ mode, onPlay, leaving = false }) {
 
 // The title screen itself: a name, one line and Play over whatever game is
 // behind it. Also the Country Guesser page's (components/home.js).
-// `street`: over a Street View, whose arrows the shade must cover.
-export function LandingIntro({ heading, intro, onPlay, leaving = false, street = false }) {
+// `poster`: a still of the game's first view ({ src, srcSet }) covering the
+// live game; `posterOut` fades it into the live view once that has loaded.
+export function LandingIntro({ heading, intro, onPlay, leaving = false, poster = null, posterOut = false }) {
   const { t: text } = useTranslation('common');
+  const cls = `quizLanding${poster ? ' quizLanding--poster' : ''}${leaving ? ' quizLanding--leaving' : ''}`;
   return (
-    <div className={`quizLanding${street ? ' quizLanding--street' : ''}${leaving ? ' quizLanding--leaving' : ''}`}>
+    <div className={cls}>
+      {poster && <img className={`quizLanding__poster${posterOut ? ' quizLanding__poster--out' : ''}`} src={poster.src} srcSet={poster.srcSet} sizes="calc(200vh + 600px)" alt="" fetchPriority="high" decoding="async" draggable={false} />}
       <div className="quizLanding__wash" aria-hidden="true" />
       <div className="quizLanding__body">
         <h1 className="quizLanding__title wg_font">{heading}</h1>

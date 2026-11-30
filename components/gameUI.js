@@ -1306,6 +1306,14 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     if (tickingPossible) preloadSfx('ticking');
   }, [tickingPossible]);
 
+  // Country Guesser mounts its map only at the answer, so the first answer
+  // waited on this code. Fetch it while the player looks at the street.
+  useEffect(() => {
+    if (!countryGuesser || welcomeOverlayShown) return;
+    import("../components/Map").catch(() => {});
+    import("./roundOverScreen").catch(() => {});
+  }, [countryGuesser, welcomeOverlayShown]);
+
   // Borders preload for the pin→country lookups at reveal time (world-map
   // streak verdict in guess(), wrong-country headline in EndBanner). With the
   // polygons cached, guess() resolves the pin's country SYNCHRONOUSLY, so the

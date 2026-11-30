@@ -1895,11 +1895,46 @@
     transform: scale(0.97);
     transition-duration: 0.08s;
 }
-/* Over a Street View (Country Guesser): a taller, denser shade that hides
-   the panorama's move arrows under the words. */
-.quizLanding--street .quizLanding__wash {
-    height: 80%;
-    background: linear-gradient(to top, rgb(2, 4, 10) 0%, rgb(2, 4, 10) 45%, rgba(2, 4, 10, 0) 100%);
+/* Country Guesser: a still of the first street covers the live game (and
+   its loading cover) until Play, so only a light shade is needed. */
+/* Laid out like components/streetview/streetView.js's iframe (100vw by
+   100vh + 300px, raised 285px, its 100° field of view across that height),
+   so the still sits exactly where the live view will be: its centre at the
+   iframe's centre, its height the iframe's height (2:1, so wide enough for
+   any screen). It also takes the pointer, so a drag cannot turn the live
+   street out from under it. */
+.quizLanding__poster {
+    position: absolute;
+    left: 50%;
+    top: calc(50% - 135px);
+    width: calc(200vh + 600px);
+    height: calc(100vh + 300px);
+    max-width: none;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    user-select: none;
+    transition: opacity 0.7s ease-in-out;
+}
+.quizLanding__poster--out {
+    opacity: 0;
+    pointer-events: none;
+}
+.quizLanding--poster {
+    overflow: hidden;
+}
+.quizLanding--poster .quizLanding__wash {
+    height: 50%;
+    background: linear-gradient(to top, rgba(2, 4, 10, 0.72) 0%, rgba(2, 4, 10, 0.38) 50%, rgba(2, 4, 10, 0) 100%);
+}
+/* Play: the words go now; the still keeps its own timing (above). */
+.quizLanding--poster.quizLanding--leaving {
+    opacity: 1;
+    transform: none;
+}
+.quizLanding--poster.quizLanding--leaving .quizLanding__body,
+.quizLanding--poster.quizLanding--leaving .quizLanding__wash {
+    opacity: 0;
+    transition: opacity 0.2s ease-in;
 }
 /* Play: the round is already starting behind; the words get out of its way. */
 .quizLanding--leaving {
