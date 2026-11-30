@@ -15,6 +15,7 @@ import { colors, t } from '../../shared';
 import { SITE_URL } from '../../constants/config';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { QuizBests } from '../../services/quizStore';
+import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 
 // The page is ~4 MB of script (MapLibre and its worker); slow phones need a while.
 const READY_TIMEOUT_MS = 20000;
@@ -55,6 +56,11 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
     if (status === 'ready') send({ type: INBOUND.UPDATE_PROPS, props: { lang: language, volume: sfxVolume } });
   }, [status, language, sfxVolume, send]);
 
+  const revive = useCallback(() => {
+    setAttempt((n) => n + 1);
+    setStatus('loading');
+  }, []);
+
   const onMessage = useCallback((e: WebViewMessageEvent) => {
     let msg: any;
     try {
@@ -88,7 +94,7 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
   if (status === 'failed') {
     return (
       <View style={styles.center}>
-        <Text style={styles.failText}>{t('error')}</Text>
+        <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.failText}>{t('error')}</Text>
         <Pressable
           style={styles.retry}
           onPress={() => {
@@ -96,7 +102,7 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
             setStatus('loading');
           }}
         >
-          <Text style={styles.retryText}>{t('retry')}</Text>
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.retryText}>{t('retry')}</Text>
         </Pressable>
       </View>
     );
@@ -112,6 +118,10 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
         originWhitelist={['*']}
         onMessage={onMessage}
         onError={() => setStatus('failed')}
+        // The OS killed the page's process (WebGL in the background, low
+        // memory): load it again; the new page gets INIT and starts a new run.
+        onContentProcessDidTerminate={revive}
+        onRenderProcessGone={revive}
         style={styles.web}
         scrollEnabled={false}
         bounces={false}

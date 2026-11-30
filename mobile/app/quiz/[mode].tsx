@@ -55,11 +55,12 @@ export default function QuizRunScreen() {
   const onExit = useCallback(() => router.back(), [router]);
   const onPlayAgain = useCallback(() => runGameInterstitial('singleplayer'), []);
 
-  if (!mode || !quizOf(mode)) return <View style={styles.fill} />;
+  // An unknown mode (a bad link) still gets the way back.
+  const known = !!mode && !!quizOf(mode);
 
   return (
     <View style={styles.fill}>
-      {bests && (
+      {known && bests && (
         <QuizWebView
           mode={mode}
           region={region || 'all'}
@@ -73,7 +74,7 @@ export default function QuizRunScreen() {
         />
       )}
       {/* In the band the kit keeps clear above its cards for the host's navbar. */}
-      <BackButton onPress={leave} style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]} />
+      <BackButton onPress={known ? leave : onExit} style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]} />
     </View>
   );
 }

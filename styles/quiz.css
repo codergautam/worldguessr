@@ -44,14 +44,6 @@
     --mf-action-edge: var(--primaryDark, #112b18);
     --mf-focus: rgba(74, 222, 128, 0.7);
 }
-/* A board mode (Languages) has no globe, so MapFinder's space would be a
-   black screen: WG's own backdrop stays, dimmed, as behind the menus. */
-.mf-quiz--board .mf-space--board {
-    background: rgba(0, 0, 0, 0.5);
-}
-.mf-quiz--board .mf-space--board .mf-stars {
-    display: none;
-}
 /* The round's stage (useQuizScreens): mounted on Play, under the hub's
    launch, and kept while the placeholder and then the kit render inside it.
    It plays the one entrance fade; the kit's own .mf-quiz fade would restart
@@ -74,46 +66,26 @@
     .wg-quiz-stage { animation: none; }
 }
 
-/* The dim never fades in with the board: the hub brings it up on its way out
-   (quizHubDim) and the board holds it, so the bright page does not show in
-   between. Only the card fades in. On the way out the dim fades last.
-   The kit's CSS loads after this file (_app.js), so the selector must
-   outrank its `.mf-quiz` rule; a single class loses to it. */
-.mf-quiz.mf-quiz--board {
-    animation: none;
-}
-.mf-quiz--board:not(.mf-quiz--leaving) > .mf-card:not(.mf-card--gone) {
-    animation: mfQuizEnter 0.52s var(--mf-ease-out) backwards;
-}
-.mf-quiz--board.mf-quiz--leaving .mf-space--board {
-    animation: mfFadeOut 0.3s var(--mf-ease-in) 0.2s forwards;
-}
-.quizzesPage--toboard {
-    animation: quizHubDim 0.4s var(--qh-ease-in) 0.1s forwards;
-}
-@keyframes quizHubDim {
-    to { background-color: rgba(0, 0, 0, 0.5); }
-}
-/* Board motion. The kit cross-fades every slot of the card on every round
-   (sentence, question, all four answers): three fades at once. Here one
-   thing moves per step. A new round: only the sentence settles in; the
-   question (the same words every round) and the answers change in place.
-   A pick: the right key gives a small nod. Nothing moves sideways (the
-   card scrolls, so a sideways move shows a scrollbar). */
+/* Choice rounds (Languages). The kit cross-fades every slot of the card on
+   every round (sentence, question, all six answers): three fades at once.
+   Here one thing moves per step. A new round: only the sentence settles in;
+   the question and the answers change in place. A pick: the right key gives
+   a small nod. Nothing moves sideways (the card scrolls, so a sideways move
+   shows a scrollbar). */
 @media (prefers-reduced-motion: no-preference) {
-    .mf-quiz--board .mf-panel__stim .mf-swap__out,
-    .mf-quiz--board .mf-panel__text .mf-swap__out,
-    .mf-quiz--board .mf-panel__action .mf-swap__out {
+    .mf-quiz--choice .mf-panel__stim .mf-swap__out,
+    .mf-quiz--choice .mf-panel__text .mf-swap__out,
+    .mf-quiz--choice .mf-panel__action .mf-swap__out {
         display: none;
     }
-    .mf-quiz--board .mf-panel__stim .mf-swap__in > * {
+    .mf-quiz--choice .mf-panel__stim .mf-swap__in > * {
         animation: mfRise 0.22s var(--mf-ease-out) backwards;
     }
-    .mf-quiz--board .mf-panel__text .mf-swap__in > *,
-    .mf-quiz--board .mf-panel__action .mf-swap__in > * {
+    .mf-quiz--choice .mf-panel__text .mf-swap__in > *,
+    .mf-quiz--choice .mf-panel__action .mf-swap__in > * {
         animation: none;
     }
-    .mf-quiz--board .mf-choice.mf-choice--correct {
+    .mf-quiz--choice .mf-choice.mf-choice--correct {
         animation: wgKeyHit 0.3s var(--mf-ease-out);
     }
 }

@@ -17,20 +17,15 @@ import { continentKey } from '../utils/continentLocale';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 
 // The round screens (kit + globe) load client-side; until then the screen is
-// already the kit's starfield, so the first frame is space, not a blank. A
-// board mode (Languages) has no space: its first frame is its own dimmed
-// backdrop. next/dynamic gives a loader no props, so the round's render
-// notes the mode here first. On a landing page (/countries ...) the screen
+// already the kit's starfield, so the first frame is space, not a blank.
+// next/dynamic gives a loader no props, so the round's render notes whether
+// it is a landing here first. On a landing page (/countries ...) the screen
 // is there from the server's HTML on, so it has no entrance: a fade would
 // show the home page first and then turn it black.
-let fallbackMode = null;
 let fallbackInstant = false;
 const INSTANT = { animation: 'none' };
-function SpaceFallback({ mode = fallbackMode } = {}) {
+function SpaceFallback() {
   const style = fallbackInstant ? INSTANT : undefined;
-  if (quizOf(mode)?.input === 'choice') {
-    return <div className="mf-quiz mf-quiz--board" style={style}><div className="mf-space mf-space--board" /></div>;
-  }
   return (
     <div className="mf-quiz" style={style}>
       <div className="mf-globe">
@@ -112,7 +107,8 @@ export function useQuizScreens({
   // The Quizzes page's sheet has its own history entry (Back closes it); a
   // new screen takes that entry's place instead of stacking on it.
   const writeUrl = (path, state) => {
-    window.history[onSheetEntry() ? 'replaceState' : 'pushState'](state, '', path);
+    // The query stays: CrazyGames is recognised by its ?crazygames (getPlatform).
+    window.history[onSheetEntry() ? 'replaceState' : 'pushState'](state, '', path + window.location.search);
   };
   const pushUrl = (path, state) => {
     if (skipUrlSync || typeof window === 'undefined' || window.location.pathname === path) return;
@@ -211,19 +207,13 @@ export function useQuizScreens({
       // entrance fade (styles/quiz.css .wg-quiz-stage), so swapping what is
       // inside it never fades the screen out and back in.
       const solo = run && (screen === RUN || bootRef.current) ? run : null;
-      // A board mode (Languages) has no space to show early: the hub dims
-      // itself on the way out and the board holds that dim (styles/quiz.css).
-      const board = (m) => quizOf(m)?.input === 'choice';
-      const stageMode = solo ? solo.mode : screen === HUB && !board(launchMode) ? launchMode : null;
-      if (solo) {
-        fallbackMode = solo.mode;
-        fallbackInstant = !!solo.landing;
-      }
+      const stageMode = solo ? solo.mode : screen === HUB ? launchMode : null;
+      if (solo) fallbackInstant = !!solo.landing;
       // The stage comes first so the hub (same z-index) stays on top of it.
       return (
         <>
           {stageMode && (
-            <div className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}`}>
+            <div className={`wg-quiz-stage${solo?.landing ? ' wg-quiz-stage--instant' : ''}`}>
               {solo ? (
                 <SoloRound
                   key={`${solo.mode}:${solo.region}:${solo.islands ? 1 : 0}`}
@@ -235,7 +225,7 @@ export function useQuizScreens({
                   onExit={() => exitThen(() => openHub())}
                   onPlayAgainSp={() => midgameAd(() => {})}
                 />
-              ) : <SpaceFallback mode={stageMode} />}
+              ) : <SpaceFallback />}
             </div>
           )}
           {screen === HUB && (
@@ -265,7 +255,6 @@ export function useQuizScreens({
       );
     },
     renderParty({ multiplayerState, ws, timeOffset, backBtnPressed }) {
-      fallbackMode = multiplayerState?.gameData?.mode;
       fallbackInstant = false;
       return (
         <PartyRound

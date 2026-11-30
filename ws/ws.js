@@ -2265,7 +2265,12 @@ app.ws('/wg', {
           // Switching to a quiz mode: evict members whose client cannot
           // render it BEFORE the mode flips (same rollout pattern as
           // setTeamConfig). A host without the flag cannot switch at all.
-          if (isQuizMode(json.mode) && json.mode !== game.mode) {
+          // Only when the switch will really happen (updateGameOptions' own
+          // conditions): otherwise a crafted message would empty a party that
+          // then stays classic.
+          const quizSwitch = QUIZ_PARTIES && !game.public && !game.duel && !game.is2v2Lobby && game.state === 'waiting'
+            && isSelectableMode(json.mode) && !getMode(json.mode)?.race;
+          if (quizSwitch && isQuizMode(json.mode) && json.mode !== game.mode) {
             if (!player.quizModes) return;
             evictMembersLacking(game, player, 'quizModes', QUIZ_GATE_SENTENCE);
           }

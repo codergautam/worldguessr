@@ -14,6 +14,7 @@ import shapesData from '@modes/shapes.json';
 import { generateRounds } from '@shared/modes/rounds';
 import { flagSrc, quizOf } from '@shared/modes/client';
 import { colors } from '../../shared';
+import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 
 type Round = { country: string; text?: string };
 type Shape = { d: string; viewBox: string };
@@ -45,7 +46,7 @@ function Outline({ round, size }: { round: Round; size: number }) {
 
 function Sample({ round, size }: { round: Round; size: number }) {
   return (
-    <Text style={[styles.sample, { fontSize: Math.max(15, size * 0.2) }]} numberOfLines={3} adjustsFontSizeToFit>
+    <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sample, { fontSize: Math.max(15, size * 0.2) }]} numberOfLines={3} adjustsFontSizeToFit>
       {round.text}
     </Text>
   );

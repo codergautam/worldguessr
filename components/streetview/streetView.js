@@ -31,6 +31,8 @@ const StreetView = ({
   const prevLocationRef = useRef(null);
   const prevRefreshKeyRef = useRef(refreshKey);
   const prevRoadLabelsRef = useRef(showRoadLabels);
+  // Flipped to force a real reload of an unchanged location (see buildSrc).
+  const reloadFlipRef = useRef(false);
 
   const buildSrc = () => {
     const headingParam = (heading !== null && heading !== undefined) ? `&heading=${heading}` : '';
@@ -40,7 +42,18 @@ const StreetView = ({
     // Always a hash, never none: dropping the fragment reloads the frame, while
     // swapping its value lets the extension flip labels on the live panorama.
     const roadLabelsHash = `#wg-road-labels=${showRoadLabels ? 'shown' : 'hidden'}`;
-    return `https://www.google.com/maps/embed/v1/streetview?location=${lat},${long}&key=AIzaSyA_t5gb2Mn37dZjhsaJ4F-OPp1PWDxqZyI&fov=100&language=en${headingParam}${pitchParam}${roadLabelsHash}`;
+    // With a fragment on the URL, assigning the same src again is a fragment
+    // navigation and reloads nothing. A reload swaps the order of two
+    // parameters instead: a different URL to the browser, the same request to
+    // Google (the Embed API rejects parameters it does not know).
+    const fixed = reloadFlipRef.current ? '&language=en&fov=100' : '&fov=100&language=en';
+    return `https://www.google.com/maps/embed/v1/streetview?location=${lat},${long}&key=AIzaSyA_t5gb2Mn37dZjhsaJ4F-OPp1PWDxqZyI${fixed}${headingParam}${pitchParam}${roadLabelsHash}`;
+  };
+  // The src for a real reload: never the frame's current URL.
+  const reloadSrc = () => {
+    const cur = (iframeRef.current?.getAttribute('src') || '').split('#')[0];
+    if (buildSrc().split('#')[0] === cur) reloadFlipRef.current = !reloadFlipRef.current;
+    return buildSrc();
   };
 
   // Update iframe src when location or refreshKey changes
@@ -63,7 +76,10 @@ const StreetView = ({
       // Update if location changed, refreshKey changed, road labels toggled, or first time
       if (locationChanged || refreshKeyChanged || roadLabelsChanged || !prevLocationRef.current || srcMissing) {
         window.googleMapsIframeStartTime = performance.now();
-        iframeRef.current.src = buildSrc();
+        // A label toggle alone only swaps the hash (the extension flips the
+        // labels on the live panorama); everything else must load.
+        const labelsOnly = roadLabelsChanged && !locationChanged && !refreshKeyChanged && prevLocationRef.current && !srcMissing;
+        iframeRef.current.src = labelsOnly ? buildSrc() : reloadSrc();
       }
       prevLocationRef.current = locationKey;
       prevRefreshKeyRef.current = refreshKey;
@@ -78,13 +94,8 @@ const StreetView = ({
   const reloadLocation = () => {
     const iframe = document.getElementById("streetview");
     if (!iframe) return;
-    const cur = iframe.getAttribute('src');
-    if (cur) {
-      iframe.src = cur;
-    } else if ((lat && long) || panoId) {
-      // Recover a src-less frame instead of reloading "nothing".
-      iframe.src = buildSrc();
-    }
+    // Also recovers a src-less frame instead of reloading "nothing".
+    if ((lat && long) || panoId) iframe.src = reloadSrc();
   };
   if(typeof window !== 'undefined')  window.reloadLoc = reloadLocation;
 

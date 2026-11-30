@@ -411,7 +411,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
 
   return (
     <div
-      className={`quizzesPage${GROUPED ? ' quizzesPage--many' : ''}${settled ? ' quizzesPage--settled' : ''}${open ? ' quizzesPage--sheet' : ''}${leaving && !launching ? ' quizzesPage--leaving' : ''}${launching ? ` quizzesPage--launch${quizOf(mode)?.input === 'choice' ? ' quizzesPage--toboard' : ''}` : ''}`}
+      className={`quizzesPage${GROUPED ? ' quizzesPage--many' : ''}${settled ? ' quizzesPage--settled' : ''}${open ? ' quizzesPage--sheet' : ''}${leaving && !launching ? ' quizzesPage--leaving' : ''}${launching ? ' quizzesPage--launch' : ''}`}
       style={{ '--n': ORDER.length }}
     >
       <div className="quizzesPage__wash" aria-hidden="true" />

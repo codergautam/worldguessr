@@ -2000,6 +2000,18 @@ export default function GameScreen() {
   // `${code}:${round}`, and a replayed party reuses BOTH (same lobby code,
   // rounds restart at 1), so a stale entry would serve game 1's verdict /
   // haptic-dedup for game 2's identical key.
+  // A member who missed 'waiting' (backgrounded on results while the host
+  // started the next game) arrives straight in a running game: results pops
+  // itself (results.tsx), and this game must still be able to open its own.
+  const prevMpStateRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const state = gameData?.state;
+    if (isMultiplayer && prevMpStateRef.current === 'end' && state && state !== 'end') {
+      mpResultsNavigated.current = false;
+    }
+    prevMpStateRef.current = state;
+  }, [isMultiplayer, gameData?.state]);
+
   useEffect(() => {
     if (isMultiplayer && gameData?.state === 'waiting') {
       mpResultsNavigated.current = false;

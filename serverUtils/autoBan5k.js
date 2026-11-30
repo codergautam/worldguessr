@@ -103,15 +103,26 @@ export async function checkAutoBan(rawAccountId, savedGame) {
   );
   if (!claimed.modifiedCount) return null;
 
-  const report = await Report.create({
-    auto: true,
-    reportedBy: { accountId: null, username: 'AutoMod' },
-    reportedUser: { accountId, username: user.username },
-    reason: 'cheating',
-    description: `${reason} Banned for 7 days until a moderator decides. Ignore = lift the ban.`,
-    gameId: savedGame.gameId,
-    gameType: 'ranked_duel'
-  });
+  let report;
+  try {
+    report = await Report.create({
+      auto: true,
+      reportedBy: { accountId: null, username: 'AutoMod' },
+      reportedUser: { accountId, username: user.username },
+      reason: 'cheating',
+      description: `${reason} Banned for 7 days until a moderator decides. Ignore = lift the ban.`,
+      gameId: savedGame.gameId,
+      gameType: 'ranked_duel'
+    });
+  } catch (error) {
+    // No report means no moderator can lift this ban: undo it (only the ban
+    // this check just set) and let the next game's check try again.
+    await User.updateOne(
+      { _id: accountId, banType: 'temporary', banExpiresAt: expiresAt },
+      { banned: false, banType: 'none', banExpiresAt: null, banReason: null, banPublicNote: null }
+    );
+    throw error;
+  }
 
   const suspectIds = new Set(stats.gameIds.slice(-100));
   await ModerationLog.create({

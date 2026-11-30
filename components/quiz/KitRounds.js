@@ -6,8 +6,10 @@
 import { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
-// Global CSS from node_modules, loaded with this chunk (as QuizGlobe did with
-// MapLibre's): the kit's screens, then WG's --mf-* theme.
+// MapLibre's stylesheet loads with this chunk, never on the pages that have
+// no globe. The kit's own sheets are in pages/_app.js (the placeholder needs
+// them before this chunk arrives) and out-specify MapLibre's, so order is free.
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { useTranslation } from '@/components/useTranslations';
 import { asset } from '@/lib/basePath';
 import { flagSrc, isFindMode } from '../modes/quizClient';

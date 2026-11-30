@@ -437,9 +437,11 @@ export default function MapView({
                         {/* Only the WorldGuessr Addons extension can hide labels on
                             Google's embed, so the toggle exists only when it marked
                             the page. No Move / NMPZ and ChinaGuessr don't use the
-                            embed. hideRoadLabels is singleplayer-only: multiplayer
-                            stamps showRoadName, which must not reach this. */}
-                        {addonsInstalled && !gameOptions.nm && gameOptions.location !== CHINA_SLUG && (
+                            embed. hideRoadLabels is singleplayer-only (showTimerOption
+                            is the singleplayer picker; the party's picker would show
+                            a switch that does nothing): multiplayer stamps
+                            showRoadName, which must not reach this. */}
+                        {addonsInstalled && showTimerOption && !gameOptions.nm && gameOptions.location !== CHINA_SLUG && (
                         <div className="map-option-roads">
                             <label htmlFor="showRoadName">{text('showRoadName')}</label>
                             <input id="showRoadName"

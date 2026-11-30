@@ -23,6 +23,7 @@ import { runGameInterstitial } from '../../src/services/ads';
 import { readBests, readHubChoices, saveIslands, saveRegion, type QuizBests } from '../../src/services/quizStore';
 import { useSiteAccent } from '../../src/store/siteBackgroundStore';
 import { spacing, fontSizes } from '../../src/styles/theme';
+import { GAME_HUD_MAX_FONT_MULT } from '../../src/styles/webType';
 
 const TILE = 56;
 
@@ -80,14 +81,14 @@ export default function QuizHubScreen() {
           <Pressable onPress={() => router.back()} style={styles.headerBtn} accessibilityLabel={t('back')}>
             <Ionicons name="close" size={24} color={colors.white} />
           </Pressable>
-          <Text style={styles.headerTitle}>{t('quizModes')}</Text>
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.headerTitle}>{t('quizModes')}</Text>
           <View style={styles.headerBtn} />
         </View>
 
         <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.xl }]} showsVerticalScrollIndicator={false}>
           {HUB_GROUPS.map((group) => (
             <View key={group ?? 'all'} style={styles.group}>
-              {group && <Text style={styles.groupHead}>{t(groupKey(group))}</Text>}
+              {group && <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.groupHead}>{t(groupKey(group))}</Text>}
               {HUB_ORDER.filter((id) => !group || quizOf(id)?.group === group).map((id) => (
                 <Pressable
                   key={id}
@@ -103,10 +104,10 @@ export default function QuizHubScreen() {
                 >
                   <View style={styles.tile}><HubTile mode={id} size={TILE} /></View>
                   <View style={styles.rowText}>
-                    <Text style={styles.rowName} numberOfLines={1}>{t(MODE_LABEL_KEYS[id])}</Text>
-                    <Text style={styles.rowSub} numberOfLines={1}>{t(MODE_PROMPT_KEYS[id])}</Text>
+                    <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.rowName} numberOfLines={1}>{t(MODE_LABEL_KEYS[id])}</Text>
+                    <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.rowSub} numberOfLines={1}>{t(MODE_PROMPT_KEYS[id])}</Text>
                   </View>
-                  {best(id) && <Text style={styles.rowBest}>{fmtBest(id, bests[id])}</Text>}
+                  {best(id) && <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.rowBest}>{fmtBest(id, bests[id])}</Text>}
                   <Ionicons name="chevron-forward" size={18} color="rgba(255, 255, 255, 0.7)" />
                 </Pressable>
               ))}
@@ -115,7 +116,7 @@ export default function QuizHubScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <Modal visible={open} transparent animationType="slide" statusBarTranslucent onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="slide" statusBarTranslucent supportedOrientations={['portrait', 'landscape']} onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.scrim} sfx="none" onPress={() => setOpen(false)} accessibilityLabel={t('close')} />
         {spec && (
           <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
@@ -123,8 +124,8 @@ export default function QuizHubScreen() {
             <View style={styles.sheetHead}>
               <View style={styles.tile}><HubTile mode={shown} size={TILE} /></View>
               <View style={styles.rowText}>
-                <Text style={styles.sheetName} numberOfLines={1}>{t(MODE_LABEL_KEYS[shown])}</Text>
-                {best(shown) && <Text style={styles.rowSub}>{best(shown)}</Text>}
+                <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.sheetName} numberOfLines={1}>{t(MODE_LABEL_KEYS[shown])}</Text>
+                {best(shown) && <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.rowSub}>{best(shown)}</Text>}
               </View>
               <Pressable onPress={() => setOpen(false)} style={styles.headerBtn} accessibilityLabel={t('close')}>
                 <Ionicons name="close" size={22} color={colors.white} />
@@ -134,7 +135,7 @@ export default function QuizHubScreen() {
             <View style={styles.stage}>
               <HubPreview mode={shown} region={region} on={open} size={150} />
             </View>
-            <Text style={styles.ask}>{t(MODE_PROMPT_KEYS[shown])}</Text>
+            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.ask}>{t(MODE_PROMPT_KEYS[shown])}</Text>
 
             {spec.supportsRegion && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityLabel={t('quizRegion')}>
@@ -151,7 +152,7 @@ export default function QuizHubScreen() {
                       accessibilityState={{ selected: on }}
                       style={[styles.chip, on && { backgroundColor: colors.white }]}
                     >
-                      <Text style={[styles.chipText, on && { color: colors.primaryDark }]}>{t(regionKey(r))}</Text>
+                      <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.chipText, on && { color: colors.primaryDark }]}>{t(regionKey(r))}</Text>
                     </Pressable>
                   );
                 })}
@@ -165,7 +166,7 @@ export default function QuizHubScreen() {
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.play, { backgroundColor: pressed ? accent.deep : accent.primary }]}
               >
-                <Text style={styles.playText}>{t('quizPlay')}</Text>
+                <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.playText}>{t('quizPlay')}</Text>
                 <Ionicons name="play" size={18} color={colors.white} />
               </Pressable>
               {/* A race's one choice: its island nations on the board too. */}
@@ -181,7 +182,7 @@ export default function QuizHubScreen() {
                   style={styles.option}
                 >
                   <Ionicons name={islands ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={colors.white} />
-                  <Text style={styles.optionText}>{t('quizIslands')}</Text>
+                  <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.optionText}>{t('quizIslands')}</Text>
                 </Pressable>
               )}
             </View>
