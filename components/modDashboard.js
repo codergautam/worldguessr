@@ -4,6 +4,7 @@ import GameHistory from './gameHistory';
 import HistoricalGameView from './historicalGameView';
 import CountryFlag from './utils/countryFlag';
 import ReportActionButtons from './ReportActionButtons';
+import ModPayTab from './modPay/ModPayTab';
 import styles from '../styles/modDashboard.module.css';
 import { navigate } from '@/lib/basePath';
 import { STARTING_ELO } from '@/components/utils/ratingFlags';
@@ -130,6 +131,15 @@ export default function ModDashboard({ session }) {
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
   const [selectedGame, setSelectedGame] = useState(null);
+  // Mod pay: null until known; { enabled: false } hides the Earnings tab.
+  const [modPay, setModPay] = useState(null);
+  useEffect(() => {
+    if (!session?.token?.secret) return;
+    fetch(window.cConfig.apiUrl + '/api/mod/earnings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: session.token.secret, action: 'me' }),
+    }).then(r => (r.ok ? r.json() : null)).then(setModPay).catch(() => {});
+  }, [session?.token?.secret]);
 
   // Reports state
   const [groupedReports, setGroupedReports] = useState([]);
@@ -1793,6 +1803,14 @@ export default function ModDashboard({ session }) {
             >
               🎯 5k Tracker
             </button>
+            {modPay?.enabled && (
+              <button
+                className={`${styles.tab} ${activeTab === 'earnings' ? styles.activeTab : ''}`}
+                onClick={() => handleTabChange('earnings')}
+              >
+                💵 Earnings
+              </button>
+            )}
           </div>
 
           <div className={styles.searchSection}>
@@ -2818,6 +2836,8 @@ export default function ModDashboard({ session }) {
               })()}
             </div>
           )}
+
+          {activeTab === 'earnings' && modPay?.enabled && <ModPayTab session={session} me={modPay} setMe={setModPay} />}
 
           {/* Suspicious 5k Tab */}
           {activeTab === 'suspects' && (

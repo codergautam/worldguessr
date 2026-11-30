@@ -11,6 +11,8 @@ import DailyLeaderboard from '../models/DailyLeaderboard.js';
 import GuestProfile from '../models/GuestProfile.js';
 import StampLedger from '../models/StampLedger.js';
 import StampQuests from '../models/StampQuests.js';
+import ModPayProfile from '../models/ModPayProfile.js';
+import ModPayout from '../models/ModPayout.js';
 import { addBannedIdentity } from './bannedIdentities.js';
 import { refundEloForReportedGames } from './eloRefunds.js';
 import { anonymizeForumUser } from './syncForumUser.js';
@@ -337,6 +339,18 @@ export async function purgeUserCascade(
   // 12. Finally, the User row.
   deletionStats.userAccountDeleted =
     (await User.deleteOne({ _id: accountObjectId })).deletedCount || 0;
+
+  // 13. Mod pay, AFTER the User row is gone: cron only creates payouts for
+  //     accounts that still exist, so deleting them earlier would let a cron run
+  //     (or a failed later step that keeps the User row) recreate them. The
+  //     Discord link goes, and so do payouts that were never sent. A payout
+  //     that was sent, or may have been (unknown / sending), stays as the record
+  //     of real money moved, without the email; its externalId finds it in Tremendous.
+  deletionStats.modPayProfileDeleted =
+    (await ModPayProfile.deleteMany({ userId: accountId })).deletedCount || 0;
+  deletionStats.modPayoutsDeleted =
+    (await ModPayout.deleteMany({ userId: accountId, status: { $in: ['pending', 'failed'] } })).deletedCount || 0;
+  await ModPayout.updateMany({ userId: accountId }, { $unset: { email: '' } });
 
   return deletionStats;
 }

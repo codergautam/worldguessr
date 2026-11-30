@@ -191,6 +191,12 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  // Approves mod payouts and edits mod pay settings. Set by hand in the DB.
+  // Admins never earn mod pay themselves.
+  admin: {
+    type: Boolean,
+    default: false
+  },
   canMakeClues: {
     type: Boolean,
     default: false
