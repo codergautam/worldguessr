@@ -57,8 +57,9 @@ function useHost(session) {
 }
 
 // A singleplayer run. `onPlayAgainSp` is the ad between games: it starts
-// with the restart and is never awaited.
-export function SoloRound({ mode, region, islands, session, leaving, onExit, onPlayAgainSp }) {
+// with the restart and is never awaited. `standby`: a landing page's intro is
+// over the screen, so the planet only turns and the run waits for its Play.
+export function SoloRound({ mode, region, islands, session, leaving, standby = false, onExit, onPlayAgainSp }) {
   const host = useHost(session);
   const Run = isFindMode(mode) ? QuizFind : QuizGame;
   return (
@@ -68,6 +69,7 @@ export function SoloRound({ mode, region, islands, session, leaving, onExit, onP
       region={region}
       islands={islands}
       leaving={leaving}
+      standby={standby}
       onExit={onExit}
       onPlayAgain={(restart) => { onPlayAgainSp?.(); restart(); }}
     />

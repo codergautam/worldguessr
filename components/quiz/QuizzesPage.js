@@ -20,6 +20,7 @@ import { continentKey } from '../utils/continentLocale';
 import { hubView } from './hubPreviews';
 import gameStorage from '../utils/localStorage';
 import { readBest } from './runStore';
+import { QuizAbout } from './QuizAbout';
 
 // One region for the map quizzes (Flags and Shapes).
 const REGION_KEY = 'wg_quiz_region';
@@ -60,9 +61,11 @@ export function onSheetEntry() {
   return !!(window.history.state?.wgQuizSheet || sheetStore());
 }
 
+// False on the first render and set before the first paint: /quizzes is in
+// the server's HTML, which cannot know the screen, and hydration must match it.
 function useMatch(query) {
-  const [on, setOn] = useState(() => matches(query));
-  useEffect(() => {
+  const [on, setOn] = useState(false);
+  useLayoutEffect(() => {
     const mq = window.matchMedia(query);
     const sync = () => setOn(mq.matches);
     sync();
@@ -72,7 +75,7 @@ function useMatch(query) {
   return on;
 }
 
-export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled = true, leaving = false, historyOk = true, backRef }) {
+export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled = true, leaving = false, historyOk = true, backRef, landing = false }) {
   const { t: text } = useTranslation('common');
   const [mode, setMode] = useState(() => (QUIZ_IDS.includes(initialMode) ? initialMode : ORDER[0]));
   const [region, setRegionState] = useState('all');
@@ -83,6 +86,9 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
   // below the fold, and a scrollbar would flash in and out.
   const [settled, setSettled] = useState(false);
   const [sheet, setSheet] = useState(false);
+  // The previews deal a random hand, so they are not in the server's HTML.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   // Phones mark a row once one was opened (or on the way back from a run).
   const [marked, setMarked] = useState(() => QUIZ_IDS.includes(initialMode));
   const narrow = useMatch(SHEET_QUERY);
@@ -411,7 +417,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
 
   return (
     <div
-      className={`quizzesPage${GROUPED ? ' quizzesPage--many' : ''}${settled ? ' quizzesPage--settled' : ''}${open ? ' quizzesPage--sheet' : ''}${leaving && !launching ? ' quizzesPage--leaving' : ''}${launching ? ' quizzesPage--launch' : ''}`}
+      className={`quizzesPage${GROUPED ? ' quizzesPage--many' : ''}${settled ? ' quizzesPage--settled' : ''}${open ? ' quizzesPage--sheet' : ''}${leaving && !launching ? ' quizzesPage--leaving' : ''}${launching ? ` quizzesPage--launch${quizOf(mode)?.input === 'choice' ? ' quizzesPage--toboard' : ''}` : ''}`}
       style={{ '--n': ORDER.length }}
     >
       <div className="quizzesPage__wash" aria-hidden="true" />
@@ -476,7 +482,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
           </div>
 
           <div className="quizzesPage__stage">
-            {ORDER.filter((id) => seenRef.current.has(id)).map((id) => {
+            {mounted && ORDER.filter((id) => seenRef.current.has(id)).map((id) => {
               const q = quizOf(id);
               const { Preview } = hubView(q);
               const on = id === mode && !busy && (!narrow || open);
@@ -559,6 +565,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
           </div>
         </section>
       </div>
+      {landing && <QuizAbout />}
     </div>
   );
 }

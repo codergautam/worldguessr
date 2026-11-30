@@ -1,8 +1,37 @@
-// Thin re-export: the quiz core lives in @mapfinder/quiz-kit/core (one source of
-// truth for WG and MapFinder). Keep this path: ws/, api/, scripts/ and tests import it.
+// Thin wrapper: the quiz core lives in @mapfinder/quiz-kit/core (one source of
+// truth for WG and MapFinder). Keep this path: ws/, api/, scripts/, mobile and
+// tests import it.
+import { MODES as KIT_MODES, DEFAULT_MODE } from '@mapfinder/quiz-kit/core';
+
 export {
-  DEFAULT_MODE, MODES, NO_TIMER_SECONDS, REGIONS, effectiveTimePerRound, getMode, isQuizMode, isRegion, isSelectableMode, usesPanorama,
+  DEFAULT_MODE, NO_TIMER_SECONDS, REGIONS, effectiveTimePerRound, isRegion,
 } from '@mapfinder/quiz-kit/core';
+
+// Kit modes WorldGuessr does not offer: off on the hubs (web and mobile), for
+// parties, in the sitemap. They stay known, so a game saved while one was on
+// still reads in history. Languages: removed by the owner, Nov 30.
+const NOT_OFFERED = ['languages'];
+
+export const MODES = Object.freeze(Object.fromEntries(Object.entries(KIT_MODES).map(
+  ([id, spec]) => [id, NOT_OFFERED.includes(id) ? Object.freeze({ ...spec, enabled: false }) : spec],
+)));
+
+// The kit's own lookups, over WG's list.
+export function getMode(id) {
+  if (id == null || id === '') return MODES[DEFAULT_MODE];
+  return Object.prototype.hasOwnProperty.call(MODES, id) ? MODES[id] : null;
+}
+export function isQuizMode(id) {
+  const s = getMode(id);
+  return !!s && s.id !== DEFAULT_MODE;
+}
+export function usesPanorama(id) {
+  return (getMode(id) || MODES[DEFAULT_MODE]).stimulus === 'pano';
+}
+export function isSelectableMode(id) {
+  const s = getMode(id);
+  return !!s && s.enabled;
+}
 
 // Quiz parties are switched off for now (singleplayer first). True brings back
 // the Party button on the quiz hub, the Game row in the party options and the

@@ -44,6 +44,14 @@
     --mf-action-edge: var(--primaryDark, #112b18);
     --mf-focus: rgba(74, 222, 128, 0.7);
 }
+/* A board mode (Languages) has no globe, so MapFinder's space would be a
+   black screen: WG's own backdrop stays, dimmed, as behind the menus. */
+.mf-quiz--board .mf-space--board {
+    background: rgba(0, 0, 0, 0.5);
+}
+.mf-quiz--board .mf-space--board .mf-stars {
+    display: none;
+}
 /* The round's stage (useQuizScreens): mounted on Play, under the hub's
    launch, and kept while the placeholder and then the kit render inside it.
    It plays the one entrance fade; the kit's own .mf-quiz fade would restart
@@ -66,26 +74,46 @@
     .wg-quiz-stage { animation: none; }
 }
 
-/* Choice rounds (Languages). The kit cross-fades every slot of the card on
-   every round (sentence, question, all six answers): three fades at once.
-   Here one thing moves per step. A new round: only the sentence settles in;
-   the question and the answers change in place. A pick: the right key gives
-   a small nod. Nothing moves sideways (the card scrolls, so a sideways move
-   shows a scrollbar). */
+/* The dim never fades in with the board: the hub brings it up on its way out
+   (quizHubDim) and the board holds it, so the bright page does not show in
+   between. Only the card fades in. On the way out the dim fades last.
+   The kit's CSS loads after this file (_app.js), so the selector must
+   outrank its `.mf-quiz` rule; a single class loses to it. */
+.mf-quiz.mf-quiz--board {
+    animation: none;
+}
+.mf-quiz--board:not(.mf-quiz--leaving) > .mf-card:not(.mf-card--gone) {
+    animation: mfQuizEnter 0.52s var(--mf-ease-out) backwards;
+}
+.mf-quiz--board.mf-quiz--leaving .mf-space--board {
+    animation: mfFadeOut 0.3s var(--mf-ease-in) 0.2s forwards;
+}
+.quizzesPage--toboard {
+    animation: quizHubDim 0.4s var(--qh-ease-in) 0.1s forwards;
+}
+@keyframes quizHubDim {
+    to { background-color: rgba(0, 0, 0, 0.5); }
+}
+/* Board motion. The kit cross-fades every slot of the card on every round
+   (sentence, question, all four answers): three fades at once. Here one
+   thing moves per step. A new round: only the sentence settles in; the
+   question (the same words every round) and the answers change in place.
+   A pick: the right key gives a small nod. Nothing moves sideways (the
+   card scrolls, so a sideways move shows a scrollbar). */
 @media (prefers-reduced-motion: no-preference) {
-    .mf-quiz--choice .mf-panel__stim .mf-swap__out,
-    .mf-quiz--choice .mf-panel__text .mf-swap__out,
-    .mf-quiz--choice .mf-panel__action .mf-swap__out {
+    .mf-quiz--board .mf-panel__stim .mf-swap__out,
+    .mf-quiz--board .mf-panel__text .mf-swap__out,
+    .mf-quiz--board .mf-panel__action .mf-swap__out {
         display: none;
     }
-    .mf-quiz--choice .mf-panel__stim .mf-swap__in > * {
+    .mf-quiz--board .mf-panel__stim .mf-swap__in > * {
         animation: mfRise 0.22s var(--mf-ease-out) backwards;
     }
-    .mf-quiz--choice .mf-panel__text .mf-swap__in > *,
-    .mf-quiz--choice .mf-panel__action .mf-swap__in > * {
+    .mf-quiz--board .mf-panel__text .mf-swap__in > *,
+    .mf-quiz--board .mf-panel__action .mf-swap__in > * {
         animation: none;
     }
-    .mf-quiz--choice .mf-choice.mf-choice--correct {
+    .mf-quiz--board .mf-choice.mf-choice--correct {
         animation: wgKeyHit 0.3s var(--mf-ease-out);
     }
 }
@@ -1683,5 +1711,231 @@
         animation-duration: 0.01ms !important;
         animation-delay: 0s !important;
         transition-duration: 0.01ms !important;
+    }
+}
+
+/* ---------- Landing text (components/quiz/QuizAbout.js) ----------
+   For a visitor who arrived on a quiz URL from a search or a link. On
+   /quizzes: a section under the hub, reached by scrolling, so the hub is
+   still the first screen. On a mode's URL: a card over the round's space,
+   before the round starts. */
+.quizAbout {
+    position: relative;
+    box-sizing: border-box;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 8px 5vw 72px;
+    color: rgba(255, 255, 255, 0.86);
+    line-height: 1.55;
+}
+.quizAbout__heading {
+    margin: 0 0 10px;
+    font-size: clamp(26px, 3vw, 38px);
+    font-weight: 600;
+    color: white;
+    text-wrap: balance;
+}
+.quizAbout__intro {
+    max-width: 62ch;
+    margin: 0 0 28px;
+    font-size: 17px;
+}
+.quizAbout__modes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+    margin-bottom: 36px;
+}
+.quizAbout__mode {
+    padding: 18px 20px;
+    border-radius: 16px;
+    background: var(--qh-plate);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.quizAbout__mode h3 {
+    margin: 0 0 6px;
+    font-size: 19px;
+    font-weight: 600;
+}
+.quizAbout__mode a {
+    color: white;
+    text-decoration: underline;
+    text-decoration-color: rgba(255, 255, 255, 0.35);
+    text-underline-offset: 3px;
+}
+.quizAbout__mode a:hover {
+    text-decoration-color: white;
+}
+.quizAbout__mode p {
+    margin: 0;
+    font-size: 15px;
+}
+.quizAbout__more {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    margin: 0 0 36px;
+    padding: 0;
+    list-style: none;
+}
+.quizAbout__more a {
+    display: inline-block;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: white;
+    font-size: 15px;
+    text-decoration: none;
+}
+.quizAbout__more a:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+.quizAbout__faq {
+    display: grid;
+    gap: 18px;
+    max-width: 70ch;
+    margin: 0;
+}
+.quizAbout__faq dt {
+    font-weight: 600;
+    color: white;
+}
+.quizAbout__faq dd {
+    margin: 4px 0 0;
+    font-size: 15px;
+}
+
+/* A mode's own URL, before its round: a title screen. The planet turns in
+   the middle and is the picture; the quiz's name, one line and Play sit
+   centred under it on a soft dark fade. No panel, no wash. One layout for
+   every screen size. */
+.quizLanding {
+    position: fixed;
+    inset: 0;
+    /* Above the planet behind it (.mf-quiz is fixed on the same layer). */
+    z-index: calc(var(--mf-quiz-z, 100) + 1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    color: white;
+    font-family: lexend, "Lexend Fallback", sans-serif;
+    pointer-events: none;
+}
+/* Only enough shade for the words to read over space and the planet's edge. */
+.quizLanding__wash {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 46%;
+    background: linear-gradient(to top, rgba(2, 4, 10, 0.88) 0%, rgba(2, 4, 10, 0.55) 45%, rgba(2, 4, 10, 0) 100%);
+    animation: quizHubFadeIn 0.6s ease-out backwards;
+}
+.quizLanding__body {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 720px;
+    padding: 0 24px calc(clamp(28px, 7vh, 72px) + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+    pointer-events: auto;
+}
+.quizLanding__title {
+    margin: 0 0 10px;
+    font-size: clamp(34px, 4.2vw, 64px);
+    font-weight: 400;
+    line-height: 1.05;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+    text-wrap: balance;
+    animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+}
+.quizLanding__text {
+    margin: 0 auto 24px;
+    max-width: 48ch;
+    font-size: clamp(16px, 1.3vw, 19px);
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.82);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+    text-wrap: balance;
+    animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards;
+}
+/* The hub's Play. */
+.quizLanding__play {
+    height: 58px;
+    min-width: 240px;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 32px;
+    border-radius: 14px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    background: linear-gradient(135deg, var(--primary) 0%, var(--primaryLight) 100%);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    color: white;
+    font: inherit;
+    font-size: 21px;
+    font-weight: 700;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    cursor: pointer;
+    transition: transform 0.2s cubic-bezier(0.3, 1.3, 0.5, 1), filter 0.2s ease;
+    animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.26s backwards;
+}
+.quizLanding__play svg {
+    width: 18px;
+    height: 18px;
+}
+.quizLanding__play:hover {
+    filter: brightness(1.12);
+}
+.quizLanding__play:active {
+    transform: scale(0.97);
+    transition-duration: 0.08s;
+}
+/* Over a Street View (Country Guesser): a taller, denser shade that hides
+   the panorama's move arrows under the words. */
+.quizLanding--street .quizLanding__wash {
+    height: 80%;
+    background: linear-gradient(to top, rgb(2, 4, 10) 0%, rgb(2, 4, 10) 45%, rgba(2, 4, 10, 0) 100%);
+}
+/* Play: the round is already starting behind; the words get out of its way. */
+.quizLanding--leaving {
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.2s ease-in, transform 0.2s ease-in;
+}
+.quizLanding--leaving .quizLanding__body {
+    pointer-events: none;
+}
+@media (max-width: 520px) {
+    .quizLanding__play {
+        width: 100%;
+    }
+}
+/* Short screens (a phone on its side): the words keep clear of the planet. */
+@media (max-height: 520px) {
+    .quizLanding__title {
+        font-size: clamp(26px, 6vh, 34px);
+        margin-bottom: 6px;
+    }
+    .quizLanding__text {
+        margin-bottom: 12px;
+        font-size: 15px;
+    }
+    .quizLanding__play {
+        height: 48px;
+        width: auto;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .quizLanding__wash,
+    .quizLanding__title,
+    .quizLanding__text,
+    .quizLanding__play {
+        animation: none;
     }
 }

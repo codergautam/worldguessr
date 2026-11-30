@@ -15,17 +15,24 @@ import { QUIZ_EXIT_MS } from '@mapfinder/quiz-kit/core';
 import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, MODE_LABEL_KEYS, quizKey } from '../modes/quizClient';
 import { continentKey } from '../utils/continentLocale';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
+import { QuizIntro, LandingIntro } from './QuizAbout';
+import { landingOf, landingPath, landingFromPath, landingKey } from '../../shared/modes/landings.js';
 
 // The round screens (kit + globe) load client-side; until then the screen is
-// already the kit's starfield, so the first frame is space, not a blank.
-// next/dynamic gives a loader no props, so the round's render notes whether
-// it is a landing here first. On a landing page (/countries ...) the screen
+// already the kit's starfield, so the first frame is space, not a blank. A
+// board mode (Languages) has no space: its first frame is its own dimmed
+// backdrop. next/dynamic gives a loader no props, so the round's render
+// notes the mode here first. On a landing page (/countries ...) the screen
 // is there from the server's HTML on, so it has no entrance: a fade would
 // show the home page first and then turn it black.
+let fallbackMode = null;
 let fallbackInstant = false;
 const INSTANT = { animation: 'none' };
-function SpaceFallback() {
+function SpaceFallback({ mode = fallbackMode } = {}) {
   const style = fallbackInstant ? INSTANT : undefined;
+  if (quizOf(mode)?.input === 'choice') {
+    return <div className="mf-quiz mf-quiz--board" style={style}><div className="mf-space mf-space--board" /></div>;
+  }
   return (
     <div className="mf-quiz" style={style}>
       <div className="mf-globe">
@@ -41,10 +48,12 @@ function SpaceFallback() {
 const SoloRound = dynamic(() => import('./KitRounds').then((m) => m.SoloRound), { ssr: false, loading: SpaceFallback });
 const PartyRound = dynamic(() => import('./KitRounds').then((m) => m.PartyRound), { ssr: false, loading: SpaceFallback });
 
+// The intro's fade-out (styles/quiz.css .quizLanding--leaving).
+const INTRO_OUT_MS = 220;
 const HUB = 'quizzes';
 const RUN = 'quiz';
 const isHubPath = (p) => /^\/quizzes\/?$/.test(p || '');
-const isQuizPath = (p) => isHubPath(p) || !!quizModeFromPath(p);
+const isQuizPath = (p) => isHubPath(p) || !!quizModeFromPath(p) || !!landingFromPath(p);
 
 // Inputs from home: the screen state, whether URLs may be rewritten, and the
 // few app services a quiz needs (ads between games, starting a party, the
@@ -57,10 +66,25 @@ export function useQuizScreens({
   // { mode, region, islands } on the 'quiz' screen. A landing page starts
   // with its run (`landing`), so the server's HTML is already the round
   // screen and the home page never paints under it.
-  const landingMode = QUIZ_IDS.includes(initialScreen) ? initialScreen : null;
-  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, region: 'all', islands: false, landing: true } : null));
+  // A region page (shared/modes/landings.js) is its mode with the region set.
+  const landingPage = landingOf(initialScreen);
+  const landingMode = QUIZ_IDS.includes(initialScreen) ? initialScreen : QUIZ_IDS.includes(landingPage?.mode) ? landingPage.mode : null;
+  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, region: landingPage?.region || 'all', islands: false, landing: true } : null));
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
+  // /quizzes the same way: the hub is in the server's HTML (its heading, the
+  // modes and the text under them are what a search engine reads).
+  const hubBootRef = useRef(initialScreen === HUB);
+  // A visitor who lands straight on a mode's URL first reads what the quiz is
+  // (QuizIntro) over the round's own planet, which only turns until Play
+  // (the kit's `standby`): one planet, from the intro into the first round.
+  const [introDone, setIntroDone] = useState(!landingMode);
+  // Play starts the round at once; the intro's words fade out over it.
+  const [introLeft, setIntroLeft] = useState(!landingMode);
+  const playFromIntro = () => {
+    setIntroDone(true);
+    setTimeout(() => setIntroLeft(true), INTRO_OUT_MS);
+  };
   const [leaving, setLeaving] = useState(false);
   // The mode whose Play was pressed, while the hub plays its launch (and any
   // ad after it): the stage's space shows under the hub from that moment.
@@ -129,11 +153,13 @@ export function useQuizScreens({
     setScreen(RUN);
   }
 
-  // Landings (pages/quizzes.js, pages/flags.js ...): before the first paint,
+  // Landings (pages/quizzes.js, pages/quizzes/countries.js ...): before the first paint,
   // so the menu never shows.
   useLayoutEffect(() => {
-    if (initialScreen === HUB) openHub({ fromLanding: true });
-    else if (bootRef.current) {
+    if (initialScreen === HUB) {
+      hubBootRef.current = false;
+      openHub({ fromLanding: true });
+    } else if (bootRef.current) {
       // the run is already rendered; only the screen is still 'home'
       bootRef.current = false;
       lastModeRef.current = landingMode;
@@ -166,7 +192,7 @@ export function useQuizScreens({
     // other Street View chrome stay out of it.)
     owns,
     // Did the player arrive on one of our landing pages? (No tutorial.)
-    isLanding: (initial) => initial === HUB || QUIZ_IDS.includes(initial),
+    isLanding: (initial) => initial === HUB || QUIZ_IDS.includes(initial) || !!landingOf(initial),
     openHub: () => openHub(),
     // The navbar Back. True when handled.
     handleBack() {
@@ -186,6 +212,8 @@ export function useQuizScreens({
         return true;
       }
       if (isHubPath(path)) { openHub({ fromLanding: true }); return true; }
+      const page = landingFromPath(path);
+      if (page) { openRun(page.mode, { region: page.region, fromLanding: true }); return true; }
       const mode = quizModeFromPath(path);
       if (mode) { openRun(mode, { region: runRef.current?.region, islands: runRef.current?.islands, fromLanding: true }); return true; }
       if (owns(screenRef.current)) { setRun(null); setScreen('home'); return true; }
@@ -196,6 +224,8 @@ export function useQuizScreens({
     // Title / description / canonical for our landing pages, or null.
     meta(initial) {
       if (initial === HUB) return { title: text('quizzesTabTitle'), desc: text('quizzesDescMeta'), canonical: 'https://www.worldguessr.com/quizzes' };
+      const page = landingOf(initial);
+      if (page) return { title: text(landingKey(page, 'TabTitle')), desc: text(landingKey(page, 'DescMeta')), canonical: `https://www.worldguessr.com${landingPath(page)}` };
       if (!QUIZ_IDS.includes(initial)) return null;
       return { title: text(quizKey(initial, 'TabTitle')), desc: text(quizKey(initial, 'DescMeta')), canonical: `https://www.worldguessr.com${QUIZ_PATHS[initial]}` };
     },
@@ -207,15 +237,22 @@ export function useQuizScreens({
       // entrance fade (styles/quiz.css .wg-quiz-stage), so swapping what is
       // inside it never fades the screen out and back in.
       const solo = run && (screen === RUN || bootRef.current) ? run : null;
-      const stageMode = solo ? solo.mode : screen === HUB ? launchMode : null;
-      if (solo) fallbackInstant = !!solo.landing;
+      // A board mode (Languages) has no space to show early: the hub dims
+      // itself on the way out and the board holds that dim (styles/quiz.css).
+      const board = (m) => quizOf(m)?.input === 'choice';
+      const stageMode = solo ? solo.mode : screen === HUB && !board(launchMode) ? launchMode : null;
+      if (solo) {
+        fallbackMode = solo.mode;
+        fallbackInstant = !!solo.landing;
+      }
       // The stage comes first so the hub (same z-index) stays on top of it.
       return (
         <>
           {stageMode && (
-            <div className={`wg-quiz-stage${solo?.landing ? ' wg-quiz-stage--instant' : ''}`}>
+            <div className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}`}>
               {solo ? (
                 <SoloRound
+                  standby={!!solo.landing && !introDone}
                   key={`${solo.mode}:${solo.region}:${solo.islands ? 1 : 0}`}
                   mode={solo.mode}
                   region={solo.region}
@@ -225,11 +262,16 @@ export function useQuizScreens({
                   onExit={() => exitThen(() => openHub())}
                   onPlayAgainSp={() => midgameAd(() => {})}
                 />
-              ) : <SpaceFallback />}
+              ) : <SpaceFallback mode={stageMode} />}
+              {solo?.landing && !introLeft && (landingPage
+                ? <LandingIntro heading={text(landingKey(landingPage, 'Heading'))} intro={text(landingKey(landingPage, 'Intro'))} leaving={introDone} onPlay={playFromIntro} />
+                : <QuizIntro mode={solo.mode} leaving={introDone} onPlay={playFromIntro} />)}
             </div>
           )}
-          {screen === HUB && (
+          {(screen === HUB || hubBootRef.current) && (
             <QuizzesPage
+              // Arrived on /quizzes itself: the page explains itself below the hub.
+              landing={initialScreen === HUB && !skipUrlSync}
               partyEnabled={QUIZ_PARTIES && partyEnabled}
               leaving={leaving}
               historyOk={!skipUrlSync}
@@ -255,6 +297,7 @@ export function useQuizScreens({
       );
     },
     renderParty({ multiplayerState, ws, timeOffset, backBtnPressed }) {
+      fallbackMode = multiplayerState?.gameData?.mode;
       fallbackInstant = false;
       return (
         <PartyRound

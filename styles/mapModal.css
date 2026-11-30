@@ -1459,15 +1459,6 @@
   box-shadow: 0 6px 20px rgba(220, 53, 69, 0.3);
 }
 
-/* Upload Success State */
-.make-map-form > div:has(button:contains("Clear Upload")) {
-  padding: 20px;
-  background: rgba(40, 167, 69, 0.15);
-  border: 1px solid rgba(40, 167, 69, 0.3);
-  border-radius: 12px;
-  margin-top: 16px;
-}
-
 /* Links */
 .make-map-form a {
   color: #5bc0de;

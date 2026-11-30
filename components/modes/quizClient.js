@@ -9,10 +9,11 @@ export {
   quizOf, isFindMode, QUIZ_IDS, quizKey, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, groupKey, flagSrc, quizRoundFields,
 } from '../../shared/modes/client.js';
 
-// Shareable landing paths (pages/<mode>.js). English root paths only for now.
-export const QUIZ_PATHS = Object.fromEntries(QUIZ_IDS.map((id) => [id, `/${id}`]));
+// Shareable landing paths, under the hub's own (pages/quizzes/<mode>.js).
+// English paths only for now.
+export const QUIZ_PATHS = Object.fromEntries(QUIZ_IDS.map((id) => [id, `/quizzes/${id}`]));
 
-const PATH_RE = new RegExp(`^/(${QUIZ_IDS.join('|')})/?$`);
+const PATH_RE = new RegExp(`^/quizzes/(${QUIZ_IDS.join('|')})/?$`);
 export function quizModeFromPath(pathname) {
   const m = PATH_RE.exec(pathname || '');
   return m ? m[1] : null;

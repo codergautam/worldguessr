@@ -38,5 +38,8 @@ describe('a quiz run (shared by web and mobile)', () => {
     expect(fmtBest('shapes', 0)).toBe('0');
     for (const r of REGIONS) expect(en[regionKey(r)], r).toBeTruthy();
     expect([...HUB_ORDER].sort()).toEqual([...QUIZ_IDS].sort());
+    // Languages is a kit mode WorldGuessr does not offer (shared/modes/catalog.js).
+    expect(QUIZ_IDS).not.toContain('languages');
+    expect(getMode('languages').enabled).toBe(false);
   });
 });

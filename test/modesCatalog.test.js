@@ -13,6 +13,7 @@ import { QUIZ_COUNTRIES, QUIZ_COUNTRY_BY_CODE } from '../shared/modes/data/count
 import { QUIZ_LANGUAGES } from '../shared/modes/data/languages.js';
 import { poolSize } from '../shared/modes/rounds.js';
 import { quizKey, groupKey } from '../components/modes/quizClient.js';
+import { QUIZ_LANDINGS, landingKey } from '../shared/modes/landings.js';
 
 // The globe's polygons (scripts/modes/buildGlobeCountries.mjs): what the
 // player clicks and what both sides score against.
@@ -124,16 +125,35 @@ describe('language pool', () => {
 
 // Adding a quiz mode is a catalog entry plus its strings and landing page;
 // this is the checklist that keeps the convention from rotting.
+describe("every region page is wired", () => {
+  const en = JSON.parse(fs.readFileSync(new URL("../public/locales/en/common.json", import.meta.url), "utf8"));
+  it("has a selectable mode, a real region and its strings", () => {
+    const slugs = new Set();
+    for (const l of QUIZ_LANDINGS) {
+      expect(isSelectableMode(l.mode), l.slug).toBe(true);
+      expect(MODES[l.mode].supportsRegion && isRegion(l.region), l.slug).toBe(true);
+      // A slug must not take a mode's own path (pages/quizzes/<id>.js).
+      expect(MODES[l.slug], l.slug).toBeUndefined();
+      expect(slugs.has(l.slug), l.slug).toBe(false);
+      slugs.add(l.slug);
+      for (const part of ["Heading", "Intro", "TabTitle", "DescMeta"]) {
+        expect(en[landingKey(l, part)], landingKey(l, part)).toBeTruthy();
+      }
+    }
+  });
+});
+
 describe("every selectable quiz mode is wired", () => {
   const en = JSON.parse(fs.readFileSync(new URL("../public/locales/en/common.json", import.meta.url), "utf8"));
   const ids = Object.values(MODES).filter((m) => m.id !== DEFAULT_MODE && m.enabled).map((m) => m.id);
   it("has its strings, landing page and a non-empty pool", () => {
     expect(ids.length).toBeGreaterThan(0);
     for (const id of ids) {
-      for (const part of ["", "Prompt", "TabTitle", "DescMeta"]) {
+      // Heading / Intro: the landing text (components/quiz/QuizAbout.js).
+      for (const part of ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro"]) {
         expect(en[quizKey(id, part)], `${id}: ${quizKey(id, part)}`).toBeTruthy();
       }
-      expect(fs.existsSync(new URL(`../pages/${id}.js`, import.meta.url)), `pages/${id}.js`).toBe(true);
+      expect(fs.existsSync(new URL(`../pages/quizzes/${id}.js`, import.meta.url)), `pages/quizzes/${id}.js`).toBe(true);
       expect(poolSize({ mode: id }), `${id} pool`).toBeGreaterThan(0);
       expect(en[groupKey(MODES[id].group || "?")], `${id}: group`).toBeTruthy();
     }

@@ -28,14 +28,16 @@ describe('quizOf', () => {
 
 describe('landing paths', () => {
   it('maps each quiz to its root path', () => {
-    expect(QUIZ_PATHS.flags).toBeUndefined(); // merged into countries; pages/flags.js opens that screen
-    expect(QUIZ_PATHS.countries).toBe('/countries');
+    expect(QUIZ_PATHS.flags).toBeUndefined(); // merged into countries; pages/quizzes/flags.js opens that screen
+    expect(QUIZ_PATHS.countries).toBe('/quizzes/countries');
   });
 
   it('reads the mode back from a path', () => {
-    expect(quizModeFromPath('/countries')).toBe('countries');
-    expect(quizModeFromPath('/countries/')).toBe('countries');
-    expect(quizModeFromPath('/flags')).toBeNull();
+    expect(quizModeFromPath('/quizzes/countries')).toBe('countries');
+    expect(quizModeFromPath('/quizzes/countries/')).toBe('countries');
+    expect(quizModeFromPath('/quizzes/flags')).toBeNull();
+    // The old root paths are not quiz URLs any more.
+    expect(quizModeFromPath('/countries')).toBeNull();
   });
 
   it('ignores localized and unrelated paths', () => {

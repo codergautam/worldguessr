@@ -1,6 +1,6 @@
 import HeadContent from "@/components/headContent";
 import AboutPanel from "@/components/aboutPanel";
-import { ABOUT_HOME, ABOUT_DAILY } from "@/lib/aboutContent";
+import { ABOUT_HOME, ABOUT_DAILY, ABOUT_COUNTRY_GUESSER } from "@/lib/aboutContent";
 import { FaDiscord, FaBook, FaMapMarkedAlt } from "react-icons/fa";
 import { FaGear, FaRankingStar, FaYoutube } from "react-icons/fa6";
 import { publishSession, useSession } from "@/components/auth/auth";
@@ -113,6 +113,7 @@ import { isOfficialMapSlug, orderByFreshness } from "@/shared/locations/repeatGu
 // need the pano at all.
 import { usesPanorama } from "@/shared/modes/catalog.js";
 import { useQuizScreens } from "./quiz/useQuizScreens";
+import { LandingIntro } from "./quiz/QuizAbout";
 import changelog from "@/components/changelog.json";
 import clientConfig from "@/clientConfig";
 import { useGoogleLogin } from "@react-oauth/google";
@@ -193,6 +194,10 @@ const WS_QUEUE_CONFIRM_TIMEOUT_MS = 8000;
 // player has already seen (see components/utils/seenLocations.js) and every
 // pick site walks that order from the front. Same rule on mobile, same helper.
 const isOfficialMap = (opts) => isOfficialMapSlug(opts?.location);
+
+// The giveaway first round of the /country-guesser page: the tutorial's Times
+// Square, against five countries nothing like it.
+const CG_EASY_FIRST = { lat: 40.7566514, long: -73.986534, heading: 31, country: "US", otherOptions: ["JP", "BR", "IN", "ZA", "AU"] };
 
 
 export default function Home({ initialScreen, dailyBootstrap, initialLocation = null } = {}) {
@@ -1243,6 +1248,29 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     useLayoutEffect(() => {
         if (initialScreen === 'china') enterChinaModeRef.current({ seed: initialLocation });
     }, [initialScreen]);
+    // Country Guesser's own URL (pages/country-guesser.js): the game is up
+    // behind its title screen from the first paint, the same way. The title
+    // screen says what the game is to someone arriving from a search; Play
+    // fades it away. Leaving for the menu drops the URL.
+    const [cgIntro, setCgIntro] = useState(initialScreen === 'countryGuesser' ? 'shown' : 'gone');
+    // Its first round is a giveaway (CG_EASY_FIRST), taken by the first pool fetch.
+    const cgEasyFirstRef = useRef(false);
+    useLayoutEffect(() => {
+        if (initialScreen !== 'countryGuesser') return;
+        cgEasyFirstRef.current = true;
+        enterCountryGuessrMode('country');
+    }, [initialScreen]); // eslint-disable-line react-hooks/exhaustive-deps
+    const cgWasOpenRef = useRef(false);
+    useEffect(() => {
+        if (screen === 'countryGuesser') { cgWasOpenRef.current = true; return; }
+        // Not on the first render: the screen is still 'home' in this effect
+        // while the layout effect above has already asked for the game.
+        if (!cgWasOpenRef.current) return;
+        if (cgIntro !== 'gone') setCgIntro('gone');
+        if (screen === 'home' && !skipUrlSync && /^\/country-guesser\/?$/.test(window.location.pathname)) {
+            window.history.replaceState({}, '', '/' + window.location.search);
+        }
+    }, [screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Keep the URL in sync with the `screen` state for daily mode. Anything
     // that transitions screen away from 'daily' (back button on the navbar,
@@ -1929,6 +1957,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // they'll still see the tutorial later if they navigate to home.
             const onDailyEntry = initialScreen === 'daily'
               || initialScreen === 'china' // ChinaGuessr (temporary): a Reddit landing is not a tutorial candidate either
+              || initialScreen === 'countryGuesser' // they came for Country Guesser, and its own title screen explains it
               || modeScreensRef.current.some((m) => m.isLanding(initialScreen)) // they came for a mode with its own screens
               || (typeof window !== 'undefined' && isDailyPath(window.location.pathname));
             // A stored account secret means this browser has played before —
@@ -4569,8 +4598,17 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             }
                         }
 
-                        setAllLocsArray(pool.filter((l, i) => i !== idx));
-                        setLatLong(pool[idx]);
+                        if (screen === "countryGuesser" && cgEasyFirstRef.current) {
+                            // Country Guesser's own URL opens on a giveaway
+                            // round, like the tutorial's first; the pool stays
+                            // whole for the rounds after it.
+                            cgEasyFirstRef.current = false;
+                            setAllLocsArray(pool);
+                            setLatLong(CG_EASY_FIRST);
+                        } else {
+                            setAllLocsArray(pool.filter((l, i) => i !== idx));
+                            setLatLong(pool[idx]);
+                        }
 
                         if (data.name) {
 
@@ -4689,7 +4727,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             return;
         }
 
-        if (!isContinentMode) {
+        if (!isContinentMode && Array.isArray(latLong.otherOptions)) {
+            // A hand-picked round (CG_EASY_FIRST) brings its own choices.
+            setOtherOptions(shuffle([...latLong.otherOptions, correctCountry]));
+        } else if (!isContinentMode) {
             const distractors = [];
             const available = countries.filter((c) => c !== correctCountry);
             while (distractors.length < 5 && available.length > distractors.length) {
@@ -5418,7 +5459,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // the head's JSON-LD describes); aboutContent follows the live SCREEN, so
     // a player who opens the daily from the home menu (page is still /) gets
     // the daily About, not the home one.
-    const staticAboutContent = initialScreen === 'daily' ? ABOUT_DAILY : !initialScreen ? ABOUT_HOME : null;
+    const staticAboutContent = initialScreen === 'daily' ? ABOUT_DAILY : initialScreen === 'countryGuesser' ? ABOUT_COUNTRY_GUESSER : !initialScreen ? ABOUT_HOME : null;
     const aboutContent = screen === 'daily' ? ABOUT_DAILY : staticAboutContent;
     const showAboutPanel = !!aboutContent && !isApp && !inCoolMathGames && !inGameDistribution
         && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_SCHOOLGUESSR;
@@ -5435,9 +5476,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 inCoolMathGames={inCoolMathGames}
                 inCrazyGames={inCrazyGames}
                 inGameDistribution={inGameDistribution}
-                titleOverride={initialScreen === 'daily' ? text('dailyTabTitle') : initialScreen === 'china' ? `${text('chinaGuessr')} - WorldGuessr` : modeMeta?.title}
-                descOverride={initialScreen === 'daily' ? text('dailyDescMeta') : initialScreen === 'china' ? text('chinaGuessrTagline') : modeMeta?.desc}
-                canonicalOverride={initialScreen === 'daily' ? 'https://www.worldguessr.com/daily' : initialScreen === 'china' ? 'https://www.worldguessr.com/china' : modeMeta?.canonical}
+                titleOverride={initialScreen === 'daily' ? text('dailyTabTitle') : initialScreen === 'china' ? `${text('chinaGuessr')} - WorldGuessr` : initialScreen === 'countryGuesser' ? text('countryGuesserTabTitle') : modeMeta?.title}
+                descOverride={initialScreen === 'daily' ? text('dailyDescMeta') : initialScreen === 'china' ? text('chinaGuessrTagline') : initialScreen === 'countryGuesser' ? text('countryGuesserDescMeta') : modeMeta?.desc}
+                canonicalOverride={initialScreen === 'daily' ? 'https://www.worldguessr.com/daily' : initialScreen === 'china' ? 'https://www.worldguessr.com/china' : initialScreen === 'countryGuesser' ? 'https://www.worldguessr.com/country-guesser' : modeMeta?.canonical}
                 aboutContent={staticAboutContent}
             />
 
@@ -6497,6 +6538,16 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 {modeScreens.map((m, i) => <React.Fragment key={i}>{m.render()}</React.Fragment>)}
 
+                {cgIntro !== 'gone' && (
+                    <LandingIntro
+                        heading={text('countryGuesserHeading')}
+                        intro={text('countryGuesserIntro')}
+                        leaving={cgIntro === 'leaving'}
+                        street
+                        onPlay={() => { setCgIntro('leaving'); setTimeout(() => setCgIntro('gone'), 220); }}
+                    />
+                )}
+
                 {screen === "singleplayer" && <div className="home__singleplayer">
                     <GameUI
                         mapSwitchMaskShown={mapSwitchMaskShown}
@@ -6512,7 +6563,7 @@ blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSin
                         inCoolMathGames={inCoolMathGames}
                         inGameDistribution={inGameDistribution}
                         miniMapShown={miniMapShown} setMiniMapShown={setMiniMapShown}
-blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound} showDiscordModal={showDiscordModal} setShowDiscordModal={setShowDiscordModal} inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} countryGuesser={true} countryGuessrMode={countryGuessrMode} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} mapModal={mapModal} latLong={latLong} loadLocation={loadLocation} gameOptions={modeGameOptions} setGameOptions={setGameOptions} />
+blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound} showDiscordModal={showDiscordModal} setShowDiscordModal={setShowDiscordModal} inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons && cgIntro === 'gone'} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} countryGuesser={true} countryGuessrMode={countryGuessrMode} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} mapModal={mapModal} latLong={latLong} loadLocation={loadLocation} gameOptions={modeGameOptions} setGameOptions={setGameOptions} />
                 </div>}
 
                 {/* Mounts under the welcome overlay right away: the round-1
@@ -6524,7 +6575,7 @@ blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSin
                         inGameDistribution={inGameDistribution}
                         miniMapShown={miniMapShown} setMiniMapShown={setMiniMapShown}
                         welcomeOverlayShown={welcomeOverlayShown}
-                        inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} onboarding={onboarding} countryGuesser={onboarding?.mode && onboarding.mode !== "classic"} setOnboarding={setOnboarding} backBtnPressed={backBtnPressed} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} latLong={latLong} loadLocation={loadLocation} gameOptions={modeGameOptions} setGameOptions={setGameOptions} />
+                        inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons && cgIntro === 'gone'} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} onboarding={onboarding} countryGuesser={onboarding?.mode && onboarding.mode !== "classic"} setOnboarding={setOnboarding} backBtnPressed={backBtnPressed} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} latLong={latLong} loadLocation={loadLocation} gameOptions={modeGameOptions} setGameOptions={setGameOptions} />
                 </div>}
 
                 {screen === "onboarding" && onboarding?.completed &&

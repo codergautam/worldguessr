@@ -1,4 +1,4 @@
-// Shapes quiz landing URL (see pages/flags.js).
+// Shapes quiz landing URL (see pages/quizzes/countries.js).
 import Home from '@/components/home';
 
 export default function ShapesPage() {
