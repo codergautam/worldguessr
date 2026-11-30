@@ -7,6 +7,9 @@
 export const INBOUND = {
   INIT: "init", // { type, props } — full initial props
   UPDATE_PROPS: "updateProps", // { type, props } — partial props, merged
+  // { type } — quiz embed only (quizEntry.jsx): the host is done with whatever
+  // it put between two runs (an ad); the page restarts the run now.
+  QUIZ_RESUME: "quizResume",
 };
 
 // Outbound: embed page → host.
@@ -28,6 +31,18 @@ export const OUTBOUND = {
   // are on the GPU; a swap to it paints in one frame. The host may now answer
   // commitPreload with 'ready' (the instant, Moving-mode round transition).
   SV_PREFETCHED: "svPrefetched",
+  // Quiz embed only (embed/quizEntry.jsx, the kit's round screens).
+  // { type, mode, total } — a run beat the stored best (the host persists it).
+  QUIZ_BEST: "quizBest",
+  // { type, body } — a finished run's storeGame body (shared/modes/run.js);
+  // the host adds the session secret and posts it.
+  QUIZ_RUN: "quizRun",
+  // { type } — a run reached its summary (races too, which send no QUIZ_RUN).
+  QUIZ_RUN_END: "quizRunEnd",
+  // { type } — Play again was pressed; the page waits for INBOUND.QUIZ_RESUME.
+  QUIZ_PLAY_AGAIN: "quizPlayAgain",
+  // { type } — the summary's Quizzes button: back to the hub.
+  QUIZ_EXIT: "quizExit",
 };
 
 // The embed page exposes window[APPLY_FN](messageObject) so the RN host can

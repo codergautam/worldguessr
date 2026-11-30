@@ -618,13 +618,24 @@ export const api = {
       location: string;
       countryGuesser?: boolean;
       countryGuessrSubMode?: 'country' | 'continent';
+      /** A quiz run (shared/modes/run.js runBody): the mode id and its region. */
+      mode?: string;
+      region?: string;
       rounds: Array<{
         lat: number;
         long: number;
         actualLat: number;
         actualLong: number;
-        panoId?: string;
+        panoId?: string | null;
         country?: string;
+        // What a quiz round showed and what the player answered.
+        mode?: string;
+        lang?: string;
+        text?: string;
+        choices?: string[];
+        label?: string;
+        image?: unknown;
+        choice?: string;
         usedHint: boolean;
         maxDist: number;
         roundTime: number;

@@ -15,6 +15,7 @@ import {
 import { useTranslation } from '@/components/useTranslations';
 import { REGIONS } from '../../shared/modes/catalog.js';
 import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, groupKey } from '../modes/quizClient';
+import { HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_ORDER as ORDER, fmtBest } from '../../shared/modes/client.js';
 import { continentKey } from '../utils/continentLocale';
 import { hubView } from './hubPreviews';
 import gameStorage from '../utils/localStorage';
@@ -35,13 +36,6 @@ const SHEET_QUERY = '(max-width: 860px) and (min-height: 521px), (max-width: 102
 // With a mouse, hover shows a mode, so a click on its row plays it.
 const HOVER_QUERY = '(hover: hover) and (pointer: fine)';
 const matches = (q) => typeof window !== 'undefined' && !!window.matchMedia?.(q).matches;
-// Past this many modes the rows fall into groups (the catalog's `group`).
-const GROUP_AFTER = 5;
-// A race's record is a time; every other mode's is a score.
-const fmtBest = (id, v) => (quizOf(id)?.race ? `${Math.floor(v / 60000)}:${String(Math.floor((v % 60000) / 1000)).padStart(2, '0')}` : v.toLocaleString());
-const GROUPED = QUIZ_IDS.length > GROUP_AFTER;
-const GROUPS = GROUPED ? [...new Set(QUIZ_IDS.map((id) => quizOf(id).group))] : [null];
-const ORDER = GROUPS.flatMap((g) => QUIZ_IDS.filter((id) => !g || quizOf(id).group === g));
 // Wide screens: the tallest row (px) that lets the list fit; below ROW_MIN
 // the list scrolls instead.
 const ROW_MAX = GROUPED ? 64 : 96;

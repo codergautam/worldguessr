@@ -1,0 +1,29 @@
+body {
+  width: 260px;
+  margin: 0;
+  padding: 14px;
+  background: #112b18;
+  color: #ffffff;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+header { display: flex; align-items: center; gap: 8px; }
+h1 { flex: 1; font-size: 15px; font-weight: 600; margin: 0; }
+.status { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #888888; }
+.status[data-state="connected"] .dot { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+.status[data-state="disconnected"] .dot { background: #ff474c; }
+.detail { margin: 10px 0 0; color: #c8d6cc; font-size: 13px; }
+.detail:empty { display: none; }
+.button {
+  display: block;
+  margin-top: 12px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #245734;
+  color: #ffffff;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 600;
+}
+.button:hover { background: #2d6d41; }
+.button[hidden] { display: none; }

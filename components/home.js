@@ -5702,7 +5702,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     panoId={panoSource?.panoId}
                     heading={panoSource?.heading}
                     pitch={panoSource?.pitch}
-                    showRoadLabels={screen === "onboarding" ? false : screen === "daily" ? true : gameOptions?.showRoadName}
+                    showRoadLabels={screen === "onboarding" ? false : (screen === "singleplayer" || screen === "countryGuesser") ? !gameOptions?.hideRoadLabels : true}
                     slowEnter={duelPanoEnter}
                     /* LOAD-BEARING: `loading` must stay a hidden term — see the
                        CustomStreetView note above. unIdleGrace holds the fade's

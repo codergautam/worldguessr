@@ -19,6 +19,7 @@ import TeamScorebar from '../teamScorebar';
 import BannerText from '../bannerText';
 import deriveTeamEndFallback from '../utils/teamDuelEndFallback';
 import { readBest, saveBest, postRun } from './runStore';
+import { cityIntel } from './cityIntel';
 
 const RoundOverScreen = dynamic(() => import('../roundOverScreen'), { ssr: false });
 const EMPTY = [];
@@ -29,32 +30,6 @@ const EMPTY = [];
 const WORKER_URL = new URL('../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href;
 // Sounds in play are the kit's own MapFinder tones; WG only passes its volume
 // setting (0 = muted). The hub and menus keep WG's click sound.
-
-// The capitals result card's photo, from Wikipedia's page summary (a public,
-// CORS-open endpoint; one request per city, cached for the session). Offline
-// or blocked, the card simply shows no photo, as MapFinder's does. WG never
-// calls MapFinder's own API.
-const intelCache = new Map();
-function cityIntel({ capital, country }) {
-  const key = `${capital}|${country}`;
-  if (!intelCache.has(key)) {
-    intelCache.set(key, (async () => {
-      for (const title of [capital, `${capital}, ${country}`]) {
-        try {
-          const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, { headers: { accept: 'application/json' } });
-          if (!r.ok) continue;
-          const j = await r.json();
-          if (j.type !== 'standard' || !j.thumbnail?.source) continue;
-          // The card names the city as the game does ("Moroni"), not as Wikipedia
-          // disambiguates it ("Moroni, Comoros").
-          return { title: capital, image: j.thumbnail.source };
-        } catch {}
-      }
-      return null;
-    })());
-  }
-  return intelCache.get(key);
-}
 
 // What every round screen gets from WG.
 function useHost(session) {

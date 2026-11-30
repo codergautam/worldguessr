@@ -275,6 +275,8 @@ export default function RootLayout() {
               }}
             />
             <Stack.Screen name="daily/index" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
+            <Stack.Screen name="quiz/index" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
+            <Stack.Screen name="quiz/[mode]" options={{ headerShown: false, animation: 'fade', animationDuration: 300 }} />
             <Stack.Screen name="user/[username]" options={{ headerShown: false }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
             <Stack.Screen name="shop" options={{ headerShown: false }} />

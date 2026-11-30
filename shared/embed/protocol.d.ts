@@ -1,4 +1,4 @@
-export const INBOUND: { INIT: "init"; UPDATE_PROPS: "updateProps" };
+export const INBOUND: { INIT: "init"; UPDATE_PROPS: "updateProps"; QUIZ_RESUME: "quizResume" };
 export const OUTBOUND: {
   READY: "ready";
   GUESS: "guess";
@@ -7,6 +7,11 @@ export const OUTBOUND: {
   REVEAL_READY: "revealReady";
   SV_LOADED: "svLoaded";
   SV_PREFETCHED: "svPrefetched";
+  QUIZ_BEST: "quizBest";
+  QUIZ_RUN: "quizRun";
+  QUIZ_RUN_END: "quizRunEnd";
+  QUIZ_PLAY_AGAIN: "quizPlayAgain";
+  QUIZ_EXIT: "quizExit";
 };
 export const APPLY_FN: "__embedApply";
 

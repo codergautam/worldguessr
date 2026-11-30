@@ -1,0 +1,19 @@
+import type { ModeSpec, QuizRound } from '@mapfinder/quiz-kit/core';
+
+export declare function quizOf(id: string | null | undefined): ModeSpec | null;
+export declare function isFindMode(id: string | null | undefined): boolean;
+export declare const QUIZ_IDS: string[];
+export declare function quizKey(id: string, part?: string): string;
+export declare const MODE_LABEL_KEYS: Record<string, string>;
+export declare const MODE_PROMPT_KEYS: Record<string, string>;
+export declare const groupKey: (group: string) => string;
+export declare function flagSrc(code: string, width?: number): string;
+export declare function quizRoundFields(
+  loc: QuizRound | null | undefined,
+  answer?: { guessCountry?: string; choice?: string },
+): Record<string, unknown>;
+export declare const HUB_GROUPED: boolean;
+export declare const HUB_GROUPS: Array<string | null>;
+export declare const HUB_ORDER: string[];
+export declare const fmtBest: (id: string, v: number) => string;
+export declare const regionKey: (region: string) => string;

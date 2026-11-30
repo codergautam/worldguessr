@@ -9,6 +9,7 @@ import { asset } from '@/lib/basePath';
 import nameFromCode from "../utils/nameFromCode";
 import { useTranslation } from '@/components/useTranslations';
 import { timerStops, timerForMode, nearestTimerStopIndex, isBlinkTimer } from '@/shared/game/blink';
+import { CHINA_SLUG } from '@/components/china/chinaMode';
 
 export default function MapView({
     gameOptions,
@@ -35,6 +36,8 @@ export default function MapView({
     setSearchResults
 }) {
     const { lang } = useTranslation();
+    // Set by the WorldGuessr Addons extension's page script (extension/).
+    const addonsInstalled = typeof document !== 'undefined' && document.documentElement.dataset.wgAddons === '1';
     const [mapHome, setMapHome] = useState({
         message: text("loading") + "...",
     });
@@ -430,6 +433,21 @@ export default function MapView({
                                 <option value="nmpz" title={text('nmpz')}>NMPZ</option>
                             </select>
                         </div>
+
+                        {/* Only the WorldGuessr Addons extension can hide labels on
+                            Google's embed, so the toggle exists only when it marked
+                            the page. No Move / NMPZ and ChinaGuessr don't use the
+                            embed. hideRoadLabels is singleplayer-only: multiplayer
+                            stamps showRoadName, which must not reach this. */}
+                        {addonsInstalled && !gameOptions.nm && gameOptions.location !== CHINA_SLUG && (
+                        <div className="map-option-roads">
+                            <label htmlFor="showRoadName">{text('showRoadName')}</label>
+                            <input id="showRoadName"
+                            type="checkbox" checked={!gameOptions.hideRoadLabels} onChange={(e) => {
+                                setGameOptions({ ...gameOptions, hideRoadLabels: !e.target.checked })
+                            }} />
+                        </div>
+                        )}
 
                         {showTimerOption && (
                         <div className="map-option-timer">

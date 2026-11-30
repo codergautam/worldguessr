@@ -212,6 +212,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 - For quiz round screens, "cleaner" means no dead space, no empty reserved slots and no one-by-one reveals; keep the flight to the country, the planted flag, the waving flag, streak confetti (every 3rd in a row) and a short "+points" pop where they were won (never a flight into the chip), never move the Round/Points chip, and write feedback as warm short sentences, never status counters. (Corrected 2026-10-29.)
 
 - Run pnpm in this repo only as the pinned version (`npx -y pnpm@9.15.9 install`, matching `packageManager`). The global pnpm 11 rewrites every dependency range in package.json and mobile/package.json and churns the lockfile. After repacking a vendored tarball, write its new sha512 integrity into pnpm-lock.yaml by hand, delete its node_modules/.pnpm entry and run `npx -y pnpm@9.15.9 install --frozen-lockfile`; a plain `install` after a repack rewrites every range and upgrades the lockfile even on the pinned version. Never run `pnpm update`. (Corrected 2026-11-05, 2026-11-10.)
+- A player-facing feature is not done until a player can reach it from the UI. Lead the summary with whether a player can use it today; if a setting or toggle is missing, build it or say up front that the feature is unusable without it, never only in a closing list. (Corrected 2026-11-26: a road-label extension shipped with no way to turn road names off.)
 
 ---
 

@@ -57,7 +57,7 @@ import { runGameInterstitial } from '../../src/services/ads';
 import { dismissAllSafe, resetRootStackTo } from '../../src/utils/navigation';
 import { TEAM_SUPPORT } from '../../src/services/websocketConfig';
 
-type GameMode = 'singleplayer' | 'dailyChallenge' | 'rankedDuel' | 'unrankedDuel' | '2v2' | 'createGame' | 'joinGame' | 'communityMaps';
+type GameMode = 'singleplayer' | 'quizzes' | 'dailyChallenge' | 'rankedDuel' | 'unrankedDuel' | '2v2' | 'createGame' | 'joinGame' | 'communityMaps';
 
 
 /**
@@ -842,6 +842,10 @@ export default function HomeScreen() {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         router.push('/daily' as any);
         break;
+      case 'quizzes':
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        router.push('/quiz' as any);
+        break;
     }
   };
 
@@ -1327,6 +1331,12 @@ export default function HomeScreen() {
                   label={t('singleplayer')}
                   sub={t('singleplayerSub')}
                   onPress={() => handleModePress('singleplayer')}
+                />
+                {/* Web's place for it: right under Singleplayer. */}
+                <ModeItem
+                  icon="flag-outline"
+                  label={t('quizModes')}
+                  onPress={() => handleModePress('quizzes')}
                 />
               </HomeMenuGroup>
 

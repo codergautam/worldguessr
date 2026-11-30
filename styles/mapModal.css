@@ -366,7 +366,16 @@
 /* Timer checkbox — same family as .sv-mode-select: dark field, map-primary
    border, real size. The 18px accent-color native box read as a stray dot
    next to the styled dropdown. */
-.map-option-timer input[type="checkbox"] {
+.map-option-roads {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: white;
+  font-size: 1rem;
+}
+
+.map-option-timer input[type="checkbox"],
+.map-option-roads input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
   width: 24px;
@@ -379,11 +388,13 @@
   flex-shrink: 0;
 }
 
-.map-option-timer input[type="checkbox"]:hover {
+.map-option-timer input[type="checkbox"]:hover,
+.map-option-roads input[type="checkbox"]:hover {
   border-color: white;
 }
 
-.map-option-timer input[type="checkbox"]:checked {
+.map-option-timer input[type="checkbox"]:checked,
+.map-option-roads input[type="checkbox"]:checked {
   background-color: var(--map-primary);
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='13' height='11' viewBox='0 0 13 11'><path d='M1.5 5.5l3.5 3.5L11.5 1.5' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
   background-repeat: no-repeat;

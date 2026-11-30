@@ -76,7 +76,20 @@ const resolvePlugin = {
   },
 };
 
-// One esbuild config shared by both bundles — only the entry differs.
+// Files a bundle needs as TEXT although their extension has another loader
+// (the quiz embed turns each into a blob URL): `text:<path from the repo root>`.
+const textPlugin = {
+  name: 'embed-text',
+  setup(b) {
+    b.onResolve({ filter: /^text:/ }, (args) => ({ path: path.join(root, args.path.slice(5)), namespace: 'embed-text' }));
+    b.onLoad({ filter: /.*/, namespace: 'embed-text' }, async (args) => ({
+      contents: await fs.promises.readFile(args.path, 'utf8'),
+      loader: 'text',
+    }));
+  },
+};
+
+// One esbuild config shared by every bundle — only the entry differs.
 async function buildBundle({ entry, head = '', out, exportName }) {
   const result = await esbuild.build({
     entryPoints: [path.join(root, entry)],
@@ -113,9 +126,11 @@ async function buildBundle({ entry, head = '', out, exportName }) {
       // pin.mp3 (~3KB) inlined for the shim's Web Audio pin click — the one
       // sound that plays INSIDE the WebView (latency; see embed/shims/audio.js).
       '.mp3': 'dataurl',
+      // The quiz embed's own font (Geist), so the page never waits on the site.
+      '.woff2': 'dataurl',
       '.css': 'text',
     },
-    plugins: [resolvePlugin, cssMinifyPlugin],
+    plugins: [textPlugin, resolvePlugin, cssMinifyPlugin],
     logLevel: 'info',
   });
 
@@ -140,8 +155,14 @@ async function buildBundle({ entry, head = '', out, exportName }) {
   console.log(`Wrote mobile/src/generated/${out} (${(html.length / 1024).toFixed(0)} KB)`);
 }
 
+// `node embed/build.mjs` builds every bundle; `node embed/build.mjs quiz` (or
+// `map`, `sv`) builds only the named ones, so one surface can be regenerated
+// without touching the others' committed output.
+const only = process.argv.slice(2);
+const wanted = (name) => !only.length || only.includes(name);
+
 // Leaflet map bundle (unchanged output path/name/content).
-await buildBundle({
+if (wanted('map')) await buildBundle({
   entry: 'embed/entry.jsx',
   // App main font (Lexend) for Leaflet tooltips/controls — see the .leaflet-container
   // rule in embed/entry.jsx. Network-loaded (the map needs network for tiles anyway);
@@ -157,8 +178,16 @@ await buildBundle({
 // Street View bundle: the REAL components/streetview/customStreetView.js (web's
 // No Move / NMPZ renderer) behind embed/svEntry.jsx. No font link — the compass
 // is pure SVG and the attribution line pins Arial; this surface must paint fast.
-await buildBundle({
+if (wanted('sv')) await buildBundle({
   entry: 'embed/svEntry.jsx',
   out: 'svEmbedHtml.ts',
   exportName: 'SV_EMBED_HTML',
+});
+
+// Quiz bundle: the kit's round screens (@mapfinder/quiz-kit, the MapLibre
+// globe) behind embed/quizEntry.jsx. The mobile hub is native; this is a run.
+if (wanted('quiz')) await buildBundle({
+  entry: 'embed/quizEntry.jsx',
+  out: 'quizEmbedHtml.ts',
+  exportName: 'QUIZ_EMBED_HTML',
 });

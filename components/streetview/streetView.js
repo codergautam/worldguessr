@@ -30,11 +30,17 @@ const StreetView = ({
   const iframeRef = useRef(null);
   const prevLocationRef = useRef(null);
   const prevRefreshKeyRef = useRef(refreshKey);
+  const prevRoadLabelsRef = useRef(showRoadLabels);
 
   const buildSrc = () => {
     const headingParam = (heading !== null && heading !== undefined) ? `&heading=${heading}` : '';
     const pitchParam = (false && pitch !== null && pitch !== undefined) ? `&pitch=${pitch}` : '';
-    return `https://www.google.com/maps/embed/v1/streetview?location=${lat},${long}&key=AIzaSyA_t5gb2Mn37dZjhsaJ4F-OPp1PWDxqZyI&fov=100&language=en${headingParam}${pitchParam}`;
+    // The Embed API can't hide road labels; the WorldGuessr Addons browser
+    // extension (extension/) reads this hash inside the Google frame and does it there.
+    // Always a hash, never none: dropping the fragment reloads the frame, while
+    // swapping its value lets the extension flip labels on the live panorama.
+    const roadLabelsHash = `#wg-road-labels=${showRoadLabels ? 'shown' : 'hidden'}`;
+    return `https://www.google.com/maps/embed/v1/streetview?location=${lat},${long}&key=AIzaSyA_t5gb2Mn37dZjhsaJ4F-OPp1PWDxqZyI&fov=100&language=en${headingParam}${pitchParam}${roadLabelsHash}`;
   };
 
   // Update iframe src when location or refreshKey changes
@@ -44,6 +50,7 @@ const StreetView = ({
       const locationKey = `${lat}-${long}-${panoId}`;
       const locationChanged = prevLocationRef.current !== null && prevLocationRef.current !== locationKey;
       const refreshKeyChanged = prevRefreshKeyRef.current !== refreshKey;
+      const roadLabelsChanged = prevRoadLabelsRef.current !== showRoadLabels;
       // A src-less element means the iframe was recreated while the location
       // refs survived (lat/long blipped null — the null render below tears
       // the DOM down but not this component instance — then the SAME
@@ -53,15 +60,16 @@ const StreetView = ({
       // duplicate WS → 'uac' kick).
       const srcMissing = !iframeRef.current.getAttribute('src');
 
-      // Update if location changed, refreshKey changed, or first time
-      if (locationChanged || refreshKeyChanged || !prevLocationRef.current || srcMissing) {
+      // Update if location changed, refreshKey changed, road labels toggled, or first time
+      if (locationChanged || refreshKeyChanged || roadLabelsChanged || !prevLocationRef.current || srcMissing) {
         window.googleMapsIframeStartTime = performance.now();
         iframeRef.current.src = buildSrc();
       }
       prevLocationRef.current = locationKey;
       prevRefreshKeyRef.current = refreshKey;
+      prevRoadLabelsRef.current = showRoadLabels;
     }
-  }, [lat, long, panoId, heading, pitch, refreshKey]);
+  }, [lat, long, panoId, heading, pitch, refreshKey, showRoadLabels]);
 
   // Reload location logic. NEVER self-assign an empty src: iframe.src reads
   // back "" when unset, and assigning "" resolves against the page's base

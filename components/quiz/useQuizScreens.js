@@ -26,9 +26,9 @@ import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 let fallbackMode = null;
 let fallbackInstant = false;
 const INSTANT = { animation: 'none' };
-function SpaceFallback() {
+function SpaceFallback({ mode = fallbackMode } = {}) {
   const style = fallbackInstant ? INSTANT : undefined;
-  if (quizOf(fallbackMode)?.input === 'choice') {
+  if (quizOf(mode)?.input === 'choice') {
     return <div className="mf-quiz mf-quiz--board" style={style}><div className="mf-space mf-space--board" /></div>;
   }
   return (
@@ -67,6 +67,9 @@ export function useQuizScreens({
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
   const [leaving, setLeaving] = useState(false);
+  // The mode whose Play was pressed, while the hub plays its launch (and any
+  // ad after it): the stage's space shows under the hub from that moment.
+  const [launchMode, setLaunchMode] = useState(null);
   const leavingRef = useRef(false);
   const exitTimerRef = useRef(null);
   const screenRef = useRef(screen);
@@ -98,6 +101,7 @@ export function useQuizScreens({
   // mounts with the exit playing.
   useLayoutEffect(() => () => {
     visitRef.current += 1;
+    setLaunchMode(null);
     if (!exitTimerRef.current) return;
     clearTimeout(exitTimerRef.current);
     exitTimerRef.current = null;
@@ -202,45 +206,63 @@ export function useQuizScreens({
     // Is this party game ours to render? (Its mode is a quiz.)
     ownsParty: (gameData) => isQuizMode(gameData?.mode),
     render() {
-      if (screen === HUB) {
-        return (
-          <QuizzesPage
-            partyEnabled={QUIZ_PARTIES && partyEnabled}
-            leaving={leaving}
-            historyOk={!skipUrlSync}
-            backRef={hubBackRef}
-            initialMode={lastModeRef.current}
-            // The ad may end long after the exit (portal builds); if the
-            // player went Back meanwhile, the run must not open over home.
-            onPlay={(mode, region, islands) => exitThen(() => {
-              const visit = visitRef.current;
-              midgameAd(() => { if (visitRef.current === visit) openRun(mode, { region, islands }); });
-            })}
-            onParty={(mode, region) => {
-              lastModeRef.current = mode;
-              setRun(null);
-              startParty(mode, quizOf(mode)?.supportsRegion ? region : 'all');
-            }}
-          />
-        );
+      // One stage holds the round from Play on: the space under the hub's
+      // launch, then the loading placeholder, then the kit. It owns the one
+      // entrance fade (styles/quiz.css .wg-quiz-stage), so swapping what is
+      // inside it never fades the screen out and back in.
+      const solo = run && (screen === RUN || bootRef.current) ? run : null;
+      // A board mode (Languages) has no space to show early: the hub dims
+      // itself on the way out and the board holds that dim (styles/quiz.css).
+      const board = (m) => quizOf(m)?.input === 'choice';
+      const stageMode = solo ? solo.mode : screen === HUB && !board(launchMode) ? launchMode : null;
+      if (solo) {
+        fallbackMode = solo.mode;
+        fallbackInstant = !!solo.landing;
       }
-      if (run && (screen === RUN || bootRef.current)) {
-        fallbackMode = run.mode;
-        fallbackInstant = !!run.landing;
-        return (
-          <SoloRound
-            key={`${run.mode}:${run.region}:${run.islands ? 1 : 0}`}
-            mode={run.mode}
-            region={run.region}
-            islands={run.islands}
-            session={session}
-            leaving={leaving}
-            onExit={() => exitThen(() => openHub())}
-            onPlayAgainSp={() => midgameAd(() => {})}
-          />
-        );
-      }
-      return null;
+      // The stage comes first so the hub (same z-index) stays on top of it.
+      return (
+        <>
+          {stageMode && (
+            <div className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}`}>
+              {solo ? (
+                <SoloRound
+                  key={`${solo.mode}:${solo.region}:${solo.islands ? 1 : 0}`}
+                  mode={solo.mode}
+                  region={solo.region}
+                  islands={solo.islands}
+                  session={session}
+                  leaving={leaving}
+                  onExit={() => exitThen(() => openHub())}
+                  onPlayAgainSp={() => midgameAd(() => {})}
+                />
+              ) : <SpaceFallback mode={stageMode} />}
+            </div>
+          )}
+          {screen === HUB && (
+            <QuizzesPage
+              partyEnabled={QUIZ_PARTIES && partyEnabled}
+              leaving={leaving}
+              historyOk={!skipUrlSync}
+              backRef={hubBackRef}
+              initialMode={lastModeRef.current}
+              // The ad may end long after the exit (portal builds); if the
+              // player went Back meanwhile, the run must not open over home.
+              onPlay={(mode, region, islands) => {
+                setLaunchMode(mode);
+                exitThen(() => {
+                  const visit = visitRef.current;
+                  midgameAd(() => { if (visitRef.current === visit) openRun(mode, { region, islands }); });
+                });
+              }}
+              onParty={(mode, region) => {
+                lastModeRef.current = mode;
+                setRun(null);
+                startParty(mode, quizOf(mode)?.supportsRegion ? region : 'all');
+              }}
+            />
+          )}
+        </>
+      );
     },
     renderParty({ multiplayerState, ws, timeOffset, backBtnPressed }) {
       fallbackMode = multiplayerState?.gameData?.mode;

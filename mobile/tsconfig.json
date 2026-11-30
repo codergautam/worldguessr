@@ -6,7 +6,8 @@
     "paths": {
       "@/*": ["src/*"],
       "@shared/*": ["../shared/*"],
-      "@locales/*": ["../public/locales/*"]
+      "@locales/*": ["../public/locales/*"],
+      "@modes/*": ["../public/modes/*"]
     }
   },
   "include": [

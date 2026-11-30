@@ -52,6 +52,28 @@
 .mf-quiz--board .mf-space--board .mf-stars {
     display: none;
 }
+/* The round's stage (useQuizScreens): mounted on Play, under the hub's
+   launch, and kept while the placeholder and then the kit render inside it.
+   It plays the one entrance fade; the kit's own .mf-quiz fade would restart
+   on every swap inside it (black, then gone, then black again). Same layer
+   as .mf-quiz, so nothing inside changes order against the page. */
+.wg-quiz-stage {
+    position: fixed;
+    inset: 0;
+    z-index: var(--mf-quiz-z, 100);
+    animation: wgQuizStageIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.wg-quiz-stage .mf-quiz,
+.wg-quiz-stage--instant {
+    animation: none;
+}
+@keyframes wgQuizStageIn {
+    from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .wg-quiz-stage { animation: none; }
+}
+
 /* The dim never fades in with the board: the hub brings it up on its way out
    (quizHubDim) and the board holds it, so the bright page does not show in
    between. Only the card fades in. On the way out the dim fades last.
