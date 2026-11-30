@@ -24,7 +24,7 @@ export const AUTO_BAN = {
   maxDistM: 10,
   maxTimeS: 10,
   minRounds: 10,
-  minRate: 0.1,
+  minRate: 0.3,
   banMs: 7 * 24 * 60 * 60 * 1000
 };
 
