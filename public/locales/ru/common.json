@@ -880,6 +880,7 @@
   "locations": "Локации",
   "hearts": "Сердца",
   "aboutThisMap": "Об этой карте",
+  "playThisMap": "Играть на этой карте",
   "createdByAuthor": "Создано {{author}}",
   "usernameTooShort": "Имя пользователя должно содержать не менее 3 символов",
   "usernameTooLong": "Имя пользователя должно содержать менее 20 символов",

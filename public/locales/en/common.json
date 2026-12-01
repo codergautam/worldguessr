@@ -881,6 +881,7 @@
   "locations": "Locations",
   "hearts": "Hearts",
   "aboutThisMap": "About this map",
+  "playThisMap": "Play this map",
   "createdByAuthor": "Created by {{author}}",
   "usernameTooShort": "Username must be at least 3 characters",
   "usernameTooLong": "Username must be less than 20 characters",

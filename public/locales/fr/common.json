@@ -880,6 +880,7 @@
   "locations": "Lieux",
   "hearts": "Favoris",
   "aboutThisMap": "À propos de cette carte",
+  "playThisMap": "Jouer cette carte",
   "createdByAuthor": "Créée par {{author}}",
   "usernameTooShort": "Le nom d'utilisateur doit contenir au moins 3 caractères",
   "usernameTooLong": "Le nom d'utilisateur doit contenir moins de 20 caractères",

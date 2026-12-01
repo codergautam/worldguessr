@@ -1,176 +1,109 @@
-/* Page shell.
-   Was `background-attachment: fixed` — Firefox cannot composite a
-   fixed-attachment background: it re-rasterises the full-viewport site background
-   image + gradient on every scroll frame and re-invalidates it whenever any
-   descendant changes (the reported "menus are laggy in Firefox" bug).
-   Artwork lives in a `position: fixed` ::before layer instead — identical
-   visual (background pinned to viewport, content scrolls over it), but
-   rasterised once and then only composited. Same fix as
-   Leaderboard.module.css and accountModal.css. */
-.container {
-  min-height: 100vh;
-  width: 100%;
-  max-width: 100vw;
-  background-color: #000000;
-  color: #ffffff;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  /* z-index: 0 (not auto) so this element is a stacking context. Without it the
-     z-index:-1 ::before below escapes to the root stacking context and paints
-     *under* this element's black background — a solid black page. It also keeps
-     the shell painting above the global body::before street layer, which is
-     where the old element-background sat. */
-  z-index: 0;
-  overflow-x: hidden;
-  box-sizing: border-box;
-}
+/* /map/<slug>: the landing page for a map, and the first screen most Google
+   visitors see. Full-bleed and dark: the site background (body::before) sits
+   under a neutral black overlay, a full-width Street View banner leads, then
+   the game's own pieces: Jockey One title (.welcome-modal__title), HUD chips
+   (.timer), the home CTA green (.welcome-modal__mode-btn--recommended) and the
+   maps browser's section titles (.map-section-title). */
 
-.container::before {
-  content: '';
+/* Fixed viewport shell instead of 100vh (mobile URL bars make vh lie), the
+   same structure as pages/maps.js. */
+.page {
   position: fixed;
   inset: 0;
-  background: linear-gradient(
-    135deg,
-    rgba(0, 0, 0, 0.9) 0%,
-    rgba(0, 30, 15, 0.8) 50%,
-    rgba(0, 0, 0, 0.9) 100%
-  ),
-  var(--site-bg);
-  background-size: cover;
-  background-position: center;
-  pointer-events: none;
+  overflow: hidden;
+  color: #fff;
+}
+
+.page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   z-index: -1;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.74) 100%);
+  pointer-events: none;
 }
 
-.main {
-  flex: 1;
-  max-width: 1200px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 2rem;
-  position: relative;
-  z-index: 1;
+/* The one scroll container (outer-only scroll for iOS). The gutter is
+   reserved because the map data arrives after mount and the page grows: on
+   Windows each scrollbar toggle would shift the layout. */
+.scroll {
+  height: 100%;
   overflow-x: hidden;
-  box-sizing: border-box;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
-/* The blur(20px) cards below were all swapped for layered gradients + an inset
-   top highlight — the same frosted-glass substitute used throughout
-   mapModal.css. Each backdrop-filter forces the compositor to re-sample the
-   region behind it on every paint, scroll or hover, and this page stacks four
-   of them over a full-page background image. */
-.branding {
-  text-align: center;
-  margin-bottom: 3rem;
-  padding: 2rem;
-  background:
-    linear-gradient(180deg, rgba(10, 24, 16, 0.72) 0%, rgba(4, 12, 8, 0.78) 100%),
-    linear-gradient(135deg, rgba(76, 175, 80, 0.12) 0%, rgba(0, 0, 0, 0) 60%);
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  box-sizing: border-box;
-}
-
-.branding h1 {
-  font-size: clamp(2.5rem, 5vw, 4rem);
-  margin-bottom: 1rem;
-  background: linear-gradient(135deg, #4CAF50, #45a049);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  text-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
-  font-weight: 700;
-  word-wrap: break-word;
-}
-
-.backButton {
-  display: inline-flex;
+.topbar {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-  padding: 12px 24px;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  border-radius: 25px;
-  font-size: 14px;
-  font-weight: 500;
+  gap: 14px;
+  height: 68px;
+  padding: 0 24px;
+}
+
+.back {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 1.05rem;
   cursor: pointer;
-  transition: all 0.3s ease;
-  backdrop-filter: blur(10px);
-  text-decoration: none;
-  min-width: fit-content;
-  margin-top: 1rem;
-  box-sizing: border-box;
+  transition: background-color 0.2s, border-color 0.2s, transform 0.2s;
 }
 
-.backButton:hover {
-  background: rgba(255, 255, 255, 0.2);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+.back:hover {
+  background: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.3);
+  transform: translateX(-2px);
 }
 
-.statusMessage {
-  margin: 20px 0;
-  padding: 15px 20px;
-  background: rgba(248, 215, 218, 0.9);
-  color: #721c24;
-  border: 1px solid rgba(245, 198, 203, 0.8);
-  border-radius: 15px;
-  text-align: center;
-  font-size: 16px;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-  box-sizing: border-box;
-  overflow-wrap: break-word;
+.wordmark {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+  font-size: 1.9rem;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.statusMessage p {
-  margin: 0;
-  font-weight: 500;
-  word-wrap: break-word;
-}
-
-.mapHeader {
+/* --fold-room is the height the top bar and intro leave on the first screen
+   (measured in pages/map.js; 0 when too little to show anything). The banner
+   takes it, up to its cap, so Play is never below the fold. */
+.banner {
   position: relative;
-  height: 400px;
-  border-radius: 20px;
+  height: clamp(0px, var(--fold-room, 40vh), min(40vh, 480px));
   overflow: hidden;
-  margin-bottom: 2rem;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  width: 100%;
-  box-sizing: border-box;
+  background: #0b0b0b;
 }
 
-.mapImage {
+.iframe,
+.flag,
+.flagAmbient {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
   width: 100%;
   height: 100%;
+  border: 0;
 }
 
-.iframeContainer {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 20px;
-}
-
+/* Google's place card (top-left, it names the location: a spoiler in a
+   guessing game) is cropped off the top, as the game does in
+   components/streetview/streetView.js. Bottom-aligned, so Google's logo and
+   attribution along the bottom edge stay visible. */
 .iframe {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  top: auto;
+  bottom: 0;
+  height: calc(100% + 90px);
   transition: opacity 1s ease-in-out;
-  border: none;
-  border-radius: 20px;
 }
 
 .iframe.fadeOut {
@@ -181,374 +114,267 @@
   opacity: 1;
 }
 
-.mapInfo {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  padding: 2rem;
-  background: linear-gradient(
-    to top,
-    rgba(0, 0, 0, 0.9) 0%,
-    rgba(0, 0, 0, 0.6) 50%,
-    transparent 100%
-  );
-  backdrop-filter: blur(10px);
-  box-sizing: border-box;
+/* A static image blurred once at decode, not a backdrop-filter: it never
+   re-samples anything behind it. */
+.flagAmbient {
+  object-fit: cover;
+  filter: blur(40px) saturate(1.2);
+  transform: scale(1.2);
+  opacity: 0.55;
 }
 
-.mapInfo h1 {
-  margin: 0;
-  font-size: clamp(1.8rem, 4vw, 2.8rem);
-  font-weight: 700;
-  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
-  margin-bottom: 0.5rem;
-  word-wrap: break-word;
+.flag {
+  inset: 12% 0;
+  height: 76%;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.5));
 }
 
-.mapInfo p {
-  font-size: 1.1rem;
-  opacity: 0.9;
-  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.7);
-  line-height: 1.4;
-  word-wrap: break-word;
+.content {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 32px 28px;
 }
 
-.playButton {
-  display: block;
-  width: 100%;
-  padding: 20px;
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: #ffffff;
-  background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%);
-  border: none;
-  border-radius: 15px;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  margin-bottom: 2rem;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  box-shadow: 0 6px 20px rgba(76, 175, 80, 0.4);
-  /* backdrop-filter removed: this button's gradient is fully opaque, so the
-     blur was invisible and only bought an extra compositor layer. */
-  border: 2px solid rgba(255, 255, 255, 0.1);
-  box-sizing: border-box;
+.rest {
+  padding-top: 0;
+  padding-bottom: 56px;
 }
 
-.playButton:hover {
-  background: linear-gradient(135deg, #45a049 0%, #3d8b40 100%);
-  transform: translateY(-3px);
-  box-shadow: 0 8px 25px rgba(76, 175, 80, 0.6);
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-.playButton:active {
-  transform: translateY(-1px);
-}
-
-/* World Map Section */
-.worldMapSection {
-  margin: 2rem 0;
-  background:
-    linear-gradient(180deg, rgba(10, 24, 16, 0.72) 0%, rgba(4, 12, 8, 0.78) 100%),
-    linear-gradient(135deg, rgba(76, 175, 80, 0.12) 0%, rgba(0, 0, 0, 0) 60%);
-  padding: 2rem;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.worldMapSection h2 {
-  font-size: 1.8rem;
-  margin-bottom: 1rem;
+.eyebrow {
+  margin-bottom: 4px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.8rem;
   font-weight: 600;
-  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.3);
-  text-align: center;
-  word-wrap: break-word;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
-.worldMapContainer {
-  width: 100%;
-  height: 400px;
-  border-radius: 15px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-  box-sizing: border-box;
+.notice {
+  margin: 0 0 20px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 193, 7, 0.3);
+  background: rgba(255, 193, 7, 0.08);
+  color: #ffe08a;
+  font-size: 0.95rem;
 }
 
-.mapStats {
+.noticeRejected {
+  border-color: rgba(220, 53, 69, 0.4);
+  background: rgba(220, 53, 69, 0.1);
+  color: #ffb3ba;
+}
+
+/* Name and facts left, the one action right. */
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px 48px;
+  align-items: end;
+}
+
+.introText {
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+  font-weight: 400;
+  font-size: clamp(2.5rem, 5.5vw, 4.5rem);
+  line-height: 1.02;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+  overflow-wrap: anywhere;
+}
+
+.tagline {
+  margin-top: 10px;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: clamp(1rem, 1.6vw, 1.2rem);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* The in-game HUD chip (.timer in styles/globals.scss), at chip size. */
+.chips {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
   display: flex;
-  justify-content: center;
-  gap: 1rem;
-  margin-bottom: 2rem;
   flex-wrap: wrap;
-  width: 100%;
-  box-sizing: border-box;
+  gap: 10px;
 }
 
-.stat {
+.chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border: 2px solid var(--primary);
+  border-radius: 16px;
+  background: var(--gradLight);
+  background-color: var(--primaryTransparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chips svg {
+  font-size: 0.8em;
+}
+
+.cta {
   display: flex;
   flex-direction: column;
   align-items: center;
-  background:
-    linear-gradient(180deg, rgba(10, 24, 16, 0.68) 0%, rgba(4, 12, 8, 0.74) 100%),
-    linear-gradient(135deg, rgba(76, 175, 80, 0.12) 0%, rgba(0, 0, 0, 0) 60%);
-  padding: 1.5rem;
-  border-radius: 15px;
-  flex: 1;
-  min-width: 150px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow:
-    0 4px 15px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  transition: transform 0.3s ease, background 0.3s ease, box-shadow 0.3s ease;
-  box-sizing: border-box;
+  gap: 12px;
 }
 
-.stat:hover {
-  transform: translateY(-5px);
-  background:
-    linear-gradient(180deg, rgba(16, 34, 23, 0.72) 0%, rgba(8, 18, 12, 0.78) 100%),
-    linear-gradient(135deg, rgba(76, 175, 80, 0.18) 0%, rgba(0, 0, 0, 0) 60%);
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
-}
-
-.statIcon {
-  font-size: 2rem;
-  margin-bottom: 0.5rem;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
-}
-
-.statValue {
-  font-size: 1.5rem;
+/* The page's one strong action, in the home screen's CTA green. */
+.play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-width: 280px;
+  padding: 18px 48px;
+  border: 1.5px solid #56d364;
+  border-radius: 16px;
+  background: #3fb950;
+  color: #fff;
+  font-size: 1.6rem;
   font-weight: 700;
-  margin-bottom: 0.25rem;
-  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.3);
-  word-wrap: break-word;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: background-color 0.2s, transform 0.2s;
 }
 
-.statLabel {
+.play svg {
+  font-size: 0.75em;
+}
+
+.play:hover {
+  background: #4cc85d;
+  transform: translateY(-2px);
+}
+
+.play:active {
+  transform: scale(0.98);
+}
+
+.author {
+  color: rgba(255, 255, 255, 0.6);
   font-size: 0.9rem;
-  opacity: 0.8;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  font-weight: 500;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.mapDescription {
-  margin-top: 2rem;
-  background:
-    linear-gradient(180deg, rgba(10, 24, 16, 0.72) 0%, rgba(4, 12, 8, 0.78) 100%),
-    linear-gradient(135deg, rgba(76, 175, 80, 0.12) 0%, rgba(0, 0, 0, 0) 60%);
-  padding: 2rem;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  width: 100%;
-  box-sizing: border-box;
+.author strong {
+  color: #fff;
 }
 
-.mapDescription h2 {
-  font-size: 1.8rem;
-  margin-bottom: 1rem;
+.about {
+  margin-top: 16px;
+  padding-top: 32px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Long text reads at a line length, not the page width. */
+.about > * {
+  max-width: 760px;
+}
+
+.page .about :global(.map-section-title) {
+  font-size: 1.35rem;
+  margin-bottom: 12px;
+}
+
+.page .about :global(.map-section-title) ~ :global(.map-section-title) {
+  margin-top: 28px;
+}
+
+.about p {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 1rem;
+  line-height: 1.65;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+
+.browse {
+  display: flex;
+  width: max-content;
+  align-items: center;
+  gap: 10px;
+  margin: 40px auto 0;
+  padding: 12px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
   font-weight: 600;
-  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.3);
-  word-wrap: break-word;
+  text-decoration: none;
+  transition: background-color 0.2s, border-color 0.2s;
 }
 
-.mapDescription p {
-  font-size: 1.1rem;
-  line-height: 1.6;
-  margin-bottom: 1rem;
-  opacity: 0.9;
-  word-wrap: break-word;
-  overflow-wrap: break-word;
+.browse:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.32);
 }
 
-.mapAuthor {
-  margin-top: 2rem;
-  padding-top: 1rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
-  font-size: 1.1rem;
-  opacity: 0.8;
-  font-style: italic;
-  word-wrap: break-word;
-}
-
-.fadeIn {
-  opacity: 1;
-  transition: opacity 1s ease-in;
-}
-
-.fadeOut {
-  opacity: 0;
-  transition: opacity 1s ease-out;
-}
-
-/* Responsive Design */
-@media (max-width: 768px) {
-  .main {
-    padding: 1rem;
+@media (max-width: 760px) {
+  .topbar {
+    height: 60px;
+    padding: 0 14px;
   }
 
-  .branding {
-    padding: 1.5rem;
-    margin-bottom: 2rem;
+  .wordmark {
+    font-size: 1.6rem;
   }
 
-  .mapHeader {
-    height: 250px;
-    margin-bottom: 1.5rem;
+  .banner {
+    height: clamp(0px, var(--fold-room, 30svh), 30svh);
   }
 
-  .mapInfo {
-    padding: 1.5rem;
+  .chips {
+    margin-top: 14px;
+    gap: 8px;
   }
 
-  .mapStats {
-    gap: 0.75rem;
+  .chips li {
+    padding: 5px 11px;
+    gap: 6px;
+    font-size: 0.85rem;
   }
 
-  .stat {
-    padding: 1rem;
-    min-width: 120px;
+  .content {
+    padding: 18px 18px 22px;
   }
 
-  .statIcon {
-    font-size: 1.5rem;
+  .rest {
+    padding-top: 0;
+    padding-bottom: 40px;
   }
 
-  .statValue {
-    font-size: 1.2rem;
+  .intro {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .mapDescription {
-    padding: 1.5rem;
+  .cta {
+    align-items: stretch;
   }
 
-  .playButton {
-    padding: 16px;
-    font-size: 1.25rem;
-  }
-
-  .worldMapSection {
-    padding: 1.5rem;
-  }
-
-  .worldMapContainer {
-    height: 300px;
-  }
-}
-
-@media (max-width: 480px) {
-  .main {
-    padding: 0.75rem;
-  }
-
-  .branding {
-    padding: 1rem;
-  }
-
-  .mapHeader {
-    height: 200px;
-  }
-
-  .mapInfo {
-    padding: 1rem;
-  }
-
-  .mapStats {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .stat {
+  .play {
+    min-width: 0;
     width: 100%;
-    max-width: 200px;
   }
 
-  .mapDescription {
-    padding: 1rem;
+  .about {
+    margin-top: 10px;
+    padding-top: 24px;
   }
-
-  .backButton {
-    padding: 10px 20px;
-    font-size: 13px;
-  }
-
-  .worldMapSection {
-    padding: 1rem;
-  }
-
-  .worldMapContainer {
-    height: 250px;
-  }
-}
-
-/* Animation for page entrance. Opacity ONLY, no transform: .main is a
-   margin-auto centred column, and with the scrollbar gutter reserved its x
-   offset is fractional on most Windows widths (1903 - 1200) / 2 = 351.5px.
-   Chrome drops subpixel raster translation for a layer whose transform is
-   animating, so the whole page rendered snapped to a whole pixel while it
-   slid, then re-rasterised at the true .5px when the layer was demoted: a
-   half-pixel shift right the moment the intro ended. A pure opacity fade
-   keeps the layer's transform static, so the subpixel offset is honoured
-   for the whole animation and the demotion is invisible. */
-@keyframes pageSlideIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.main {
-  animation: pageSlideIn 0.6s ease-out;
-}
-
-/* Dark mode enhancements.
-   Retargeted from .container to .container::before along with the shell fix
-   above — left on .container it would have re-introduced a full-page
-   background image, and without the (removed) fixed attachment it would have
-   scrolled with the content instead of staying pinned. */
-@media (prefers-color-scheme: dark) {
-  .container::before {
-    background: linear-gradient(
-      135deg,
-      rgba(0, 0, 0, 0.95) 0%,
-      rgba(0, 20, 10, 0.9) 50%,
-      rgba(0, 0, 0, 0.95) 100%
-    ),
-    var(--site-bg);
-    background-size: cover;
-    background-position: center;
-  }
-}
-
-/* Scrollbar styling */
-.main::-webkit-scrollbar {
-  width: 8px;
-}
-
-.main::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 4px;
-}
-
-.main::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.3);
-  border-radius: 4px;
-}
-
-.main::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.5);
 }

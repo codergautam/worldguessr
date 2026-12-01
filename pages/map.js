@@ -1,8 +1,8 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import styles from '@/styles/MapPage.module.css';
-import Navbar from '@/components/ui/navbar';
+import { FaArrowLeft, FaArrowRight, FaHeart, FaMapMarkerAlt, FaPlay } from 'react-icons/fa';
 import { useTranslation } from '@/components/useTranslations'
 import config from '@/clientConfig';
 import { getHeaders } from '@/components/auth/auth';
@@ -23,11 +23,7 @@ export default function MapPage({ }) {
   const [fadeClass, setFadeClass] = useState(styles.iframe);
   const { t: text } = useTranslation('common');
   const [mapData, setMapData] = useState({});
-  const mapRef = useRef(null);
-  const mapInstanceRef = useRef(null);
-  const markersRef = useRef([]);
-  const clusterGroupRef = useRef(null);
-  const [selectedLocationIndex, setSelectedLocationIndex] = useState(0);
+  const foldRef = useRef(null);
 
   // The edge Worker (workers/seo-edge) appends a crawlable #map-seo block
   // to the served HTML with the same facts this page renders once its fetch
@@ -96,7 +92,6 @@ export default function MapPage({ }) {
       setTimeout(() => {
         const newIndex = Math.floor(Math.random() * urls.length);
         setCurrentLocationIndex(newIndex);
-        // updateSelectedMarker(newIndex); // COMMENTED OUT - NO LONGER NEEDED
         setFadeClass(styles.iframe + ' ' + styles.fadeIn);
       }, 1000);
     }, 5000);
@@ -106,212 +101,30 @@ export default function MapPage({ }) {
     return () => clearInterval(intervalId);
   }, [mapData.data]);
 
-  // Function to update selected marker without re-rendering map - COMMENTED OUT TO REDUCE SERVER OVERHEAD
-  /*const updateSelectedMarker = (newIndex) => {
-    setSelectedLocationIndex(newIndex);
-
-    // Update marker styles without re-creating the map
-    markersRef.current.forEach((marker, index) => {
-      const isSelected = index === newIndex;
-      const iconHtml = `
-        <div style="
-          width: 20px;
-          height: 20px;
-          border-radius: 50%;
-          background-color: ${isSelected ? '#4CAF50' : '#ffffff'};
-          border: 3px solid ${isSelected ? '#ffffff' : '#4CAF50'};
-          box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-          cursor: pointer;
-          transition: all 0.3s ease;
-        "></div>
-      `;
-
-      marker.setIcon(window.L.divIcon({
-        html: iconHtml,
-        className: 'custom-marker',
-        iconSize: [26, 26],
-        iconAnchor: [13, 13]
-      }));
-    });
-
-    // If using clustering, refresh the cluster to update marker appearance
-    if (clusterGroupRef.current) {
-      clusterGroupRef.current.refreshClusters();
-    }
-  };*/
-
-  // Initialize Leaflet Map - COMMENTED OUT TO REDUCE SERVER OVERHEAD
-  /*useEffect(() => {
-    if (!mapData.data || mapInstanceRef.current) return;
-
-    // Load Leaflet CSS and JS if not already loaded
-    if (!window.L) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      document.head.appendChild(link);
-
-      const script = document.createElement('script');
-      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-      script.onload = () => {
-        // Load MarkerCluster if we have many locations
-        if (mapData.data.length > 100) {
-          const clusterCss = document.createElement('link');
-          clusterCss.rel = 'stylesheet';
-          clusterCss.href = 'https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css';
-          document.head.appendChild(clusterCss);
-
-          const clusterDefaultCss = document.createElement('link');
-          clusterDefaultCss.rel = 'stylesheet';
-          clusterDefaultCss.href = 'https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css';
-          document.head.appendChild(clusterDefaultCss);
-
-          const clusterScript = document.createElement('script');
-          clusterScript.src = 'https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js';
-          clusterScript.onload = initMap;
-          document.head.appendChild(clusterScript);
-        } else {
-          initMap();
-        }
-      };
-      document.head.appendChild(script);
-    } else {
-      // Check if we need clustering and load it if not already loaded
-      if (mapData.data.length > 100 && !window.L.MarkerClusterGroup) {
-        const clusterCss = document.createElement('link');
-        clusterCss.rel = 'stylesheet';
-        clusterCss.href = 'https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css';
-        document.head.appendChild(clusterCss);
-
-        const clusterDefaultCss = document.createElement('link');
-        clusterDefaultCss.rel = 'stylesheet';
-        clusterDefaultCss.href = 'https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css';
-        document.head.appendChild(clusterDefaultCss);
-
-        const clusterScript = document.createElement('script');
-        clusterScript.src = 'https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js';
-        clusterScript.onload = initMap;
-        document.head.appendChild(clusterScript);
-      } else {
-        initMap();
-      }
-    }
-
-    function initMap() {
-      if (mapInstanceRef.current) return;
-
-      // Create map
-      const map = window.L.map(mapRef.current, {
-        center: [20, 0],
-        zoom: 2,
-        zoomControl: true,
-        scrollWheelZoom: true,
-        doubleClickZoom: true,
-        dragging: true
-      });
-
-      // Add dark tile layer
-      window.L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: 'abcd',
-      }).addTo(map);
-
-      mapInstanceRef.current = map;
-
-      // Determine if we should use clustering
-      const useCluster = mapData.data.length > 100;
-      let markerClusterGroup = null;
-
-      if (useCluster && window.L.MarkerClusterGroup) {
-        markerClusterGroup = window.L.markerClusterGroup({
-          maxClusterRadius: 50,
-          iconCreateFunction: function(cluster) {
-            const count = cluster.getChildCount();
-            let size = 'small';
-            if (count >= 100) size = 'large';
-            else if (count >= 20) size = 'medium';
-
-            return new window.L.DivIcon({
-              html: `<div><span>${count}</span></div>`,
-              className: `marker-cluster marker-cluster-${size}`,
-              iconSize: new window.L.Point(40, 40)
-            });
-          }
-        });
-        map.addLayer(markerClusterGroup);
-        clusterGroupRef.current = markerClusterGroup;
-      }
-
-      // Add markers for each location
-      mapData.data.forEach((location, index) => {
-        const isSelected = index === selectedLocationIndex;
-        const iconHtml = `
-          <div style="
-            width: 20px;
-            height: 20px;
-            border-radius: 50%;
-            background-color: ${isSelected ? '#4CAF50' : '#ffffff'};
-            border: 3px solid ${isSelected ? '#ffffff' : '#4CAF50'};
-            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-            cursor: pointer;
-            transition: all 0.3s ease;
-          "></div>
-        `;
-
-        const marker = window.L.marker([location.lat, location.lng], {
-          icon: window.L.divIcon({
-            html: iconHtml,
-            className: 'custom-marker',
-            iconSize: [26, 26],
-            iconAnchor: [13, 13]
-          })
-        });
-
-        marker.on('click', () => {
-          setCurrentLocationIndex(index);
-          updateSelectedMarker(index);
-          if(window.intervalId) {
-            clearInterval(window.intervalId);
-            window.intervalId = null;
-          }
-
-          setFadeClass(styles.iframe + ' ' + styles.fadeOut);
-          setTimeout(() => {
-            setFadeClass(styles.iframe + ' ' + styles.fadeIn);
-          }, 500);
-        });
-
-        // Add to cluster group or directly to map
-        if (useCluster && markerClusterGroup) {
-          markerClusterGroup.addLayer(marker);
-        } else {
-          marker.addTo(map);
-        }
-
-        markersRef.current.push(marker);
-      });
-
-      // Fit map to show all markers
-      if (mapData.data.length > 0) {
-        if (useCluster && markerClusterGroup) {
-          map.fitBounds(markerClusterGroup.getBounds().pad(0.1));
-        } else {
-          const group = new window.L.featureGroup(markersRef.current);
-          map.fitBounds(group.getBounds().pad(0.1));
-        }
-      }
-    }
-
-    // Cleanup function
-    return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-        markersRef.current = [];
-        clusterGroupRef.current = null;
-      }
+  // Play must be on the first screen on every device. The banner is the part
+  // that gives way: it gets whatever height the top bar and intro leave
+  // (capped in CSS), and hides when that is too little to show anything.
+  // Measured, not estimated, because a long map name wraps to several lines.
+  useEffect(() => {
+    const fold = foldRef.current;
+    if (!fold || !mapData.name) return;
+    const scroller = fold.parentElement;
+    const banner = fold.querySelector(`.${styles.banner}`);
+    const play = fold.querySelector(`.${styles.play}`);
+    const others = [...fold.children].filter((el) => el !== banner);
+    const measure = () => {
+      // Everything from the top of the page to the bottom of Play, except
+      // the banner itself, plus a little air under the button.
+      const used = play.getBoundingClientRect().bottom - fold.getBoundingClientRect().top - banner.offsetHeight + 16;
+      const room = scroller.clientHeight - used;
+      fold.style.setProperty('--fold-room', `${room < 120 ? 0 : room}px`);
     };
-  }, [mapData.data]);*/
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    others.forEach((el) => ro.observe(el));
+    measure();
+    return () => ro.disconnect();
+  }, [mapData.name]);
 
   const handlePlayButtonClick = () => {
     // localePath('/') → '/fr' when we're at /fr/map, so Play lands directly on
@@ -319,8 +132,14 @@ export default function MapPage({ }) {
     window.location.href = `${localePath('/')}?map=${mapData.countryCode || mapData.slug}${window.location.search.includes('crazygames') ? '&crazygames=true' : ''}`;
   };
 
+  const backToGame = () => {
+    window.location.href = `${localePath('/')}${window.location.search.includes('crazygames') ? '?crazygames=true' : ''}`;
+  };
+
+  // .maps-page is the accent scope (styles/globals.scss), so --primary and the
+  // HUD-chip tones below follow an equipped background like the maps browser.
   return (
-    <div className={styles.container}>
+    <div className={`maps-page ${styles.page}`}>
       <Head>
         {/* shared/mapSeo.js: the same functions the edge Worker uses for the
             raw HTML, so the crawler's tags and the hydrated tags agree. */}
@@ -340,103 +159,26 @@ export default function MapPage({ }) {
         <link rel="icon" type="image/x-icon" href={asset("/icon.ico")} />
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
       </Head>
-      <style>
-        {`
-          .mainBody {
-            user-select: auto !important;
-            overflow: auto !important;
-          }
-          /* The vertical scrollbar comes and goes on this page (the map data
-             arrives after mount and the page grows), and on Windows each
-             toggle changes the viewport width and shifts the centred column.
-             Reserve the gutter so the width never moves. */
-          html, .mainBody {
-            scrollbar-gutter: stable;
-          }
+      <style>{`.mainBody { user-select: auto !important; }`}</style>
 
-          .custom-marker {
-            background: none !important;
-            border: none !important;
-          }
-
-          .custom-marker div:hover {
-            transform: scale(1.2);
-          }
-
-          .marker-cluster {
-            background-color: rgba(255, 255, 255, 0.8);
-            border: 2px solid #4CAF50;
-            border-radius: 50%;
-            text-align: center;
-            font-size: 12px;
-            font-weight: bold;
-            line-height: 36px;
-            color: #333;
-            cursor: pointer;
-          }
-
-          .marker-cluster-small {
-            background-color: rgba(76, 175, 80, 0.8);
-            color: white;
-          }
-
-          .marker-cluster-medium {
-            background-color: rgba(255, 152, 0, 0.8);
-            color: white;
-          }
-
-          .marker-cluster-large {
-            background-color: rgba(244, 67, 54, 0.8);
-            color: white;
-          }
-
-          .marker-cluster div {
-            width: 36px;
-            height: 36px;
-            margin-left: 2px;
-            margin-top: 2px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-          }
-        `}
-      </style>
-      <main className={styles.main}>
-        <Navbar />
-
-        {mapData?.name && (
-          <>
-            {mapData.in_review && (
-              <div className={styles.statusMessage}>
-                <p>⏳ This map is currently under review.</p>
-              </div>
-            )}
-
-            {mapData.reject_reason && (
-              <div className={styles.statusMessage}>
-                <p>❌ This map has been rejected: {mapData.reject_reason}</p>
-              </div>
-            )}
-          </>
-        )}
-
-        <div className={styles.branding} data-nosnippet="">
-          <h1>WorldGuessr</h1>
-          <center>
-            <button onClick={() => window.location.href=`${localePath('/')}${
-              window.location.search.includes('crazygames') ? '?crazygames=true' : ''
-            }`} className={styles.backButton}>
-              ← {text('backToGame')}
+      <div className={styles.scroll}>
+        {/* The first screen: top bar, banner and intro never exceed the
+            viewport, so Play is always visible without scrolling. The banner
+            is the part that gives way (see .fold). */}
+        <div className={styles.fold} ref={foldRef}>
+          <header className={styles.topbar}>
+            <button className={styles.back} onClick={backToGame} aria-label={text('backToGame')} title={text('backToGame')}>
+              <FaArrowLeft />
             </button>
-          </center>
-        </div>
+            <button className={styles.wordmark} onClick={backToGame}>WorldGuessr</button>
+          </header>
 
-        {mapData.name && (
-          <div className={styles.mapHeader}>
-            <div className={styles.mapImage}>
-              {locationUrls.length > 0 && (
-                <div className={styles.iframeContainer}>
+          {mapData.name && (
+            <>
+              {/* Full-bleed. Nothing is laid over the pano: Google's logo and
+                  attribution along its bottom edge must stay legible. */}
+              <div className={styles.banner}>
+                {locationUrls.length > 0 && (
                   <iframe
                     className={fadeClass}
                     loading="lazy"
@@ -444,98 +186,102 @@ export default function MapPage({ }) {
                     referrerPolicy="no-referrer-when-downgrade"
                     src={locationUrls[currentLocationIndex]}
                   ></iframe>
-                </div>
-              )}
+                )}
+                {/* Country maps have no locations to show. A flag cropped to a
+                    wide banner loses its stars, so the whole flag sits over a
+                    blurred copy of itself. */}
+                {mapData.countryCode && (
+                  <>
+                    <img className={styles.flagAmbient} src={`https://flagcdn.com/w320/${mapData.countryCode.toLowerCase()}.png`} alt="" decoding="async" />
+                    <img className={styles.flag} src={`https://flagcdn.com/w1280/${mapData.countryCode.toLowerCase()}.png`} alt="" decoding="async" />
+                  </>
+                )}
+              </div>
 
-              {mapData.countryCode && (
-                <img src={`https://flagcdn.com/w2560/${mapData.countryCode?.toLowerCase()}.png`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-              )}
-            </div>
-            <div className={styles.mapInfo}>
-              <h1>{mapData.name}</h1>
-              <p>{mapData.description_short}</p>
-            </div>
+              <div className={styles.content}>
+                {mapData.in_review && (
+                  <p className={styles.notice}>This map is currently under review.</p>
+                )}
+                {mapData.reject_reason && (
+                  <p className={`${styles.notice} ${styles.noticeRejected}`}>This map has been rejected: {mapData.reject_reason}</p>
+                )}
+
+                <section className={styles.intro}>
+                  <div className={styles.introText}>
+                    <p className={styles.eyebrow}>{text('map')}</p>
+                    <h1 className={styles.title}>{mapData.name}</h1>
+                    {mapData.description_short && <p className={styles.tagline}>{mapData.description_short}</p>}
+
+                    {/* data-nosnippet: Google was quoting the stats in search
+                        snippets as "📍11Locations ❤️0Hearts". Chrome, not prose. */}
+                    <ul className={styles.chips} data-nosnippet="">
+                      {mapData.data && typeof mapData.locationsCnt === 'number' && (
+                        <li><FaMapMarkerAlt /> {mapData.locationsCnt.toLocaleString()} {text('locations').toLowerCase()}</li>
+                      )}
+                      {typeof mapData.plays === 'number' && (
+                        <li><FaPlay /> {mapData.plays.toLocaleString()} {text('plays').toLowerCase()}</li>
+                      )}
+                      {typeof mapData.hearts === 'number' && (
+                        <li><FaHeart /> {mapData.hearts.toLocaleString()}</li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div className={styles.cta}>
+                    <button className={styles.play} onClick={handlePlayButtonClick}>
+                      <FaPlay /> {text('playThisMap')}
+                    </button>
+                    <p className={styles.author}>
+                      {/* ONE name on the page and nothing virtualised, so this one
+                          keeps the motion it was sold, unlike the tiles in the grid.
+                          .author never clips, so the boxless carrier is all this needs.
+
+                          THE <strong> GOES INSIDE THE CARRIER, NOT AROUND IT. globals.scss
+                          styles bare `span` with `font-weight: 500`, and that rule beats
+                          an inherited bold, so a glow span wrapped around the <strong>
+                          would UNBOLD this name the day its creator equipped something,
+                          which is exactly the "buying a glow changed my layout" class of
+                          bug. Nested this way the <strong> keeps its own weight and the
+                          halo reaches it by inheritance, because text-shadow inherits. */}
+                      Created by <GlowName glow={nameGlowProps(mapData.created_by_glow, GLOW_DARK)}>
+                        <strong>{mapData.created_by}</strong>
+                      </GlowName>
+                      {mapData.created_at && ` · ${mapData.created_at} ${text('ago')}`}
+                    </p>
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+        </div>
+
+        {mapData.name && (
+          <div className={`${styles.content} ${styles.rest}`}>
+            {(mapData.description_long || mapData.recognitionTips) && (
+              <section className={styles.about}>
+                {mapData.description_long && (
+                  <>
+                    <h2 className="map-section-title">{text('aboutThisMap')}</h2>
+                    {mapData.description_long.split('\n').filter((l) => l.trim()).map((line, index) => <p key={index}>{line}</p>)}
+                  </>
+                )}
+                {/* Country maps: the recognition guide from officialCountryMaps.json.
+                    The edge Worker prints the same paragraphs into the raw HTML. */}
+                {mapData.recognitionTips && (
+                  <>
+                    <h2 className="map-section-title">How to recognize {mapData.name}</h2>
+                    {mapData.recognitionTips.split('\n').filter(Boolean).map((line, index) => <p key={`tip-${index}`}>{line}</p>)}
+                  </>
+                )}
+              </section>
+            )}
+
+            <a className={styles.browse} href={localePath('/maps')}>
+              {text('communityMaps')} <FaArrowRight />
+            </a>
           </div>
         )}
-
-        {mapData?.name && (
-          <>
-            <button className={styles.playButton} onClick={handlePlayButtonClick}>
-              PLAY
-            </button>
-
-            {/* World Map Section - COMMENTED OUT TO REDUCE SERVER OVERHEAD */}
-            {/* {mapData.data && mapData.data.length > 0 && (
-              <div className={styles.worldMapSection}>
-                <div className={styles.worldMapContainer}>
-                  <div ref={mapRef} style={{ width: '100%', height: '100%' }}></div>
-                </div>
-              </div>
-            )} */}
-
-            {/* data-nosnippet: Google was quoting this row in search snippets
-                as "📍11Locations ❤️0Hearts". Chrome, not prose. */}
-            <div className={styles.mapStats} data-nosnippet="">
-              {typeof mapData.plays !== "undefined" && (
-                <div className={styles.stat}>
-                  <span className={styles.statIcon}>👥</span>
-                  <span className={styles.statValue}>{mapData.plays.toLocaleString()}</span>
-                  <span className={styles.statLabel}>Plays</span>
-                </div>
-              )}
-
-              {mapData.data && (
-                <div className={styles.stat}>
-                  <span className={styles.statIcon}>📍</span>
-                  <span className={styles.statValue}>{mapData?.locationsCnt?.toLocaleString()}</span>
-                  <span className={styles.statLabel}>Locations</span>
-                </div>
-              )}
-
-              {typeof mapData.hearts !== "undefined" && (
-                <div className={styles.stat}>
-                  <span className={styles.statIcon}>❤️</span>
-                  <span className={styles.statValue}>{mapData.hearts.toLocaleString()}</span>
-                  <span className={styles.statLabel}>Hearts</span>
-                </div>
-              )}
-            </div>
-
-            <div className={styles.mapDescription}>
-              <h2>About this map</h2>
-              {mapData.description_long.split('\n').map((line, index) => <p key={index}>{line}</p>)}
-              {/* Country maps: the recognition guide from officialCountryMaps.json.
-                  The edge Worker prints the same paragraphs into the raw HTML. */}
-              {mapData.recognitionTips && (
-                <>
-                  <h2>How to recognize {mapData.name}</h2>
-                  {mapData.recognitionTips.split('\n').filter(Boolean).map((line, index) => <p key={`tip-${index}`}>{line}</p>)}
-                </>
-              )}
-              <p className={styles.mapAuthor}>
-                {/* ONE name on the page and nothing virtualised, so this one
-                    keeps the motion it was sold — unlike the tiles in the grid.
-                    Dark page chrome, and .mapAuthor never clips, so the boxless
-                    carrier is all this needs.
-
-                    THE <strong> GOES INSIDE THE CARRIER, NOT AROUND IT. globals.scss
-                    styles bare `span` with `font-weight: 500`, and that rule beats
-                    an inherited bold — so a glow span wrapped around the <strong>
-                    would UNBOLD this name the day its creator equipped something,
-                    which is exactly the "buying a glow changed my layout" class of
-                    bug. Nested this way the <strong> keeps its own weight and the
-                    halo reaches it by inheritance, because text-shadow inherits. */}
-                Created by <GlowName glow={nameGlowProps(mapData.created_by_glow, GLOW_DARK)}>
-                  <strong>{mapData.created_by}</strong>
-                </GlowName>
-                {mapData.created_at && (
-                  ` ${mapData.created_at} ago`
-                )}
-              </p>
-            </div>
-          </>
-        )}
-      </main>
+      </div>
     </div>
   );
 }
