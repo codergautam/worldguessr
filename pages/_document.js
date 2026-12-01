@@ -28,7 +28,7 @@ export default function Document({ pathname }) {
   // <html> where the street view iframe will be) until home.js drops the
   // class with its title screen. Same file and layout as components/home.js
   // CG_POSTER and styles/quiz.css .quizLanding__poster.
-  const firstFrame = pathname === '/country-guesser' ? `${basePath}/country-guesser/intro-1908.webp` : null;
+  const firstFrame = pathname === '/country-guesser' ? `${basePath}/country-guesser/intro-p15-1908.webp` : null;
 
   return (
     <Html lang={PATH_LANGS[pathname] || "en"} translate="no" className={firstFrame ? "notranslate cg-first-frame" : "notranslate"} style={{ backgroundColor: '#000000' }}>

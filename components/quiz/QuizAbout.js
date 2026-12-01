@@ -69,7 +69,7 @@ export function LandingIntro({ heading, intro, onPlay, leaving = false, poster =
   const cls = `quizLanding${poster ? ' quizLanding--poster' : ''}${leaving ? ' quizLanding--leaving' : ''}`;
   return (
     <div className={cls}>
-      {poster && <img className={`quizLanding__poster${posterOut ? ' quizLanding__poster--out' : ''}`} src={poster.src} srcSet={poster.srcSet} sizes="calc(200vh + 600px)" alt="" fetchPriority="high" decoding="async" draggable={false} />}
+      {poster && <img className={`quizLanding__poster${posterOut ? ' quizLanding__poster--out' : ''}`} src={poster.src} srcSet={poster.srcSet} sizes="calc(200vh + 600px)" alt="" fetchPriority="high" decoding="async" draggable={false} style={{ backgroundImage: `url(${poster.src})` }} />}
       <div className="quizLanding__wash" aria-hidden="true" />
       <div className="quizLanding__body">
         <h1 className="quizLanding__title wg_font">{heading}</h1>
