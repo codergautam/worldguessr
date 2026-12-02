@@ -196,16 +196,17 @@ const WS_QUEUE_CONFIRM_TIMEOUT_MS = 8000;
 const isOfficialMap = (opts) => isOfficialMapSlug(opts?.location);
 
 // The giveaway first round of the /country-guesser page: the tutorial's Times
-// Square, against five countries nothing like it.
-const CG_EASY_FIRST = { lat: 40.7566514, long: -73.986534, heading: 31, country: "US", otherOptions: ["JP", "BR", "IN", "ZA", "AU"] };
-// A still of that exact view, shown from the first paint behind the title so
+// Square, against five countries nothing like it. Tilted up 15° so the
+// camera car's blurred road stays below the title on phones.
+const CG_EASY_FIRST = { lat: 40.7566514, long: -73.986534, heading: 31, forcedPitch: 15, country: "US", otherOptions: ["JP", "BR", "IN", "ZA", "AU"] };
+// A still of that exact view (pitch included), shown from the first paint behind the title so
 // the page never opens on a loading screen. 2:1, rendered with the embed's
 // 100° field of view across its height; styles/quiz.css .quizLanding__poster
 // lays it out like the street view iframe so the two line up on any screen.
-const CG_POSTER = { src: "/country-guesser/intro-1908.webp", srcSet: "/country-guesser/intro-1908.webp 1908w, /country-guesser/intro-3816.webp 3816w" };
+const CG_POSTER = { src: "/country-guesser/intro-p15-1908.webp", srcSet: "/country-guesser/intro-p15-1908.webp 1908w, /country-guesser/intro-p15-3816.webp 3816w" };
 // styles/quiz.css .quizLanding__poster--out
 const CG_POSTER_OUT_MS = 700;
-const CG_PAINT_GRACE_MS = 700;
+const CG_PAINT_GRACE_MS = 2500;
 
 
 export default function Home({ initialScreen, dailyBootstrap, initialLocation = null } = {}) {
@@ -1268,9 +1269,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         cgEasyFirstRef.current = true;
         enterCountryGuessrMode('country');
     }, [initialScreen]); // eslint-disable-line react-hooks/exhaustive-deps
-    // The still covers the live street (and its loading cover) until that
-    // street has loaded, then fades into it, Play or not. Play hides the words
-    // at once; the title screen leaves once the still has gone.
+    // The still covers the live street (its loading cover, and Google's move
+    // arrows, which would sit on the words) until Play. Play hides the words
+    // at once; the still then fades into the street once that has loaded.
     const [cgStreetReady, setCgStreetReady] = useState(false);
     const cgSawLoadingRef = useRef(false);
     useEffect(() => {
@@ -5770,6 +5771,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     panoId={panoSource?.panoId}
                     heading={panoSource?.heading}
                     pitch={panoSource?.pitch}
+                    forcedPitch={panoSource?.forcedPitch}
                     showRoadLabels={screen === "onboarding" ? false : (screen === "singleplayer" || screen === "countryGuesser") ? !gameOptions?.hideRoadLabels : true}
                     slowEnter={duelPanoEnter}
                     /* LOAD-BEARING: `loading` must stay a hidden term — see the
@@ -5846,7 +5848,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 {/* No "Loading..." under the welcome overlay's blur; the
                     background cover above still hides the unloaded pano. */}
                 <BlinkCountdown blink={blink} hasGuess={!!pinPoint} />
-                <BannerText text={`${text("loading")}...`} shown={(loading || newUserBooting) && !(welcomeOverlayShown && screen === "onboarding")} showCompass={true} />
+                {/* Not under Country Guesser's title screen: its still stands in for the loading street. */}
+                <BannerText text={`${text("loading")}...`} shown={(loading || newUserBooting) && !(welcomeOverlayShown && screen === "onboarding") && cgIntro === 'gone'} showCompass={true} />
 
 
 
@@ -6571,7 +6574,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         intro={text('countryGuesserIntro')}
                         leaving={cgIntro === 'leaving'}
                         poster={CG_POSTER}
-                        posterOut={cgStreetReady}
+                        posterOut={cgStreetReady && cgIntro === 'leaving'}
                         onPlay={() => setCgIntro('leaving')}
                     />
                 )}

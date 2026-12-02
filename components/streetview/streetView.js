@@ -9,6 +9,8 @@ const StreetView = ({
   panoId,
   heading,
   pitch,
+  // Location pitch is off (below); a hand-placed round opts in with this.
+  forcedPitch,
   showAnswer = false,
   hidden = false,
   // PURE-IDLE state (home menu, staging lobby, join screen, queue, 2v2 end):
@@ -36,7 +38,8 @@ const StreetView = ({
 
   const buildSrc = () => {
     const headingParam = (heading !== null && heading !== undefined) ? `&heading=${heading}` : '';
-    const pitchParam = (false && pitch !== null && pitch !== undefined) ? `&pitch=${pitch}` : '';
+    const pitchParam = (forcedPitch !== null && forcedPitch !== undefined) ? `&pitch=${forcedPitch}`
+      : (false && pitch !== null && pitch !== undefined) ? `&pitch=${pitch}` : '';
     // The Embed API can't hide road labels; the WorldGuessr Addons browser
     // extension (extension/) reads this hash inside the Google frame and does it there.
     // Always a hash, never none: dropping the fragment reloads the frame, while
@@ -85,7 +88,7 @@ const StreetView = ({
       prevRefreshKeyRef.current = refreshKey;
       prevRoadLabelsRef.current = showRoadLabels;
     }
-  }, [lat, long, panoId, heading, pitch, refreshKey, showRoadLabels]);
+  }, [lat, long, panoId, heading, pitch, forcedPitch, refreshKey, showRoadLabels]);
 
   // Reload location logic. NEVER self-assign an empty src: iframe.src reads
   // back "" when unset, and assigning "" resolves against the page's base

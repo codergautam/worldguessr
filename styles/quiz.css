@@ -1914,6 +1914,11 @@
     pointer-events: auto;
     user-select: none;
     transition: opacity 0.7s ease-in-out;
+    /* The same still as its own background (inline: poster.src, already in
+       cache from the first frame), so nothing dark shows while the img's own
+       source is still decoding. */
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
 }
 .quizLanding__poster--out {
     opacity: 0;
@@ -1923,8 +1928,16 @@
     overflow: hidden;
 }
 .quizLanding--poster .quizLanding__wash {
-    height: 50%;
-    background: linear-gradient(to top, rgba(2, 4, 10, 0.72) 0%, rgba(2, 4, 10, 0.38) 50%, rgba(2, 4, 10, 0) 100%);
+    height: 55%;
+    background: linear-gradient(to top, rgba(2, 4, 10, 0.85) 0%, rgba(2, 4, 10, 0.66) 40%, rgba(2, 4, 10, 0.3) 72%, rgba(2, 4, 10, 0) 100%);
+}
+/* Over a bright street the small line needs more than the planet's shade. */
+.quizLanding--poster .quizLanding__text {
+    color: rgba(255, 255, 255, 0.94);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7), 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+.quizLanding--poster .quizLanding__title {
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5), 0 3px 18px rgba(0, 0, 0, 0.6);
 }
 /* Play: the words go now; the still keeps its own timing (above). */
 .quizLanding--poster.quizLanding--leaving {
