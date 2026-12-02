@@ -213,6 +213,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 
 - Run pnpm in this repo only as the pinned version (`npx -y pnpm@9.15.9 install`, matching `packageManager`). The global pnpm 11 rewrites every dependency range in package.json and mobile/package.json and churns the lockfile. After repacking a vendored tarball, write its new sha512 integrity into pnpm-lock.yaml by hand, delete its node_modules/.pnpm entry and run `npx -y pnpm@9.15.9 install --frozen-lockfile`; a plain `install` after a repack rewrites every range and upgrades the lockfile even on the pinned version. Never run `pnpm update`. (Corrected 2026-11-05, 2026-11-10.)
 - A player-facing feature is not done until a player can reach it from the UI. Lead the summary with whether a player can use it today; if a setting or toggle is missing, build it or say up front that the feature is unusable without it, never only in a closing list. (Corrected 2026-11-26: a road-label extension shipped with no way to turn road names off.)
+- Any Google Street View embed outside the game must crop Google's top-left place card, because it names the location: make the iframe taller than its box and pin it to the bottom, as `components/streetview/streetView.js` does, so the bottom attribution stays visible. (Corrected 2026-11-30: the map page preview showed "Ohio Stadium".)
 
 ---
 
