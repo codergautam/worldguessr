@@ -425,6 +425,9 @@ export function MultiplayerProvider({ children }) {
         if (hold.held && (!was || was.state !== data.state || was.curRound !== data.curRound || was.code !== data.code
           || loc(was)?.lat !== loc(data)?.lat || loc(was)?.long !== loc(data)?.long)) {
           data.rejoinFresh = true;
+        } else if (hold.held) {
+          // The same round, kept through the drop: home sends its pin again.
+          data.afterDrop = true;
         }
       } else if (hold && data.type === "gameShutdown") {
         clearHold();

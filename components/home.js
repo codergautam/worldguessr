@@ -3166,10 +3166,20 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 // A guess made during a drop goes out now, if this is the
                 // same round and it is still open.
                 const waiting = pendingGuessRef.current;
-                if (waiting) {
-                    pendingGuessRef.current = null;
-                    if (!data.rejoinFresh && data.state === "guess" && data.code === waiting.code
-                        && data.curRound === waiting.place.round) sendMessage(waiting.place);
+                pendingGuessRef.current = null;
+                if (!data.rejoinFresh && data.state === "guess") {
+                    const lock = waiting && data.code === waiting.code && data.curRound === waiting.place.round ? waiting.place : null;
+                    // The server never got a pin placed during the drop, and it
+                    // scores the last pin it was sent before the lock (Game.js
+                    // setGuess). So the pin goes first: the locked one, or the
+                    // one on the map when the round was kept through the drop.
+                    const pin = pinPointRef.current;
+                    if (lock) {
+                        sendMessage({ ...lock, final: false });
+                        sendMessage(lock);
+                    } else if (data.afterDrop && pin && !data.players?.find((p) => p.id === data.myId)?.final) {
+                        sendMessage({ type: "place", latLong: [pin.lat, pin.lng], final: false, round: data.curRound });
+                    }
                 }
                 // A match (or private game) started — we're no longer waiting on a
                 // queue ack, so retire the watchdog.
@@ -3334,7 +3344,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             ...prevGd,
                             ...data,
                             type: undefined,
-                            rejoinFresh: undefined
+                            rejoinFresh: undefined,
+                            afterDrop: undefined
                         },
                         // A joiner's 'join' intent is served once the game
                         // arrives; creators keep 'party'/'2v2' for lobby
