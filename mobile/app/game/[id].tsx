@@ -3097,7 +3097,7 @@ export default function GameScreen() {
               const waitingLabel =
                 myTeam == null
                   ? waitingCount > 0
-                    ? `${t('waitingForPlayers', { p: waitingCount })}...`
+                    ? `${waitingCount === 1 ? t('waitingForPlayer') : t('waitingForPlayers', { p: waitingCount })}...`
                     : `${t('waiting')}...`
                   : matesWaiting > 0
                     ? `${matesWaiting === 1 ? t('waitingForTeammate') : t('waitingForTeammates', { p: matesWaiting })}...`
