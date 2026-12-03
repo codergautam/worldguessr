@@ -17,18 +17,27 @@
   margin: 0;
 }
 
+/* The mod's Discord link: one boxed row, the same look as a table row. */
 .details {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px 24px;
+  gap: 8px 16px;
   margin-bottom: 24px;
-  color: #b1bac4;
+  padding: 10px 16px;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  font-size: 0.85rem;
 }
 
 .details b {
   color: #e6edf3;
   font-weight: 600;
+}
+
+.details .link {
+  margin-left: auto;
 }
 
 .link {
@@ -42,6 +51,60 @@
 
 .link:hover {
   text-decoration: underline;
+}
+
+.link:disabled {
+  color: #8b949e;
+  cursor: default;
+  text-decoration: none;
+}
+
+/* Admins only: says which page is on screen. An amber stroke means a mod's
+   page. Two classes so it beats .filterBar whichever stylesheet loads last. */
+.viewBar {
+  flex-wrap: wrap;
+}
+
+.viewBar b {
+  color: #e6edf3;
+  font-weight: 600;
+}
+
+/* The "view as" select sits at the far end of the bar. */
+.picker {
+  margin-left: auto;
+}
+
+/* Payouts and Weeks share one set of column widths, so Reports, Appeals and
+   Total line up down the page. Phones size the columns to their content. */
+@media (min-width: 769px) {
+  .grid {
+    table-layout: fixed;
+  }
+
+  .grid thead th:first-child {
+    width: 34%;
+  }
+
+  .grid thead th:nth-child(n+2):nth-child(-n+4) {
+    width: 14%;
+  }
+}
+
+/* One short title above each table. */
+.title {
+  margin: 0 0 8px;
+  color: #e6edf3;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.viewBar.viewBarMod {
+  border-color: #d29922;
+}
+
+.viewBarMod b {
+  color: #e3b341;
 }
 
 .table {
@@ -85,6 +148,18 @@
 
 .ok {
   color: #3fb950;
+  font-weight: 600;
+}
+
+/* One line between a title and its table. */
+.note {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+}
+
+/* Something is waiting on a person. */
+.wait {
+  color: #e3b341;
   font-weight: 600;
 }
 
@@ -167,5 +242,23 @@
 
   .actions {
     white-space: normal;
+  }
+
+  /* .filterBar is a column here. */
+  .picker {
+    margin-left: 0;
+  }
+
+  /* Five columns on a phone: take back the wide first column and some padding. */
+  .grid thead th,
+  .grid tbody td {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+
+  .grid thead th:first-child,
+  .grid tbody td:first-child {
+    min-width: 0;
+    padding-left: 10px;
   }
 }

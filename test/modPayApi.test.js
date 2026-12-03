@@ -270,6 +270,40 @@ describe('earnings (mod self view + Discord link)', () => {
     const liveView = await post({ secret: 's-mod' });
     expect(liveView.body.months.find(m => m.month === '2026-11').status).toBe('waiting'); // sandbox send is not real money
   });
+
+  it('shows an admin a mod\'s page exactly as the mod gets it', async () => {
+    db.profiles = [{ userId: MOD_ID, discordUsername: 'alice', discordConfirmed: true }];
+    db.weeks = [{ weekKey: '2026-W45', start: new Date('2026-11-02'), rows: [{ userId: MOD_ID, dashboardCents: 60, appealsCents: 40 }] }];
+    const own = await post({ secret: 's-mod' });
+    const seen = await post({ secret: 's-admin', asUserId: MOD_ID });
+    expect(seen.status).toBe(200);
+    expect(seen.body).toEqual({ ...own.body, viewingAs: { userId: MOD_ID, username: 'modB' } });
+    expect(seen.body.admin).toBe(false);
+    expect(seen.body.weeks[0]).toMatchObject({ dashboardCents: 60, appealsCents: 40 });
+  });
+
+  it('lets only an admin view as a mod', async () => {
+    expect((await post({ secret: 's-mod', asUserId: MOD2_ID })).status).toBe(403);
+    expect((await post({ secret: 's-mod', asUserId: MOD_ID })).status).toBe(403);
+    expect((await post({ secret: 's-mod', action: 'mods' })).status).toBe(403);
+  });
+
+  it.each([['a player', 'e'.repeat(24)], ['another admin', ADMIN_ID], ['an unknown id', ID], ['a bad id', 'nope'], ['a query object', { $ne: null }], ['null', null]])(
+    'refuses to view as %s', async (_, asUserId) => {
+      expect((await post({ secret: 's-admin', asUserId })).status).toBe(404);
+    });
+
+  it('lists the mods an admin can view as: staff, not admins, by name', async () => {
+    db.users.push({ _id: 'd'.repeat(24), username: 'Amod', staff: true, secret: 's-mod3' });
+    const r = await post({ secret: 's-admin', action: 'mods' });
+    expect(r.body).toEqual({ mods: [{ userId: 'd'.repeat(24), username: 'Amod' }, { userId: MOD_ID, username: 'modB' }, { userId: MOD2_ID, username: 'modC' }] });
+  });
+
+  it('never changes the viewed mod: link acts on the admin', async () => {
+    const r = await post({ secret: 's-admin', action: 'link', asUserId: MOD_ID, discordUsername: 'owner1' });
+    expect(r.status).toBe(200);
+    expect(db.profiles.map(p => p.userId)).toEqual([ADMIN_ID]);
+  });
 });
 
 describe('payouts approve', () => {

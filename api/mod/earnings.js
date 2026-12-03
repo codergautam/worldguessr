@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import User from '../../models/User.js';
 import ModPayProfile from '../../models/ModPayProfile.js';
 import ModPayWeek from '../../models/ModPayWeek.js';
@@ -13,8 +14,16 @@ import { completeMonths, planPayouts } from '../../serverUtils/modPay/weeks.js';
  *                  month's status. Amounts ONLY: work counts are never
  *                  returned, because a visible count is what people learn to game.
  * action 'link' -> save the mod's Discord username (an admin then confirms it).
+ *
+ * Admins only, and read only:
+ * action 'mods'              -> the mods whose page an admin can open.
+ * action 'me' + asUserId     -> that mod's page, exactly as the mod gets it.
+ *                               'link' ignores asUserId: an admin can look at a
+ *                               mod's page but never change it.
  */
 const DISCORD_RE = /^(?!.*\.\.)[a-z0-9_.]{2,32}$/;
+const USER_FIELDS = { _id: 1, username: 1, staff: 1, admin: 1, email: 1 };
+const validId = id => typeof id === 'string' && id.length === 24 && mongoose.Types.ObjectId.isValid(id);
 
 export function normalizeDiscord(value) {
   const discord = String(value ?? '').trim().replace(/^@/, '').toLowerCase();
@@ -27,7 +36,7 @@ export default async function handler(req, res) {
   const { secret, action = 'me' } = req.body || {};
   if (!secret || typeof secret !== 'string') return res.status(400).json({ message: 'Invalid secret' });
 
-  const user = await User.findOne({ secret }, { _id: 1, username: 1, staff: 1, admin: 1, email: 1 }).lean();
+  const user = await User.findOne({ secret }, USER_FIELDS).lean();
   if (!user || !user.staff) return res.status(403).json({ message: 'Unauthorized - staff access required' });
   const userId = String(user._id);
   const mode = payMode();
@@ -59,8 +68,33 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, profile: { discordUsername: discord || null, discordConfirmed: confirmed } });
   }
 
+  const adminOnly = () => res.status(403).json({ message: 'Unauthorized - admin access required' });
+
+  if (action === 'mods') {
+    if (!isPayAdmin(user)) return adminOnly();
+    const mods = await User.find({ staff: true, admin: { $ne: true } }, { _id: 1, username: 1 }).lean();
+    return res.status(200).json({
+      mods: mods.map(m => ({ userId: String(m._id), username: m.username || 'No username' }))
+        .sort((a, b) => a.username.localeCompare(b.username)),
+    });
+  }
+
   if (action !== 'me') return res.status(400).json({ message: 'Invalid action' });
 
+  if (req.body.asUserId !== undefined) {
+    if (!isPayAdmin(user)) return adminOnly();
+    const { asUserId } = req.body;
+    const mod = validId(asUserId) ? await User.findOne({ _id: asUserId, staff: true }, USER_FIELDS).lean() : null;
+    // An admin has no earnings page of their own to show.
+    if (!mod || isPayAdmin(mod)) return res.status(404).json({ message: 'Mod not found' });
+    return res.status(200).json({ ...(await modPage(mod, mode)), viewingAs: { userId: String(mod._id), username: mod.username || 'No username' } });
+  }
+  return res.status(200).json(await modPage(user, mode));
+}
+
+/** The Earnings page of one staff member, as that person gets it. */
+async function modPage(user, mode) {
+  const userId = String(user._id);
   const settings = await getSettings();
   const payStart = new Date(settings.startWeek).getTime();
   const admin = isPayAdmin(user);
@@ -76,7 +110,7 @@ export default async function handler(req, res) {
     months: [],
     carriedCents: 0,
   };
-  if (admin) return res.status(200).json(out);
+  if (admin) return out;
 
   const thisWeek = weekStartMs(Date.now());
   if (thisWeek >= payStart) out.currentWeekStart = new Date(thisWeek).toISOString();
@@ -115,5 +149,5 @@ export default async function handler(req, res) {
   });
   // Money waiting to reach the $5 minimum (carry depends only on this mod's own payouts).
   out.carriedCents = planPayouts(complete, payouts).carried.get(userId)?.cents || 0;
-  return res.status(200).json(out);
+  return out;
 }

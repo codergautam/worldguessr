@@ -1183,6 +1183,13 @@ html {
             margin-top: auto;
             flex-shrink: 0;
             margin-bottom: 10px;
+            // In the flow, the 40px entrance drop is scrollable overflow of
+            // .home__content: a scrollbar showed for the length of the intro.
+            // The footer only fades in here.
+            transform: none;
+        }
+        .home__footer.visible {
+            animation-name: nav_bg_fade_in;
         }
     }
 

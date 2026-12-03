@@ -73,6 +73,8 @@ async function overview(month, mode) {
       const u = users.get(p.userId);
       return {
         id: String(p._id), userId: p.userId, username: p.username, cents: p.cents, carriedCents: p.carriedCents || 0,
+        dashboardCents: (p.weeks || []).reduce((a, w) => a + (w.dashboardCents || 0), 0),
+        appealsCents: (p.weeks || []).reduce((a, w) => a + (w.appealsCents || 0), 0),
         status: p.status, sandbox: !!p.sandbox, error: p.error || null, tremendousStatus: p.tremendousStatus || null,
         stale: p.status === 'sending' && Date.now() - new Date(p.approvedAt).getTime() > STALE_SENDING_MS,
         // An unclear retry must reuse the email already sent; show that one.
@@ -89,6 +91,8 @@ async function overview(month, mode) {
       const w = frozen.get(key);
       return {
         weekKey: key, start: new Date(ws).toISOString(), frozen: !!w, inProgress: ws === thisWeek,
+        dashboardCents: w ? w.rows.reduce((a, r) => a + r.dashboardCents, 0) : null,
+        appealsCents: w ? w.rows.reduce((a, r) => a + r.appealsCents, 0) : null,
         spentCents: w ? w.rows.reduce((a, r) => a + r.dashboardCents + r.appealsCents, 0) : null,
         potCents: w ? w.pots.dashboardCents + w.pots.appealsCents : null,
       };
