@@ -127,9 +127,9 @@ export default function PartyJoinScreen() {
               ref={inputRef}
               style={[styles.codeInput, isLandscape && styles.codeInputLandscape]}
               value={code}
-              onChangeText={(text) => setCode(text.replace(/\D/g, '').slice(0, 6))}
+              // a pasted invite link gives its code; anything else, its digits
+              onChangeText={(text) => setCode((/party=(\d{6})/.exec(text)?.[1] ?? text.replace(/\D/g, '')).slice(0, 6))}
               keyboardType="number-pad"
-              maxLength={6}
               placeholder="000000"
               placeholderTextColor="rgba(255, 255, 255, 0.2)"
               autoFocus
