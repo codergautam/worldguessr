@@ -72,6 +72,11 @@ class WebSocketService {
   // onReconnectFailed teardown) instead of leaving them on a frozen game.
   private _inGame = false;
 
+  // The player left a game while the socket was down (a game held through a
+  // drop, rejoinHold.ts): the next verify tells the server to drop the seat,
+  // not replay the game (web sendVerify skipRejoin).
+  private _skipRejoin = false;
+
   // True once we've completed at least one verify this session. Gates the
   // "Reconnected!" toast (so a first connect / cold launch never toasts) and
   // whether a drop should be treated as a reconnect.
@@ -187,6 +192,8 @@ class WebSocketService {
     // that visible instead of manifesting as mystery timeouts.
     console.log(`[WS] connect() called (gen=${gen}, secret=${secret ? 'yes' : 'no'}, reconnect=${isReconnect}, url=${WS_URL})`);
 
+    // A leave made as one account must not drop the next account's seat.
+    if (secret !== this._secret) this._skipRejoin = false;
     this._secret = secret;
     this._dontReconnect = false;
     this._currentRetry = 0;
@@ -289,6 +296,11 @@ class WebSocketService {
    */
   setInGame(value: boolean): void {
     this._inGame = value;
+  }
+
+  /** See _skipRejoin. Cleared by the next verify reply. */
+  skipNextRejoin(): void {
+    this._skipRejoin = true;
   }
 
   /**
@@ -686,6 +698,7 @@ class WebSocketService {
       type: 'verify',
       secret: this._secret ?? 'not_logged_in',
       rejoinCode: rejoinCode ?? undefined,
+      ...(this._skipRejoin ? { skipRejoin: true } : {}),
       tz,
       // Web sends getPlatform() here (home.js verifyPayload); without this the
       // server's /platformdist lumps app users into the "empty" bucket.
@@ -837,6 +850,7 @@ class WebSocketService {
       // This socket is fully established — record it (the verify-ack timer
       // capture-compares _lastVerifyAt) and disarm that timer.
       this._lastVerifyAt = Date.now();
+      this._skipRejoin = false;
       if (this.verifyAckTimeout) {
         clearTimeout(this.verifyAckTimeout);
         this.verifyAckTimeout = null;

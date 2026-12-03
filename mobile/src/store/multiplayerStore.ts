@@ -1213,7 +1213,9 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   // the player to re-queue) then drop all game-scoped state. Used by the in-game
   // back button and the results-screen Play Again / Home actions.
   leaveGame: () => {
-    wsService.send({ type: 'leaveGame' });
+    // No open socket (a game held through a drop, rejoinHold.ts): the next
+    // verify tells the server to drop the seat instead.
+    if (!wsService.send({ type: 'leaveGame' }) && get().inGame) wsService.skipNextRejoin();
     get().reset();
   },
 
@@ -1382,7 +1384,9 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         return;
       }
 
-      const prevGameData = state.gameData;
+      // rejoinFresh (rejoinHold.ts): a game held through a drop moved on while
+      // we were away. Start from nothing, as a rejoin after a teardown does.
+      const prevGameData = data.rejoinFresh ? null : state.gameData;
 
       // When a private game is reset back to the lobby (server resetGame), it
       // clears locations/roundHistory/duelEnd. Force-drop any stale values from
@@ -1521,6 +1525,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
           ...(prevGameData ?? {}),
           ...data,
           type: undefined, // Remove the message type field
+          rejoinFresh: undefined,
           ...(enteringWaiting
             ? {
               locations: [],

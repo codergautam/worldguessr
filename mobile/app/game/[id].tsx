@@ -41,6 +41,7 @@ import { findCountryLocal } from '../../src/shared/game/findCountry';
 import getMyTeam from '../../src/shared/game/getMyTeam';
 import deriveTeamEndFallback from '../../src/shared/game/teamDuelEndFallback';
 import { wsService } from '../../src/services/websocket';
+import { leaveWhenSettled, rejoinPending, sendPlace } from '../../src/services/rejoinHold';
 import { dismissAllSafe } from '../../src/utils/navigation';
 import { trackGameExit, trackGameRound } from '../../src/services/gameAnalytics';
 
@@ -1739,7 +1740,7 @@ export default function GameScreen() {
     if (isMultiplayer) {
       const gd = useMultiplayerStore.getState().gameData;
       if (gd?.state !== 'guess') return; // active round only
-      wsService.send({
+      sendPlace({
         type: 'place',
         latLong: [lat, lng],
         final: false,
@@ -1771,7 +1772,7 @@ export default function GameScreen() {
           },
         };
       });
-      wsService.send({
+      sendPlace({
         type: 'place',
         latLong: [guessPosition.lat, guessPosition.lng],
         final: true,
@@ -1882,7 +1883,7 @@ export default function GameScreen() {
             },
           };
         });
-        wsService.send({
+        sendPlace({
           type: 'place',
           latLong: [guessPosition.lat, guessPosition.lng],
           final: true,
@@ -2175,7 +2176,16 @@ export default function GameScreen() {
       return;
     }
     const gd = useMultiplayerStore.getState().gameData;
-    const doLeave = () => {
+    // A game held through a drop (rejoinHold.ts) can still be left: the next
+    // verify tells the server to drop the seat. Two cases wait for the socket
+    // instead (web home.js backBtnPressed). A host in a live match: Back there
+    // ends the match and keeps the party, and leaving would disband it. And a
+    // socket whose verify is already out: the server's replay would bring the
+    // game back.
+    if (rejoinPending() && (wsService.isConnected || (gd?.host && gd.state !== 'waiting'))) return;
+    // A confirm can be answered after the socket came back, so the leave waits
+    // for the rejoin to settle (leaveWhenSettled).
+    const doLeave = () => leaveWhenSettled(() => {
       if (gd && gd.host && gd.state !== 'waiting' && !gd.public) {
         // Host backing out of an in-progress/finished private game: reset to the
         // lobby instead of ending it. The server flips state→'waiting' and this
@@ -2187,7 +2197,7 @@ export default function GameScreen() {
       leftRef.current = true;
       useMultiplayerStore.getState().leaveGame();
       dismissAllSafe();
-    };
+    });
     const confirm = (bodyKey: string, bodyFallback: string, actionKey: string, actionFallback: string, onConfirm: () => void) => {
       Alert.alert(t('areYouSure'), t(bodyKey, undefined, bodyFallback), [
         { text: t('cancel'), style: 'cancel' },
@@ -2270,7 +2280,7 @@ export default function GameScreen() {
     leftRef.current = true;
     router.replace('/party/join');
     InteractionManager.runAfterInteractions(() => {
-      useMultiplayerStore.getState().leaveGame();
+      leaveWhenSettled(() => useMultiplayerStore.getState().leaveGame());
     });
   }, [router]);
 
