@@ -11,6 +11,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { api } from '../../services/api';
 import { GlassCard, formatTimeAgo, formatTime, sharedStyles } from './shared';
 import { t } from '../../shared';
+import { MODE_LABEL_KEYS, quizOf } from '@shared/modes/client';
 
 interface GameHistoryTabProps {
   secret: string;
@@ -26,6 +27,8 @@ interface Game {
     countryGuessrSubMode?: 'country' | 'continent' | null;
     /** Intra-party team mode (never set for matchmade 2v2 — gameType '2v2'). */
     teamGame?: boolean;
+    /** Quiz mode id (shared/modes/catalog.js); 'classic' for Street View games. */
+    mode?: string;
   };
   endedAt: string;
   userStats: {
@@ -126,6 +129,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
   );
 
   const getLocationDisplay = (settings: Game['settings']) => {
+    if (settings.mode && quizOf(settings.mode)) return t(MODE_LABEL_KEYS[settings.mode]);
     if (settings.countryGuesser) {
       return t(settings.countryGuessrSubMode === 'continent'
         ? 'continentGuesser'

@@ -42,6 +42,9 @@ import GameChat from '../../src/components/multiplayer/GameChat';
 import TeamScoreline from '../../src/components/multiplayer/TeamScoreline';
 import BackButton from '../../src/components/ui/BackButton';
 import ReviewPromptModal from '../../src/components/ReviewPromptModal';
+import QuizRoundTag from '../../src/components/quiz/QuizRoundTag';
+import { quizOf } from '@shared/modes/client';
+import { usesPanorama } from '@shared/modes/catalog';
 import { useReviewPrompt } from '../../src/hooks/useReviewPrompt';
 
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
@@ -159,6 +162,11 @@ interface RoundResult {
   teamRoundScores?: { a: number; b: number } | null;
   teamDamage?: number | null;
   teamDamageMultiplier?: number | null;
+  /** Quiz rounds: what the round showed, for QuizRoundTag. Unset on Street View rounds. */
+  mode?: string;
+  country?: string;
+  lang?: string;
+  text?: string;
 }
 
 interface LiveRoundHistoryEntry {
@@ -560,6 +568,10 @@ export default function GameResultsScreen() {
               teamRoundScores: round.teamRoundScores ?? null,
               teamDamage: round.teamDamage ?? null,
               teamDamageMultiplier: round.teamDamageMultiplier ?? null,
+              mode: round.location.mode,
+              country: round.location.country,
+              lang: round.location.lang,
+              text: round.location.text,
             };
           });
 
@@ -859,6 +871,8 @@ export default function GameResultsScreen() {
         guessLong: r.guessLong,
         points: r.points,
         panoId: r.panoId,
+        // Quiz rounds have no pano: the map popup drops Open in Maps.
+        noPano: !usesPanorama(r.mode),
         players: (r.opponents ?? []).reduce(
           (acc, o) => {
             acc[o.playerId] = {
@@ -2398,7 +2412,9 @@ export default function GameResultsScreen() {
                     {round.timeTaken != null && round.timeTaken > 0 && (
                       <Text style={styles.roundTimeText}>⏱️ {formatTime(round.timeTaken)}</Text>
                     )}
-                    {round.actualLat != null && round.actualLong != null && (
+                    <QuizRoundTag round={round} lang={language} />
+                    {/* Quiz rounds have no pano to open. */}
+                    {!quizOf(round.mode) && round.actualLat != null && round.actualLong != null && (
                       <Pressable
                         onPress={() => openInGoogleMaps(round.actualLat!, round.actualLong!, round.panoId)}
                         style={({ pressed }) => [
@@ -2413,9 +2429,12 @@ export default function GameResultsScreen() {
                     )}
                   </View>
                 ) : (
-                  <Text style={[styles.roundPts, { color: getPointsColor(round.points) }]}>
-                    {t('ptsCount', { points: round.points.toLocaleString() })}
-                  </Text>
+                  <View style={styles.roundHeaderRight}>
+                    <QuizRoundTag round={round} lang={language} />
+                    <Text style={[styles.roundPts, { color: getPointsColor(round.points) }]}>
+                      {t('ptsCount', { points: round.points.toLocaleString() })}
+                    </Text>
+                  </View>
                 )}
               </View>
 
@@ -3026,6 +3045,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 1,
   },
   // Web shows the time using `.round-points` (bold white) — mirror it.
   roundTimeText: {
