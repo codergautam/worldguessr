@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { blinkPhaseAt, BLINK_COUNTDOWN_MS } from '@shared/game/blink';
 
 export type BlinkState = {
@@ -9,7 +10,9 @@ export type BlinkState = {
 
 // Mirror of web components/blink/useBlinkPhase.js. Returns null when the round
 // is not a blink round. The clock starts when `ready` (pano loaded) turns true
-// and stops while `paused`, so a modal cannot eat the reveal.
+// and stops while `paused`, so a modal cannot eat the reveal. It also stops
+// while the app is not in the foreground (a call, the app switcher): the clock
+// is wall time, so a trip away would otherwise end the reveal unseen.
 export default function useBlinkPhase({ enabled, revealMs, ready, roundKey, paused, showAnswer }: {
   enabled: boolean;
   revealMs: number;
@@ -26,6 +29,12 @@ export default function useBlinkPhase({ enabled, revealMs, ready, roundKey, paus
   // pano; a change during loading or the countdown still applies.
   const revealRef = useRef(revealMs);
   if (elapsed < BLINK_COUNTDOWN_MS) revealRef.current = revealMs;
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => setAppActive(s === 'active'));
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     baseRef.current = 0;
@@ -34,7 +43,7 @@ export default function useBlinkPhase({ enabled, revealMs, ready, roundKey, paus
   }, [roundKey, enabled]);
 
   useEffect(() => {
-    if (!enabled || !ready || paused || showAnswer) return;
+    if (!enabled || !ready || paused || !appActive || showAnswer) return;
     startRef.current = Date.now();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = () => {
@@ -51,7 +60,7 @@ export default function useBlinkPhase({ enabled, revealMs, ready, roundKey, paus
         startRef.current = null;
       }
     };
-  }, [enabled, ready, paused, showAnswer, revealMs, roundKey]);
+  }, [enabled, ready, paused, appActive, showAnswer, revealMs, roundKey]);
 
   if (!enabled) return null;
   if (showAnswer) return { phase: 'answer', count: 0 };

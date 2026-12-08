@@ -429,7 +429,6 @@ export default class Player {
         let valid;
         const preferenceRevision = this.strictMatchmakingRevision ?? 0;
         if(json.secret) {
-          console.log('validating secret', json.secret);
         valid =  await validateSecret(json.secret, User);
         // The socket closed while the lookup ran (an unverified player is
         // deleted on close). A late result must not go on to kick the
@@ -624,7 +623,7 @@ export default class Player {
           this.hideLastSeen = !!valid.hideLastSeen;
 
         } else {
-          console.log('failed to login', json.secret);
+          console.log('failed to login');
           this.send({
             type: 'error',
             message: 'Failed to login',

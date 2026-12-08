@@ -187,6 +187,8 @@ const DUEL_END_EXIT_REVEAL_MS = 160;
 // same-tick server reply, so 8s is well above a normal round-trip. (Mirrors the
 // mobile WS_QUEUE_CONFIRM_TIMEOUT_MS.)
 const WS_QUEUE_CONFIRM_TIMEOUT_MS = 8000;
+// crazyMidgame's last resort when an ad SDK never calls back (see there).
+const MIDGAME_AD_SAFETY_MS = 45000;
 
 // Repeat guard, official maps only (World + official country maps). Location
 // responses sit in the CDN/browser cache, so back-to-back games can receive the
@@ -4079,7 +4081,24 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // the unduck can't be missed. The no-ad fallthrough ducks and unducks
         // back-to-back, which is inaudible.
         duckAudio(true);
-        const adFinished = () => { duckAudio(false); adFinishedRaw(); };
+        // Exactly once, and always: an SDK that reports both adError and
+        // adFinished must not resume twice, and one that reports nothing (a
+        // hung CrazyGames request, a Poki promise that never settles) must not
+        // leave the game paused and muted. The safety net outlasts any real
+        // midgame ad; the CMG and GD paths keep their own shorter timeouts.
+        let adDone = false;
+        let adSafety = null;
+        const adFinished = () => {
+            if (adDone) return;
+            adDone = true;
+            clearTimeout(adSafety);
+            duckAudio(false);
+            adFinishedRaw();
+        };
+        adSafety = setTimeout(() => {
+            console.warn("midgame ad never reported back, resuming");
+            adFinished();
+        }, MIDGAME_AD_SAFETY_MS);
         if (window.inCrazyGames && window.CrazyGames.SDK.environment !== "disabled") {
             try {
                 const callbacks = {

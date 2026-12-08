@@ -45,6 +45,25 @@ describe('mobile pano resolver', () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)[1][1]).toBe(1000);
   });
 
+  it('gives up on a body that stalls after the headers, and aborts it', async () => {
+    vi.useFakeTimers();
+    try {
+      const signals = [];
+      vi.stubGlobal('fetch', vi.fn((url, init) => {
+        signals.push(init.signal);
+        return Promise.resolve({ text: () => new Promise(() => {}) }); // body never arrives
+      }));
+      const result = resolvePanoNative(1, 2);
+      await vi.advanceTimersByTimeAsync(4000); // 50m attempt times out
+      await vi.advanceTimersByTimeAsync(4000); // 1000m attempt times out
+      await expect(result).resolves.toBeNull();
+      expect(signals).toHaveLength(2);
+      expect(signals.every((s) => s?.aborted)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('returns null when both radii miss or the network fails', async () => {
     vi.stubGlobal('fetch', vi.fn(() => respond(MISS)));
     await expect(resolvePanoNative(30, -40)).resolves.toBeNull();

@@ -3,7 +3,9 @@ services:
     image: mongo:7
     container_name: worldguessr-mongo
     ports:
-      - "27017:27017"
+      # This machine only: the dev database has no password, and a bare
+      # "27017:27017" is reachable from the whole network (Docker bypasses ufw).
+      - "127.0.0.1:27017:27017"
     volumes:
       - wg-mongo-data:/data/db
 

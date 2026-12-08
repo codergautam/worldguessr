@@ -3,7 +3,7 @@
 // socket and chrome. Client only (useQuizScreens loads it with ssr:false), so
 // MapLibre stays out of the home bundle and never runs during prerender.
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
 // MapLibre's stylesheet loads with this chunk, never on the pages that have
@@ -56,12 +56,32 @@ function useHost(session) {
   }), [text, lang, session, volume]);
 }
 
-// A singleplayer run. `onPlayAgainSp` is the ad between games: it starts
-// with the restart and is never awaited. `standby`: a landing page's intro is
+// A singleplayer run. `onPlayAgainSp(then)` is the ad between games: the
+// restart waits for it, so a race clock never runs under the ad (portals
+// require play to pause). `standby`: a landing page's intro is
 // over the screen, so the planet only turns and the run waits for its Play.
 export function SoloRound({ mode, region, islands, session, leaving, standby = false, onExit, onPlayAgainSp }) {
   const host = useHost(session);
   const Run = isFindMode(mode) ? QuizFind : QuizGame;
+  // Play Again during the ad: one ad per press, and no restart once the
+  // player has left the run (Back under the ad, the exit fade).
+  const adPendingRef = useRef(false);
+  const leavingRef = useRef(false);
+  leavingRef.current = !!leaving;
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const playAgain = (restart) => {
+    if (!onPlayAgainSp) return restart();
+    if (adPendingRef.current) return;
+    adPendingRef.current = true;
+    onPlayAgainSp(() => {
+      adPendingRef.current = false;
+      if (mountedRef.current && !leavingRef.current) restart();
+    });
+  };
   return (
     <Run
       {...host}
@@ -71,7 +91,7 @@ export function SoloRound({ mode, region, islands, session, leaving, standby = f
       leaving={leaving}
       standby={standby}
       onExit={onExit}
-      onPlayAgain={(restart) => { onPlayAgainSp?.(); restart(); }}
+      onPlayAgain={playAgain}
     />
   );
 }

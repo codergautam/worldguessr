@@ -269,7 +269,7 @@ export function useQuizScreens({
                   session={session}
                   leaving={leaving}
                   onExit={() => exitThen(() => openHub())}
-                  onPlayAgainSp={() => midgameAd(() => {})}
+                  onPlayAgainSp={(then) => midgameAd(then)}
                 />
               ) : <SpaceFallback mode={stageMode} />}
               {solo?.landing && !introLeft && (landingPage
