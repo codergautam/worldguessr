@@ -477,7 +477,11 @@ export default function MapView({
                                         onChange={(e) => setGameOptions({ ...gameOptions, timePerRound: stops[parseInt(e.target.value)] })}
                                     />
                                     <span className="timer-slider-value">
-                                        {secs}s
+                                        {/* The number sits over a hidden copy of the widest stop, so "0.3s" vs "300s" never changes the row's width (it is centered, so any change shifts it). */}
+                                        <span className="timer-slider-num">
+                                            <span aria-hidden="true">{stops[stops.length - 1]}s</span>
+                                            <span>{secs}s</span>
+                                        </span>
                                         {/* Always laid out: a width that changes with the value made the slider reflow and flicker. */}
                                         <span style={{ visibility: allowBlink && isBlinkTimer(secs) ? 'visible' : 'hidden' }}> ({text('blink')})</span>
                                     </span>

@@ -418,6 +418,21 @@
   text-align: center;
   font-weight: 600;
   color: white;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hidden widest label and the real one share one grid cell (mapView.js). */
+.timer-slider-num {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.timer-slider-num > * {
+  grid-area: 1 / 1;
+}
+
+.timer-slider-num > [aria-hidden="true"] {
+  visibility: hidden;
 }
 
 /* Category Pills Navigation */

@@ -707,11 +707,20 @@ export default function MapSelectorModal({
                     >
                       <Ionicons name="remove" size={20} color="#fff" />
                     </Pressable>
-                    <Text style={styles.stepperValue}>
-                      {t('secondsShort', { secs })}
+                    <View style={styles.timerValue}>
+                      {/* Web parity: the number sits over a hidden copy of the
+                          widest stop, so "0.3s" vs "300s" never shifts the buttons. */}
+                      <View>
+                        <Text style={[styles.stepperValue, styles.timerValueText, { opacity: 0 }]} importantForAccessibility="no" accessibilityElementsHidden>
+                          {t('secondsShort', { secs: stops[last] })}
+                        </Text>
+                        <Text style={[styles.stepperValue, styles.timerValueText, styles.timerValueNum]}>
+                          {t('secondsShort', { secs })}
+                        </Text>
+                      </View>
                       {/* Always laid out (web parity): a changing width shifts the buttons. */}
-                      <Text style={allowBlink && isBlinkTimer(secs) ? undefined : { opacity: 0 }}> ({t('blink')})</Text>
-                    </Text>
+                      <Text style={[styles.stepperValue, styles.timerValueText, allowBlink && isBlinkTimer(secs) ? undefined : { opacity: 0 }]}> ({t('blink')})</Text>
+                    </View>
                     <Pressable
                       style={({ pressed }) => [styles.stepperBtn, pressed && { opacity: 0.6 }, i >= last && { opacity: 0.3 }]}
                       onPress={() => onTimerDurationChange(stops[Math.min(last, i + 1)])}
@@ -1173,6 +1182,22 @@ const styles = StyleSheet.create({
     color: '#4CAF50',
     minWidth: 56,
     textAlign: 'center',
+  },
+  timerValue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 56,
+  },
+  timerValueText: {
+    minWidth: 0,
+    fontVariant: ['tabular-nums'],
+  },
+  timerValueNum: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    textAlign: 'right',
   },
 
   // Section header
