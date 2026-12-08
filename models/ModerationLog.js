@@ -40,7 +40,8 @@ const moderationLogSchema = new mongoose.Schema({
       'report_ignored',     // Report was ignored (counts against reporter)
       'report_resolved',    // Report was resolved without action (neutral)
       'warning',            // Warning issued (future use)
-      'user_deleted'        // User account deleted
+      'user_deleted',       // User account deleted
+      'restore_country_streak' // Gave back a country streak lost to a bug
     ]
   },
 

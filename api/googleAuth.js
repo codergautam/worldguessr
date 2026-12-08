@@ -36,7 +36,7 @@ const USERNAME_CHANGE_COOLDOWN = 30 * 24 * 60 * 60 * 1000; // 30 days
 // trap 1 above: buildEloNotice reads all five off this document, and a field
 // missing from this whitelist reads as `undefined`, which makes the notice
 // silently never fire (elo_s0 == null) or fire forever (eloNoticeSeenAt == null).
-const AUTH_SELECT = "_id secret username email staff canMakeClues banned banType banExpiresAt banPublicNote pendingNameChange pendingNameChangePublicNote scheduledDeletionAt timeZone countryCode totalXp created_at totalGamesPlayed lastLogin lastNameChange elo duels_wins duels_losses duels_tied stamps cosmetics adFreeUntil elo_s0 seasonPeakElo seasonPeakLeague eloNoticeSeenAt ogAccount";
+const AUTH_SELECT = "_id secret username email staff canMakeClues banned banType banExpiresAt banPublicNote pendingNameChange pendingNameChangePublicNote scheduledDeletionAt timeZone countryCode totalXp created_at totalGamesPlayed lastLogin lastNameChange elo duels_wins duels_losses duels_tied stamps cosmetics adFreeUntil elo_s0 seasonPeakElo seasonPeakLeague eloNoticeSeenAt ogAccount countryStreakRestore";
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0);
 
@@ -373,6 +373,8 @@ export async function getExtendedUserData(user, timings) {
     ...eloData,
     ...entitlementFields(user),
     ...(eloNotice ? { eloNotice } : {}),
+    // A staff-restored country streak waiting to be claimed (api/claimCountryStreak).
+    ...(user.countryStreakRestore != null ? { countryStreakRestore: user.countryStreakRestore } : {}),
   };
 }
 

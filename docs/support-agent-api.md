@@ -26,6 +26,7 @@ The API trusts only Purelymail's own verdict: the topmost `Authentication-Result
 | `emailChangeConfirm` | agent | `{ requestId, code }`. The code the player got at the new address. A right code sends the request to staff (`'awaiting_approval'`). Five wrong codes end it. |
 | `linkLoginStart` | agent | `{ fromAccountId, toAccountId, login: 'apple', rawHeaders, note }`. Moves a Sign in with Apple login to another account (an accidental new Apple account). Always waits for staff; `mode: 'self'` only when the sender owns the RECEIVING account. Progress is never merged. Refused if the source account is banned. |
 | `requestStatus` | agent | `{ requestId }`: `code_sent`, `awaiting_approval`, `applying`, `applied`, `rejected` or `expired`. |
+| `restoreCountryStreak` | person | `{ username, streak }`. Gives back a country streak lost to a bug. The value waits on the account; the first web or app client that logs in claims it once (`api/claimCountryStreak`) and overwrites the streak stored on that device. Calling again before the claim replaces the value. Mods do the same from the mod dashboard (Restore Streak on a user, logged in the audit log). The agent has no tool for this. |
 | `pending` | staff | Requests waiting for approval, with the agent's note and whether the sender was verified (`requesterVerified`, `mode`). |
 | `decide` | staff | `{ secret, requestId, decision: 'approve' \| 'reject' }`. Approve re-checks everything and refuses with `accountChanged` if the account's address changed since the request. An approved handover signs the account out everywhere and mails the previous address. Requests older than 14 days can only be rejected and drop out of `pending`. |
 
@@ -36,7 +37,7 @@ The API trusts only Purelymail's own verdict: the topmost `Authentication-Result
 - Tell a player which address their account uses only as the masked form, and only when they are the owner.
 - Changing the email also changes Google sign-in: afterwards the player signs in with the new address.
 - We do not merge accounts. We can make a login open the account the player chooses (email change, Apple move).
-- Never promise an unban, a merge or a restored streak. The country streak lives only in the player's browser.
+- Never promise an unban, a merge or a restored streak. The country streak lives on the player's device; only a person can restore it (`restoreCountryStreak`).
 - Bans are appealed on Discord (`#appeal-game-ban`). This API cannot change a ban.
 - CrazyGames-only accounts are out of scope for now: hand them to a person.
 

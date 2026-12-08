@@ -69,6 +69,8 @@ export interface User {
    * omits the key entirely once acked, so presence IS the "show it" signal.
    * Grants are eager (already applied by the migration); this only displays them.
    */
+  /** A country streak staff restored, waiting to be claimed (api/claimCountryStreak). */
+  countryStreakRestore?: number | null;
   eloNotice?: {
     oldElo: number;
     peakElo: number;

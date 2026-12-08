@@ -3805,6 +3805,26 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         ws.send(JSON.stringify({ type: 'inviteFriend', friendId: id }))
     }
 
+    // A country streak staff restored on the account (lost to a bug). The
+    // server hands it out once (api/claimCountryStreak); it then replaces the
+    // streak stored on this device.
+    const pendingStreakRestore = session?.token?.countryStreakRestore;
+    useEffect(() => {
+        if (pendingStreakRestore == null || !session?.token?.secret) return;
+        fetch(clientConfig().apiUrl + "/api/claimCountryStreak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: session.token.secret }),
+        })
+            .then((res) => res.json())
+            .then((data) => {
+                if (!Number.isInteger(data?.streak)) return;
+                try { gameStorage.setItem("countryStreak", data.streak); } catch (e) { }
+                setCountryStreak(data.streak);
+            })
+            .catch(() => { });
+    }, [pendingStreakRestore, session?.token?.secret]);
+
     useEffect(() => {
         try {
             const streak = gameStorage.getItem("countryStreak");
