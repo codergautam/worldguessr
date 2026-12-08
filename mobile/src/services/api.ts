@@ -348,6 +348,7 @@ export interface AuthResponse {
   };
   adFreeUntil?: string | null;
   stampsEnabled?: boolean;
+  countryStreakRestore?: number | null;
 }
 
 function stampShop<T>(body: Record<string, unknown>): Promise<T> {
@@ -426,6 +427,13 @@ export const api = {
     fetchApi<{ success: boolean; scheduledDeletionAt?: string; alreadyScheduled?: boolean }>(
       '/api/deleteAccount',
       { method: 'POST', body: JSON.stringify({ secret }) },
+    ),
+
+  // One-time claim of a staff-restored country streak. null when there is none.
+  claimCountryStreak: async (secret: string) =>
+    fetchApi<{ streak: number | null }>(
+      '/api/claimCountryStreak',
+      { method: 'POST', body: JSON.stringify({ token: secret }) },
     ),
 
   cancelDeletion: async (secret: string) =>

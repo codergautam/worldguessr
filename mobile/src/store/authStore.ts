@@ -54,6 +54,8 @@ function userFromAuthResponse(response: any): User {
     // than a default. This whitelist is why the field must be listed at all:
     // anything not named here is silently dropped even when the server sends it.
     eloNotice: response.eloNotice ?? null,
+    // A staff-restored country streak, claimed once by the home screen.
+    countryStreakRestore: response.countryStreakRestore ?? null,
   };
 }
 

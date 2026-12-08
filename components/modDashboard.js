@@ -186,6 +186,7 @@ export default function ModDashboard({ session }) {
   const [actionModal, setActionModal] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [tempBanDuration, setTempBanDuration] = useState('7');
+  const [restoreStreak, setRestoreStreak] = useState('');
   const [actionReason, setActionReason] = useState(''); // Internal reason - NEVER shown to user
   const [actionPublicNote, setActionPublicNote] = useState(''); // Public note - shown to user
   const [skipEloRefund, setSkipEloRefund] = useState(false); // Option to skip ELO refund on permanent bans
@@ -780,6 +781,10 @@ export default function ModDashboard({ session }) {
         body.durationString = `${days} day${days !== 1 ? 's' : ''}`;
       }
 
+      if (action === 'restore_country_streak') {
+        body.streak = Number(restoreStreak);
+      }
+
       // Add skipEloRefund flag for permanent bans
       if (action === 'ban_permanent') {
         body.skipEloRefund = skipEloRefund;
@@ -803,6 +808,7 @@ export default function ModDashboard({ session }) {
         setActionReason('');
         setActionPublicNote('');
         setSkipEloRefund(false);
+        setRestoreStreak('');
         setSelectedGames([]); // Clear flagged-evidence selection after a successful action
         fetchReports(selectedStatus, selectedReason, reportsPagination.page); // Refresh reports
         // Also refresh user data if we're currently in user lookup tab
@@ -1075,6 +1081,7 @@ export default function ModDashboard({ session }) {
               {type === 'force_name_change' && '✏️ Force Name Change'}
               {type === 'unban' && '✅ Unban User'}
               {type === 'undo_force_name_change' && '↩️ Undo Force Name Change'}
+              {type === 'restore_country_streak' && '🔥 Restore Country Streak'}
             </h3>
             <button className={styles.modalClose} onClick={() => {
               setActionModal(null);
@@ -1102,6 +1109,23 @@ export default function ModDashboard({ session }) {
                   <option value="180">180 days</option>
                   <option value="365">1 year</option>
                 </select>
+              </div>
+            )}
+
+            {type === 'restore_country_streak' && (
+              <div className={styles.formGroup}>
+                <label>Streak to give back:</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={restoreStreak}
+                  onChange={(e) => setRestoreStreak(e.target.value)}
+                  className={styles.select}
+                />
+                <small style={{ color: '#6e7681', marginTop: '4px', display: 'block' }}>
+                  Replaces the streak on the device the player next logs in on. Works once.
+                </small>
               </div>
             )}
 
@@ -1149,7 +1173,7 @@ export default function ModDashboard({ session }) {
 
             <div className={styles.formGroup}>
               <label>🔒 Internal Reason (required, NOT shown to user):</label>
-              <div className={styles.prefilledButtons}>
+              {type !== 'restore_country_streak' && <div className={styles.prefilledButtons}>
                 {[
                   { label: 'Cheating', text: 'Cheating / using external help' },
                   { label: 'Inappropriate name', text: 'Inappropriate username' },
@@ -1166,7 +1190,7 @@ export default function ModDashboard({ session }) {
                     {preset.label}
                   </button>
                 ))}
-              </div>
+              </div>}
               <textarea
                 value={actionReason}
                 onChange={(e) => setActionReason(e.target.value)}
@@ -1180,7 +1204,7 @@ export default function ModDashboard({ session }) {
             </div>
 
             {/* Only show public note for ban/force name change actions - not for unban, undo force name change, ignore, or resolve */}
-            {!['unban', 'undo_force_name_change', 'ignore', 'mark_resolved'].includes(type) && (
+            {!['unban', 'undo_force_name_change', 'ignore', 'mark_resolved', 'restore_country_streak'].includes(type) && (
               <div className={styles.formGroup}>
                 <label>📢 Public Note (optional, SHOWN to user on their ban/name change banner):</label>
                 <div className={styles.prefilledButtons}>
@@ -1253,7 +1277,7 @@ export default function ModDashboard({ session }) {
                   takeAction(type, targetUser.id, reportIds);
                 }
               }}
-              disabled={actionLoading || !actionReason.trim()}
+              disabled={actionLoading || !actionReason.trim() || (type === 'restore_country_streak' && !(Number(restoreStreak) >= 1))}
             >
               {actionLoading ? 'Processing...' : 'Confirm Action'}
             </button>
@@ -2040,6 +2064,16 @@ export default function ModDashboard({ session }) {
                         </button>
                       )}
 
+                      <button
+                        className={styles.unbanBtn}
+                        onClick={() => setActionModal({
+                          type: 'restore_country_streak',
+                          targetUser: { id: targetUser._id, username: targetUser.username }
+                        })}
+                      >
+                        🔥 Restore Streak
+                      </button>
+
                       {/* Delete User Button - Dangerous Action */}
                       {!targetUser.staff && (
                         <button
@@ -2535,6 +2569,7 @@ export default function ModDashboard({ session }) {
                   <option value="unban">✅ Unban</option>
                   <option value="force_name_change">✏️ Force Name Change</option>
                   <option value="undo_force_name_change">↩️ Undo Force Name Change</option>
+                  <option value="restore_country_streak">🔥 Streak Restored</option>
                   <option value="name_change_approved">👍 Name Change Approved</option>
                   <option value="name_change_rejected">👎 Name Change Rejected</option>
                   <option value="report_ignored">🚫 Report Ignored</option>
@@ -2603,6 +2638,7 @@ export default function ModDashboard({ session }) {
                           {log.actionType === 'unban' && '✅ Unban'}
                           {log.actionType === 'force_name_change' && '✏️ Force Name Change'}
                           {log.actionType === 'undo_force_name_change' && '↩️ Undo Force Name'}
+                          {log.actionType === 'restore_country_streak' && '🔥 Streak Restored'}
                           {log.actionType === 'name_change_approved' && '👍 Name Approved'}
                           {log.actionType === 'name_change_rejected' && '👎 Name Rejected'}
                           {log.actionType === 'report_ignored' && '🚫 Report Ignored'}
@@ -2783,7 +2819,7 @@ export default function ModDashboard({ session }) {
                 const ACTION_TYPES = [
                   'ban_permanent', 'ban_temporary', 'unban', 'force_name_change',
                   'undo_force_name_change', 'name_change_approved', 'name_change_rejected',
-                  'report_ignored', 'report_resolved', 'warning', 'user_deleted'
+                  'report_ignored', 'report_resolved', 'warning', 'user_deleted', 'restore_country_streak'
                 ];
                 const ACTION_LABELS = {
                   ban_permanent: 'Perm Ban',
@@ -2796,7 +2832,8 @@ export default function ModDashboard({ session }) {
                   report_ignored: 'Rpt Ignored',
                   report_resolved: 'Rpt Resolved',
                   warning: 'Warning',
-                  user_deleted: 'Deleted'
+                  user_deleted: 'Deleted',
+                  restore_country_streak: 'Streak'
                 };
                 return (
                   <div style={{ overflowX: 'auto' }}>

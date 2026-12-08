@@ -311,6 +311,15 @@ const userSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  // A country streak staff restored for this account (api/support/
+  // restoreCountryStreak.js), for a player who lost theirs to a bug. The
+  // streak itself stays on the device: the first client that logs in claims
+  // this value once (api/claimCountryStreak.js), writes it to its own storage,
+  // and the claim sets this back to null. null = nothing to restore.
+  countryStreakRestore: {
+    type: Number,
+    default: null,
+  },
   // Permanent "was here before the saved ranked era" badge, stamped once by
   // scripts/grantSeason1Compensation.js for accounts created before 2025-08-01.
   //

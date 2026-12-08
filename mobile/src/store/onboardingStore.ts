@@ -40,6 +40,7 @@ interface OnboardingState {
   reset: () => Promise<void>;
   bumpStreak: (mode: StreakMode) => Promise<void>;
   resetStreak: (mode: StreakMode) => Promise<void>;
+  setStreak: (mode: StreakMode, value: number) => Promise<void>;
 }
 
 export const useOnboardingStore = create<OnboardingState>((set, get) => ({
@@ -104,6 +105,14 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     set({ [key]: 0 } as Partial<OnboardingState>);
     try {
       await AsyncStorage.setItem(STREAK_STORAGE_KEY[mode], '0');
+    } catch {}
+  },
+
+  setStreak: async (mode, value) => {
+    const key = STREAK_FIELD[mode];
+    set({ [key]: value } as Partial<OnboardingState>);
+    try {
+      await AsyncStorage.setItem(STREAK_STORAGE_KEY[mode], String(value));
     } catch {}
   },
 }));

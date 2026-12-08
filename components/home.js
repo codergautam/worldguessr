@@ -740,6 +740,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
 
 
+        // One /api/crazyAuth request at a time. The direct call after init and
+        // the SDK auth listener can both fire on load, and two parallel
+        // sign-ups for a new player used to create two accounts. A call that
+        // arrives while a request is open is dropped for the same player and
+        // runs once more afterwards for a different one.
+        let crazyAuthRequest = null;
         async function crazyAuthListener() {
           // Never let this reject. It runs both as `.then(finish)` below and as
           // the SDK's registered auth-listener callback; an unguarded throw (the
@@ -750,6 +756,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             if (user) {
                 const token = await window.CrazyGames.SDK.user.getUserToken();
                 if (token && user.username) {
+                    if (crazyAuthRequest) {
+                        if (crazyAuthRequest.username !== user.username) crazyAuthRequest.again = true;
+                        return;
+                    }
+                    const request = { username: user.username, again: false };
+                    crazyAuthRequest = request;
                     // /api/crazyAuth
                     let loadingStopCalled = false;
                     const callLoadingStop = () => {
@@ -801,6 +813,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         callLoadingStop();
                         const crazyAuthDuration = (performance.now() - crazyAuthStart).toFixed(0);
                         console.error(`[CrazyAuth] failed (took ${crazyAuthDuration}ms)`, e)
+                    }).finally(() => {
+                        crazyAuthRequest = null;
+                        if (request.again) crazyAuthListener();
                     });
 
                 }
@@ -848,7 +863,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             window.inCrazyGames = true;
             setLoading(true)
 
+            // headContent's script onload and the window.CrazyGames check below
+            // can both call this; a second run would init the SDK again, call
+            // crazyAuth again and register the auth listener twice.
+            let crazyLoadStarted = false;
             window.onCrazyload = () => {
+                if (crazyLoadStarted) return;
+                crazyLoadStarted = true;
 
                 // initialize the sdk
                 try {
@@ -3988,6 +4009,26 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         if (!ws || !multiplayerState?.connected) return;
         ws.send(JSON.stringify({ type: 'inviteFriend', friendId: id }))
     }
+
+    // A country streak staff restored on the account (lost to a bug). The
+    // server hands it out once (api/claimCountryStreak); it then replaces the
+    // streak stored on this device.
+    const pendingStreakRestore = session?.token?.countryStreakRestore;
+    useEffect(() => {
+        if (pendingStreakRestore == null || !session?.token?.secret) return;
+        fetch(clientConfig().apiUrl + "/api/claimCountryStreak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: session.token.secret }),
+        })
+            .then((res) => res.json())
+            .then((data) => {
+                if (!Number.isInteger(data?.streak)) return;
+                try { gameStorage.setItem("countryStreak", data.streak); } catch (e) { }
+                setCountryStreak(data.streak);
+            })
+            .catch(() => { });
+    }, [pendingStreakRestore, session?.token?.secret]);
 
     useEffect(() => {
         try {

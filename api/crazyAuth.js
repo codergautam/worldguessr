@@ -88,6 +88,51 @@ async function getExtendedUserData(user, timings = {}) {
   return { ...publicData, ...eloData, ...entitlementFields(user) };
 }
 
+async function sendExistingUser(res, user, userId, timings, startTotal) {
+  // Auto-assign country code from timezone if not set (lazy migration)
+  // Use == null to catch both null and undefined (for users without the field)
+  if (user.countryCode == null && user.timeZone) {
+    const countryCode = timezoneToCountry(user.timeZone);
+    if (countryCode) {
+      await User.findByIdAndUpdate(user._id, { countryCode });
+      user.countryCode = countryCode;
+
+      // Clear auth cache to ensure fresh data on next request
+      cachegoose.clearCache(`crazyAuth_${userId}`, (error) => {
+        if (error) {
+          console.error('Error clearing auth cache after country code update:', error);
+        }
+      });
+    }
+  }
+
+  // Get extended user data (publicAccount + eloRank)
+  const extendedData = await getExtendedUserData(user, timings);
+
+  timings.total = Date.now() - startTotal;
+  console.log('[crazyAuth] Timings (ms):', JSON.stringify(timings));
+
+  return res.status(200).json({
+    secret: user.secret,
+    username: user.username,
+    email: user.email,
+    staff: user.staff,
+    canMakeClues: user.canMakeClues,
+    accountId: user._id,
+    countryCode: user.countryCode || null,
+    banned: user.banned || false,
+    banType: user.banType || 'none',
+    banExpiresAt: user.banExpiresAt || null,
+    banPublicNote: user.banPublicNote || null,
+    pendingNameChange: user.pendingNameChange || false,
+    pendingNameChangePublicNote: user.pendingNameChangePublicNote || null,
+    pendingDeletion: !!user.scheduledDeletionAt,
+    scheduledDeletionAt: user.scheduledDeletionAt || null,
+    // Extended data (publicAccount + eloRank combined)
+    ...extendedData
+  });
+}
+
 export default async function handler(req, res) {
   const timings = {};
   const startTotal = Date.now();
@@ -123,48 +168,7 @@ export default async function handler(req, res) {
   timings.userLookup = Date.now() - startUserLookup;
 
   if (user) {
-    // Auto-assign country code from timezone if not set (lazy migration)
-    // Use == null to catch both null and undefined (for users without the field)
-    if (user.countryCode == null && user.timeZone) {
-      const countryCode = timezoneToCountry(user.timeZone);
-      if (countryCode) {
-        await User.findByIdAndUpdate(user._id, { countryCode });
-        user.countryCode = countryCode;
-
-        // Clear auth cache to ensure fresh data on next request
-        cachegoose.clearCache(`crazyAuth_${userId}`, (error) => {
-          if (error) {
-            console.error('Error clearing auth cache after country code update:', error);
-          }
-        });
-      }
-    }
-
-    // Get extended user data (publicAccount + eloRank)
-    const extendedData = await getExtendedUserData(user, timings);
-
-    timings.total = Date.now() - startTotal;
-    console.log('[crazyAuth] Timings (ms):', JSON.stringify(timings));
-
-    return res.status(200).json({
-      secret: user.secret,
-      username: user.username,
-      email: user.email,
-      staff: user.staff,
-      canMakeClues: user.canMakeClues,
-      accountId: user._id,
-      countryCode: user.countryCode || null,
-      banned: user.banned || false,
-      banType: user.banType || 'none',
-      banExpiresAt: user.banExpiresAt || null,
-      banPublicNote: user.banPublicNote || null,
-      pendingNameChange: user.pendingNameChange || false,
-      pendingNameChangePublicNote: user.pendingNameChangePublicNote || null,
-      pendingDeletion: !!user.scheduledDeletionAt,
-      scheduledDeletionAt: user.scheduledDeletionAt || null,
-      // Extended data (publicAccount + eloRank combined)
-      ...extendedData
-    });
+    return sendExistingUser(res, user, userId, timings, startTotal);
   }
 
   // Refuse re-registration of a blocklisted (perm-banned/deleted) identity before
@@ -207,6 +211,19 @@ export default async function handler(req, res) {
   const startSave = Date.now();
   await newUser.save();
   timings.newUserCreate = Date.now() - startSave;
+
+  // The client can send this request several times at once for one CrazyGames
+  // account (on load and again from the SDK auth listener). Every copy misses
+  // the lookup above and inserts a row, and no unique index stops it. Settle
+  // it here: the row with the lowest _id is the account. A request that lost
+  // removes its own new row and signs in as the winner, so all of them return
+  // the same account.
+  const winner = await User.findOne({ crazyGamesId: userId }).sort({ _id: 1 });
+  if (winner && !winner._id.equals(newUser._id)) {
+    await User.deleteOne({ _id: newUser._id });
+    timings.lostSignupRace = true;
+    return sendExistingUser(res, winner, userId, timings, startTotal);
+  }
 
   // Default extended data for new users
   // Rank = count of users with elo > the starting rating + 1

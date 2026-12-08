@@ -9,6 +9,7 @@ import { syncedClearCache } from '../../serverUtils/cacheBus.js';
 import { invalidateDailyPublicCache } from '../dailyChallenge/results.js';
 import { addBannedIdentity, removeBannedIdentity } from '../../serverUtils/bannedIdentities.js';
 import { refundEloToOpponents, refundEloForReportedGames } from '../../serverUtils/eloRefunds.js';
+import { isValidRestoredStreak, setCountryStreakRestore, MAX_RESTORED_STREAK } from '../../serverUtils/countryStreakRestore.js';
 
 /**
  * Remove a user from every daily leaderboard surface.
@@ -151,7 +152,8 @@ export default async function handler(req, res) {
     durationString,   // For temp bans: human readable duration ("7 days", "30 days", etc.)
     publicNote,       // PUBLIC note - shown to user explaining the action (optional)
     skipEloRefund,    // For permanent bans: skip ELO refund to opponents (optional)
-    suspiciousGameIds // Optional: Game.gameId string codes the mod flagged as evidence for this ban (internal only, no refund impact)
+    suspiciousGameIds, // Optional: Game.gameId string codes the mod flagged as evidence for this ban (internal only, no refund impact)
+    streak            // For restore_country_streak: the streak to give back
   } = req.body;
 
   // Validate required fields
@@ -159,7 +161,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ message: 'Invalid secret' });
   }
 
-  if (!action || !['ignore', 'mark_resolved', 'ban_permanent', 'ban_temporary', 'force_name_change', 'unban', 'undo_force_name_change'].includes(action)) {
+  if (!action || !['ignore', 'mark_resolved', 'ban_permanent', 'ban_temporary', 'force_name_change', 'unban', 'undo_force_name_change', 'restore_country_streak'].includes(action)) {
     return res.status(400).json({ message: 'Invalid action' });
   }
 
@@ -173,6 +175,10 @@ export default async function handler(req, res) {
 
   if (action === 'ban_temporary' && (!duration || duration <= 0)) {
     return res.status(400).json({ message: 'Duration is required for temporary bans' });
+  }
+
+  if (action === 'restore_country_streak' && !isValidRestoredStreak(streak)) {
+    return res.status(400).json({ message: `Streak must be a whole number from 1 to ${MAX_RESTORED_STREAK}` });
   }
 
   try {
@@ -811,6 +817,27 @@ export default async function handler(req, res) {
         });
 
         break;
+
+      case 'restore_country_streak':
+        // The streak lives on the player's device; this waits on the account
+        // until their next login claims it once (api/claimCountryStreak.js).
+        await setCountryStreakRestore(targetUser, streak);
+
+        moderationLog = await ModerationLog.create({
+          targetUser: {
+            accountId: targetUser._id.toString(),
+            username: targetUser.username
+          },
+          moderator: {
+            accountId: moderator._id.toString(),
+            username: moderator.username
+          },
+          actionType: 'restore_country_streak',
+          reason: reason, // Internal reason
+          notes: `Country streak set to ${streak}`
+        });
+
+        break;
     }
 
     return res.status(200).json({
@@ -861,6 +888,9 @@ function getSuccessMessage(action, username, eloRefundResult = null, leaderboard
       break;
     case 'undo_force_name_change':
       message = `Force name change for ${username} has been undone`;
+      break;
+    case 'restore_country_streak':
+      message = `Country streak for ${username} will be restored on their next login`;
       break;
     default:
       message = 'Action completed';

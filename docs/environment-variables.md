@@ -51,6 +51,15 @@ Before the first real send: the sending domain must be a verified SES identity (
 
 Which addresses may **create** an account is decided by `serverUtils/emailDomainPolicy.js`: static consumer/school lists → `EmailDomainRule` rows in Mongo (`{ domain, status: 'allow'|'block', source }`, cached 5 min per process; an `allow` on a registrable domain such as `lausd.net` covers every sub-domain) → throw-away check → "looks like a school" name heuristic (the domain contains k12 / school / isd / academy / student / edu …) → otherwise refused. Auto-allows are recorded as `source: 'auto-token'` and both auto-allows and refusals are pinged once to `DISCORD_WEBHOOK`, so flip a bad auto-allow to `block`, or add a refused school as `allow`, in the collection. Seed the rules with `scripts/emailDomains/fromUsers.mjs` (your own users' domains) and `scripts/emailDomains/seedDatasets.mjs` (Hipo universities, UK GIAS, NCES CCD); both take `MONGODB_URI` on the command line.
 
+### Support agent API
+
+`api/support/*` lets a support agent look up accounts and make a few owner-verified changes (see `docs/support-agent-api.md`). It is off unless this is set; it reuses the SMTP settings above to mail codes and data exports.
+
+```env
+# Long random string. The agent sends it as the x-support-key header. Unset = every support route answers 503.
+SUPPORT_AGENT_KEY=generate_a_long_random_string
+```
+
 ### Sign in with Apple on the web
 
 The login modal shows an Apple button when the client has a Services ID, and the server must accept that Services ID as a token audience (web tokens are NOT signed for the iOS bundle id):
