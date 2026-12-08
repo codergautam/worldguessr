@@ -314,6 +314,12 @@ const userSchema = new mongoose.Schema({
     type: Number,
     default: null,
   },
+  // Which streak countryStreakRestore is for: 'classic', 'countryGuessr' or
+  // 'continent' (serverUtils/countryStreakRestore.js). null reads as classic.
+  countryStreakRestoreMode: {
+    type: String,
+    default: null,
+  },
   // Permanent "was here before the saved ranked era" badge, stamped once by
   // scripts/grantSeason1Compensation.js for accounts created before 2025-08-01.
   //

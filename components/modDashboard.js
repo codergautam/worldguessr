@@ -177,6 +177,7 @@ export default function ModDashboard({ session }) {
   const [actionLoading, setActionLoading] = useState(false);
   const [tempBanDuration, setTempBanDuration] = useState('7');
   const [restoreStreak, setRestoreStreak] = useState('');
+  const [restoreStreakMode, setRestoreStreakMode] = useState('');
   const [actionReason, setActionReason] = useState(''); // Internal reason - NEVER shown to user
   const [actionPublicNote, setActionPublicNote] = useState(''); // Public note - shown to user
   const [skipEloRefund, setSkipEloRefund] = useState(false); // Option to skip ELO refund on permanent bans
@@ -773,6 +774,7 @@ export default function ModDashboard({ session }) {
 
       if (action === 'restore_country_streak') {
         body.streak = Number(restoreStreak);
+        body.streakMode = restoreStreakMode;
       }
 
       // Add skipEloRefund flag for permanent bans
@@ -799,6 +801,7 @@ export default function ModDashboard({ session }) {
         setActionPublicNote('');
         setSkipEloRefund(false);
         setRestoreStreak('');
+        setRestoreStreakMode('');
         setSelectedGames([]); // Clear flagged-evidence selection after a successful action
         fetchReports(selectedStatus, selectedReason, reportsPagination.page); // Refresh reports
         // Also refresh user data if we're currently in user lookup tab
@@ -1104,7 +1107,18 @@ export default function ModDashboard({ session }) {
 
             {type === 'restore_country_streak' && (
               <div className={styles.formGroup}>
-                <label>Streak to give back:</label>
+                <label>Mode:</label>
+                <select
+                  value={restoreStreakMode}
+                  onChange={(e) => setRestoreStreakMode(e.target.value)}
+                  className={styles.select}
+                >
+                  <option value="">Pick one</option>
+                  <option value="classic">Classic (guess on the world map)</option>
+                  <option value="countryGuessr">Country Guessr (pick the country)</option>
+                  <option value="continent">Continent (pick the continent)</option>
+                </select>
+                <label style={{ marginTop: '8px' }}>Streak to give back:</label>
                 <input
                   type="number"
                   min="1"
@@ -1267,7 +1281,7 @@ export default function ModDashboard({ session }) {
                   takeAction(type, targetUser.id, reportIds);
                 }
               }}
-              disabled={actionLoading || !actionReason.trim() || (type === 'restore_country_streak' && !(Number(restoreStreak) >= 1))}
+              disabled={actionLoading || !actionReason.trim() || (type === 'restore_country_streak' && (!(Number(restoreStreak) >= 1) || !restoreStreakMode))}
             >
               {actionLoading ? 'Processing...' : 'Confirm Action'}
             </button>

@@ -9,7 +9,7 @@ import { syncedClearCache } from '../../serverUtils/cacheBus.js';
 import { invalidateDailyPublicCache } from '../dailyChallenge/results.js';
 import { addBannedIdentity, removeBannedIdentity } from '../../serverUtils/bannedIdentities.js';
 import { refundEloToOpponents, refundEloForReportedGames } from '../../serverUtils/eloRefunds.js';
-import { isValidRestoredStreak, setCountryStreakRestore, MAX_RESTORED_STREAK } from '../../serverUtils/countryStreakRestore.js';
+import { isValidRestoredStreak, isValidStreakMode, setCountryStreakRestore, MAX_RESTORED_STREAK, STREAK_MODE_LABELS } from '../../serverUtils/countryStreakRestore.js';
 
 /**
  * Remove a user from every daily leaderboard surface.
@@ -153,7 +153,8 @@ export default async function handler(req, res) {
     publicNote,       // PUBLIC note - shown to user explaining the action (optional)
     skipEloRefund,    // For permanent bans: skip ELO refund to opponents (optional)
     suspiciousGameIds, // Optional: Game.gameId string codes the mod flagged as evidence for this ban (internal only, no refund impact)
-    streak            // For restore_country_streak: the streak to give back
+    streak,           // For restore_country_streak: the streak to give back
+    streakMode        // For restore_country_streak: 'classic', 'countryGuessr' or 'continent'
   } = req.body;
 
   // Validate required fields
@@ -179,6 +180,10 @@ export default async function handler(req, res) {
 
   if (action === 'restore_country_streak' && !isValidRestoredStreak(streak)) {
     return res.status(400).json({ message: `Streak must be a whole number from 1 to ${MAX_RESTORED_STREAK}` });
+  }
+
+  if (action === 'restore_country_streak' && !isValidStreakMode(streakMode)) {
+    return res.status(400).json({ message: 'Pick which streak to restore' });
   }
 
   try {
@@ -791,7 +796,7 @@ export default async function handler(req, res) {
       case 'restore_country_streak':
         // The streak lives on the player's device; this waits on the account
         // until their next login claims it once (api/claimCountryStreak.js).
-        await setCountryStreakRestore(targetUser, streak);
+        await setCountryStreakRestore(targetUser, streak, streakMode);
 
         moderationLog = await ModerationLog.create({
           targetUser: {
@@ -804,7 +809,7 @@ export default async function handler(req, res) {
           },
           actionType: 'restore_country_streak',
           reason: reason, // Internal reason
-          notes: `Country streak set to ${streak}`
+          notes: `${STREAK_MODE_LABELS[streakMode]} streak set to ${streak}`
         });
 
         break;

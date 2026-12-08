@@ -3805,12 +3805,17 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         ws.send(JSON.stringify({ type: 'inviteFriend', friendId: id }))
     }
 
-    // A country streak staff restored on the account (lost to a bug). The
-    // server hands it out once (api/claimCountryStreak); it then replaces the
-    // streak stored on this device.
+    // A streak staff restored on the account (lost to a bug). The server
+    // hands it out once (api/claimCountryStreak) with its mode; it then
+    // replaces that streak stored on this device. GameUI reads the Country
+    // Guessr and continent streaks from storage when a game opens, so this
+    // waits for the home screen, where no game is mounted.
     const pendingStreakRestore = session?.token?.countryStreakRestore;
+    const streakClaimSentRef = useRef(false);
     useEffect(() => {
-        if (pendingStreakRestore == null || !session?.token?.secret) return;
+        if (pendingStreakRestore == null || !session?.token?.secret || screen !== "home") return;
+        if (streakClaimSentRef.current) return;
+        streakClaimSentRef.current = true;
         fetch(clientConfig().apiUrl + "/api/claimCountryStreak", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -3819,11 +3824,14 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             .then((res) => res.json())
             .then((data) => {
                 if (!Number.isInteger(data?.streak)) return;
-                try { gameStorage.setItem("countryStreak", data.streak); } catch (e) { }
-                setCountryStreak(data.streak);
+                const key = { classic: "countryStreak", countryGuessr: "countryGuessrStreak", continent: "continentGuessrStreak" }[data.mode || "classic"];
+                if (!key) return;
+                try { gameStorage.setItem(key, data.streak); } catch (e) { }
+                if (key === "countryStreak") setCountryStreak(data.streak);
+                if (key === "countryGuessrStreak") setCgStreak(data.streak);
             })
             .catch(() => { });
-    }, [pendingStreakRestore, session?.token?.secret]);
+    }, [pendingStreakRestore, session?.token?.secret, screen]);
 
     useEffect(() => {
         try {

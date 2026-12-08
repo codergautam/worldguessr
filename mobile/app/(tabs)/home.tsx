@@ -391,9 +391,9 @@ export default function HomeScreen() {
   const { user, isAuthenticated, isLoading: authLoading, secret } = useAuthStore();
   const updateUser = useAuthStore((s) => s.updateUser);
 
-  // A country streak staff restored on the account (lost to a bug), as on
-  // web (components/home.js). The server hands it out once; it then replaces
-  // the classic world-map streak stored on this device.
+  // A streak staff restored on the account (lost to a bug), as on web
+  // (components/home.js). The server hands it out once with its mode; it then
+  // replaces that streak stored on this device.
   // Waits for the stored streaks to load, or that load would overwrite the
   // restored value.
   const pendingStreakRestore = user?.countryStreakRestore;
@@ -401,9 +401,10 @@ export default function HomeScreen() {
   useEffect(() => {
     if (pendingStreakRestore == null || !secret || !streaksLoaded) return;
     api.claimCountryStreak(secret)
-      .then(({ streak }) => {
+      .then(({ streak, mode }) => {
         updateUser({ countryStreakRestore: null });
-        if (Number.isInteger(streak)) useOnboardingStore.getState().setStreak('world', streak as number);
+        const target = ({ classic: 'world', countryGuessr: 'country', continent: 'continent' } as const)[mode ?? 'classic'];
+        if (Number.isInteger(streak) && target) useOnboardingStore.getState().setStreak(target, streak as number);
       })
       .catch(() => {});
   }, [pendingStreakRestore, secret, streaksLoaded, updateUser]);
