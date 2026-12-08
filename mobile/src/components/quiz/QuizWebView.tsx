@@ -71,7 +71,8 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
     switch (msg?.type) {
       case OUTBOUND.READY:
         setStatus('ready');
-        send({ type: INBOUND.INIT, props: { mode, region, islands, bests, lang: language, volume: sfxVolume } });
+        // debug: TEMPORARY, starts the page's frame-rate probe (see DEBUG below).
+        send({ type: INBOUND.INIT, props: { mode, region, islands, bests, lang: language, volume: sfxVolume, debug: __DEV__ } });
         break;
       case OUTBOUND.QUIZ_BEST:
         if (typeof msg.mode === 'string' && typeof msg.total === 'number') onBest(msg.mode, msg.total);
@@ -87,6 +88,10 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
         break;
       case OUTBOUND.QUIZ_EXIT:
         onExit();
+        break;
+      // TEMPORARY (globe frame-rate diagnosis).
+      case 'DEBUG':
+        console.log('[quiz page]', JSON.stringify(msg));
         break;
     }
   }, [mode, region, islands, bests, language, sfxVolume, send, onBest, onRun, onRunEnd, onPlayAgain, onExit]);

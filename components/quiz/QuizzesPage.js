@@ -10,12 +10,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  IoCheckmarkCircle, IoChevronDown, IoChevronForward, IoClose, IoEllipseOutline, IoPeopleOutline, IoPlay,
+  IoCheckbox, IoChevronForward, IoClose, IoPeopleOutline, IoPlay, IoSquareOutline,
 } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
 import { REGIONS } from '../../shared/modes/catalog.js';
-import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, groupKey } from '../modes/quizClient';
-import { HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_ORDER as ORDER, fmtBest } from '../../shared/modes/client.js';
+import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, groupKey, quizKey } from '../modes/quizClient';
+import { HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_ORDER as ORDER, fmtBest, maxBest } from '../../shared/modes/client.js';
 import { continentKey } from '../utils/continentLocale';
 import { hubView } from './hubPreviews';
 import gameStorage from '../utils/localStorage';
@@ -163,14 +163,15 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
     try { gameStorage.setItem(ISLANDS_KEY, on ? '1' : '0'); } catch {}
   };
 
-  // The region pill slides to the chosen chip (chips differ in width).
+  // The regions' rule slides to the chosen word (words differ in width, and
+  // on a phone they wrap to more than one row).
   useLayoutEffect(() => {
     const track = trackRef.current;
     if (!track) return undefined;
     const place = () => {
       const chip = track.querySelector('[aria-pressed="true"]');
       if (!chip) return;
-      setPill({ x: chip.offsetLeft, w: chip.offsetWidth });
+      setPill({ x: chip.offsetLeft, y: chip.offsetTop, w: chip.offsetWidth, h: chip.offsetHeight });
       const scroller = track.parentElement;
       const left = chip.offsetLeft - (scroller.clientWidth - chip.offsetWidth) / 2;
       scroller.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
@@ -295,9 +296,9 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
       if (sheetEl?.contains(document.activeElement)) rows[modeRef.current]?.focus({ preventScroll: true });
     };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Swipe down to close; the region picker keeps its own touch.
+  // Swipe down to close.
   const onSheetTouchStart = (e) => {
-    if (!openRef.current || e.target.closest('select')) return;
+    if (!openRef.current) return;
     dragRef.current = { y0: e.touches[0].clientY, t0: performance.now(), dy: 0 };
   };
   const onSheetTouchMove = (e) => {
@@ -371,6 +372,14 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
   };
 
   const [bestPre, bestPost] = text('quizBest', { score: '\u0001' }).split('\u0001');
+  // The word alone, for the line above a row's number.
+  const bestWord = `${bestPre}${bestPost}`.trim();
+  // A mode's record, with the most a run can score beside it (a race's
+  // record is a time and has no maximum).
+  const record = (id) => {
+    const max = maxBest(id);
+    return <>{fmtBest(id, best[id])}{max ? <span className="quizzesPage__of"> / {max.toLocaleString()}</span> : null}</>;
+  };
   const regionName = (r) => (r === 'all' ? text('allCountries') : text(continentKey(r)));
   const name = text(MODE_LABEL_KEYS[mode]);
   const { Tile: ShownTile } = hubView(quiz);
@@ -403,7 +412,12 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
           <span className="quizzesPage__sub">{text(MODE_PROMPT_KEYS[id])}</span>
         </span>
         <span className="quizzesPage__end">
-          {best[id] > 0 && <span className="quizzesPage__meta">{fmtBest(id, best[id])}</span>}
+          {best[id] > 0 && (
+            <span className="quizzesPage__meta">
+              <span className="quizzesPage__metaLabel">{bestWord}</span>
+              <span className="quizzesPage__metaNum">{record(id)}</span>
+            </span>
+          )}
           {/* a mouse plays from the row; it says where */}
           <span className="quizzesPage__go" aria-hidden="true">
             <span className="quizzesPage__goPlay">{text('quizPlay')}<IoPlay /></span>
@@ -472,10 +486,8 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
           <span className="quizzesPage__grab" aria-hidden="true" />
           <div className="quizzesPage__shead">
             <span className={`quizzesPage__tile quizzesPage__tile--${quiz.stimulus}`}><ShownTile mode={mode} /></span>
-            <span className="quizzesPage__htxt">
-              <span className="quizzesPage__sname wg_font">{name}</span>
-              {best[mode] > 0 && <span className="quizzesPage__ssub">{bestPre}<b>{fmtBest(mode, best[mode])}</b>{bestPost}</span>}
-            </span>
+            {/* a small label: the question below is the sheet's title */}
+            <span className="quizzesPage__sname">{name}</span>
             <button type="button" className="quizzesPage__close" onClick={closeSheet} aria-label={text('close')}>
               <IoClose aria-hidden="true" />
             </button>
@@ -503,7 +515,9 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
                 <div key={id} className={`quizzesPage__aboutMode${id === mode ? ' is-on' : ''}`} aria-hidden={id !== mode}>
                   <div className="quizzesPage__info">
                     <h2 className="quizzesPage__ask">{text(MODE_PROMPT_KEYS[id])}</h2>
-                    {best[id] > 0 && <p className="quizzesPage__best">{bestPre}<b>{fmtBest(id, best[id])}</b>{bestPost}</p>}
+                    {/* one line under the question (wide screens) */}
+                    <p className="quizzesPage__lede">{text(quizKey(id, 'Tagline'))}</p>
+                    {best[id] > 0 && <p className="quizzesPage__best">{bestPre}<b>{record(id)}</b>{bestPost}</p>}
                   </div>
                 </div>
               );
@@ -516,7 +530,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
             <div className={`quizzesPage__regions${quiz.supportsRegion ? ' is-on' : ''}`} inert={!quiz.supportsRegion || undefined}>
               <div className="quizzesPage__chips">
                 <div ref={trackRef} className="quizzesPage__track" role="group" aria-label={text('quizRegion')}>
-                  <span className="quizzesPage__pill" style={pill ? { width: pill.w, transform: `translateX(${pill.x}px)` } : { opacity: 0 }} aria-hidden="true" />
+                  <span className="quizzesPage__pill" style={pill ? { width: pill.w, height: pill.h, transform: `translate(${pill.x}px, ${pill.y}px)` } : { opacity: 0 }} aria-hidden="true" />
                   {REGIONS.map((r) => (
                     <button
                       key={r}
@@ -530,16 +544,6 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
                   ))}
                 </div>
               </div>
-              {/* Phones: the strip would scroll half the regions out of
-                  sight, so the same choice is one row that opens the phone's
-                  own list. */}
-              <label className="quizzesPage__regionPick">
-                <span className="quizzesPage__regionLabel">{text('quizRegion')}</span>
-                <select value={region} onChange={(e) => !busy && setRegion(e.target.value)} aria-label={text('quizRegion')}>
-                  {REGIONS.map((r) => <option key={r} value={r}>{regionName(r)}</option>)}
-                </select>
-                <IoChevronDown className="quizzesPage__regionChevron" aria-hidden="true" />
-              </label>
             </div>
           </div>
 
@@ -552,7 +556,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
                 choice, so the row keeps its shape for every mode. */}
             {quiz.race && (
               <button type="button" className="quizzesPage__party quizzesPage__islands" aria-pressed={islands} onClick={() => !busy && setIslands(!islands)}>
-                {islands ? <IoCheckmarkCircle aria-hidden="true" /> : <IoEllipseOutline aria-hidden="true" />}
+                {islands ? <IoCheckbox aria-hidden="true" /> : <IoSquareOutline aria-hidden="true" />}
                 {text('quizIslands')}
               </button>
             )}

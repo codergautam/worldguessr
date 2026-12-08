@@ -13,16 +13,25 @@ import path from 'node:path';
 const URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson';
 const CACHE = path.join(os.tmpdir(), 'worldguessr-ne', 'ne_50m_admin_0_countries.geojson');
 
-export async function loadNaturalEarth() {
-  if (!fs.existsSync(CACHE)) {
-    fs.mkdirSync(path.dirname(CACHE), { recursive: true });
-    console.log(`[naturalEarth] downloading ${URL}`);
-    const res = await fetch(URL);
+async function cached(url, file) {
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    console.log(`[naturalEarth] downloading ${url}`);
+    const res = await fetch(url);
     if (!res.ok) throw new Error(`Natural Earth download failed: ${res.status}`);
-    fs.writeFileSync(CACHE, Buffer.from(await res.arrayBuffer()));
+    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
   }
-  return JSON.parse(fs.readFileSync(CACHE, 'utf8'));
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
+
+export const loadNaturalEarth = () => cached(URL, CACHE);
+
+// Natural Earth 1:10m marine areas (1.7 MB): the named seas, for the sea
+// features of the globe (seas.mjs). The 1:50m file has no Sea of Azov.
+const MARINE_URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_geography_marine_polys.geojson';
+const MARINE_CACHE = path.join(os.tmpdir(), 'worldguessr-ne', 'ne_10m_geography_marine_polys.geojson');
+
+export const loadNaturalEarthMarine = () => cached(MARINE_URL, MARINE_CACHE);
 
 // code -> [feature]. ISO_A2_EH is the corrected code (ISO_A2 is "-99" for
 // France, Norway and Kosovo in this dataset).

@@ -4,11 +4,15 @@
 // CoolMath/Poki/6x embeds can't open external links (and the 6x zip has no
 // stable ?party= URL of its own) → share the raw code there; CrazyGames uses
 // its SDK invite link; everywhere else a ?party= URL.
-// Exported so copy toasts can say "code" vs "link" to match what was shared.
+// GameDistribution shares the code too: its zip runs on the portal's file
+// host, so a ?party= URL built from that origin opens nothing.
+// Exported so copy toasts can say "code" vs "link" to match what was shared,
+// and so the lobby offers a QR code only where there is a link to scan.
 export const SHARES_CODE_ONLY =
   process.env.NEXT_PUBLIC_COOLMATH === "true" ||
   process.env.NEXT_PUBLIC_POKI === "true" ||
-  process.env.NEXT_PUBLIC_6X === "true";
+  process.env.NEXT_PUBLIC_6X === "true" ||
+  process.env.NEXT_PUBLIC_GAMEDISTRIBUTION === "true";
 
 export function getPartyLink(code, inCrazyGames) {
   if (SHARES_CODE_ONLY) {

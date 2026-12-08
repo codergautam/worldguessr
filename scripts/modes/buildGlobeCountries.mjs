@@ -12,7 +12,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { simplifyRing } from '../../shared/modes/outline.js';
-import { loadNaturalEarth } from './naturalEarth.mjs';
+import { loadNaturalEarth, loadNaturalEarthMarine } from './naturalEarth.mjs';
+import { seaFeatures } from './seas.mjs';
+import { dropSpikes } from './spikes.mjs';
 
 // Degrees. 0.02 keeps coastlines readable at the zooms the quiz uses and
 // cuts the 3 MB source to roughly a fifth.
@@ -29,10 +31,12 @@ const simp = (ring) => {
   if (s.length < 4) return null;
   const [fx, fy] = s[0], [lx, ly] = s[s.length - 1];
   if (fx !== lx || fy !== ly) s.push([fx, fy]);
-  return s;
+  return dropSpikes(s);
 };
 
-const features = [];
+// The seas go first, so a country is drawn over a sea where the two shapes
+// overlap at the coast.
+const features = seaFeatures(await loadNaturalEarthMarine());
 for (const f of ne.features) {
   const codeRaw = f.properties?.ISO_A2_EH;
   const code = codeRaw && codeRaw !== '-99' ? codeRaw : null;

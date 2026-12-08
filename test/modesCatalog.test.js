@@ -150,7 +150,8 @@ describe("every selectable quiz mode is wired", () => {
     expect(ids.length).toBeGreaterThan(0);
     for (const id of ids) {
       // Heading / Intro: the landing text (components/quiz/QuizAbout.js).
-      for (const part of ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro"]) {
+      // Tagline: the hub's one line under the question (QuizzesPage.js).
+      for (const part of ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Tagline"]) {
         expect(en[quizKey(id, part)], `${id}: ${quizKey(id, part)}`).toBeTruthy();
       }
       expect(fs.existsSync(new URL(`../pages/quizzes/${id}.js`, import.meta.url)), `pages/quizzes/${id}.js`).toBe(true);

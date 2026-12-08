@@ -371,6 +371,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // click inside the window answer locally instead of bouncing through the
     // searching screen; the server stays authoritative.
     const rankedQueueLockedUntilRef = useRef(0);
+    // True while a duel queue join waits behind its ad. The Play Again effect
+    // re-runs on every multiplayerState change (the 5s `cnt` heartbeat changes
+    // it mid-ad), and each re-run asked for a second ad. CrazyGames fails that
+    // request at once, so its error callback queued the player while the first
+    // ad was still on screen, and the first ad's callback later set gameQueued
+    // inside the started match, which hides the round-1 pano (mpIdle).
+    const queueAdPendingRef = useRef(false);
     const mpStateRef = useRef(null);
     const [accountModalPage, setAccountModalPage] = useState("profile");
     const [mapModalClosing, setMapModalClosing] = useState(false);
@@ -2708,7 +2715,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 toast(text("rankedQueueLocked", { seconds: Math.ceil(lockedMs / 1000) }), { type: 'error', theme: "dark" });
                 return;
             }
+            if (queueAdPendingRef.current) return;
+            queueAdPendingRef.current = true;
             crazyMidgame(() => {
+            queueAdPendingRef.current = false;
             setScreen("multiplayer")
             setMultiplayerState((prev) => ({
                 ...prev,
@@ -2738,7 +2748,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
 
         if (action === "unrankedDuel") {
+            if (queueAdPendingRef.current) return;
+            queueAdPendingRef.current = true;
             crazyMidgame(() => {
+            queueAdPendingRef.current = false;
             setScreen("multiplayer")
             setMultiplayerState((prev) => ({
                 ...prev,

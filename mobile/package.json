@@ -6,6 +6,7 @@
     "preinstall": "npx only-allow pnpm",
     "start": "expo start",
     "start:tunnel": "expo start --tunnel",
+    "start:tunnel:local": "node scripts/dev-tunnel.mjs",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",

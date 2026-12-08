@@ -2,6 +2,8 @@
 // browser singleplayer draw from the same function).
 import { describe, it, expect } from 'vitest';
 import { generateRounds, pickLanguageChoices, choicePoint, seededRng } from '../shared/modes/rounds.js';
+// The race's order comes straight from the kit (WG has no wrapper for it).
+import { raceRounds } from '@mapfinder/quiz-kit/core';
 import { QUIZ_COUNTRIES, QUIZ_COUNTRY_BY_CODE } from '../shared/modes/data/countries.js';
 import { QUIZ_LANGUAGES, QUIZ_LANGUAGE_BY_ID } from '../shared/modes/data/languages.js';
 
@@ -117,5 +119,39 @@ describe('choicePoint', () => {
     expect(choicePoint('languages', 'fr')).toEqual({ lat: QUIZ_COUNTRY_BY_CODE.FR.lat, long: QUIZ_COUNTRY_BY_CODE.FR.long });
     expect(choicePoint('languages', 'zz')).toBeNull();
     expect(choicePoint('flags', 'fr')).toBeNull();
+  });
+});
+
+describe('raceRounds', () => {
+  const GIANTS = ['US', 'CA', 'MX', 'BR', 'AR', 'RU', 'CN', 'IN', 'AU', 'JP', 'GB', 'FR', 'DE', 'IT', 'ES', 'EG', 'ZA'];
+
+  it('plays every country of the board once, the same way for a seed', () => {
+    const a = codes(raceRounds({ rng: seededRng(1) }));
+    expect(a).toEqual(codes(raceRounds({ rng: seededRng(1) })));
+    expect(a).not.toEqual(codes(raceRounds({ rng: seededRng(2) })));
+    expect(new Set(a).size).toBe(a.length);
+    expect([...a].sort()).toEqual(codes(raceRounds({ rng: seededRng(2) })).sort());
+  });
+
+  it('starts with the countries everyone knows and ends with the hardest', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const order = codes(raceRounds({ rng: seededRng(seed) }));
+      // Most of the first ten are giants, and every giant is out early.
+      expect(order.slice(0, 10).filter((c) => GIANTS.includes(c)).length).toBeGreaterThanOrEqual(7);
+      expect(Math.max(...GIANTS.map((c) => order.indexOf(c)))).toBeLessThan(40);
+      // No tiny state before the last quarter of the run.
+      const firstTiny = order.findIndex((c) => QUIZ_COUNTRY_BY_CODE[c].tier === 3);
+      expect(firstTiny).toBeGreaterThan(order.length * 0.75);
+    }
+  });
+
+  it('keeps the order easy to hard on a region board and with the islands on', () => {
+    const tier = (c) => QUIZ_COUNTRY_BY_CODE[c].tier;
+    const mean = (list) => list.reduce((s, c) => s + tier(c), 0) / list.length;
+    const europe = codes(raceRounds({ region: 'Europe', rng: seededRng(5) }));
+    expect(mean(europe.slice(0, 10))).toBeLessThan(mean(europe.slice(-10)));
+    const all = codes(raceRounds({ micro: true, rng: seededRng(5) }));
+    expect(mean(all.slice(0, 40))).toBeLessThan(mean(all.slice(-40)));
+    expect(all.slice(-20).every((c) => tier(c) >= 2)).toBe(true);
   });
 });

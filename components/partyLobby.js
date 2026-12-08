@@ -1,13 +1,15 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import NextImage from 'next/image';
 import { useTranslation } from '@/components/useTranslations';
-import { FaLink, FaUserPlus, FaBolt, FaPlay, FaCrown, FaPen, FaEye, FaEyeSlash, FaXmark, FaShuffle, FaChevronRight, FaChevronLeft, FaLock, FaLockOpen } from 'react-icons/fa6';
+import { FaLink, FaUserPlus, FaBolt, FaPlay, FaCrown, FaPen, FaEye, FaEyeSlash, FaXmark, FaShuffle, FaChevronRight, FaChevronLeft, FaLock, FaLockOpen, FaQrcode } from 'react-icons/fa6';
 import { toast } from 'react-toastify';
 import UsernameWithFlag from './utils/usernameWithFlag';
 import { getLeague } from './utils/leagues';
-import { copyPartyLink, SHARES_CODE_ONLY } from './utils/partyLink';
+import { copyPartyLink, getPartyLink, SHARES_CODE_ONLY } from './utils/partyLink';
 import { asset } from '@/lib/basePath';
 import Modal from './ui/Modal';
+import QrCode from './ui/QrCode';
+import styles from '@/styles/partyLobby.module.css';
 import { quizOf, MODE_LABEL_KEYS } from './modes/quizClient';
 import { continentKey } from './utils/continentLocale';
 
@@ -84,6 +86,21 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   // the friends modal hides its invite buttons (canSendInvite) and the server
   // refuses inviteFriend with gameIsFull, so all three layers agree.
   const partyFull = players.length >= seatCount;
+
+  // Join by QR code: a button by the game code opens the invite link as a
+  // code a phone camera can scan. Party lobbies only, and never on a build with no
+  // link a phone can open. The link is withheld whenever a scan could not
+  // join (locked or full) and while the host hides the code (streamer mode).
+  const qrOffered = !SHARES_CODE_ONLY && host && !is2v2;
+  const qrCode = qrOffered && !pending && !codeHidden && !gameData?.locked && !partyFull ? gameData.code : null;
+  // Memoized: on CrazyGames the link comes from an SDK call.
+  const qrLink = useMemo(
+    () => (qrCode ? String(getPartyLink(qrCode, inCrazyGames)) : null),
+    [qrCode, inCrazyGames]
+  );
+  const [qrOpen, setQrOpen] = useState(false);
+  // Close the enlarged code with its link, so it cannot reopen by itself later.
+  useEffect(() => { if (!qrLink) setQrOpen(false); }, [qrLink]);
 
   const generatingBlocked = pending || (gameData?.rounds > gameData?.generated);
   const isLoggedIn = !!session?.token?.secret;
@@ -236,9 +253,26 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
           staging lobby keeps the original compact footprint. */}
       <div className={`join-party-card party-lobby ${!is2v2 ? 'party-lobby--party' : ''}`}>
         <div className="party-lobby__header">
-          <h2 className="party-lobby__title">
-            {is2v2 ? text("twovtwoTeamLobby") : (host ? text("yourPrivateGame") : text("privateGame"))}
-          </h2>
+          <div className={styles.titleRow}>
+            <h2 className="party-lobby__title">
+              {is2v2 ? text("twovtwoTeamLobby") : (host ? text("yourPrivateGame") : text("privateGame"))}
+            </h2>
+            {/* By the title, not in the code row (owner ruling): the code row
+                keeps only the ways to share the code. */}
+            {isLoggedIn && openFriends && (
+              <button
+                className={`party-lobby__icon-btn ${styles.titleBtn}`}
+                aria-label={text("inviteFriends")}
+                title={text("inviteFriends")}
+                // Also disabled during stage-1 teammate matchmaking: the matcher
+                // can claim the one empty seat at any moment, so an invite
+                // accepted mid-search would race the random pairing for it.
+                // Cancel the search first to invite a friend instead.
+                disabled={pending || partyFull || teammateSearch}
+                onClick={openFriends}
+              ><FaUserPlus /></button>
+            )}
+          </div>
           {/* Rescue link in the subtitle slot: players holding a friend's
               code keep clicking 2v2 and landing here instead of the join
               screen. */}
@@ -282,18 +316,14 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
               disabled={pending}
               onClick={copyLink}
             ><FaLink /></button>
-            {isLoggedIn && openFriends && (
+            {qrOffered && (
               <button
                 className="party-lobby__icon-btn"
-                aria-label={text("inviteFriends")}
-                title={text("inviteFriends")}
-                // Also disabled during stage-1 teammate matchmaking: the matcher
-                // can claim the one empty seat at any moment, so an invite
-                // accepted mid-search would race the random pairing for it.
-                // Cancel the search first to invite a friend instead.
-                disabled={pending || partyFull || teammateSearch}
-                onClick={openFriends}
-              ><FaUserPlus /></button>
+                aria-label={text("showQrCode")}
+                title={text("showQrCode")}
+                disabled={!qrLink}
+                onClick={() => setQrOpen(true)}
+              ><FaQrcode /></button>
             )}
           </div>
         </div>
@@ -437,6 +467,25 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
           {status && <p className="party-lobby__status">{status}</p>}
         </div>
       </div>
+
+      <Modal
+        isOpen={qrOpen}
+        onClose={() => setQrOpen(false)}
+        title={text("scanToJoin")}
+      >
+        {qrLink && (
+          <div className={styles.qrStage}>
+            <div className={styles.qrFrame}>
+              <div className={styles.qrBrackets} aria-hidden="true"><span /><span /><span /><span /></div>
+              <div className={styles.qrPlate}>
+                <QrCode value={qrLink} label={text("scanToJoin")} className={styles.qrLarge} />
+                <span className={styles.qrScan} aria-hidden="true" />
+              </div>
+            </div>
+            <span className={`party-lobby__code ${styles.qrDigits}`}>{qrCode}</span>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         isOpen={kickModalOpen}

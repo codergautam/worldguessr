@@ -46,6 +46,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { useAuthStore } from '../../store/authStore';
 import PlayerList from './PlayerList';
 import InviteFriendsModal from './InviteFriendsModal';
+import QrCode from '../ui/QrCode';
 import MapSelectorModal, { SvMode } from '../game/MapSelectorModal';
 import VolumeSliders from '../VolumeSliders';
 import EmoteReactions from './EmoteReactions';
@@ -261,6 +262,17 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
   // all layers agree — web partyLobby.js `partyFull`).
   const seatCount = maxPlayers ?? (is2v2 ? 2 : Infinity);
   const partyFull = playerCount >= seatCount;
+
+  // Join by QR code (web partyLobby.js parity): the host's QR button opens the
+  // invite link as a code another phone can scan. Party lobbies only. No link
+  // while a scan could not join (locked or full) or while the code is hidden.
+  const qrOffered = !!isHost && !is2v2;
+  const qrLink = qrOffered && gameCode && !codeHidden && !serverLocked && !partyFull
+    ? getPartyLink(gameCode)
+    : null;
+  const [qrModalVisible, setQrModalVisible] = useState(false);
+  // Close the code with its link, so it cannot reopen by itself later.
+  useEffect(() => { if (!qrLink) setQrModalVisible(false); }, [qrLink]);
 
   // Team columns. The unassigned strip should be empty by server invariant —
   // render it defensively anyway so no payload ordering can ever drop a
@@ -568,6 +580,23 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
                     name={serverLocked ? 'lock-closed' : 'lock-open-outline'}
                     size={16}
                     color={serverLocked ? '#e7c04b' : 'rgba(255,255,255,0.5)'}
+                  />
+                </Pressable>
+              )}
+              {qrOffered && (
+                <Pressable
+                  hitSlop={8}
+                  disabled={!qrLink}
+                  onPress={() => {
+                    haptics.light();
+                    setQrModalVisible(true);
+                  }}
+                  accessibilityLabel={t('showQrCode')}
+                >
+                  <Ionicons
+                    name="qr-code-outline"
+                    size={16}
+                    color={qrLink ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.2)'}
                   />
                 </Pressable>
               )}
@@ -921,6 +950,36 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
         </Pressable>
       </Modal>
 
+      {/* Join QR code: the sound modal's card, holding the code. */}
+      <Modal
+        visible={qrModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setQrModalVisible(false)}
+        supportedOrientations={['portrait', 'landscape']}
+      >
+        <Pressable sfx="none" style={styles.soundModalOverlay} onPress={() => setQrModalVisible(false)}>
+          <Pressable sfx="none" style={styles.soundModalCard} onPress={() => {}}>
+            <View style={styles.soundModalHeader}>
+              <Text style={styles.soundModalTitle}>{t('scanToJoin')}</Text>
+              <Pressable
+                hitSlop={8}
+                onPress={() => setQrModalVisible(false)}
+                accessibilityLabel={t('cancel')}
+              >
+                <Ionicons name="close" size={22} color="rgba(255,255,255,0.7)" />
+              </Pressable>
+            </View>
+            {qrLink && (
+              <View style={styles.qrFrame}>
+                {/* Sized to fit a landscape phone too (card padding + header). */}
+                <QrCode value={qrLink} size={Math.min(280, width - 96, height - 150)} label={t('scanToJoin')} />
+              </View>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <MapSelectorModal
         visible={mapModalVisible}
         onClose={() => setMapModalVisible(false)}
@@ -1170,6 +1229,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   soundModalTitle: { color: colors.white, fontSize: fontSizes.md, fontFamily: 'Lexend-Bold' },
+  qrFrame: { alignSelf: 'center', borderRadius: 12, overflow: 'hidden' },
   footer: { padding: spacing.lg, gap: spacing.sm },
   // 2v2 action+status wrapper: restates the footer's gap so grouping those
   // rows under the layout-animated view changes no spacing.

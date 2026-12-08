@@ -1,0 +1,132 @@
+/* Party lobby pieces added after the lobby's own rules in globals.scss
+   (components/partyLobby.js). */
+
+/* The title with the invite-friends button beside it. */
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* Two classes: must beat the global .party-lobby__icon-btn size. Kept no
+   taller than the title so the header does not grow. */
+:global(.party-lobby__icon-btn).titleBtn {
+  padding: 6px 8px;
+  font-size: 1rem;
+}
+
+/* ── The join QR code that the QR button opens ──────────────────────────────
+   Entrance: the white plate pops in, a green scan line runs down it and the
+   code appears behind the line, then four camera-frame corners close in round
+   it and the game code rises in under it.
+   After the entrance nothing moves on the code, so a camera can always read
+   it: black on white, with the code's own quiet margin. The only motion left
+   is round the plate (the corners and the glow breathe slowly).
+   --qr-spring and --qr-out are the site's two entrance curves (globals.scss). */
+.qrStage {
+  --qr-accent: #4ade80;
+  --qr-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --qr-out: cubic-bezier(0.22, 1, 0.36, 1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 0 2px;
+}
+
+.qrFrame {
+  position: relative;
+  width: min(100% - 28px, 300px, 44svh);
+}
+
+/* The glow behind the plate. */
+.qrFrame::before {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  border-radius: 24px;
+  box-shadow: 0 0 56px 14px rgba(74, 222, 128, 0.4);
+  animation: qrFade 0.6s 0.45s var(--qr-out) backwards, qrGlow 2.8s 1.05s ease-in-out infinite alternate;
+}
+
+.qrPlate {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  animation: qrPop 0.42s var(--qr-spring) backwards;
+}
+
+.qrLarge {
+  display: block;
+  width: 100%;
+  height: auto;
+  animation: qrWipe 0.55s 0.16s var(--qr-out) backwards;
+}
+
+/* The scan line that draws the code. It leaves when the code is drawn. */
+.qrScan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: var(--qr-accent);
+  box-shadow: 0 0 14px 3px rgba(74, 222, 128, 0.8);
+  opacity: 0;
+  animation: qrScan 0.55s 0.16s var(--qr-out);
+}
+
+/* Four camera-frame corners, just outside the plate. */
+.qrBrackets {
+  position: absolute;
+  inset: -12px;
+  animation: qrBreathe 2.8s 1.05s ease-in-out infinite alternate;
+}
+
+.qrBrackets span {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  border: 3px solid var(--qr-accent);
+  animation: qrLock 0.5s 0.5s var(--qr-spring) backwards;
+}
+
+.qrBrackets span:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 14px; --qr-from: -14px, -14px; }
+.qrBrackets span:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 14px; --qr-from: 14px, -14px; }
+.qrBrackets span:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 14px; --qr-from: -14px, 14px; }
+.qrBrackets span:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 14px; --qr-from: 14px, 14px; }
+
+/* The game code under the picture, for a friend whose camera will not read it. */
+.qrDigits {
+  animation: qrRise 0.45s 0.6s var(--qr-out) backwards;
+}
+
+@keyframes qrPop { from { opacity: 0; transform: scale(0.82); } }
+@keyframes qrWipe { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes qrScan { 0% { top: 0; opacity: 1; } 85% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+@keyframes qrLock { from { opacity: 0; transform: translate(var(--qr-from)); } }
+@keyframes qrRise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes qrFade { from { opacity: 0; } }
+@keyframes qrBreathe { to { transform: scale(1.03); } }
+@keyframes qrGlow { to { opacity: 0.45; } }
+
+/* A short screen: the picture alone, so it never needs a scroll. */
+@media (max-height: 520px) {
+  .qrStage { padding-top: 12px; }
+  .qrDigits { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qrFrame::before,
+  .qrPlate,
+  .qrLarge,
+  .qrScan,
+  .qrBrackets,
+  .qrBrackets span,
+  .qrDigits {
+    animation: none;
+  }
+}

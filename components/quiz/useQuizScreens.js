@@ -245,9 +245,18 @@ export function useQuizScreens({
         fallbackMode = solo.mode;
         fallbackInstant = !!solo.landing;
       }
-      // The stage comes first so the hub (same z-index) stays on top of it.
+      // The photo's dim (styles/quiz.css .quizzesDim) is one layer under both
+      // screens for as long as a quiz screen is up. It belonged to the hub
+      // once: a round that ended then faded out to the bright photo, and the
+      // hub dimmed it again, which read as a flicker. It leaves only with
+      // the hub's own exit to the home screen (not with a launch).
+      const dimOut = screen === HUB && leaving && !launchMode;
+      // The stage comes next so the hub (same z-index) stays on top of it.
       return (
         <>
+          {(stageMode || screen === HUB || hubBootRef.current) && (
+            <div className={`quizzesDim${dimOut ? ' quizzesDim--out' : ''}`} aria-hidden="true" />
+          )}
           {stageMode && (
             <div className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}`}>
               {solo ? (

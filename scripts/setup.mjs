@@ -11,7 +11,7 @@
 //
 // After this, run `pnpm dev` and open http://localhost:3000.
 
-import { execSync, spawnSync } from 'child_process';
+import { execSync } from 'child_process';
 import { existsSync, copyFileSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -57,6 +57,12 @@ if (dockerUp && dockerUp.includes('mongo')) {
   }
   console.log('\nStarting MongoDB...');
   run('docker compose up -d');
+  // Wait for Mongo to accept connections before seeding.
+  console.log('Waiting for MongoDB to be ready...');
+  for (let i = 0; i < 30; i++) {
+    if (check('docker compose exec mongo mongosh --eval "db.runCommand({ping:1})" --quiet')) break;
+    execSync('node -e "setTimeout(()=>{},1000)"', { stdio: 'ignore' });
+  }
 }
 
 // ── 4. Copy .env ────────────────────────────────────────────────────
