@@ -776,13 +776,16 @@ export default function GameScreen() {
   const blinkLoc = isCountryGuesserMode
     ? countryGame.currentLoc
     : gameState.locations[Math.max(0, Math.min(gameState.currentRound, gameState.totalRounds) - 1)];
+  // Bumped by the reload (return to start) button (web parity): a new key
+  // restarts the blink round from its 3-2-1.
+  const [blinkRestartKey, setBlinkRestartKey] = useState(0);
   const blink = useBlinkPhase({
     enabled: spBlink,
     revealMs: timerDuration * 1000,
     ready: spPanoLoaded && !(isCountryGuesserMode ? countryGame.loading : isLoading),
     roundKey: isCountryGuesserMode
-      ? `${countryGuesserSubMode}-${countryGame.round}:${blinkLoc?.lat}:${blinkLoc?.long}`
-      : `${currentMapSlug}-${gameState.currentRound}:${blinkLoc?.lat}:${blinkLoc?.long}`,
+      ? `${countryGuesserSubMode}-${countryGame.round}:${blinkLoc?.lat}:${blinkLoc?.long}:${blinkRestartKey}`
+      : `${currentMapSlug}-${gameState.currentRound}:${blinkLoc?.lat}:${blinkLoc?.long}:${blinkRestartKey}`,
     paused: mapModalVisible,
     showAnswer: isCountryGuesserMode ? countryGame.showResult : gameState.isShowingResult,
   });
@@ -2564,6 +2567,9 @@ export default function GameScreen() {
           nm={svNm}
           npz={svNpz}
           blink={blink}
+          onReload={() => {
+            if (blink && blink.phase !== 'answer' && blink.phase !== 'loading') setBlinkRestartKey((k) => k + 1);
+          }}
           onPanoLoadedChange={setSpPanoLoaded}
           guessPosition={guessPosition}
           onGuessPositionChange={setGuessPosition}

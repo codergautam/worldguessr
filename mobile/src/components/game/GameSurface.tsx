@@ -175,6 +175,8 @@ interface GameSurfaceProps {
   npz?: boolean;
   /** Blink mode phase (host-owned); covers the pano with BlinkVeil. */
   blink?: BlinkState;
+  /** Called after the reload (return to start) button reloads the pano. */
+  onReload?: () => void;
   /** Reports when the current pano finishes (or restarts) loading. */
   onPanoLoadedChange?: (loaded: boolean) => void;
 }
@@ -288,6 +290,7 @@ function GameSurface(
     nm = false,
     npz = false,
     blink = null,
+    onReload,
     onPanoLoadedChange,
   }: GameSurfaceProps,
   ref: React.Ref<GameSurfaceHandle>,
@@ -891,7 +894,7 @@ function GameSurface(
             <View style={styles.topLeftStack} pointerEvents="box-none">
               {topLeftSlot}
               {showReload && (
-                <ReloadButton disabled={reloadDisabled} onPress={() => streetViewRef.current?.reload()} />
+                <ReloadButton disabled={reloadDisabled} onPress={() => { streetViewRef.current?.reload(); onReload?.(); }} />
               )}
             </View>
           </SafeAreaView>

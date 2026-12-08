@@ -1076,12 +1076,17 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const allowBlinkTimer = screen === "singleplayer" || screen === "countryGuesser";
     const spBlink = allowBlinkTimer && isBlinkTimer(gameOptions?.timePerRound);
     const playgamaPaused = usePlaygamaPause();
+    // Bumped by the reload (return to start) button: a new key restarts the
+    // blink round from its 3-2-1.
+    const [blinkRestartKey, setBlinkRestartKey] = useState(0);
     const blink = useBlinkPhase({
         enabled: !!(spBlink && singlePlayerRound && !singlePlayerRound.done),
         revealMs: (gameOptions?.timePerRound || 0) * 1000,
         ready: !loading && !!latLong,
-        roundKey: `${singlePlayerRound?.round}:${latLong?.lat}:${latLong?.long}`,
-        paused: playgamaPaused || gameOptionsModalShown || mapModal,
+        roundKey: `${singlePlayerRound?.round}:${latLong?.lat}:${latLong?.long}:${blinkRestartKey}`,
+        // The clock resumes as the modal starts closing, not after its
+        // 400ms close animation: the wait read as a stuck countdown.
+        paused: playgamaPaused || ((gameOptionsModalShown || mapModal) && !mapModalClosing),
         showAnswer,
     });
     // gameOptions is shared with onboarding, which has no blink rounds: there a
@@ -4067,6 +4072,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         if (window.reloadLoc) {
             window.reloadLoc()
         }
+        // Blink: back at the start means a fresh 3-2-1 and reveal.
+        if (blink && blink.phase !== 'answer' && blink.phase !== 'loading') setBlinkRestartKey((k) => k + 1);
     }
 
     function crazyMidgame(adFinishedRaw = () => { }) {
