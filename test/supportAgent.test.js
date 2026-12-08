@@ -1,0 +1,180 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeAgent } from '../scripts/support-agent/agent.mjs';
+import { makeExecutor } from '../scripts/support-agent/tools.mjs';
+
+// The support agent's decisions (scripts/support-agent/agent.mjs) with a fake
+// mailbox, a scripted model and a fake support API. The point under test:
+// whatever the agent cannot settle lands in "Needs reply".
+
+const OWNER = 'gautam@worldguessr.com';
+
+function signed(from) {
+  const d = from.split('@')[1];
+  return `Authentication-Results: purelymail.com; dkim=pass header.i=${d}; dmarc=pass (p=none) header.from=${from}\nReceived: x\nFrom: <${from}>`;
+}
+
+function email(uid, from, text, extra = {}) {
+  return {
+    uid, from, text, subject: 'help', messageId: `<m${uid}@x>`, refs: [], date: new Date(2026, 0, uid),
+    rawHeaders: signed(from), headers: new Map(), folder: 'INBOX', ...extra,
+  };
+}
+
+function fakeMail() {
+  const folders = { INBOX: [], Sent: [], 'Needs reply': [] };
+  return {
+    folders,
+    sent: [],
+    handled: [],
+    human: [],
+    unread: async () => folders.INBOX.filter((m) => !m.seen),
+    byMessageIds: async (folder, ids) => folders[folder].filter((m) => ids.includes(m.messageId)),
+    referencing: async (folder, ids) => folders[folder].filter((m) => m.refs.some((r) => ids.includes(r))).map((m) => m.uid),
+    markHandled: async function (uid, answered) { this.handled.push({ uid, answered }); },
+    toHuman: async function (uid) { this.human.push(uid); },
+    send: async function (m) { this.sent.push(m); return `<sent${this.sent.length}@x>`; },
+  };
+}
+
+// A model that plays back a fixed list of turns: each turn is a list of tool
+// calls ({ name, input }), the string 'refusal', or a plain text answer.
+function scriptedClaude(turns) {
+  let i = 0;
+  const create = vi.fn(async () => {
+    const t = turns[i++];
+    if (t === 'refusal') return { stop_reason: 'refusal', content: [] };
+    if (typeof t === 'string') return { stop_reason: 'end_turn', content: [{ type: 'text', text: t }] };
+    return { stop_reason: 'tool_use', content: t.map((c, n) => ({ type: 'tool_use', id: `t${i}-${n}`, name: c.name, input: c.input })) };
+  });
+  return { beta: { messages: { create } } };
+}
+
+let mail;
+let apiCalls;
+const api = async (route, body) => { apiCalls.push({ route, body }); return route === 'requestStatus' ? { status: 'awaiting_approval', kind: 'emailChange', newEmail: 'n***@gmail.com' } : { success: true, status: 'applied' }; };
+const config = { owner: OWNER, user: 'support@worldguessr.com', staffSecret: 'staff-secret', dryRun: false };
+const agentWith = (turns, cfg = config) => makeAgent({ mail, claude: scriptedClaude(turns), api, config: cfg, system: 'policy' });
+
+beforeEach(() => { mail = fakeMail(); apiCalls = []; });
+
+describe('what lands in Needs reply', () => {
+  it('an escalation, with its holding reply', async () => {
+    const m = email(1, 'kid@gmail.com', 'the map shows Netherlands but it is Curacao');
+    await agentWith([[{ name: 'escalate_to_human', input: { reason: 'location label', holdingReply: 'Thanks, a person will look at this.' } }]]).processOne(m);
+    expect(mail.human).toEqual([1]);
+    expect(mail.handled).toEqual([]);
+    expect(mail.sent[0]).toMatchObject({ to: 'kid@gmail.com', inReplyTo: '<m1@x>', text: 'Thanks, a person will look at this.' });
+  });
+  it('a model refusal, and a turn that ends without a decision', async () => {
+    await agentWith(['refusal']).processOne(email(1, 'a@gmail.com', 'x'));
+    await agentWith(['I am not sure.']).processOne(email(2, 'b@gmail.com', 'x'));
+    expect(mail.human).toEqual([1, 2]);
+    expect(mail.sent).toEqual([]);
+  });
+  it('a thread a person already owns, without asking the model', async () => {
+    mail.folders['Needs reply'].push(email(5, 'kid@gmail.com', 'earlier', { messageId: '<root@x>' }));
+    const claude = scriptedClaude([]);
+    await makeAgent({ mail, claude, api, config, system: 'p' }).processOne(email(6, 'kid@gmail.com', 'any news?', { refs: ['<root@x>'] }));
+    expect(mail.human).toEqual([6]);
+    expect(claude.beta.messages.create).not.toHaveBeenCalled();
+  });
+  it('a thread someone answered by hand', async () => {
+    mail.folders.Sent.push(email(7, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<human@x>', folder: 'Sent' }));
+    await agentWith([]).processOne(email(8, 'kid@gmail.com', 'thanks!', { refs: ['<human@x>'] }));
+    expect(mail.human).toEqual([8]);
+  });
+  it('an email that keeps failing, after three tries', async () => {
+    mail.folders.INBOX.push(email(9, 'kid@gmail.com', 'x'));
+    const broken = { beta: { messages: { create: async () => { throw new Error('API down'); } } } };
+    const agent = makeAgent({ mail, claude: broken, api, config, system: 'p' });
+    await agent.pass(10);
+    await agent.pass(10);
+    expect(mail.human).toEqual([]);
+    await agent.pass(10);
+    expect(mail.human).toEqual([9]);
+  });
+});
+
+describe('what the agent settles itself', () => {
+  it('a reply goes to the sender, threaded, and the email is marked answered', async () => {
+    await agentWith([[{ name: 'send_reply', input: { text: 'Appeals are on Discord.', requestId: null } }]]).processOne(email(1, 'kid@gmail.com', 'why am i banned'));
+    expect(mail.sent).toEqual([expect.objectContaining({ to: 'kid@gmail.com', subject: 'Re: help', inReplyTo: '<m1@x>' })]);
+    expect(mail.handled).toEqual([{ uid: 1, answered: true }]);
+    expect(mail.human).toEqual([]);
+  });
+  it('business mail is forwarded to the owner and not answered', async () => {
+    await agentWith([[{ name: 'forward_to_owner', input: { reason: 'Wants to embed the game' } }]]).processOne(email(1, 'biz@games.test', 'partnership?'));
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]).toMatchObject({ to: OWNER, subject: 'Fwd: help' });
+    expect(mail.sent[0].text).toMatch(/Wants to embed the game[\s\S]*partnership\?/);
+    expect(mail.handled).toEqual([{ uid: 1, answered: false }]);
+  });
+  it('a pending request is asked of the owner, and the player told', async () => {
+    await agentWith([[
+      { name: 'ask_owner_approval', input: { requestId: 'r1', summary: 'Samuel moves Spars85 to his Gmail' } },
+      { name: 'send_reply', input: { text: 'It is with the team.', requestId: 'r1' } },
+    ]]).processOne(email(1, 'sam@gmail.com', 'change my email'));
+    const [ask, reply] = mail.sent;
+    expect(ask).toMatchObject({ to: OWNER, extraHeaders: expect.objectContaining({ 'x-wg-approval': 'r1', 'x-wg-player-address': 'sam@gmail.com' }) });
+    expect(reply).toMatchObject({ to: 'sam@gmail.com', extraHeaders: { 'x-wg-support-request': 'r1' } });
+  });
+});
+
+describe('owner approvals', () => {
+  function approvalAsk() {
+    const headers = new Map([['x-wg-approval', 'r1'], ['x-wg-player-address', 'sam@gmail.com'], ['x-wg-player-message-id', '<p1@x>'], ['x-wg-player-subject', 'email change']]);
+    mail.folders.Sent.push(email(20, 'support@worldguessr.com', 'Approve?', { messageId: '<ask@x>', folder: 'Sent', headers: new Map([...headers, ['x-wg-support-agent', '1']]) }));
+  }
+  it('a signed APPROVE from the owner applies it and tells the player', async () => {
+    approvalAsk();
+    await agentWith([]).processOne(email(21, OWNER, 'APPROVE\n\nOn ... wrote:', { refs: ['<ask@x>'] }));
+    expect(apiCalls.find((c) => c.route === 'decide').body).toEqual({ secret: 'staff-secret', requestId: 'r1', decision: 'approve' });
+    expect(mail.sent.map((m) => m.to)).toEqual([OWNER, 'sam@gmail.com']);
+    expect(mail.sent[1]).toMatchObject({ inReplyTo: '<p1@x>', subject: 'Re: email change' });
+  });
+  it('an unsigned "approve" from the owner address is never applied', async () => {
+    approvalAsk();
+    const forged = email(22, OWNER, 'APPROVE', { refs: ['<ask@x>'], rawHeaders: `Received: x\nAuthentication-Results: purelymail.com; dmarc=pass header.from=${OWNER}\nFrom: <${OWNER}>` });
+    await agentWith([]).processOne(forged);
+    expect(apiCalls.some((c) => c.route === 'decide')).toBe(false);
+    expect(mail.human).toEqual([22]);
+  });
+});
+
+describe('house style', () => {
+  it('keeps only what the team wrote, with addresses masked', async () => {
+    const { ownWords } = await import('../scripts/support-agent/mailbox.mjs');
+    const reply = 'Hello Axel,\n\nThank you for your email\n\nPlease join our Discord server and submit an appeal in the #appeal-game-ban channel. Write to us at help@worldguessr.com.\n\nKind regards,\nThe WorldGuessr Support Team';
+    expect(ownWords(`${reply}\n\nOn Fri, Nov 13, 2026 at 1:19 AM Axel <axel@gmail.com> wrote:\n> I got banned`)).toBe(reply.replace('help@worldguessr.com', '[email]'));
+    expect(ownWords(`${reply}\n________________________________\nFrom: Kid <kid@x.com>\nSent: Monday`)).not.toMatch(/Kid|kid@x/);
+    expect(ownWords('ok thanks')).toBeNull();
+  });
+  it('sends the samples as a cached second system block', async () => {
+    const claude = scriptedClaude([[{ name: 'no_reply', input: { reason: 'spam' } }]]);
+    await makeAgent({ mail, claude, api, config, system: 'policy', styleSamples: ['Hello,\n\nThank you for your email'] }).processOne(email(1, 'x@y.com', 'buy now'));
+    const { system } = claude.beta.messages.create.mock.calls[0][0];
+    expect(system).toHaveLength(2);
+    expect(system[0]).toEqual({ type: 'text', text: 'policy' });
+    expect(system[1].text).toMatch(/Style reference[\s\S]*Thank you for your email/);
+    expect(system[1].cache_control).toEqual({ type: 'ephemeral' });
+  });
+});
+
+describe('tool executor', () => {
+  it('always sends the email\'s own headers as proof, whatever the model passes', async () => {
+    const calls = [];
+    const exec = makeExecutor({ api: async (r, b) => { calls.push(b); return {}; }, inbound: { rawHeaders: 'REAL' }, dryRun: false });
+    await exec.run('schedule_deletion', { accountId: 'a', rawHeaders: 'FORGED' });
+    expect(calls[0].rawHeaders).toBe('REAL');
+  });
+  it('a dry run skips every write and keeps only one reply', async () => {
+    const calls = [];
+    const exec = makeExecutor({ api: async (r) => { calls.push(r); return {}; }, inbound: { rawHeaders: 'h' }, dryRun: true });
+    expect(await exec.run('email_change_start', { accountId: 'a', newEmail: 'b@c.d', note: 'n' })).toMatchObject({ dryRun: true });
+    await exec.run('lookup_account', { by: 'username', value: 'x' });
+    expect(calls).toEqual(['lookupAccount']);
+    await exec.run('send_reply', { text: 'one', requestId: null });
+    expect(await exec.run('send_reply', { text: 'two', requestId: null })).toMatchObject({ error: expect.any(String) });
+    expect(exec.effects.reply.text).toBe('one');
+  });
+});

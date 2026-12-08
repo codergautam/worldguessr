@@ -1,0 +1,241 @@
+import { HUMAN_FOLDER, AGENT_HEADER } from './mailbox.mjs';
+import { TOOLS, FINAL_TOOLS, makeExecutor } from './tools.mjs';
+import { verifySender } from '../../serverUtils/support/verifySender.js';
+
+/**
+ * The support agent's decisions for one pass over the inbox. Everything it
+ * cannot settle goes to the human folder ("Needs reply"), unread and flagged:
+ * an escalation, a model refusal, a turn with no decision, an email that keeps
+ * failing, an unverifiable approval reply, and any thread a person already owns.
+ *
+ * Dependencies are passed in (mailbox, Claude client, support API) so the
+ * decisions can be tested without a real inbox.
+ */
+export const MODEL = 'claude-opus-5-5';
+const MAX_TOOL_ROUNDS = 10;
+const MAX_FAILURES = 3;
+
+const reSubject = (s) => (/^re:/i.test(s) ? s : `Re: ${s || 'Your WorldGuessr support request'}`);
+const header = (m, name) => {
+  const v = m.headers?.get(name);
+  return v == null ? null : String(v);
+};
+
+/**
+ * `styleSamples`: replies the team wrote by hand (mailbox.styleSamples). They
+ * are sent as a second system block after the policy, so the agent copies the
+ * house tone from real mail rather than from instructions about tone.
+ */
+export function makeAgent({ mail, claude, api, config, system, styleSamples = [], log = () => {} }) {
+  const systemBlocks = [{ type: 'text', text: system }];
+  if (styleSamples.length) {
+    systemBlocks.push({
+      type: 'text',
+      text: `## Style reference\n\nPast replies written by the WorldGuessr support team. Write in this house style: the same greeting, opening line, structure, level of formality and sign-off. Take facts only from the tools and the policy above, never from these examples.\n\n${styleSamples.map((s, i) => `--- Example ${i + 1}\n${s}`).join('\n\n')}`,
+    });
+  }
+  systemBlocks[systemBlocks.length - 1].cache_control = { type: 'ephemeral' };
+  const failures = new Map(); // uid -> count, for this process
+
+  async function threadHistory(inbound) {
+    if (!inbound.refs.length) return [];
+    const [mine, theirs] = await Promise.all([mail.byMessageIds('Sent', inbound.refs), mail.byMessageIds('INBOX', inbound.refs)]);
+    return [...mine, ...theirs].sort((a, b) => (a.date || 0) - (b.date || 0)).slice(-6);
+  }
+
+  /** A person owns the thread: part of it is in the human folder, or someone replied in it by hand. */
+  async function humanOwns(inbound, history) {
+    if (!inbound.refs.length) return false;
+    const [parked, laterParked] = await Promise.all([
+      mail.byMessageIds(HUMAN_FOLDER, inbound.refs),
+      mail.referencing(HUMAN_FOLDER, inbound.refs),
+    ]);
+    if (parked.length || laterParked.length) return true;
+    return history.some((m) => m.folder === 'Sent' && !header(m, AGENT_HEADER));
+  }
+
+  function historyText(history) {
+    if (!history.length) return 'No earlier messages in this thread.';
+    return history.map((m) => {
+      const who = m.folder === 'Sent' ? 'US (support)' : `THEM (${m.from})`;
+      const req = header(m, 'x-wg-support-request');
+      return `--- ${who}, ${m.date?.toISOString?.() || ''}${req ? `, about requestId ${req}` : ''}\n${m.text.slice(0, 3000)}`;
+    }).join('\n\n');
+  }
+
+  /** Runs the model over one email. Resolves to the collected effects. */
+  async function think(inbound, history) {
+    const exec = makeExecutor({ api, inbound, dryRun: config.dryRun });
+    const messages = [{
+      role: 'user',
+      content: `Thread history:\n${historyText(history)}\n\nNew email\nFrom: ${inbound.from}\nSubject: ${inbound.subject}\nDate: ${inbound.date?.toISOString?.() || ''}\n\n${inbound.text.slice(0, 8000) || '(empty)'}`,
+    }];
+    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      const response = await claude.beta.messages.create({
+        model: MODEL,
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: 'medium' },
+        system: systemBlocks,
+        tools: TOOLS,
+        messages,
+      });
+      if (response.stop_reason === 'refusal') return { ...exec.effects, escalate: { reason: 'The model declined this email.', holdingReply: null } };
+      const calls = response.content.filter((b) => b.type === 'tool_use');
+      if (!calls.length) break;
+      messages.push({ role: 'assistant', content: response.content });
+      const results = [];
+      for (const call of calls) {
+        const result = await exec.run(call.name, call.input);
+        log(`  tool ${call.name}`, JSON.stringify(call.input).slice(0, 200), '->', JSON.stringify(result).slice(0, 300));
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(result) });
+      }
+      messages.push({ role: 'user', content: results });
+      if (calls.some((c) => FINAL_TOOLS.has(c.name))) break;
+    }
+    const e = exec.effects;
+    if (!e.reply && !e.forward && !e.escalate && !e.noReply) {
+      return { ...e, escalate: { reason: 'The agent finished without deciding what to do.', holdingReply: null } };
+    }
+    return e;
+  }
+
+  function sendOrDraft(message) {
+    if (config.dryRun) {
+      log(`  DRY RUN, would send to ${message.to}: ${message.subject}\n${message.text}`);
+      return null;
+    }
+    return mail.send(message);
+  }
+
+  /** Carries out what the model decided, in a fixed order. */
+  async function act(inbound, effects) {
+    for (const a of effects.approvals) {
+      await sendOrDraft({
+        to: config.owner,
+        subject: `Approve? ${a.kind === 'linkLogin' ? 'Apple login move' : 'Email change'} for ${inbound.from}`,
+        text: `${a.summary}\n\nRequest ${a.requestId}. Reply APPROVE or REJECT as the first word.\n\nTheir email:\n${inbound.text.slice(0, 2000)}`,
+        extraHeaders: {
+          'x-wg-approval': a.requestId,
+          'x-wg-player-address': inbound.from,
+          'x-wg-player-message-id': inbound.messageId || '',
+          'x-wg-player-subject': inbound.subject.replace(/[\r\n]+/g, ' ').slice(0, 200),
+        },
+      });
+    }
+    if (effects.forward) {
+      await sendOrDraft({
+        to: config.owner,
+        subject: `Fwd: ${inbound.subject}`,
+        text: `${effects.forward.reason}\n\n---------- Forwarded by the support agent ----------\nFrom: ${inbound.from}\nDate: ${inbound.date?.toISOString?.() || ''}\nSubject: ${inbound.subject}\n\n${inbound.text}`,
+      });
+    }
+    const replyText = effects.forward || effects.noReply ? null : (effects.reply?.text || effects.escalate?.holdingReply);
+    if (replyText) {
+      await sendOrDraft({
+        to: inbound.from,
+        subject: reSubject(inbound.subject),
+        text: replyText,
+        inReplyTo: inbound.messageId,
+        references: inbound.refs,
+        extraHeaders: effects.reply?.requestId ? { 'x-wg-support-request': effects.reply.requestId } : {},
+      });
+    }
+    if (config.dryRun) return;
+    if (effects.escalate) {
+      log(`  to Needs reply: ${effects.escalate.reason}`);
+      await mail.toHuman(inbound.uid);
+    } else {
+      await mail.markHandled(inbound.uid, !!replyText);
+    }
+  }
+
+  /** The owner answering an approval ask. Deterministic: no model involved. */
+  async function handleApproval(inbound, ask) {
+    const requestId = header(ask, 'x-wg-approval');
+    const word = (inbound.text.match(/[a-z]+/i) || [''])[0].toLowerCase();
+    const decision = ['approve', 'approved', 'yes'].includes(word) ? 'approve'
+      : ['reject', 'rejected', 'no'].includes(word) ? 'reject' : null;
+    const answerOwner = (text) => sendOrDraft({ to: config.owner, subject: reSubject(inbound.subject), text, inReplyTo: inbound.messageId, references: inbound.refs });
+
+    if (!decision) {
+      await answerOwner('Start your reply with APPROVE or REJECT.');
+    } else if (!config.staffSecret) {
+      await answerOwner('SUPPORT_STAFF_SECRET is not set, so I cannot apply decisions. The request is still pending.');
+    } else if (!config.dryRun) {
+      const st = await api('requestStatus', { requestId });
+      const result = await api('decide', { secret: config.staffSecret, requestId, decision });
+      await answerOwner(result.success ? `Done: request ${requestId} is ${result.status}.` : `Could not ${decision}: ${result.error || result.httpStatus}.`);
+      const player = header(ask, 'x-wg-player-address');
+      if (result.success && player) {
+        const signOut = 'You will need to sign in again on your devices.';
+        const text = result.status !== 'applied'
+          ? 'Hi,\n\nWe could not confirm this change, so your account stays as it was. If you think this is a mistake, reply to this email.'
+          : st.kind === 'linkLogin'
+            ? `Hi,\n\nDone: Sign in with Apple now opens your account. ${signOut}`
+            : `Hi,\n\nDone: your account now uses ${st.newEmail || 'the new address'}. Sign in with that address from now on. ${signOut}`;
+        await mail.send({
+          to: player,
+          subject: reSubject(header(ask, 'x-wg-player-subject') || ''),
+          inReplyTo: header(ask, 'x-wg-player-message-id') || null,
+          text: `${text}\n\nThe WorldGuessr Support Team`,
+        });
+      }
+    }
+    if (!config.dryRun) await mail.markHandled(inbound.uid, true);
+  }
+
+  async function processOne(inbound) {
+    log(`email ${inbound.uid} from ${inbound.from}: ${inbound.subject}`);
+    // Our own mail (and bounces of it) is never answered.
+    if (!inbound.from || inbound.from === config.user.toLowerCase() || header(inbound, AGENT_HEADER)) {
+      if (!config.dryRun) await mail.markHandled(inbound.uid, false);
+      return 'own';
+    }
+    const history = await threadHistory(inbound);
+
+    // The owner answering an approval ask, proven by the email's signature.
+    const ask = history.find((m) => m.folder === 'Sent' && header(m, 'x-wg-approval'));
+    if (ask && inbound.from === config.owner) {
+      const sender = verifySender(inbound.rawHeaders);
+      if (sender.verified && sender.email === config.owner) {
+        await handleApproval(inbound, ask);
+        return 'approval';
+      }
+      log('  approval reply failed the signature check; to Needs reply');
+      if (!config.dryRun) await mail.toHuman(inbound.uid);
+      return 'human';
+    }
+
+    if (await humanOwns(inbound, history)) {
+      log('  a person owns this thread; to Needs reply');
+      if (!config.dryRun) await mail.toHuman(inbound.uid);
+      return 'human';
+    }
+    await act(inbound, await think(inbound, history));
+    return 'agent';
+  }
+
+  async function pass(limit) {
+    const batch = await mail.unread(limit, config.folder);
+    for (const inbound of batch) {
+      try {
+        await processOne(inbound);
+        failures.delete(inbound.uid);
+      } catch (e) {
+        const n = (failures.get(inbound.uid) || 0) + 1;
+        failures.set(inbound.uid, n);
+        log(`  failed on email ${inbound.uid} (${n}/${MAX_FAILURES}):`, e?.message);
+        // Left unread for a retry; after repeated failures a person takes it.
+        if (n >= MAX_FAILURES && !config.dryRun) {
+          await mail.toHuman(inbound.uid).catch(() => {});
+          failures.delete(inbound.uid);
+        }
+      }
+    }
+    return batch.length;
+  }
+
+  return { processOne, pass };
+}

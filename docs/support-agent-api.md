@@ -1,0 +1,52 @@
+# Support agent API
+
+Endpoints under `/api/support/` that let an agent answer the support inbox. All are `POST` with a JSON body.
+
+- **Agent routes** need the header `x-support-key: $SUPPORT_AGENT_KEY`. With the env var unset they answer 503.
+- **Staff routes** (`pending`, `decide`) need `secret`, a staff user's session secret, in the body. They never accept the agent key, so nothing that hands an account to someone can finish without a person.
+- Calls that read or change an account write a `SupportAction` row, refusals included.
+
+## Who sent the email: `rawHeaders`
+
+The From line proves nothing: it can be forged, and gmail.com and outlook.com still deliver forged mail (DMARC `p=none`). So every route that needs to know the sender takes **`rawHeaders`**: the incoming email's raw header block, exactly as the mailbox stores it (IMAP `BODY.PEEK[HEADER]`).
+
+The API trusts only Purelymail's own verdict: the topmost `Authentication-Results` header, from `purelymail.com`, above every `Received` line. The sender counts as **verified** when that verdict shows `dmarc=pass` for exactly the From address, or, for domains with no DMARC record, a `dkim=pass` from the From domain. SPF alone never counts. The From line must be one plain mailbox (no second address hidden in a display name or comment). Checked against 204 real support emails: 201 verify; the other three get the code path.
+
+**Owner** below means: verified, and the From address is the address on the account (case, plus-tags and Gmail dots ignored).
+
+## Routes
+
+| Route | Who | What it does |
+|---|---|---|
+| `lookupAccount` | agent | `{ username \| email \| accountId \| appleId \| crazyGamesId, rawHeaders? }`. Up to 5 accounts: login methods, masked email, `requesterOwnsAccount` (true only for the owner), ban state with its public note, name-change state and cooldown, deletion date, stats, daily streak. With one match it adds public moderation history, name requests and the last 30 daily scores. Lookup **by email** works only when the owner of that address is asking (`403 emailLookupNotAllowed` otherwise). Never returns the raw email, secret, internal reasons or moderator names. |
+| `scheduleDeletion` | owner | `{ accountId, rawHeaders }`. The normal 30-day deletion, applied at once; logging in before then restores it. |
+| `exportData` | owner | `{ accountId, rawHeaders }`. Mails a gzipped JSON export of the player's data to the account's address; the agent gets back only where it went. Once per account per day. `413 exportTooLarge` above about 7 MB: a person sends it. |
+| `fileReport` | owner | `{ accountId, rawHeaders, reportedUsername, reason: 'cheating' \| 'inappropriate_username' \| 'other', description }`. Files a normal report against the latest multiplayer game the two shared in the last 30 days. `404 noSharedGame` when there is none. 5 an hour per reporter, as in-game. |
+| `emailChangeStart` | agent | `{ accountId, newEmail, rawHeaders, note? }`. Owner asking: applied at once, both addresses get a notice (`status: 'applied'`). The new address asking (verified): goes to staff, no code (`'awaiting_approval'`). Anyone else: one code goes to the new address (`'code_sent'`). `409 emailInUse` when another account has the address (never says which). `409 crazyGamesAccount` for CrazyGames-only accounts: a person handles those. At most 3 unproven requests per account and per inbox (Gmail spellings count as one) a day, and 30 code mails an hour overall; the owner is never capped. |
+| `emailChangeConfirm` | agent | `{ requestId, code }`. The code the player got at the new address. A right code sends the request to staff (`'awaiting_approval'`). Five wrong codes end it. |
+| `linkLoginStart` | agent | `{ fromAccountId, toAccountId, login: 'apple', rawHeaders, note }`. Moves a Sign in with Apple login to another account (an accidental new Apple account). Always waits for staff; `mode: 'self'` only when the sender owns the RECEIVING account. Progress is never merged. Refused if the source account is banned. |
+| `requestStatus` | agent | `{ requestId }`: `code_sent`, `awaiting_approval`, `applying`, `applied`, `rejected` or `expired`. |
+| `pending` | staff | Requests waiting for approval, with the agent's note and whether the sender was verified (`requesterVerified`, `mode`). |
+| `decide` | staff | `{ secret, requestId, decision: 'approve' \| 'reject' }`. Approve re-checks everything and refuses with `accountChanged` if the account's address changed since the request. An approved handover signs the account out everywhere and mails the previous address. Requests older than 14 days can only be rejected and drop out of `pending`. |
+
+## Rules for the agent
+
+- Always pass `rawHeaders`. Never act on an account for a sender the API did not verify as its owner; say what the player can do instead (write from the account's address, or start an email change).
+- Reply to the From address, never to Reply-To.
+- Tell a player which address their account uses only as the masked form, and only when they are the owner.
+- Changing the email also changes Google sign-in: afterwards the player signs in with the new address.
+- We do not merge accounts. We can make a login open the account the player chooses (email change, Apple move).
+- Never promise an unban, a merge or a restored streak. The country streak lives only in the player's browser.
+- Bans are appealed on Discord (`#appeal-game-ban`). This API cannot change a ban.
+- CrazyGames-only accounts are out of scope for now: hand them to a person.
+
+## Running the agent
+
+`scripts/support-agent/` is the loop that uses these routes: it reads support@ over IMAP, answers each new email with Claude (`claude-opus-5-5`) and the routes above, and moves everything it cannot settle to the **Needs reply** folder, unread and flagged. That covers escalations, model refusals, turns without a decision, emails that fail 3 times, and any thread a person already owns (part of it is in Needs reply, or someone answered it by hand). Business mail is forwarded to the owner. Requests that need approval are emailed to the owner; a signed reply starting with APPROVE or REJECT applies the decision and tells the player.
+
+```sh
+SUPPORT_AGENT_DRY_RUN=1 node scripts/support-agent/index.mjs   # one pass, changes nothing, prints replies
+node scripts/support-agent/index.mjs                            # poll every 2 minutes
+```
+
+Env (see the header of `scripts/support-agent/index.mjs`): `SUPPORT_IMAP_PASSWORD`, `SUPPORT_API_URL`, `SUPPORT_AGENT_KEY`, `ANTHROPIC_API_KEY`, and optionally `SUPPORT_STAFF_SECRET` (applies owner-approved changes), `SUPPORT_OWNER_EMAIL` (default gautam@worldguessr.com). Node 20+.
