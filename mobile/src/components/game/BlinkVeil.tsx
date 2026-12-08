@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
@@ -6,6 +6,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
@@ -13,20 +14,25 @@ import { BlurView } from 'expo-blur';
 import { colors } from '../../shared';
 import { t } from '../../shared/locale';
 import type { BlinkState } from '../../hooks/useBlinkPhase';
-import { blinkCovers, BLINK_COUNTDOWN_STEP_MS } from '@shared/game/blink';
+import { blinkCovers, BLINK_BLUR_MS, BLINK_COUNTDOWN_STEP_MS, BLINK_UNBLUR_MS } from '@shared/game/blink';
 import { blinkDigitSize, blinkPromptSize, GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 
 // Blink round blur over the pano plus the centered text. Web parity, value
 // for value: the blurred canvas/iframe in customStreetView.js / streetView.js
 // and components/blink/BlinkCountdown.js + styles/blink.css. Covers the pano in
-// every phase but the reveal and the answer (blinkCovers); the re-blur after
-// the reveal eases like web's `filter 220ms ease-out`. The tint keeps the pano unreadable even where
+// every phase but the reveal and the answer (blinkCovers); it eases off and
+// back on like web's blinkPanoTransition. The tint keeps the pano unreadable even where
 // Android blur degrades (the one deliberate difference from web's blur filter).
-const FADE_MS = 220;
-const FADE_EASING = Easing.bezier(0, 0, 0.58, 1); // CSS `ease-out`
-// blink.css: cubic-bezier(0.2, 0.8, 0.2, 1) on both the digit and the prompt.
+const EASE_OUT = Easing.bezier(0, 0, 0.58, 1); // CSS `ease-out`
+const EASE_IN_OUT = Easing.bezier(0.42, 0, 0.58, 1); // CSS `ease-in-out`
+const EASE_IN = Easing.bezier(0.42, 0, 1, 1); // CSS `ease-in`
+// blink.css: cubic-bezier(0.2, 0.8, 0.2, 1) on the digit.
 const POP_EASING = Easing.bezier(0.2, 0.8, 0.2, 1);
-const PROMPT_MS = 320;
+// blink.css .blink-center__prompt / --out.
+const PROMPT_IN_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const PROMPT_IN_MS = 450;
+const PROMPT_IN_DELAY_MS = 80;
+const PROMPT_OUT_MS = 260;
 const RM = ReduceMotion.System;
 
 // One countdown digit, remounted per step (keyed by count) like web's keyed
@@ -71,19 +77,28 @@ function BlinkDigit({ count, size }: { count: number; size: number }) {
   );
 }
 
-// "Time's up! Make your guess". Ports @keyframes blinkPromptIn (320ms):
-// from { opacity 0, translateY(12px) scale(0.96) } to { none }.
-function BlinkPrompt({ size }: { size: number }) {
+// "Time's up! Make your guess". Ports @keyframes blinkPromptIn (450ms after
+// 80ms): from { opacity 0, translateY(12px) scale(0.96) } to { none }, and
+// blinkPromptOut (260ms ease-in): to { opacity 0, translateY(-6px) scale(0.98) }.
+// progress runs 0 -> 1 in and 1 -> 2 out; the host unmounts it after the out.
+function BlinkPrompt({ size, shown }: { size: number; shown: boolean }) {
   const reduced = useReducedMotion();
   const progress = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
-    if (!reduced) progress.value = withTiming(1, { duration: PROMPT_MS, easing: POP_EASING });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const style = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [{ translateY: (1 - progress.value) * 12 }, { scale: 0.96 + 0.04 * progress.value }],
-  }));
+    if (shown) {
+      progress.value = reduced ? 1 : withDelay(PROMPT_IN_DELAY_MS, withTiming(1, { duration: PROMPT_IN_MS, easing: PROMPT_IN_EASING }));
+    } else {
+      progress.value = reduced ? 2 : withTiming(2, { duration: PROMPT_OUT_MS, easing: EASE_IN });
+    }
+  }, [shown, reduced, progress]);
+  const style = useAnimatedStyle(() => {
+    const p = progress.value;
+    if (p <= 1) {
+      return { opacity: p, transform: [{ translateY: (1 - p) * 12 }, { scale: 0.96 + 0.04 * p }] };
+    }
+    const o = p - 1;
+    return { opacity: 1 - o, transform: [{ translateY: -6 * o }, { scale: 1 - 0.02 * o }] };
+  });
   return (
     <Animated.Text
       style={[styles.text, { fontSize: size, lineHeight: Math.round(size * 1.1) }, style]}
@@ -99,21 +114,33 @@ export default function BlinkVeil({ blink, hasGuess }: { blink: BlinkState; hasG
   const covered = blinkCovers(blink);
   const { width, height } = useWindowDimensions();
   const opacity = useSharedValue(covered ? 1 : 0);
-  // Web parity (streetView.js / customStreetView.js): the reveal snaps open
-  // (a 0.3s round would otherwise be mostly fade) and only the re-blur after
-  // the reveal eases. Covering from anything else (a new round's loading,
-  // the answer screen) also snaps, so a fresh pano never shows through a
+  // Web parity (blinkPanoTransition): the veil eases off into the reveal and
+  // at the guess, and eases back on after the reveal. Covering from anything
+  // else (a new round's loading) snaps, so a fresh pano never shows through a
   // half-faded veil.
   const prevPhaseRef = useRef(blink?.phase);
   useEffect(() => {
     const fromReveal = prevPhaseRef.current === 'reveal';
     prevPhaseRef.current = blink?.phase;
-    if (covered && fromReveal) {
-      opacity.value = withTiming(1, { duration: FADE_MS, easing: FADE_EASING, reduceMotion: RM });
+    if (!covered) {
+      opacity.value = withTiming(0, { duration: BLINK_UNBLUR_MS, easing: EASE_OUT, reduceMotion: RM });
+    } else if (fromReveal) {
+      opacity.value = withTiming(1, { duration: BLINK_BLUR_MS, easing: EASE_IN_OUT, reduceMotion: RM });
     } else {
-      opacity.value = covered ? 1 : 0;
+      opacity.value = 1;
     }
   }, [covered, blink?.phase, opacity]);
+  // Web parity (BlinkCountdown.js): the prompt stays mounted for its fade-out.
+  const promptShown = blink?.phase === 'blurred' && !hasGuess;
+  const [promptMounted, setPromptMounted] = useState(false);
+  useEffect(() => {
+    if (promptShown) {
+      setPromptMounted(true);
+      return;
+    }
+    const timer = setTimeout(() => setPromptMounted(false), PROMPT_OUT_MS);
+    return () => clearTimeout(timer);
+  }, [promptShown]);
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
   if (!blink) return null;
@@ -141,7 +168,7 @@ export default function BlinkVeil({ blink, hasGuess }: { blink: BlinkState; hasG
       {/* .blink-center--prompt: upper third, padding-top 18vh. A '%' padding
           in RN resolves against WIDTH, which put it at ~8vh on a phone. */}
       <View style={[styles.upper, { paddingTop: Math.round(height * 0.18) }]} pointerEvents="none">
-        {blink.phase === 'blurred' && !hasGuess && <BlinkPrompt size={blinkPromptSize(width, height)} />}
+        {(promptShown || promptMounted) && <BlinkPrompt size={blinkPromptSize(width, height)} shown={promptShown} />}
       </View>
     </>
   );

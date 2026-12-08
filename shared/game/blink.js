@@ -7,6 +7,19 @@ export const BLINK_COUNTDOWN_STEP_MS = 650;
 export const BLINK_COUNTDOWN_MS = 3 * BLINK_COUNTDOWN_STEP_MS;
 export const BLINK_MAX_SECONDS = 5;
 
+// Blur ease on the pano, both ways (web filter transition, mobile veil fade).
+// Unblur is shorter so a 0.3s reveal still reads sharp before it closes.
+export const BLINK_UNBLUR_MS = 250;
+export const BLINK_BLUR_MS = 320;
+
+// Inline transition for the blink pano (streetView.js, customStreetView.js).
+// Keeps #streetview's own opacity fade, which an inline transition replaces.
+export function blinkPanoTransition(blurred) {
+  const ms = blurred ? BLINK_BLUR_MS : BLINK_UNBLUR_MS;
+  const ease = blurred ? 'ease-in-out' : 'ease-out';
+  return `opacity 0.2s ease-out, filter ${ms}ms ${ease}, transform ${ms}ms ${ease}`;
+}
+
 // Round-timer slider/stepper stops. The low end is the blink range.
 export const ROUND_TIMER_STOPS = [0.3, 0.5, 1, 2, 3, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120,
   130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300];

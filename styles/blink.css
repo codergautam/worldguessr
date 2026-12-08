@@ -34,9 +34,15 @@
   animation: blinkDigitPop 650ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* The prompt fades in as the blur closes and fades out when a pin is
+   placed (out duration = PROMPT_OUT_MS in BlinkCountdown.js). */
 .blink-center__prompt {
   font-size: clamp(26px, 6vmin, 48px);
-  animation: blinkPromptIn 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: blinkPromptIn 450ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+.blink-center__prompt--out {
+  animation: blinkPromptOut 260ms ease-in both;
 }
 
 @keyframes blinkDigitPop {
@@ -51,7 +57,13 @@
   to { opacity: 1; transform: none; }
 }
 
+@keyframes blinkPromptOut {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-6px) scale(0.98); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .blink-center__digit,
   .blink-center__prompt { animation: none; }
+  .blink-center__prompt--out { animation: blinkPromptOut 1ms both; }
 }

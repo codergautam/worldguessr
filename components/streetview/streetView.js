@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { blinkPanoTransition } from "@/shared/game/blink";
 
 const StreetView = ({
   nm = false,
@@ -128,9 +129,8 @@ const StreetView = ({
         zIndex: 100,
         transform: blink && blurred ? "translateY(-285px) scale(1.08)" : "translateY(-285px)",
         filter: blink ? (blurred ? "blur(28px) brightness(0.6)" : "none") : undefined,
-        // Reveal snaps open, re-blur eases (see customStreetView.js); keeps
-        // #streetview's opacity fade, which an inline transition replaces.
-        transition: blink ? (blurred ? "opacity 0.2s ease-out, filter 220ms ease-out, transform 220ms ease-out" : "opacity 0.2s ease-out") : undefined,
+        // Eases both ways: into the reveal, back to blur, and off at the guess.
+        transition: blink ? blinkPanoTransition(blurred) : undefined,
         pointerEvents: blink && blurred ? "none" : undefined,
         border: "none",
         backgroundColor: "#1a1a2e", // Dark background to prevent white flash during loading

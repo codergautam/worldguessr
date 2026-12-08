@@ -4,6 +4,7 @@ import { Loader } from '@googlemaps/js-api-loader';
 import { tileUrl as baiduTileUrl, fetchSdata, parseSdata, buildBaiduNav, centerBearingDeg } from '../china/baidu';
 // ChinaGuessr (temporary): projected movement chrome for Baidu panos.
 import SvNavOverlay from './svNavOverlay';
+import { blinkPanoTransition } from '@/shared/game/blink';
 
 // Same options as findLatLong.js — the Loader is a singleton and throws if
 // constructed twice with different options.
@@ -2239,12 +2240,11 @@ const CustomStreetView = ({
           touchAction: "none",
           backgroundColor: "#1a1a2e",
           // Blink: blur + a slight zoom (which also hides the blur's soft
-          // edges). The reveal snaps open (a 0.3s round would otherwise be
-          // mostly ease) and the re-blur eases closed. The list keeps
-          // #streetview's own opacity fade, which an inline transition replaces.
+          // edges). Eases both ways: into the reveal, back to blur, and off
+          // at the guess (a snap there read as a flash).
           filter: blink ? (blurred ? "blur(28px) brightness(0.6)" : "none") : undefined,
           transform: blink ? (blurred ? "scale(1.08)" : "none") : undefined,
-          transition: blink ? (blurred ? "opacity 0.2s ease-out, filter 220ms ease-out, transform 220ms ease-out" : "opacity 0.2s ease-out") : undefined,
+          transition: blink ? blinkPanoTransition(blurred) : undefined,
           pointerEvents: blinkCovered ? "none" : undefined,
         }}
       />

@@ -1,6 +1,9 @@
 export const BLINK_COUNTDOWN_STEP_MS: number;
 export const BLINK_COUNTDOWN_MS: number;
 export const BLINK_MAX_SECONDS: number;
+export const BLINK_UNBLUR_MS: number;
+export const BLINK_BLUR_MS: number;
+export function blinkPanoTransition(blurred: boolean): string;
 export const ROUND_TIMER_STOPS: number[];
 export const REGULAR_TIMER_STOPS: number[];
 export const MIN_REGULAR_TIMER_SECONDS: number;

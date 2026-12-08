@@ -1,22 +1,40 @@
+import { useEffect, useState } from 'react';
 import { useTranslation } from '@/components/useTranslations';
+
+// Matches .blink-center__prompt--out in styles/blink.css.
+const PROMPT_OUT_MS = 260;
 
 // Blink round center text over the blurred pano (styles/blink.css): the 3-2-1
 // before the reveal, then "Time's up! Make your guess" until a pin is placed.
+// The prompt stays mounted for its fade-out so it never vanishes in one frame.
 export default function BlinkCountdown({ blink, hasGuess }) {
   const { t: text } = useTranslation();
-  if (blink?.phase === 'countdown') {
-    return (
-      <div className="blink-center" role="timer" aria-live="assertive">
-        <span key={blink.count} className="blink-center__digit g2_lexend">{blink.count}</span>
-      </div>
-    );
-  }
-  if (blink?.phase === 'blurred' && !hasGuess) {
-    return (
-      <div className="blink-center blink-center--prompt" role="status">
-        <span className="blink-center__prompt g2_lexend">{text('blinkGuessNow')}</span>
-      </div>
-    );
-  }
-  return null;
+  const promptShown = blink?.phase === 'blurred' && !hasGuess;
+  const [promptMounted, setPromptMounted] = useState(false);
+
+  useEffect(() => {
+    if (promptShown) {
+      setPromptMounted(true);
+      return;
+    }
+    const timer = setTimeout(() => setPromptMounted(false), PROMPT_OUT_MS);
+    return () => clearTimeout(timer);
+  }, [promptShown]);
+
+  return (
+    <>
+      {blink?.phase === 'countdown' && (
+        <div className="blink-center" role="timer" aria-live="assertive">
+          <span key={blink.count} className="blink-center__digit g2_lexend">{blink.count}</span>
+        </div>
+      )}
+      {(promptShown || promptMounted) && (
+        <div className="blink-center blink-center--prompt" role="status">
+          <span className={`blink-center__prompt g2_lexend ${promptShown ? '' : 'blink-center__prompt--out'}`}>
+            {text('blinkGuessNow')}
+          </span>
+        </div>
+      )}
+    </>
+  );
 }
