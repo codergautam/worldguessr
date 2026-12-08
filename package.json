@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "preinstall": "npx only-allow pnpm",
+    "setup": "node scripts/setup.mjs",
     "dev": "node welcome.js && npx concurrently \"cross-env NODE_OPTIONS=--no-warnings UWS_HTTP_MAX_HEADERS_SIZE=16384 nodemon ws/ws --quiet --signal SIGTERM --watch ws/ws.js\" \"cross-env NODE_OPTIONS=--no-warnings nodemon server.js --quiet --watch server.js --watch api --watch serverUtils --watch models --watch components/utils --watch shared\" \"cross-env NODE_OPTIONS=--no-warnings nodemon authServer.js --quiet --watch authServer.js --watch api --watch serverUtils --watch models --watch components/utils --watch shared\" \"cross-env NODE_OPTIONS=--no-warnings nodemon cron.js --quiet --watch cron.js\" \"npx next dev\"",
     "devclient": "node welcome.js && npx concurrently \"cross-env NODE_OPTIONS=--no-warnings nodemon server.js --quiet --watch server.js --watch api --watch serverUtils --watch models --watch components/utils --watch shared\" \"cross-env NODE_OPTIONS=--no-warnings nodemon authServer.js --quiet --watch authServer.js --watch api --watch serverUtils --watch models --watch components/utils --watch shared\" \"cross-env NODE_OPTIONS=--no-warnings nodemon cron.js --quiet --watch cron.js\" \"npx next dev\"",
     "dev:light": "node welcome.js && npx concurrently \"cross-env NODE_OPTIONS=--no-warnings nodemon server.js --quiet --watch server.js --watch api --watch serverUtils --watch models --watch components/utils --watch shared\" \"npx next dev\"",
