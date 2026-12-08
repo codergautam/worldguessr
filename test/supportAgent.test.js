@@ -31,8 +31,9 @@ function fakeMail() {
     byMessageIds: async (folder, ids) => folders[folder].filter((m) => ids.includes(m.messageId)),
     referencing: async (folder, ids) => folders[folder].filter((m) => m.refs.some((r) => ids.includes(r))).map((m) => m.uid),
     followUps: async (folder, id) => folders[folder].filter((m) => !m.seen && m.refs.includes(id)),
-    markHandled: async function (uid, answered) { this.handled.push({ uid, answered }); },
-    toHuman: async function (uid) { this.human.push(uid); },
+    repliesTo: async (folder, id) => folders[folder].filter((m) => m.refs.includes(id)),
+    markHandled: async function (msg, answered) { this.handled.push({ uid: msg.uid, answered }); },
+    toHuman: async function (msg) { this.human.push(msg.uid); },
     send: async function (m) { this.sent.push(m); return `<sent${this.sent.length}@x>`; },
   };
 }
@@ -72,17 +73,19 @@ describe('what lands in Needs reply', () => {
     expect(mail.human).toEqual([1, 2]);
     expect(mail.sent).toEqual([]);
   });
-  it('a thread a person already owns, without asking the model', async () => {
+  it('a real question in a thread a person already owns', async () => {
     mail.folders['Needs reply'].push(email(5, 'kid@gmail.com', 'earlier', { messageId: '<root@x>' }));
-    const claude = scriptedClaude([]);
+    const claude = scriptedClaude([[{ name: 'escalate_to_human', input: { reason: 'question', holdingReply: null } }]]);
     await makeAgent({ mail, claude, api, config, system: 'p' }).processOne(email(6, 'kid@gmail.com', 'any news?', { refs: ['<root@x>'] }));
+    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/already answered in this thread/);
     expect(mail.human).toEqual([6]);
-    expect(claude.beta.messages.create).not.toHaveBeenCalled();
+    expect(mail.sent).toEqual([]);
   });
-  it('a thread someone answered by hand', async () => {
+  it('never replies in a thread someone answered by hand, even if the model tries', async () => {
     mail.folders.Sent.push(email(7, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<human@x>', folder: 'Sent' }));
-    await agentWith([]).processOne(email(8, 'kid@gmail.com', 'thanks!', { refs: ['<human@x>'] }));
+    await agentWith([[{ name: 'send_reply', input: { text: 'Hello again!', requestId: null } }]]).processOne(email(8, 'kid@gmail.com', 'one more thing', { refs: ['<human@x>'] }));
     expect(mail.human).toEqual([8]);
+    expect(mail.sent).toEqual([]);
   });
   it('a thread the agent has already answered three times', async () => {
     const agentSent = (n) => email(100 + n, 'support@worldguessr.com', `reply ${n}`, { messageId: `<a${n}@x>`, folder: 'Sent', headers: new Map([['x-wg-support-agent', '1']]) });
@@ -106,7 +109,9 @@ describe('what lands in Needs reply', () => {
       mail.folders.INBOX.push(email(300 + n, 'kid@gmail.com', `msg ${n}`, { messageId: `<k${n}@x>`, date: new Date(2027, 0, n + 1), seen: true }));
       refs.push(`<k${n}@x>`);
     }
-    await agentWith([]).processOne(email(9, 'kid@gmail.com', 'hello?', { refs }));
+    const claude = scriptedClaude([[{ name: 'escalate_to_human', input: { reason: 'q', holdingReply: null } }]]);
+    await makeAgent({ mail, claude, api, config, system: 'p' }).processOne(email(9, 'kid@gmail.com', 'hello?', { refs }));
+    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/already answered in this thread/);
     expect(mail.human).toEqual([9]);
   });
   it('an email that keeps failing, after three tries', async () => {
@@ -118,6 +123,24 @@ describe('what lands in Needs reply', () => {
     expect(mail.human).toEqual([]);
     await agent.pass(10);
     expect(mail.human).toEqual([9]);
+  });
+});
+
+describe('a thread a person already answered', () => {
+  beforeEach(() => {
+    mail.folders.Sent.push(email(7, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<human@x>', folder: 'Sent' }));
+  });
+  it('closes a plain thank-you without replying', async () => {
+    await agentWith([[{ name: 'no_reply', input: { reason: 'thanks' } }]]).processOne(email(8, 'kid@gmail.com', 'Ok awesome!', { refs: ['<human@x>'] }));
+    expect(mail.handled).toEqual([{ uid: 8, answered: false }]);
+    expect(mail.human).toEqual([]);
+    expect(mail.sent).toEqual([]);
+  });
+  it('forwards business mail to the owner', async () => {
+    await agentWith([[{ name: 'forward_to_owner', input: { reason: 'Acquisition: wants revenue numbers' } }]]).processOne(email(9, 'maxim@buyer.test', 'What has WorldGuessr earned?', { refs: ['<human@x>'] }));
+    expect(mail.sent).toEqual([expect.objectContaining({ to: OWNER, subject: 'Fwd: help' })]);
+    expect(mail.handled).toEqual([{ uid: 9, answered: false }]);
+    expect(mail.human).toEqual([]);
   });
 });
 
@@ -211,6 +234,49 @@ describe('house style', () => {
     expect(system[0]).toEqual({ type: 'text', text: 'policy' });
     expect(system[1].text).toMatch(/Style reference[\s\S]*Thank you for your email/);
     expect(system[1].cache_control).toEqual({ type: 'ephemeral' });
+  });
+});
+
+describe('backlog run', () => {
+  const backlog = { ...config, backlog: true, folder: 'Needs reply' };
+  it('changes nothing: every write is held and the player is asked first', async () => {
+    const calls = [];
+    const exec = makeExecutor({ api: async (r) => { calls.push(r); return {}; }, inbound: { rawHeaders: 'h' }, dryRun: false, holdWrites: true });
+    for (const name of ['schedule_deletion', 'export_data', 'email_change_start', 'file_report', 'link_apple_login', 'email_change_confirm']) {
+      expect(await exec.run(name, { accountId: 'a' })).toMatchObject({ held: true });
+    }
+    await exec.run('lookup_account', { by: 'username', value: 'x' });
+    expect(calls).toEqual(['lookupAccount']);
+  });
+  it('treats a thread as yours only when you replied in it by hand', async () => {
+    mail.folders['Needs reply'].push(email(5, 'kid@gmail.com', 'earlier', { messageId: '<root@x>', folder: 'Needs reply' }));
+    const claude = scriptedClaude([[{ name: 'send_reply', input: { text: 'Sorry for the late reply.', requestId: null } }]]);
+    await makeAgent({ mail, claude, api, config: backlog, system: 'p' }).processOne(email(6, 'kid@gmail.com', 'any news?', { refs: ['<root@x>'], folder: 'Needs reply' }));
+    expect(claude.beta.messages.create).toHaveBeenCalled();
+    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/Change nothing now/);
+    expect(mail.handled).toEqual([{ uid: 6, answered: true }]);
+
+    mail.folders.Sent.push(email(7, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<human@x>', folder: 'Sent' }));
+    await agentWith([[{ name: 'escalate_to_human', input: { reason: 'q', holdingReply: null } }]], backlog)
+      .processOne(email(8, 'kid@gmail.com', 'is it fixed?', { refs: ['<human@x>'], folder: 'Needs reply' }));
+    expect(mail.human).toEqual([8]);
+  });
+  it('a person who replied directly to an original email owns it', async () => {
+    mail.folders.Sent.push(email(40, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<g@x>', refs: ['<m41@x>'], folder: 'Sent' }));
+    const claude = scriptedClaude([[{ name: 'escalate_to_human', input: { reason: 'q', holdingReply: null } }]]);
+    await makeAgent({ mail, claude, api, config, system: 'p' }).processOne(email(41, 'kid@gmail.com', 'help'));
+    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/already answered in this thread/);
+    expect(mail.human).toEqual([41]);
+  });
+  it('a second backlog run leaves threads the agent already answered', async () => {
+    // The real shape: an original email (no references) and our holding reply pointing back at it.
+    mail.folders.Sent.push(email(30, 'support@worldguessr.com', 'Sorry, a team member will look', { messageId: '<held@x>', refs: ['<m31@x>'], folder: 'Sent', headers: new Map([['x-wg-support-agent', '1']]) }));
+    const claude = scriptedClaude([]);
+    await makeAgent({ mail, claude, api, config: backlog, system: 'p' }).processOne(email(31, 'kid@gmail.com', 'Curacao is not the Netherlands', { folder: 'Needs reply' }));
+    expect(claude.beta.messages.create).not.toHaveBeenCalled();
+    expect(mail.human).toEqual([]);
+    expect(mail.handled).toEqual([]);
+    expect(mail.sent).toEqual([]);
   });
 });
 

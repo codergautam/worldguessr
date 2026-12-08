@@ -123,11 +123,15 @@ export function makeApi({ baseUrl, key }) {
  * model is finished (reply, forward, escalate, approval asks), so nothing is
  * mailed until the model's turn is complete and validated.
  */
-export function makeExecutor({ api, inbound, dryRun }) {
+export function makeExecutor({ api, inbound, dryRun, holdWrites = false }) {
   const effects = { reply: null, forward: null, escalate: null, noReply: null, approvals: [] };
   const withHeaders = (body) => ({ ...body, rawHeaders: inbound.rawHeaders });
 
   const run = async (name, input) => {
+    // Backlog: this email waited weeks, so nothing is changed until the
+    // player confirms they still want it. Checked first, so a backlog dry run
+    // drafts the same "do you still want this?" reply.
+    if (holdWrites && WRITE_TOOLS.has(name)) return { held: true, note: 'Not done. This email waited a long time: apologise for the late reply and ask whether they still want this done. It will be done when they reply yes.' };
     // A dry run must draft the replies the live run would send, so the model
     // is told to treat the skipped write as done rather than as a failure.
     if (dryRun && WRITE_TOOLS.has(name)) return { success: true, dryRun: true, note: 'Dry run: treat this as done. Nothing was changed.' };

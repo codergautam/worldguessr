@@ -42,23 +42,35 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
   const failures = new Map(); // uid -> count, for this process
 
   /** The whole earlier thread, oldest first. Checks use all of it; the model reads the last few. */
+  // Includes our replies TO this email: an original email carries no
+  // references, so without them a reply already sent to it would be invisible.
   async function threadHistory(inbound) {
-    if (!inbound.refs.length) return [];
-    const [mine, theirs] = await Promise.all([mail.byMessageIds('Sent', inbound.refs), mail.byMessageIds('INBOX', inbound.refs)]);
-    return [...mine, ...theirs].sort((a, b) => (a.date || 0) - (b.date || 0));
+    const [mine, theirs, replies] = await Promise.all([
+      inbound.refs.length ? mail.byMessageIds('Sent', inbound.refs) : [],
+      inbound.refs.length ? mail.byMessageIds('INBOX', inbound.refs) : [],
+      mail.repliesTo('Sent', inbound.messageId),
+    ]);
+    const seen = new Set();
+    return [...mine, ...theirs, ...replies]
+      .filter((m) => !seen.has(m.messageId) && seen.add(m.messageId))
+      .sort((a, b) => (a.date || 0) - (b.date || 0));
   }
 
   const agentReplies = (history) => history.filter((m) => m.folder === 'Sent' && header(m, AGENT_HEADER)).length;
 
-  /** A person owns the thread: part of it is in the human folder, or someone replied in it by hand. */
+  /**
+   * A person owns the thread: part of it is in the human folder, or someone
+   * replied in it by hand. In a backlog run the whole folder is the human
+   * folder, so only a hand-written reply counts.
+   */
   async function humanOwns(inbound, history) {
-    if (!inbound.refs.length) return false;
+    const handReply = history.some((m) => m.folder === 'Sent' && !header(m, AGENT_HEADER));
+    if (config.backlog || handReply || !inbound.refs.length) return handReply;
     const [parked, laterParked] = await Promise.all([
       mail.byMessageIds(HUMAN_FOLDER, inbound.refs),
       mail.referencing(HUMAN_FOLDER, inbound.refs),
     ]);
-    if (parked.length || laterParked.length) return true;
-    return history.some((m) => m.folder === 'Sent' && !header(m, AGENT_HEADER));
+    return parked.length > 0 || laterParked.length > 0;
   }
 
   function historyText(history) {
@@ -71,15 +83,20 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
   }
 
   /** Runs the model over one email. Resolves to the collected effects. */
-  async function think(inbound, history, followUps) {
-    const exec = makeExecutor({ api, inbound, dryRun: config.dryRun });
+  async function think(inbound, history, followUps, personsThread = false) {
+    const exec = makeExecutor({ api, inbound, dryRun: config.dryRun, holdWrites: !!config.backlog || personsThread });
     const asText = (m) => `From: ${m.from}\nSubject: ${m.subject}\nDate: ${m.date?.toISOString?.() || ''}\n\n${m.text.slice(0, 8000) || '(empty)'}`;
     const later = followUps.length
       ? `\n\nLater emails from the same sender in this thread, also unanswered. Treat them and the email above as one request and answer them together:\n\n${followUps.map(asText).join('\n\n---\n\n')}`
       : '';
+    const backlogNote = personsThread
+      ? '\n\nA person on the WorldGuessr team already answered in this thread, so you do not reply here. If the new email is business (see the policy), call forward_to_owner. If it is only a thank-you, an acknowledgement or a sign-off that needs nothing more, call no_reply. For anything else call escalate_to_human with holdingReply null.'
+      : config.backlog
+        ? '\n\nThis email waited a long time without an answer. Change nothing now: answer what you can from lookups, and for anything that needs an action, apologise for the late reply and ask whether they still want it done.'
+        : '';
     const messages = [{
       role: 'user',
-      content: `Thread history:\n${historyText(history)}\n\nNew email\n${asText(inbound)}${later}`,
+      content: `Thread history:\n${historyText(history)}\n\nNew email\n${asText(inbound)}${later}${backlogNote}`,
     }];
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const response = await claude.beta.messages.create({
@@ -162,8 +179,8 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
     if (config.dryRun) return;
     if (effects.escalate) log(`  to Needs reply: ${effects.escalate.reason}`);
     for (const m of group) {
-      if (effects.escalate) await mail.toHuman(m.uid);
-      else await mail.markHandled(m.uid, !!replyText);
+      if (effects.escalate) await mail.toHuman(m);
+      else await mail.markHandled(m, !!replyText);
     }
   }
 
@@ -199,14 +216,14 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
         });
       }
     }
-    if (!config.dryRun) await mail.markHandled(inbound.uid, true);
+    if (!config.dryRun) await mail.markHandled(inbound, true);
   }
 
   async function processOne(inbound, done = new Set()) {
     log(`email ${inbound.uid} from ${inbound.from}: ${inbound.subject}`);
     // Our own mail (and bounces of it) is never answered.
     if (!inbound.from || inbound.from === config.user.toLowerCase() || header(inbound, AGENT_HEADER)) {
-      if (!config.dryRun) await mail.markHandled(inbound.uid, false);
+      if (!config.dryRun) await mail.markHandled(inbound, false);
       return 'own';
     }
     const history = await threadHistory(inbound);
@@ -220,20 +237,21 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
         return 'approval';
       }
       log('  approval reply failed the signature check; to Needs reply');
-      if (!config.dryRun) await mail.toHuman(inbound.uid);
+      if (!config.dryRun) await mail.toHuman(inbound);
       return 'human';
     }
 
-    if (await humanOwns(inbound, history)) {
-      log('  a person owns this thread; to Needs reply');
-      if (!config.dryRun) await mail.toHuman(inbound.uid);
+    // A second backlog run must not answer a thread it already answered (its
+    // escalations would get a second holding reply). They stay where they are.
+    if (config.backlog && agentReplies(history)) {
+      log('  already answered by the agent; left in Needs reply');
       return 'human';
     }
     // A conversation still going after a few agent replies needs a person,
     // not another polite answer.
     if (agentReplies(history) >= MAX_AGENT_REPLIES) {
       log(`  ${MAX_AGENT_REPLIES} agent replies already in this thread; to Needs reply`);
-      if (!config.dryRun) await mail.toHuman(inbound.uid);
+      if (!config.dryRun) await mail.toHuman(inbound);
       return 'human';
     }
     // The sender's later unanswered emails in this thread ("any news?", the
@@ -241,6 +259,21 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
     const followUps = (await mail.followUps(config.folder || 'INBOX', inbound.messageId))
       .filter((m) => m.uid !== inbound.uid && m.from === inbound.from);
     for (const m of followUps) done.add(m.uid);
+
+    // In a thread a person already answered, the agent never replies. It may
+    // only forward business mail to the owner or close a plain thank-you;
+    // anything else goes to the people running the thread.
+    if (await humanOwns(inbound, history)) {
+      const effects = await think(inbound, history, followUps, true);
+      if (effects.forward || effects.noReply) {
+        log(`  person's thread, ${effects.forward ? 'forwarded to the owner' : 'closed'}`);
+        await act(inbound, { approvals: [], forward: effects.forward, noReply: effects.noReply || null }, followUps);
+        return 'agent';
+      }
+      log('  a person owns this thread; to Needs reply');
+      if (!config.dryRun) for (const m of [inbound, ...followUps]) await mail.toHuman(m);
+      return 'human';
+    }
     await act(inbound, await think(inbound, history, followUps), followUps);
     return 'agent';
   }
@@ -259,7 +292,7 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
         log(`  failed on email ${inbound.uid} (${n}/${MAX_FAILURES}):`, e?.message);
         // Left unread for a retry; after repeated failures a person takes it.
         if (n >= MAX_FAILURES && !config.dryRun) {
-          await mail.toHuman(inbound.uid).catch(() => {});
+          await mail.toHuman(inbound).catch(() => {});
           failures.delete(inbound.uid);
         }
       }

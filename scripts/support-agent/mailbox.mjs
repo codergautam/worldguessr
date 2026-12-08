@@ -112,6 +112,15 @@ export function openMailbox({ host, smtpHost, user, pass, fromName = 'WorldGuess
       return human.filter((_, i) => i % step === 0).slice(-n);
     },
 
+    /** Messages in `folder` that reply to `messageId` (our replies to it live in Sent). */
+    async repliesTo(folder, messageId) {
+      if (!messageId) return [];
+      const uids = await inFolder(folder, () => imap.search({
+        or: [{ header: { references: messageId } }, { header: { 'in-reply-to': messageId } }],
+      }, { uid: true }));
+      return uids && uids.length ? fetchParsed(uids.join(','), folder) : [];
+    },
+
     /** Unread messages in `folder` that reply to `messageId` (a player's follow-ups), oldest first. */
     async followUps(folder, messageId) {
       if (!messageId) return [];
@@ -122,14 +131,26 @@ export function openMailbox({ host, smtpHost, user, pass, fromName = 'WorldGuess
       return (await fetchParsed(uids.join(','), folder)).sort((a, b) => (a.date || 0) - (b.date || 0));
     },
 
-    markHandled: (uid, answered) => inFolder('INBOX', () =>
-      imap.messageFlagsAdd(String(uid), answered ? ['\\Seen', '\\Answered'] : ['\\Seen'], { uid: true })),
+    /** Done with `msg`: read (and answered). From the human folder it goes back to INBOX, unflagged. */
+    async markHandled(msg, answered) {
+      const folder = msg.folder || 'INBOX';
+      await inFolder(folder, async () => {
+        const uid = String(msg.uid);
+        await imap.messageFlagsAdd(uid, answered ? ['\\Seen', '\\Answered'] : ['\\Seen'], { uid: true });
+        if (folder === HUMAN_FOLDER) {
+          await imap.messageFlagsRemove(uid, ['\\Flagged'], { uid: true });
+          await imap.messageMove(uid, 'INBOX', { uid: true });
+        }
+      });
+    },
 
-    /** Hand a message to a person: unread, flagged, in the HUMAN folder. */
-    async toHuman(uid) {
-      await inFolder('INBOX', async () => {
-        await imap.messageFlagsAdd(String(uid), ['\\Flagged'], { uid: true });
-        await imap.messageMove(String(uid), HUMAN_FOLDER, { uid: true });
+    /** Hand `msg` to a person: unread, flagged, in the HUMAN folder. */
+    async toHuman(msg) {
+      const folder = msg.folder || 'INBOX';
+      await inFolder(folder, async () => {
+        const uid = String(msg.uid);
+        await imap.messageFlagsAdd(uid, ['\\Flagged'], { uid: true });
+        if (folder !== HUMAN_FOLDER) await imap.messageMove(uid, HUMAN_FOLDER, { uid: true });
       });
     },
 
