@@ -768,8 +768,6 @@ html {
 .banner-text.shown {
   opacity: 1;
     visibility: visible;
-  /* Comes in with the instant loading cover; the slow 0.3s ease-in-out read as late. */
-  transition: opacity 0.12s ease-out;
 }
 
 .banner-text.hidden {
