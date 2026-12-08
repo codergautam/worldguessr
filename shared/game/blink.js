@@ -65,6 +65,13 @@ export function blinkCovers(blink) {
   return !!blink && blink.phase !== 'reveal' && blink.phase !== 'answer';
 }
 
+// Whether the round's answer inputs (country/continent buttons) wait. They
+// appear once the reveal ends, so nothing can be picked from the 3-2-1 or
+// mid-reveal; the answer screen keeps them for its result marks.
+export function blinkHidesInputs(blink) {
+  return !!blink && (blink.phase === 'loading' || blink.phase === 'countdown' || blink.phase === 'reveal');
+}
+
 // elapsedMs: active (unpaused) time since the pano finished loading.
 // count: the digit shown in the center during the countdown (3, 2, 1).
 // nextChangeMs: time until the display next changes (null once blurred).

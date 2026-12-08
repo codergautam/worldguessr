@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  blinkPhaseAt, isBlinkTimer, blinkCovers, timerStops, timerForMode, nearestTimerStopIndex,
+  blinkPhaseAt, isBlinkTimer, blinkCovers, blinkHidesInputs, timerStops, timerForMode, nearestTimerStopIndex,
   ROUND_TIMER_STOPS, REGULAR_TIMER_STOPS, MIN_REGULAR_TIMER_SECONDS,
   BLINK_COUNTDOWN_MS, BLINK_COUNTDOWN_STEP_MS as STEP,
 } from '../shared/game/blink.js';
@@ -19,6 +19,20 @@ describe('blink rounds', () => {
     expect(blinkPhaseAt(BLINK_COUNTDOWN_MS - 1, 2000).count).toBe(1);
     expect(blinkPhaseAt(BLINK_COUNTDOWN_MS, 2000)).toEqual({ phase: 'reveal', count: 0, nextChangeMs: 2000 });
     expect(blinkPhaseAt(BLINK_COUNTDOWN_MS + 2000, 2000)).toEqual({ phase: 'blurred', count: 0, nextChangeMs: null });
+  });
+});
+
+describe('blink answer inputs', () => {
+  it('wait through loading, the countdown and the reveal', () => {
+    expect(blinkHidesInputs({ phase: 'loading', count: 0 })).toBe(true);
+    expect(blinkHidesInputs({ phase: 'countdown', count: 3 })).toBe(true);
+    expect(blinkHidesInputs({ phase: 'reveal', count: 0 })).toBe(true);
+  });
+
+  it('show once blurred, on the answer screen and outside blink rounds', () => {
+    expect(blinkHidesInputs({ phase: 'blurred', count: 0 })).toBe(false);
+    expect(blinkHidesInputs({ phase: 'answer', count: 0 })).toBe(false);
+    expect(blinkHidesInputs(null)).toBe(false);
   });
 });
 

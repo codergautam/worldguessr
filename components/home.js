@@ -5936,7 +5936,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 {/* No "Loading..." under the welcome overlay's blur; the
                     background cover above still hides the unloaded pano. */}
-                <BlinkCountdown blink={blink} hasGuess={!!pinPoint} />
+                <BlinkCountdown blink={blink} hasGuess={!!pinPoint} mapOpen={miniMapShown} />
                 {/* Not under Country Guesser's title screen: its still stands in for the loading street. */}
                 <BannerText text={`${text("loading")}...`} shown={(loading || newUserBooting) && !(welcomeOverlayShown && screen === "onboarding") && cgIntro === 'gone'} showCompass={true} />
 

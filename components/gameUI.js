@@ -12,6 +12,7 @@ import PlayerList from "./playerList";
 import { FaExpand, FaMinimize, FaThumbtack, FaArrowDown } from "react-icons/fa6";
 import { useTranslation } from '@/components/useTranslations'
 import CountryBtns from "./countryButtons";
+import { blinkHidesInputs } from "@/shared/game/blink";
 import continentFromCode from "./utils/continentFromCode";
 import countryCoordinates from "../public/countryCoordinates.json";
 import ClueBanner from "./clueBanner";
@@ -1908,7 +1909,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       )}
 
       { countryGuesser && otherOptions?.length > 0 && (
-        <CountryBtns countries={otherOptions} shown={!loading && showCountryButtons && !showAnswer && !!latLong?.country} mode={onboarding?.mode || countryGuessrMode?.subMode || "country"} compact={!onboarding}
+        <CountryBtns countries={otherOptions} shown={!loading && showCountryButtons && !showAnswer && !!latLong?.country && !blinkHidesInputs(blink)} mode={onboarding?.mode || countryGuessrMode?.subMode || "country"} compact={!onboarding}
 
          onCountryPress={submitCountryGuess}/>
       )}

@@ -13,5 +13,6 @@ export function isBlinkTimer(timePerRound: number): boolean;
 export function timerStops(allowBlink: boolean): number[];
 export function timerForMode(timePerRound: number, allowBlink: boolean): number;
 export function nearestTimerStopIndex(stops: number[], value: number): number;
+export function blinkHidesInputs(blink: { phase: BlinkHookPhase } | null | undefined): boolean;
 export function blinkCovers(blink: { phase: BlinkHookPhase } | null | undefined): boolean;
 export function blinkPhaseAt(elapsedMs: number, revealMs: number): { phase: BlinkPhase; count: number; nextChangeMs: number | null };

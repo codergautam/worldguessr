@@ -38,6 +38,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import CountryButtons from './CountryButtons';
 import GameLoadingOverlay from './GameLoadingOverlay';
 import BlinkVeil from './BlinkVeil';
+import { blinkHidesInputs } from '@shared/game/blink';
 import type { BlinkState } from '../../hooks/useBlinkPhase';
 
 /**
@@ -883,7 +884,7 @@ function GameSurface(
               covered={hostCovered || (isShowingResult && !showPanoOnResult && coverSettled && panoRecovered)}
             />
           )}
-          <BlinkVeil blink={blink} hasGuess={!!guessPosition} />
+          <BlinkVeil blink={blink} hasGuess={!!guessPosition} mapOpen={miniMapShown} />
         </View>
 
         {/* Top-left / center / right slots — provided by parent. The blue
@@ -1134,7 +1135,8 @@ function GameSurface(
             <CountryButtons
               countries={countryOptions}
               mode={variant === 'continent' ? 'continent' : 'country'}
-              shown
+              // Blink: waits for the reveal to end, then plays its entrance.
+              shown={!blinkHidesInputs(blink)}
               selected={countryPicked}
               correct={correctAnswer}
               onPress={(answer) => onAnswerCountry?.(answer)}

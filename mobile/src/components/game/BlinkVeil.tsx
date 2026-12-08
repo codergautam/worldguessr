@@ -110,7 +110,9 @@ function BlinkPrompt({ size, shown }: { size: number; shown: boolean }) {
   );
 }
 
-export default function BlinkVeil({ blink, hasGuess }: { blink: BlinkState; hasGuess: boolean }) {
+// mapOpen: the guess map sheet is open. Web parity (blink.css, narrow layout):
+// the prompt fades out while it is open and comes back when it closes.
+export default function BlinkVeil({ blink, hasGuess, mapOpen = false }: { blink: BlinkState; hasGuess: boolean; mapOpen?: boolean }) {
   const covered = blinkCovers(blink);
   const { width, height } = useWindowDimensions();
   const opacity = useSharedValue(covered ? 1 : 0);
@@ -131,7 +133,7 @@ export default function BlinkVeil({ blink, hasGuess }: { blink: BlinkState; hasG
     }
   }, [covered, blink?.phase, opacity]);
   // Web parity (BlinkCountdown.js): the prompt stays mounted for its fade-out.
-  const promptShown = blink?.phase === 'blurred' && !hasGuess;
+  const promptShown = blink?.phase === 'blurred' && !hasGuess && !mapOpen;
   const [promptMounted, setPromptMounted] = useState(false);
   useEffect(() => {
     if (promptShown) {

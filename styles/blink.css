@@ -18,6 +18,16 @@
 .blink-center--prompt {
   align-items: flex-start;
   padding-top: 18vh;
+  transition: opacity 260ms ease-in;
+}
+
+/* Narrow/touch layout (gameUI.js: not width > 600 with a fine pointer): the
+   open guess map puts its Guess/Hint bar where the prompt sits, so the prompt
+   fades out while the map is open and comes back when it closes. */
+@media (max-width: 600px), (pointer: coarse) {
+  .blink-center--map-open {
+    opacity: 0;
+  }
 }
 
 .blink-center__digit,
