@@ -984,7 +984,7 @@
   "leaveParty": "Verlassen",
   "hideMyLastSeen": "Meine Zuletzt-gesehen-Zeit verbergen",
   "strictMatchmaking": "Duelle gegen schwächere Spieler vermeiden",
-  "strictMatchmakingHint": "Für Voyager+ standardmäßig an: Gegner müssen mindestens Voyager sein. Nach 1 Minute entfällt das Limit für den Wertungsunterschied zu Voyager+, unabhängig von dieser Einstellung; bei deaktivierter Option entfällt es nach 2 Minuten auch für Explorer. Gegner mit längerer Wartezeit können außerhalb deines Zielbereichs liegen. Revanche-Wartezeiten gelten weiterhin.",
+  "strictMatchmakingHint": "Für Voyager+ standardmäßig an: Gegner müssen mindestens Voyager sein. Nach 30 Sekunden entfällt das Limit für den Wertungsunterschied zu Voyager+, unabhängig von dieser Einstellung; bei deaktivierter Option entfällt es nach 2 Minuten auch für Explorer. Gegner mit längerer Wartezeit können außerhalb deines Zielbereichs liegen. Revanche-Wartezeiten gelten weiterhin.",
   "accountSettings": "Kontoeinstellungen",
   "audioSettings": "Audio",
   "generalSettings": "Allgemein",

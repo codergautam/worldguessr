@@ -30,7 +30,7 @@ const EARLY_CAP_AT = 90000;    // which lands exactly at 90s
 const LATE_INTERVAL = 30000;   // after that, one step per 30s, forever
 export const LEAGUE_LOCK_MS = 15000;
 export const UPPER_BOUNDARY_GRACE_ELO = 10;
-export const VOYAGER_WIDEN_MS = 60000;
+export const VOYAGER_WIDEN_MS = 30000;
 export const EXPLORER_WIDEN_MS = 120000;
 
 // Shared by pairing and the displayed search range. Disabling the preference
@@ -68,7 +68,7 @@ export function windowFor(waitedMs) {
  * The range shown to a queued player. During the opening league lock, the
  * ordinary rating window is clipped to that player's current league borders.
  * At 15s the league clip disappears. Voyager+ searches lose their rating-gap
- * limit against Voyager+ at 60s with either setting. With "Avoid lower skill
+ * limit against Voyager+ at 30s with either setting. With "Avoid lower skill
  * duels" enabled, Voyager remains a hard floor. With it disabled, Explorer+
  * searches add an unlimited Explorer+ range at 120s while retaining their
  * existing lower-rating range. Trekkers keep the ordinary gradual window.
@@ -306,7 +306,7 @@ function strictBlocks(a, b, strictFloor) {
  * for the opening league lock on that pair (see the constant's comment).
  * Closest-rating selection still applies, so a starved player takes the
  * SMALLEST reach the pool offers. Voyager+ players get unlimited reach toward
- * Voyager+ after 60s with either setting, including fresh opponents. With the
+ * Voyager+ after 30s with either setting, including fresh opponents. With the
  * setting disabled, Explorer+ players also reach any Explorer+ at 120s. An
  * enabled preference still vetoes every sub-Voyager opponent. Trekkers keep
  * the ordinary window rules, and rematch prevention applies to every stage.

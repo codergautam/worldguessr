@@ -985,7 +985,7 @@
   "leaveParty": "Leave party",
   "hideMyLastSeen": "Hide my last seen time",
   "strictMatchmaking": "Avoid lower skill duels",
-  "strictMatchmakingHint": "On by default for Voyager+: opponents must remain Voyager+. After 1 minute, the rating-gap limit lifts for Voyager+ with either setting; when off, it also lifts for Explorer after 2 minutes. Longer-waiting opponents may fall outside your search target. Rematch delays still apply.",
+  "strictMatchmakingHint": "On by default for Voyager+: opponents must remain Voyager+. After 30 seconds, the rating-gap limit lifts for Voyager+ with either setting; when off, it also lifts for Explorer after 2 minutes. Longer-waiting opponents may fall outside your search target. Rematch delays still apply.",
   "accountSettings": "Account Settings",
   "audioSettings": "Audio",
   "generalSettings": "General",

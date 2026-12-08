@@ -984,7 +984,7 @@
   "leaveParty": "Salir",
   "hideMyLastSeen": "Ocultar mi última conexión",
   "strictMatchmaking": "Evitar duelos de menor nivel",
-  "strictMatchmakingHint": "Activado por defecto para Voyager+: los rivales deben ser de la liga Voyager o superior. Tras 1 minuto, el límite de diferencia de puntuación se elimina para Voyager+ tanto si está activado como desactivado; si está desactivado, también se elimina para Explorer tras 2 minutos. Los rivales que llevan más tiempo esperando pueden quedar fuera de tu rango objetivo. Las esperas para revanchas siguen vigentes.",
+  "strictMatchmakingHint": "Activado por defecto para Voyager+: los rivales deben ser de la liga Voyager o superior. Tras 30 segundos, el límite de diferencia de puntuación se elimina para Voyager+ tanto si está activado como desactivado; si está desactivado, también se elimina para Explorer tras 2 minutos. Los rivales que llevan más tiempo esperando pueden quedar fuera de tu rango objetivo. Las esperas para revanchas siguen vigentes.",
   "accountSettings": "Configuración de la cuenta",
   "audioSettings": "Audio",
   "generalSettings": "General",

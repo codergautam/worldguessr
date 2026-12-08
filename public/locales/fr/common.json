@@ -984,7 +984,7 @@
   "leaveParty": "Quitter",
   "hideMyLastSeen": "Masquer ma dernière connexion",
   "strictMatchmaking": "Éviter les duels de niveau inférieur",
-  "strictMatchmakingHint": "Activé par défaut pour Voyager+ : les adversaires doivent rester de ligue Voyager ou supérieure. Après 1 minute, la limite d'écart de classement est levée pour Voyager+, que l'option soit activée ou non ; si elle est désactivée, cette limite est aussi levée pour Explorer après 2 minutes. Les adversaires qui attendent depuis plus longtemps peuvent être hors de votre cible de recherche. Les délais de revanche restent applicables.",
+  "strictMatchmakingHint": "Activé par défaut pour Voyager+ : les adversaires doivent rester de ligue Voyager ou supérieure. Après 30 secondes, la limite d'écart de classement est levée pour Voyager+, que l'option soit activée ou non ; si elle est désactivée, cette limite est aussi levée pour Explorer après 2 minutes. Les adversaires qui attendent depuis plus longtemps peuvent être hors de votre cible de recherche. Les délais de revanche restent applicables.",
   "accountSettings": "Paramètres du compte",
   "audioSettings": "Audio",
   "generalSettings": "Général",

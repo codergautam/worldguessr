@@ -144,18 +144,18 @@ describe('ratingRangeFor — opening league clamp', () => {
 
   it('keeps the enabled Voyager floor with a JSON-safe unlimited ceiling', () => {
     const opts = { strictFloor: 1000, widenFloor: 1000, normalFallbackFloor: 800 };
-    expect(ratingRangeFor(59999, 1000, opts)).toEqual([1000, 1250]);
-    expect(ratingRangeFor(60000, 1000, opts)).toEqual([1000, '∞']);
+    expect(ratingRangeFor(29999, 1000, opts)).toEqual([1000, 1150]);
+    expect(ratingRangeFor(30000, 1000, opts)).toEqual([1000, '∞']);
     expect(ratingRangeFor(119999, 1000, opts)).toEqual([1000, '∞']);
     expect(JSON.parse(JSON.stringify(ratingRangeFor(120000, 1000, opts))))
       .toEqual([1000, '∞']);
     expect(ratingRangeFor(60000, 1000)).toEqual([700, 1300]);
   });
 
-  it('shows Voyager+ at 1 minute and Explorer+ at 2 minutes with the setting disabled', () => {
+  it('shows Voyager+ at 30 seconds and Explorer+ at 2 minutes with the setting disabled', () => {
     const opts = { widenFloor: 1000, normalFallbackFloor: 800 };
-    expect(ratingRangeFor(59999, 1750, opts)).toEqual([1500, 2000]);
-    expect(ratingRangeFor(60000, 1750, opts)).toEqual([1000, '∞']);
+    expect(ratingRangeFor(29999, 1750, opts)).toEqual([1600, 1900]);
+    expect(ratingRangeFor(30000, 1750, opts)).toEqual([1000, '∞']);
     expect(ratingRangeFor(119999, 1750, opts)).toEqual([1000, '∞']);
     expect(ratingRangeFor(120000, 1750, opts)).toEqual([800, '∞']);
     expect(ratingRangeFor(120000, 1200, opts)).toEqual([750, '∞']);
@@ -287,7 +287,7 @@ describe('chooseDuelPairs — setting disabled widening', () => {
   // just past the lock. A fresh partner is covered by the test below.
   const PARTNER_WAIT = LEAGUE_LOCK_MS;
 
-  it('reaches any Voyager+ rating exactly at 1 minute, in either input order', () => {
+  it('reaches any Voyager+ rating exactly at 30 seconds, in either input order', () => {
     // Gaps of 750, 450 and 1250: all beyond the ordinary window, so only the
     // widening can pair them. (A Legend at 1800 is 50 away and pairs through
     // the ordinary window once the partner's lock has passed.)
@@ -295,10 +295,10 @@ describe('chooseDuelPairs — setting disabled widening', () => {
       [1000, 1000, 1299], [1300, 1300, 1799], [3000, 1800, Infinity],
     ]) {
       const candidate = entry({ id: 'candidate', rating, leagueMin, leagueMax, queueTime: NOW - PARTNER_WAIT });
-      for (const waited of [59999, 60000]) {
+      for (const waited of [29999, 30000]) {
         const normal = entry({ id: 'normal', rating: 1750, leagueMin: 1300, leagueMax: 1799, queueTime: NOW - waited });
-        expect(chooseDuelPairs([normal, candidate], opts)).toHaveLength(waited < 60000 ? 0 : 1);
-        expect(chooseDuelPairs([candidate, normal], opts)).toHaveLength(waited < 60000 ? 0 : 1);
+        expect(chooseDuelPairs([normal, candidate], opts)).toHaveLength(waited < 30000 ? 0 : 1);
+        expect(chooseDuelPairs([candidate, normal], opts)).toHaveLength(waited < 30000 ? 0 : 1);
       }
     }
   });
@@ -927,13 +927,13 @@ describe('chooseDuelPairs — strict matchmaking', () => {
     expect(pairs).toEqual([]);
   });
 
-  it('removes the rating window exactly at 1 minute for a partner past their opening league lock', () => {
+  it('removes the rating window exactly at 30 seconds for a partner past their opening league lock', () => {
     const candidate = entry({ id: 'candidate', rating: 1800, leagueMin: 1800, leagueMax: Infinity, queueTime: NOW - LEAGUE_LOCK_MS });
-    for (const waited of [59999, 60000]) {
+    for (const waited of [29999, 30000]) {
       const strict = entry({ id: 'strict', rating: 1000, strict: true, queueTime: NOW - waited });
       const opts = { now: NOW, strictFloor: FLOOR, normalFallbackFloor: 800 };
-      expect(chooseDuelPairs([strict, candidate], opts)).toHaveLength(waited < 60000 ? 0 : 1);
-      expect(chooseDuelPairs([candidate, strict], opts)).toHaveLength(waited < 60000 ? 0 : 1);
+      expect(chooseDuelPairs([strict, candidate], opts)).toHaveLength(waited < 30000 ? 0 : 1);
+      expect(chooseDuelPairs([candidate, strict], opts)).toHaveLength(waited < 30000 ? 0 : 1);
     }
   });
 
