@@ -84,6 +84,31 @@ describe('what lands in Needs reply', () => {
     await agentWith([]).processOne(email(8, 'kid@gmail.com', 'thanks!', { refs: ['<human@x>'] }));
     expect(mail.human).toEqual([8]);
   });
+  it('a thread the agent has already answered three times', async () => {
+    const agentSent = (n) => email(100 + n, 'support@worldguessr.com', `reply ${n}`, { messageId: `<a${n}@x>`, folder: 'Sent', headers: new Map([['x-wg-support-agent', '1']]) });
+    mail.folders.Sent.push(agentSent(1), agentSent(2));
+    const twoIn = scriptedClaude([[{ name: 'send_reply', input: { text: 'Third answer.', requestId: null } }]]);
+    await makeAgent({ mail, claude: twoIn, api, config, system: 'p' }).processOne(email(1, 'kid@gmail.com', 'but I did not cheat', { refs: ['<a1@x>', '<a2@x>'] }));
+    expect(twoIn.beta.messages.create).toHaveBeenCalled();
+    expect(mail.human).toEqual([]);
+
+    mail.folders.Sent.push(agentSent(3));
+    const threeIn = scriptedClaude([]);
+    await makeAgent({ mail, claude: threeIn, api, config, system: 'p' }).processOne(email(2, 'kid@gmail.com', 'still not fair', { refs: ['<a1@x>', '<a2@x>', '<a3@x>'] }));
+    expect(threeIn.beta.messages.create).not.toHaveBeenCalled();
+    expect(mail.human).toEqual([2]);
+  });
+  it('a long thread where a person answered early on', async () => {
+    const refs = [];
+    mail.folders.Sent.push(email(200, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<h@x>', folder: 'Sent' }));
+    refs.push('<h@x>');
+    for (let n = 0; n < 8; n++) {
+      mail.folders.INBOX.push(email(300 + n, 'kid@gmail.com', `msg ${n}`, { messageId: `<k${n}@x>`, date: new Date(2027, 0, n + 1), seen: true }));
+      refs.push(`<k${n}@x>`);
+    }
+    await agentWith([]).processOne(email(9, 'kid@gmail.com', 'hello?', { refs }));
+    expect(mail.human).toEqual([9]);
+  });
   it('an email that keeps failing, after three tries', async () => {
     mail.folders.INBOX.push(email(9, 'kid@gmail.com', 'x'));
     const broken = { beta: { messages: { create: async () => { throw new Error('API down'); } } } };

@@ -22,6 +22,7 @@
  *                           write tools are skipped, replies are only printed.
  *   SUPPORT_AGENT_DRY_RUN_FOLDER  folder a dry run reads (default INBOX)
  *   SUPPORT_POLL_SECONDS    default 120
+ *   SUPPORT_AGENT_PER_PASS  emails per pass, default 20
  *   Anthropic credentials as the SDK reads them (ANTHROPIC_API_KEY, ...).
  *
  * Needs Node 20+.
@@ -55,7 +56,7 @@ const config = {
 // A dry run changes nothing, so it may read another folder (e.g. "Needs reply")
 // to see how the agent would have answered mail people are holding.
 config.folder = config.dryRun ? env('SUPPORT_AGENT_DRY_RUN_FOLDER', 'INBOX') : 'INBOX';
-const PER_PASS = 20;
+const PER_PASS = Number(env('SUPPORT_AGENT_PER_PASS', '20'));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const log = (...a) => console.log(new Date().toISOString(), ...a);

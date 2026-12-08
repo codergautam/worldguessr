@@ -85,14 +85,21 @@ vi.mock('../models/Report.js', () => ({
 }));
 vi.mock('../models/Game.js', () => ({
   default: {
-    findOne: (f) => __q(() => db.games.find((g) => f['players.accountId'].$all.every((id) => g.players.some((p) => p.accountId === id))) || null),
+    // { 'players.accountId': id } (export) or { 'players.accountId': { $all: [a, b] } } (shared games).
     find: (f) => {
-      const rows = () => db.games.filter((g) => g.players.some((p) => p.accountId === f['players.accountId']));
+      const want = f['players.accountId'];
+      const ids = want?.$all || [want];
+      let n = Infinity;
+      const rows = () => db.games.filter((g) => ids.every((id) => g.players.some((p) => p.accountId === id))).slice(0, n);
       const cursor = () => {
         const it = rows()[Symbol.iterator]();
         return { [Symbol.asyncIterator]: () => ({ next: async () => it.next() }), close: async () => {} };
       };
-      const q = { sort: () => q, select: () => q, lean: () => q, cursor };
+      const q = {
+        sort: () => q, select: () => q, lean: () => q, cursor,
+        limit: (k) => { n = k; return q; },
+        then: (ok, bad) => Promise.resolve(rows()).then(ok, bad),
+      };
       return q;
     },
   },
@@ -404,6 +411,20 @@ describe('fileReport', () => {
     const body = { accountId: ID(1), reportedUsername: 'cheater', reason: 'cheating', description: 'pinpoint every round' };
     expect((await call('fileReport', { ...body, rawHeaders: forged('r@gmail.com') })).body.error).toBe('senderNotVerified');
     expect(await call('fileReport', { ...body, rawHeaders: signed('r@gmail.com') })).toMatchObject({ status: 404, body: { error: 'noSharedGame' } });
+  });
+  it('never guesses the match for cheating; usernames may use the latest', async () => {
+    addUser(1, { username: 'reporter', email: 'r@gmail.com' });
+    addUser(2, { username: 'cheater' });
+    db.games.push(
+      { gameId: 'g2', gameType: 'ranked_duel', players: [{ accountId: ID(1) }, { accountId: ID(2) }] },
+      { gameId: 'g1', gameType: 'ranked_duel', players: [{ accountId: ID(1) }, { accountId: ID(2) }] },
+    );
+    const body = { accountId: ID(1), rawHeaders: signed('r@gmail.com'), reportedUsername: 'cheater', description: 'x' };
+    expect(await call('fileReport', { ...body, reason: 'cheating' })).toMatchObject({ status: 409, body: { error: 'multipleSharedGames' } });
+    expect(await call('fileReport', { ...body, reason: 'other' })).toMatchObject({ status: 409, body: { error: 'multipleSharedGames' } });
+    expect(db.reports).toHaveLength(0);
+    const name = await call('fileReport', { ...body, reason: 'inappropriate_username' });
+    expect(name).toMatchObject({ status: 200, body: { gameId: 'g2' } });
   });
   it('files against the latest shared game', async () => {
     addUser(1, { username: 'reporter', email: 'r@gmail.com' });

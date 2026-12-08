@@ -31,7 +31,7 @@ export const TOOLS = [
   },
   {
     name: 'file_report',
-    description: 'File a moderation report from the sender against another player they shared a multiplayer game with in the last 30 days. Only works when the sender owns the reporting account.',
+    description: 'File a moderation report from the sender against another player they shared a multiplayer game with in the last 30 days. Only works when the sender owns the reporting account. Cheating and other reports need exactly one shared game (multipleSharedGames otherwise); username reports work with any shared game.',
     input_schema: obj({
       accountId: s("The sender's own account id."),
       reportedUsername: s('Username of the reported player.'),

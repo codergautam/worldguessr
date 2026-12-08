@@ -6,7 +6,8 @@ import { verifySender } from '../../serverUtils/support/verifySender.js';
  * The support agent's decisions for one pass over the inbox. Everything it
  * cannot settle goes to the human folder ("Needs reply"), unread and flagged:
  * an escalation, a model refusal, a turn with no decision, an email that keeps
- * failing, an unverifiable approval reply, and any thread a person already owns.
+ * failing, an unverifiable approval reply, any thread a person already owns,
+ * and a thread where the agent has already replied MAX_AGENT_REPLIES times.
  *
  * Dependencies are passed in (mailbox, Claude client, support API) so the
  * decisions can be tested without a real inbox.
@@ -14,6 +15,9 @@ import { verifySender } from '../../serverUtils/support/verifySender.js';
 export const MODEL = 'claude-opus-5-5';
 const MAX_TOOL_ROUNDS = 10;
 const MAX_FAILURES = 3;
+// After this many agent replies in one thread, a person takes the next email.
+const MAX_AGENT_REPLIES = 3;
+const HISTORY_FOR_MODEL = 6;
 
 const reSubject = (s) => (/^re:/i.test(s) ? s : `Re: ${s || 'Your WorldGuessr support request'}`);
 const header = (m, name) => {
@@ -37,11 +41,14 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
   systemBlocks[systemBlocks.length - 1].cache_control = { type: 'ephemeral' };
   const failures = new Map(); // uid -> count, for this process
 
+  /** The whole earlier thread, oldest first. Checks use all of it; the model reads the last few. */
   async function threadHistory(inbound) {
     if (!inbound.refs.length) return [];
     const [mine, theirs] = await Promise.all([mail.byMessageIds('Sent', inbound.refs), mail.byMessageIds('INBOX', inbound.refs)]);
-    return [...mine, ...theirs].sort((a, b) => (a.date || 0) - (b.date || 0)).slice(-6);
+    return [...mine, ...theirs].sort((a, b) => (a.date || 0) - (b.date || 0));
   }
+
+  const agentReplies = (history) => history.filter((m) => m.folder === 'Sent' && header(m, AGENT_HEADER)).length;
 
   /** A person owns the thread: part of it is in the human folder, or someone replied in it by hand. */
   async function humanOwns(inbound, history) {
@@ -56,7 +63,7 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
 
   function historyText(history) {
     if (!history.length) return 'No earlier messages in this thread.';
-    return history.map((m) => {
+    return history.slice(-HISTORY_FOR_MODEL).map((m) => {
       const who = m.folder === 'Sent' ? 'US (support)' : `THEM (${m.from})`;
       const req = header(m, 'x-wg-support-request');
       return `--- ${who}, ${m.date?.toISOString?.() || ''}${req ? `, about requestId ${req}` : ''}\n${m.text.slice(0, 3000)}`;
@@ -219,6 +226,13 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
 
     if (await humanOwns(inbound, history)) {
       log('  a person owns this thread; to Needs reply');
+      if (!config.dryRun) await mail.toHuman(inbound.uid);
+      return 'human';
+    }
+    // A conversation still going after a few agent replies needs a person,
+    // not another polite answer.
+    if (agentReplies(history) >= MAX_AGENT_REPLIES) {
+      log(`  ${MAX_AGENT_REPLIES} agent replies already in this thread; to Needs reply`);
       if (!config.dryRun) await mail.toHuman(inbound.uid);
       return 'human';
     }

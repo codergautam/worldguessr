@@ -10,9 +10,13 @@ import { loadOwnedAccount } from '../../serverUtils/support/loadOwnedAccount.js'
  *         reason: 'cheating' | 'inappropriate_username' | 'other', description }
  *
  * Turns an emailed report into a normal moderation-queue report. The reporter
- * must own the account the email was SIGNED by (loadOwnedAccount), and the two players must share a
- * multiplayer game in the last 30 days: the report is pinned to the most
- * recent one, exactly as if it had been filed from that game's history.
+ * must own the account the email was SIGNED by (loadOwnedAccount), and the
+ * two players must share a multiplayer game in the last 30 days, exactly as if
+ * the report had been filed from that game's history.
+ *  - Cheating / other (chat abuse): only when there is exactly ONE such game.
+ *    With several, 409 multipleSharedGames: the player must pick the match
+ *    with the in-game report button.
+ *  - Inappropriate username: pinned to the latest shared game.
  * Answers 404 noSharedGame when there is none, so the agent can say so
  * instead of inventing a game.
  */
@@ -45,12 +49,17 @@ export default async function handler(req, res) {
   const targetId = String(target._id);
   if (reporterId === targetId) return res.status(400).json({ error: 'Cannot report yourself' });
 
-  const game = await Game.findOne({
+  const games = await Game.find({
     gameType: { $in: REPORTABLE },
     createdAt: { $gte: new Date(Date.now() - WINDOW_MS) },
     'players.accountId': { $all: [reporterId, targetId] },
-  }).sort({ createdAt: -1 }).select('gameId gameType players.accountId players.team').lean();
-  if (!game) return res.status(404).json({ error: 'noSharedGame' });
+  }).sort({ createdAt: -1 }).limit(2).select('gameId gameType players.accountId players.team').lean();
+  if (!games.length) return res.status(404).json({ error: 'noSharedGame' });
+  // Cheating and chat abuse are judged on the evidence in one specific match,
+  // so a guess would hand moderators the wrong game. Only a username report,
+  // where the game does not matter, may be pinned to the latest one.
+  if (reason !== 'inappropriate_username' && games.length > 1) return res.status(409).json({ error: 'multipleSharedGames' });
+  const game = games[0];
 
   // Same cap as in-game reports (api/submitReport.js): 5 an hour per reporter.
   const recent = await Report.countDocuments({ 'reportedBy.accountId': reporterId, createdAt: { $gte: new Date(Date.now() - 60 * 60 * 1000) } });
