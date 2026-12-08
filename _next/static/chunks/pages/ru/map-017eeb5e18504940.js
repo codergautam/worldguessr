@@ -1,0 +1,1 @@
+(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[596],{5172:(_,u,e)=>{"use strict";e.r(u),e.d(u,{default:()=>n.default});var n=e(2255)},7623:(_,u,e)=>{(window.__NEXT_P=window.__NEXT_P||[]).push(["/ru/map",function(){return e(5172)}])}},_=>{_.O(0,[8430,5592,7553,4454,993,1903,636,6593,8792],()=>_(_.s=7623)),_N_E=_.O()}]);
