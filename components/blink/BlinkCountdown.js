@@ -25,7 +25,7 @@ export default function BlinkCountdown({ blink, hasGuess }) {
     <>
       {blink?.phase === 'countdown' && (
         <div className="blink-center" role="timer" aria-live="assertive">
-          <span key={blink.count} className="blink-center__digit g2_lexend">{blink.count}</span>
+          <span key={`${blink.run}:${blink.count}`} className="blink-center__digit g2_lexend">{blink.count}</span>
         </div>
       )}
       {(promptShown || promptMounted) && (

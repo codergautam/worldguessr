@@ -162,7 +162,7 @@ export default function BlinkVeil({ blink, hasGuess }: { blink: BlinkState; hasG
           own layer, not part of the blurred pano). */}
       <View style={styles.center} pointerEvents="none">
         {blink.phase === 'countdown' && (
-          <BlinkDigit key={blink.count} count={blink.count} size={blinkDigitSize(width, height)} />
+          <BlinkDigit key={`${blink.run}:${blink.count}`} count={blink.count} size={blinkDigitSize(width, height)} />
         )}
       </View>
       {/* .blink-center--prompt: upper third, padding-top 18vh. A '%' padding

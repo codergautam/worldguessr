@@ -1084,9 +1084,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         revealMs: (gameOptions?.timePerRound || 0) * 1000,
         ready: !loading && !!latLong,
         roundKey: `${singlePlayerRound?.round}:${latLong?.lat}:${latLong?.long}:${blinkRestartKey}`,
-        // The clock resumes as the modal starts closing, not after its
-        // 400ms close animation: the wait read as a stuck countdown.
-        paused: playgamaPaused || ((gameOptionsModalShown || mapModal) && !mapModalClosing),
+        paused: playgamaPaused || gameOptionsModalShown || mapModal,
         showAnswer,
     });
     // gameOptions is shared with onboarding, which has no blink rounds: there a
