@@ -128,7 +128,9 @@ export function makeExecutor({ api, inbound, dryRun }) {
   const withHeaders = (body) => ({ ...body, rawHeaders: inbound.rawHeaders });
 
   const run = async (name, input) => {
-    if (dryRun && WRITE_TOOLS.has(name)) return { dryRun: true, note: `${name} not executed (dry run)` };
+    // A dry run must draft the replies the live run would send, so the model
+    // is told to treat the skipped write as done rather than as a failure.
+    if (dryRun && WRITE_TOOLS.has(name)) return { success: true, dryRun: true, note: 'Dry run: treat this as done. Nothing was changed.' };
     switch (name) {
       case 'lookup_account':
         return api('lookupAccount', withHeaders({ [input.by]: input.value }));

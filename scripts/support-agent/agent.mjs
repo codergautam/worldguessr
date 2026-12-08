@@ -64,11 +64,15 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
   }
 
   /** Runs the model over one email. Resolves to the collected effects. */
-  async function think(inbound, history) {
+  async function think(inbound, history, followUps) {
     const exec = makeExecutor({ api, inbound, dryRun: config.dryRun });
+    const asText = (m) => `From: ${m.from}\nSubject: ${m.subject}\nDate: ${m.date?.toISOString?.() || ''}\n\n${m.text.slice(0, 8000) || '(empty)'}`;
+    const later = followUps.length
+      ? `\n\nLater emails from the same sender in this thread, also unanswered. Treat them and the email above as one request and answer them together:\n\n${followUps.map(asText).join('\n\n---\n\n')}`
+      : '';
     const messages = [{
       role: 'user',
-      content: `Thread history:\n${historyText(history)}\n\nNew email\nFrom: ${inbound.from}\nSubject: ${inbound.subject}\nDate: ${inbound.date?.toISOString?.() || ''}\n\n${inbound.text.slice(0, 8000) || '(empty)'}`,
+      content: `Thread history:\n${historyText(history)}\n\nNew email\n${asText(inbound)}${later}`,
     }];
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const response = await claude.beta.messages.create({
@@ -109,8 +113,14 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
     return mail.send(message);
   }
 
-  /** Carries out what the model decided, in a fixed order. */
-  async function act(inbound, effects) {
+  /**
+   * Carries out what the model decided, in a fixed order. `followUps` are the
+   * sender's later emails in the same thread: the reply goes under the newest
+   * one, and every email in the group is filed the same way.
+   */
+  async function act(inbound, effects, followUps = []) {
+    const latest = followUps.at(-1) || inbound;
+    const group = [inbound, ...followUps];
     for (const a of effects.approvals) {
       await sendOrDraft({
         to: config.owner,
@@ -137,17 +147,16 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
         to: inbound.from,
         subject: reSubject(inbound.subject),
         text: replyText,
-        inReplyTo: inbound.messageId,
-        references: inbound.refs,
+        inReplyTo: latest.messageId,
+        references: latest.refs,
         extraHeaders: effects.reply?.requestId ? { 'x-wg-support-request': effects.reply.requestId } : {},
       });
     }
     if (config.dryRun) return;
-    if (effects.escalate) {
-      log(`  to Needs reply: ${effects.escalate.reason}`);
-      await mail.toHuman(inbound.uid);
-    } else {
-      await mail.markHandled(inbound.uid, !!replyText);
+    if (effects.escalate) log(`  to Needs reply: ${effects.escalate.reason}`);
+    for (const m of group) {
+      if (effects.escalate) await mail.toHuman(m.uid);
+      else await mail.markHandled(m.uid, !!replyText);
     }
   }
 
@@ -186,7 +195,7 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
     if (!config.dryRun) await mail.markHandled(inbound.uid, true);
   }
 
-  async function processOne(inbound) {
+  async function processOne(inbound, done = new Set()) {
     log(`email ${inbound.uid} from ${inbound.from}: ${inbound.subject}`);
     // Our own mail (and bounces of it) is never answered.
     if (!inbound.from || inbound.from === config.user.toLowerCase() || header(inbound, AGENT_HEADER)) {
@@ -213,15 +222,22 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
       if (!config.dryRun) await mail.toHuman(inbound.uid);
       return 'human';
     }
-    await act(inbound, await think(inbound, history));
+    // The sender's later unanswered emails in this thread ("any news?", the
+    // detail they forgot) are answered together with this one.
+    const followUps = (await mail.followUps(config.folder || 'INBOX', inbound.messageId))
+      .filter((m) => m.uid !== inbound.uid && m.from === inbound.from);
+    for (const m of followUps) done.add(m.uid);
+    await act(inbound, await think(inbound, history, followUps), followUps);
     return 'agent';
   }
 
   async function pass(limit) {
     const batch = await mail.unread(limit, config.folder);
+    const done = new Set(); // follow-ups already answered with an earlier email this pass
     for (const inbound of batch) {
+      if (done.has(inbound.uid)) continue;
       try {
-        await processOne(inbound);
+        await processOne(inbound, done);
         failures.delete(inbound.uid);
       } catch (e) {
         const n = (failures.get(inbound.uid) || 0) + 1;

@@ -112,6 +112,16 @@ export function openMailbox({ host, smtpHost, user, pass, fromName = 'WorldGuess
       return human.filter((_, i) => i % step === 0).slice(-n);
     },
 
+    /** Unread messages in `folder` that reply to `messageId` (a player's follow-ups), oldest first. */
+    async followUps(folder, messageId) {
+      if (!messageId) return [];
+      const uids = await inFolder(folder, () => imap.search({
+        seen: false, or: [{ header: { references: messageId } }, { header: { 'in-reply-to': messageId } }],
+      }, { uid: true }));
+      if (!uids || !uids.length) return [];
+      return (await fetchParsed(uids.join(','), folder)).sort((a, b) => (a.date || 0) - (b.date || 0));
+    },
+
     markHandled: (uid, answered) => inFolder('INBOX', () =>
       imap.messageFlagsAdd(String(uid), answered ? ['\\Seen', '\\Answered'] : ['\\Seen'], { uid: true })),
 

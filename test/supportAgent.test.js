@@ -30,6 +30,7 @@ function fakeMail() {
     unread: async () => folders.INBOX.filter((m) => !m.seen),
     byMessageIds: async (folder, ids) => folders[folder].filter((m) => ids.includes(m.messageId)),
     referencing: async (folder, ids) => folders[folder].filter((m) => m.refs.some((r) => ids.includes(r))).map((m) => m.uid),
+    followUps: async (folder, id) => folders[folder].filter((m) => !m.seen && m.refs.includes(id)),
     markHandled: async function (uid, answered) { this.handled.push({ uid, answered }); },
     toHuman: async function (uid) { this.human.push(uid); },
     send: async function (m) { this.sent.push(m); return `<sent${this.sent.length}@x>`; },
@@ -117,6 +118,34 @@ describe('what the agent settles itself', () => {
     const [ask, reply] = mail.sent;
     expect(ask).toMatchObject({ to: OWNER, extraHeaders: expect.objectContaining({ 'x-wg-approval': 'r1', 'x-wg-player-address': 'sam@gmail.com' }) });
     expect(reply).toMatchObject({ to: 'sam@gmail.com', extraHeaders: { 'x-wg-support-request': 'r1' } });
+  });
+});
+
+describe('follow-up emails in one thread', () => {
+  it('answers the first email and its follow-up together, once, under the newest', async () => {
+    const first = email(1, 'ayaan@school.org', 'This is proof I own ZeusBolt, please change my email');
+    const second = email(2, 'ayaan@school.org', 'Please change it to ayaan@gmail.com', { refs: ['<m1@x>'] });
+    mail.folders.INBOX.push(first, second);
+    const claude = scriptedClaude([[{ name: 'send_reply', input: { text: 'Done.', requestId: null } }]]);
+    await makeAgent({ mail, claude, api, config, system: 'p' }).pass(10);
+
+    expect(claude.beta.messages.create).toHaveBeenCalledTimes(1);
+    const prompt = claude.beta.messages.create.mock.calls[0][0].messages[0].content;
+    expect(prompt).toMatch(/please change my email[\s\S]*Later emails[\s\S]*ayaan@gmail\.com/);
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].inReplyTo).toBe('<m2@x>');
+    expect(mail.handled).toEqual([{ uid: 1, answered: true }, { uid: 2, answered: true }]);
+  });
+  it('escalates the whole group together', async () => {
+    mail.folders.INBOX.push(email(1, 'a@gmail.com', 'help'), email(2, 'a@gmail.com', 'any news?', { refs: ['<m1@x>'] }));
+    await agentWith([[{ name: 'escalate_to_human', input: { reason: 'bug', holdingReply: null } }]]).pass(10);
+    expect(mail.human).toEqual([1, 2]);
+  });
+  it('leaves a reply from someone else in the thread alone', async () => {
+    mail.folders.INBOX.push(email(1, 'a@gmail.com', 'help'), email(2, 'stranger@gmail.com', 'me too', { refs: ['<m1@x>'] }));
+    const claude = scriptedClaude([[{ name: 'no_reply', input: { reason: 'x' } }], [{ name: 'no_reply', input: { reason: 'x' } }]]);
+    await makeAgent({ mail, claude, api, config, system: 'p' }).pass(10);
+    expect(claude.beta.messages.create).toHaveBeenCalledTimes(2);
   });
 });
 
