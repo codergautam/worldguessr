@@ -1,6 +1,5 @@
 import { timingSafeEqual } from 'crypto';
 import mongoose from 'mongoose';
-import User from '../../models/User.js';
 import SupportAction from '../../models/SupportAction.js';
 import { canonicalEmail } from '../emailDomains.js';
 import { verifySender } from './verifySender.js';
@@ -11,9 +10,8 @@ import { verifySender } from './verifySender.js';
  * The agent authenticates with the `x-support-key` header, compared in
  * constant time against SUPPORT_AGENT_KEY. With the env var unset the whole
  * API answers 503, so it is off unless deliberately turned on. Approvals
- * (api/support/decide.js) never accept this key: they need a staff user's
- * session secret, so the agent alone can never finish a recovery-mode email
- * change or a login move.
+ * (api/support/decide.js) use the same key; the agent calls them only for the
+ * owner's signed APPROVE email, never from a model tool.
  */
 
 function keyMatches(given, expected) {
@@ -39,25 +37,6 @@ export function requireSupportKey(req, res) {
     return false;
   }
   return true;
-}
-
-/** Staff check for approvals. Resolves to the staff user, or answers and resolves null. */
-export async function requireStaff(req, res) {
-  if (req.method !== 'POST') {
-    res.status(405).json({ error: 'Method not allowed' });
-    return null;
-  }
-  const { secret } = req.body || {};
-  if (!secret || typeof secret !== 'string') {
-    res.status(400).json({ error: 'Invalid secret' });
-    return null;
-  }
-  const user = await User.findOne({ secret }).select('_id username staff').lean();
-  if (!user || !user.staff) {
-    res.status(403).json({ error: 'Unauthorized' });
-    return null;
-  }
-  return user;
 }
 
 /** A string body field, trimmed, or null. Rejects objects (NoSQL injection). */

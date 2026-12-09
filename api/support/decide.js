@@ -1,21 +1,21 @@
 import SupportRequest from '../../models/SupportRequest.js';
 import { applyRequest, claimRequest } from '../../serverUtils/support/apply.js';
-import { requireStaff, str, isObjectId, logSupportAction } from '../../serverUtils/support/auth.js';
+import { requireSupportKey, str, isObjectId, logSupportAction } from '../../serverUtils/support/auth.js';
 
 /**
- * POST /api/support/decide  (body.secret: a STAFF session secret, not the agent key)
- * Body: { secret, requestId, decision: 'approve' | 'reject' }
+ * POST /api/support/decide  (header x-support-key)
+ * Body: { requestId, decision: 'approve' | 'reject', decidedBy? }
  *
  * The human step for anything that hands an account to someone: email
  * changes not proven by the owner, and Apple login moves. Approve applies the
  * change (re-checking every precondition); reject closes the request. Waiting
- * requests older than 14 days can only be rejected.
+ * requests older than 14 days can only be rejected. The agent calls this only
+ * for the owner's signed APPROVE/REJECT email, never from a model tool.
  */
 const MAX_WAIT_MS = 14 * 24 * 60 * 60 * 1000;
 
 export default async function handler(req, res) {
-  const staff = await requireStaff(req, res);
-  if (!staff) return;
+  if (!requireSupportKey(req, res)) return;
   const requestId = str(req.body?.requestId, 24);
   const decision = str(req.body?.decision, 10);
   if (!isObjectId(requestId)) return res.status(400).json({ error: 'Invalid requestId' });
@@ -27,7 +27,7 @@ export default async function handler(req, res) {
     const current = await SupportRequest.findById(requestId).select('status').lean();
     return res.status(current ? 409 : 404).json({ error: current ? 'notAwaitingApproval' : 'Request not found', status: current?.status });
   }
-  const decidedBy = staff.username || String(staff._id);
+  const decidedBy = str(req.body?.decidedBy, 100) || 'support key';
   request.decidedBy = decidedBy;
   request.decidedAt = new Date();
 

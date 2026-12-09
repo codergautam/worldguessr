@@ -54,7 +54,7 @@ function scriptedClaude(turns) {
 let mail;
 let apiCalls;
 const api = async (route, body) => { apiCalls.push({ route, body }); return route === 'requestStatus' ? { status: 'awaiting_approval', kind: 'emailChange', newEmail: 'n***@gmail.com' } : { success: true, status: 'applied' }; };
-const config = { owner: OWNER, user: 'support@worldguessr.com', staffSecret: 'staff-secret', dryRun: false };
+const config = { owner: OWNER, user: 'support@worldguessr.com', dryRun: false };
 const agentWith = (turns, cfg = config) => makeAgent({ mail, claude: scriptedClaude(turns), api, config: cfg, system: 'policy' });
 
 beforeEach(() => { mail = fakeMail(); apiCalls = []; });
@@ -205,7 +205,7 @@ describe('owner approvals', () => {
   it('a signed APPROVE from the owner applies it and tells the player', async () => {
     approvalAsk();
     await agentWith([]).processOne(email(21, OWNER, 'APPROVE\n\nOn ... wrote:', { refs: ['<ask@x>'] }));
-    expect(apiCalls.find((c) => c.route === 'decide').body).toEqual({ secret: 'staff-secret', requestId: 'r1', decision: 'approve' });
+    expect(apiCalls.find((c) => c.route === 'decide').body).toEqual({ requestId: 'r1', decision: 'approve', decidedBy: OWNER });
     expect(mail.sent.map((m) => m.to)).toEqual([OWNER, 'sam@gmail.com']);
     expect(mail.sent[1]).toMatchObject({ inReplyTo: '<p1@x>', subject: 'Re: email change' });
   });

@@ -100,7 +100,6 @@ const WRITE_TOOLS = new Set(['schedule_deletion', 'export_data', 'file_report', 
 /**
  * Calls the WorldGuessr support API. Never throws. The HTTP code is
  * `httpStatus` (the body has its own `status` field, e.g. a request's state).
- * Staff-only routes (decide) take a staff `secret` in the body instead of the key.
  */
 export function makeApi({ baseUrl, key }) {
   return async (route, body) => {

@@ -194,11 +194,9 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
 
     if (!decision) {
       await answerOwner('Start your reply with APPROVE or REJECT.');
-    } else if (!config.staffSecret) {
-      await answerOwner('SUPPORT_STAFF_SECRET is not set, so I cannot apply decisions. The request is still pending.');
     } else if (!config.dryRun) {
       const st = await api('requestStatus', { requestId });
-      const result = await api('decide', { secret: config.staffSecret, requestId, decision });
+      const result = await api('decide', { requestId, decision, decidedBy: config.owner });
       await answerOwner(result.success ? `Done: request ${requestId} is ${result.status}.` : `Could not ${decision}: ${result.error || result.httpStatus}.`);
       const player = header(ask, 'x-wg-player-address');
       if (result.success && player) {

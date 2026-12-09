@@ -3,7 +3,7 @@
 Endpoints under `/api/support/` that let an agent answer the support inbox. All are `POST` with a JSON body.
 
 - **Agent routes** need the header `x-support-key: $SUPPORT_AGENT_KEY`. With the env var unset they answer 503.
-- **Staff routes** (`pending`, `decide`) need `secret`, a staff user's session secret, in the body. They never accept the agent key, so nothing that hands an account to someone can finish without a person.
+- **Approval routes** (`pending`, `decide`) use the same key. The agent calls `decide` only after the owner's signed APPROVE or REJECT email, never from a model tool, so nothing that hands an account to someone finishes without a person.
 - Calls that read or change an account write a `SupportAction` row, refusals included.
 
 ## Who sent the email: `rawHeaders`
@@ -27,8 +27,8 @@ The API trusts only Purelymail's own verdict: the topmost `Authentication-Result
 | `linkLoginStart` | agent | `{ fromAccountId, toAccountId, login: 'apple', rawHeaders, note }`. Moves a Sign in with Apple login to another account (an accidental new Apple account). Always waits for staff; `mode: 'self'` only when the sender owns the RECEIVING account. Progress is never merged. Refused if the source account is banned. |
 | `requestStatus` | agent | `{ requestId }`: `code_sent`, `awaiting_approval`, `applying`, `applied`, `rejected` or `expired`. |
 | `restoreCountryStreak` | person | `{ username, streak, mode? }`, mode `classic` (default, guess on the world map), `countryGuessr` (pick the country) or `continent`. Gives back that streak, lost to a bug. The value waits on the account; the first web or app client that logs in claims it once (`api/claimCountryStreak`) and overwrites the streak stored on that device. Calling again before the claim replaces the value. Mods do the same from the mod dashboard (Restore Streak on a user, logged in the audit log). The agent has no tool for this. |
-| `pending` | staff | Requests waiting for approval, with the agent's note and whether the sender was verified (`requesterVerified`, `mode`). |
-| `decide` | staff | `{ secret, requestId, decision: 'approve' \| 'reject' }`. Approve re-checks everything and refuses with `accountChanged` if the account's address changed since the request. An approved handover signs the account out everywhere and mails the previous address. Requests older than 14 days can only be rejected and drop out of `pending`. |
+| `pending` | approval | Requests waiting for approval, with the agent's note and whether the sender was verified (`requesterVerified`, `mode`). |
+| `decide` | approval | `{ requestId, decision: 'approve' \| 'reject', decidedBy? }`. Approve re-checks everything and refuses with `accountChanged` if the account's address changed since the request. An approved handover signs the account out everywhere and mails the previous address. Requests older than 14 days can only be rejected and drop out of `pending`. |
 
 ## Rules for the agent
 
@@ -50,4 +50,4 @@ SUPPORT_AGENT_DRY_RUN=1 node scripts/support-agent/index.mjs   # one pass, chang
 node scripts/support-agent/index.mjs                            # poll every 2 minutes
 ```
 
-Env (see the header of `scripts/support-agent/index.mjs`): `SUPPORT_IMAP_PASSWORD`, `SUPPORT_API_URL`, `SUPPORT_AGENT_KEY`, `ANTHROPIC_API_KEY`, and optionally `SUPPORT_STAFF_SECRET` (applies owner-approved changes), `SUPPORT_OWNER_EMAIL` (default gautam@worldguessr.com). Node 20+.
+Env (see the header of `scripts/support-agent/index.mjs`): `SUPPORT_IMAP_PASSWORD`, `SUPPORT_API_URL`, `SUPPORT_AGENT_KEY`, `ANTHROPIC_API_KEY`, and optionally `SUPPORT_OWNER_EMAIL` (default gautam@worldguessr.com). Node 20+.
