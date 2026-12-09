@@ -1,0 +1,20 @@
+/* components/ui/WavingFlag.js: the picture, and over it the kit's cloth
+   (.mf-cloth and .mf-cloth__strip, quiz-kit.css): the same picture cut into
+   vertical strips that move. The picture stays drawn underneath, so a
+   hairline between two strips shows the flag, never what is behind it. */
+.wrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  vertical-align: top;
+}
+
+.cloth {
+  inset: 0;
+}
+
+/* not asked to wave (never, or no longer) */
+.still :global(.mf-cloth__strip),
+.still :global(.mf-cloth__strip)::after {
+  animation: none;
+}

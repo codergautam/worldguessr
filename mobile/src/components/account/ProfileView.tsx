@@ -424,7 +424,7 @@ export default function ProfileView({
           />
         );
       case 'friends':
-        return <FriendsTab />;
+        return <FriendsTab onNavigateToUser={onNavigateToUser} />;
       case 'moderation':
         return (
           <ModerationTab

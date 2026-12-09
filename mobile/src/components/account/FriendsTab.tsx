@@ -30,8 +30,10 @@ import { t } from '../../shared';
 import PlayerName from '../PlayerName';
 
 /**
- * FriendsTab has no props — the parent only renders it when the viewer is on
- * their own profile, and friends data flows through `useMultiplayerStore`.
+ * The parent only renders FriendsTab when the viewer is on their own profile,
+ * and friends data flows through `useMultiplayerStore`. Its one prop,
+ * `onNavigateToUser`, opens a friend's profile when their name is tapped
+ * (web: the name is a /user link in components/friendModal.js).
  * Whether to show Invite buttons is derived from the store too: a private game
  * (party) lobby in progress means the user can invite from the list directly.
  */
@@ -52,7 +54,11 @@ function friendReqStateKey(state: FriendReqState): { key: string; tone: 'success
   }
 }
 
-export default function FriendsTab() {
+export default function FriendsTab({
+  onNavigateToUser,
+}: {
+  onNavigateToUser?: (username: string) => void;
+}) {
   const inGame = useMultiplayerStore((s) => s.inGame);
   const isPrivateLobby = useMultiplayerStore(
     (s) => s.gameData != null && !s.gameData.public,
@@ -201,13 +207,19 @@ export default function FriendsTab() {
           </Text>
           {receivedRequests.map((req) => (
             <View key={req.id} style={styles.userRow}>
-              <PlayerName
-                name={req.name}
-                textStyle={styles.userName}
+              <Pressable
+                sfx="none"
+                onPress={() => onNavigateToUser?.(req.name)}
                 style={styles.reqNameRow}
-                numberOfLines={1}
-                glow={req.nameGlow}
-              />
+                hitSlop={4}
+              >
+                <PlayerName
+                  name={req.name}
+                  textStyle={styles.userName}
+                  numberOfLines={1}
+                  glow={req.nameGlow}
+                />
+              </Pressable>
               <Pressable
                 onPress={() => acceptFriend(req.id)}
                 style={({ pressed }) => [styles.iconBtn, styles.iconBtnAccept, pressed && { opacity: 0.8 }]}
@@ -235,13 +247,19 @@ export default function FriendsTab() {
           </Text>
           {sentRequests.map((req) => (
             <View key={req.id} style={styles.userRow}>
-              <PlayerName
-                name={req.name}
-                textStyle={styles.userName}
+              <Pressable
+                sfx="none"
+                onPress={() => onNavigateToUser?.(req.name)}
                 style={styles.reqNameRow}
-                numberOfLines={1}
-                glow={req.nameGlow}
-              />
+                hitSlop={4}
+              >
+                <PlayerName
+                  name={req.name}
+                  textStyle={styles.userName}
+                  numberOfLines={1}
+                  glow={req.nameGlow}
+                />
+              </Pressable>
               <Pressable
                 onPress={() => cancelFriendRequest(req.id)}
                 style={({ pressed }) => [styles.iconBtn, styles.iconBtnNeutral, pressed && { opacity: 0.8 }]}
@@ -278,12 +296,14 @@ export default function FriendsTab() {
                       this column the width bound comes from friendNameCol.
                       Static glow: a roster caps at 100 and this is a scroll
                       list. */}
-                  <PlayerName
-                    name={friend.name}
-                    textStyle={[styles.userName, { flex: 0 }]}
-                    numberOfLines={1}
-                    glow={friend.nameGlow}
-                      />
+                  <Pressable sfx="none" onPress={() => onNavigateToUser?.(friend.name)} hitSlop={4}>
+                    <PlayerName
+                      name={friend.name}
+                      textStyle={[styles.userName, { flex: 0 }]}
+                      numberOfLines={1}
+                      glow={friend.nameGlow}
+                    />
+                  </Pressable>
                   {/* lastSeen is null for friends who opted out (hideLastSeen) —
                       they read as plain offline (dot only), mirroring web */}
                   {!friend.online && friend.lastSeen != null && (
@@ -424,6 +444,7 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontFamily: 'Lexend-SemiBold',
     fontSize: 14,
+    textDecorationLine: 'underline',
   },
   // userName's `flex: 1` used to make the request row's <Text> eat the space
   // left over by the action buttons. It is now INSIDE <PlayerName>, where it

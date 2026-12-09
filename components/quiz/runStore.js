@@ -1,20 +1,20 @@
-// A singleplayer quiz run's keeping: the best total per mode (this device)
-// and the storeGame save for signed-in players. QuizGame and QuizFind both
-// finish runs through here.
+// A singleplayer quiz run's keeping: the best total per mode (this device;
+// a race also names its board, see bestId) and the storeGame save for
+// signed-in players. QuizGame and QuizFind both finish runs through here.
 
 import gameStorage from '../utils/localStorage';
-import { isBetter, runBody } from '../../shared/modes/run.js';
+import { bestId, isBetter, runBody } from '../../shared/modes/run.js';
 
-const bestKey = (mode) => `wg_quiz_best_${mode}`;
+const bestKey = (mode, board) => `wg_quiz_best_${bestId(mode, board)}`;
 
-export function readBest(mode) {
-  const v = parseInt(gameStorage.getItem(bestKey(mode)) || '0', 10);
+export function readBest(mode, board) {
+  const v = parseInt(gameStorage.getItem(bestKey(mode, board)) || '0', 10);
   return Number.isFinite(v) ? v : 0;
 }
 
-export function saveBest(mode, total) {
-  if (!isBetter(mode, total, readBest(mode))) return;
-  try { gameStorage.setItem(bestKey(mode), String(total)); } catch {}
+export function saveBest(mode, total, board) {
+  if (!isBetter(mode, total, readBest(mode, board))) return;
+  try { gameStorage.setItem(bestKey(mode, board), String(total)); } catch {}
 }
 
 export function postRun({ session, spec, region, history }) {

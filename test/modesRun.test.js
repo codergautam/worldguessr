@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { getMode } from '../shared/modes/catalog.js';
-import { isBetter, runBody } from '../shared/modes/run.js';
+import { bestId, isBetter, runBody } from '../shared/modes/run.js';
+import { readBest, saveBest } from '../components/quiz/runStore.js';
 import { fmtBest, regionKey, HUB_ORDER, QUIZ_IDS } from '../shared/modes/client.js';
 import en from '../public/locales/en/common.json';
 import { REGIONS } from '../shared/modes/catalog.js';
@@ -14,6 +15,32 @@ describe('a quiz run (shared by web and mobile)', () => {
     expect(isBetter('countries', 50000, 60000)).toBe(true);
     expect(isBetter('countries', 60000, 60000)).toBe(false);
     expect(isBetter('countries', 70000, 60000)).toBe(false);
+  });
+
+  it('keeps a best per board: the race with island nations has its own', () => {
+    expect(bestId('countries')).toBe('countries');
+    expect(bestId('countries', 'all')).toBe('countries');
+    expect(bestId('countries', 'islands')).toBe('countries_islands');
+    expect(bestId('shapes')).toBe('shapes');
+  });
+
+  it('web stores the two race boards apart', () => {
+    const kept = new Map();
+    vi.stubGlobal('window', { localStorage: { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, String(v)) } });
+    try {
+      saveBest('countries', 600000);
+      saveBest('countries', 900000, 'islands');
+      expect(readBest('countries')).toBe(600000);
+      expect(readBest('countries', 'islands')).toBe(900000);
+      // a slower run on the longer board keeps its best; a faster one sets it
+      saveBest('countries', 950000, 'islands');
+      expect(readBest('countries', 'islands')).toBe(900000);
+      saveBest('countries', 800000, 'islands');
+      expect(readBest('countries', 'islands')).toBe(800000);
+      expect(readBest('countries')).toBe(600000);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('builds the storeGame body from the round records', () => {

@@ -1,15 +1,15 @@
 /**
  * What the quiz hub shows for a mode (web: components/quiz/hubPreviews.js): a
- * small Tile for its row and a live Preview for its sheet. A mode gets the
+ * small Tile for its row and a live Preview for its sheet or panel. A mode gets the
  * view made for its pool (capitals), else the one for its stimulus kind (the
  * flag hand, the outlines), so a new mode of a known kind needs nothing here.
  * test/mobileQuizHub.test.js fails when an enabled mode's kind has no renderer.
  */
-import { useEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Image } from 'expo-image';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Defs, FeColorMatrix, FeGaussianBlur, Filter, G, Image as SvgImage, Mask, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import shapesData from '@modes/shapes.json';
 import { QUIZ_COUNTRIES } from '@shared/modes/data/countries';
@@ -24,8 +24,11 @@ type Shape = { d: string; viewBox: string };
 const SHAPES = (shapesData as { shapes: Record<string, Shape> }).shapes;
 const COUNTRIES = QUIZ_COUNTRIES as Country[];
 
-// A preview steps every PERIOD ms while its sheet is open, the first time
-// after LEAD ms, so a newly opened mode moves at once.
+// A preview steps every PERIOD ms while it is shown (its sheet open, or its
+// panel beside the rail) and the hub has focus, the first time after LEAD ms,
+// so a newly shown mode moves at once. The flags' first motion is the front
+// flag's wave, so their first step waits a whole period (web: LEAD.flag): a
+// card never leaves the front in the middle of its wave.
 const PERIOD = { flag: 2200, outline: 2600, rounds: 2600 };
 const LEAD = 1200;
 const EASE_CARD = Easing.bezier(0.22, 0.9, 0.28, 1);
@@ -87,7 +90,7 @@ function conveyorStep<T>(s: Conveyor<T>): Conveyor<T> {
   items.push({ key: ++itemSerial, value: s.list[(front + 2) % s.list.length], pos: 2 });
   return { ...s, front, items };
 }
-function useConveyor<T>(list: T[], on: boolean, period: number): Conveyor<T> {
+function useConveyor<T>(list: T[], on: boolean, period: number, lead = LEAD): Conveyor<T> {
   const [state, step] = useReducer(conveyorStep<T>, list, conveyorInit<T>);
   const still = useReducedMotion();
   useEffect(() => {
@@ -95,19 +98,30 @@ function useConveyor<T>(list: T[], on: boolean, period: number): Conveyor<T> {
     let id = setTimeout(function tick() {
       step();
       id = setTimeout(tick, period);
-    }, LEAD);
+    }, lead);
     return () => clearTimeout(id);
-  }, [on, still, period]);
+  }, [on, still, period, lead]);
   return state;
 }
 
-// Where a card sits in each slot: x in stage widths, y in stage heights.
+// Where a card sits in each slot: x in units of the deck's spread (stage
+// widths unless the deck says otherwise), y in stage heights.
 type Slots = { x: number[]; y: number[]; rotate: string[]; scale: number[]; opacity: number[] };
 const POS = [-2, -1, 0, 1, 2];
 const SPREAD = 0.31;
+// The flag hand is a little tighter, so its side cards stay whole (web:
+// .quizzesPage__deck--flags --spread). In a wide, short stage the spread is
+// held to the front card's width, so the side cards still overlap it.
+const FLAG_SPREAD = 0.27;
+const FLAG_HOLD = 0.55;
+// A phone on its side keeps the web's base hand: smaller flags, closer
+// together (.quizzesPage__flag 46cqw x 72cqh, --spread 23cqw).
+const FLAG_BOX = { w: 0.54, h: 0.78 };
+const FLAG_BOX_COMPACT = { w: 0.46, h: 0.72 };
+const FLAG_SPREAD_COMPACT = 0.23;
 const FLAT = ['0deg', '0deg', '0deg', '0deg', '0deg'];
 const FLAG_SLOTS: Slots = {
-  x: [-1.7 * SPREAD, -SPREAD, 0, SPREAD, 1.7 * SPREAD],
+  x: [-1.7, -1, 0, 1, 1.7],
   y: [0.04, 0.02, 0, 0.02, 0.04],
   rotate: ['-18deg', '-10deg', '-2deg', '10deg', '18deg'],
   scale: [0.55, 0.66, 1, 0.66, 0.55],
@@ -125,7 +139,9 @@ const PLACE_SLOTS: Slots = { ...SHAPE_SLOTS, scale: [0.35, 0.5, 1, 0.5, 0.35], o
 type Stage = { w: number; h: number };
 
 /** One card of a deck. `children` gets its slot as an animated value (0 = front). */
-function DeckItem({ pos, slots, stage, children }: { pos: number; slots: Slots; stage: Stage; children: (p: Animated.Value) => ReactNode }) {
+function DeckItem({ pos, slots, stage, xUnit = stage.w, children }: {
+  pos: number; slots: Slots; stage: Stage; xUnit?: number; children: (p: Animated.Value) => ReactNode;
+}) {
   const p = useRef(new Animated.Value(pos)).current;
   useEffect(() => {
     Animated.timing(p, { toValue: pos, duration: 750, easing: EASE_CARD, useNativeDriver: true }).start();
@@ -153,7 +169,7 @@ function DeckItem({ pos, slots, stage, children }: { pos: number; slots: Slots; 
         style={[styles.item, {
           opacity: at(slots.opacity),
           transform: [
-            { translateX: at(slots.x.map((v) => v * stage.w)) },
+            { translateX: at(slots.x.map((v) => v * xUnit)) },
             { translateY: at(slots.y.map((v) => v * stage.h)) },
             { rotate: at(slots.rotate) },
             { scale: at(slots.scale) },
@@ -182,6 +198,184 @@ function Flag({ code, src, maxW, maxH, radius }: { code: string; src: number; ma
   );
 }
 
+/**
+ * A flag that waves once each time `waveKey` changes (not 0), drawn as
+ * vertical strips that rise and fall in turn, the fly end swinging most
+ * (web: components/ui/WavingFlag.js; the hub gives a key to the front card
+ * only). The flag stays drawn under the strips, so a seam between two shows
+ * the flag, never the photo. The strips are mounted only while a wave plays:
+ * each holds a full copy of the flag, too many layers to keep on every card.
+ */
+const CLOTH_STRIPS = 14;
+// The kit's cloth (quiz-kit.css: mfCloth, mfClothShade): 5px, five steps over
+// 1.6s, each strip darkened in step with its swing; the stagger is counted as
+// on the kit's 24-strip flag (24ms a step, styles/quiz.css), so it lasts as
+// long with fewer strips.
+const CLOTH_AMP = 5;
+const CLOTH_STEP_MS = 320;
+const CLOTH_STAGGER_MS = (24 * 23) / (CLOTH_STRIPS - 1);
+const CLOTH_SWING = [0, -1, 0.8, -0.5, 0.25, 0];
+const CLOTH_SHADE = [0, 0.18, 0.04, 0.12, 0.03, 0];
+const CLOTH_STEPS = [0, 1, 2, 3, 4, 5];
+// CSS ease-in-out, which the kit's keyframes use for each step
+const EASE_IN_OUT = Easing.bezier(0.42, 0, 0.58, 1);
+function WavingFlag({ code, src, maxW, maxH, radius, waveKey, onAspect }: {
+  code: string; src: number; maxW: number; maxH: number; radius: number; waveKey: number; onAspect?: (aspect: number) => void;
+}) {
+  const [aspect, setAspect] = useState(1.5);
+  const [waving, setWaving] = useState(false);
+  const still = useReducedMotion();
+  const width = Math.min(maxW, maxH * aspect);
+  const height = width / aspect;
+  // One value per strip runs through the five steps (0 to 5); its swing and
+  // its shade are read from it, so both stay in step.
+  const strips = useRef(Array.from({ length: CLOTH_STRIPS }, () => new Animated.Value(0))).current;
+  useEffect(() => {
+    if (!waveKey || still) return undefined;
+    setWaving(true);
+    const run = Animated.stagger(CLOTH_STAGGER_MS, strips.map((v) => {
+      v.setValue(0);
+      return Animated.sequence(CLOTH_STEPS.slice(1).map((k) => Animated.timing(v, { toValue: k, duration: CLOTH_STEP_MS, easing: EASE_IN_OUT, useNativeDriver: true })));
+    }));
+    // After the strips have mounted; short, so the whole wave (1.6s plus the
+    // stagger) ends before the card leaves the front (PERIOD.flag).
+    const t = setTimeout(() => run.start(({ finished }) => {
+      if (finished) setWaving(false);
+    }), 40);
+    // Only the front card waves; one that moves on lies flat again.
+    return () => {
+      clearTimeout(t);
+      run.stop();
+      strips.forEach((v) => v.setValue(0));
+      setWaving(false);
+    };
+  }, [waveKey, still, strips]);
+  useEffect(() => {
+    onAspect?.(aspect);
+  }, [aspect, onAspect]);
+  const uri = flagSrc(code, src);
+  const stripW = width / CLOTH_STRIPS;
+  return (
+    <View style={{ width, height }}>
+      <Image
+        source={{ uri }}
+        style={{ width, height, borderRadius: radius }}
+        contentFit="cover"
+        onLoad={(e) => {
+          if (e.source.width && e.source.height) setAspect(e.source.width / e.source.height);
+        }}
+      />
+      {!still && waving && strips.map((v, i) => (
+        <Animated.View
+          key={i}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: Math.floor(i * stripW),
+            width: Math.ceil(stripW) + 1,
+            height,
+            overflow: 'hidden',
+            borderTopLeftRadius: i === 0 ? radius : 0,
+            borderBottomLeftRadius: i === 0 ? radius : 0,
+            borderTopRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
+            borderBottomRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
+            transform: [{ translateY: v.interpolate({ inputRange: CLOTH_STEPS, outputRange: CLOTH_SWING.map((s) => s * (0.2 + (0.8 * i) / (CLOTH_STRIPS - 1)) * CLOTH_AMP) }) }],
+          }}
+        >
+          <Image source={{ uri }} style={{ position: 'absolute', top: 0, left: -Math.floor(i * stripW), width, height }} contentFit="cover" />
+          <Animated.View style={[styles.clothShade, { opacity: v.interpolate({ inputRange: CLOTH_STEPS, outputRange: CLOTH_SHADE }) }]} />
+        </Animated.View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * The front flag's own colours, blurred, light the stage behind the hand
+ * (web: .quizzesPage__ambient, blur(44px) on a box half the stage, scaled
+ * 1.9, saturate(1.4)). The blur is drawn in the SVG so it spreads past the
+ * flag's frame and fades out, as a CSS filter does: a blurred bitmap keeps
+ * straight edges. A radial mask takes it to nothing at the stage's edges
+ * (in the drawing's units, before the scale): the stage sits in a scroll
+ * view, which would cut any light past them in a straight line.
+ * Android caps an SVG blur at 25 device pixels, so there the picture itself
+ * is tiny (20px wide): stretched, it is already a soft wash.
+ */
+const HALO_BLUR = 44;
+const HALO_ROOM = 2 * HALO_BLUR;
+const HALO_SCALE = 1.9;
+function FlagHalo({ id, code, front, stage }: { id: number; code: string; front: boolean; stage: Stage }) {
+  const o = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(o, { toValue: front ? 0.24 : 0, duration: 1100, easing: EASE_OUT, useNativeDriver: true }).start();
+  }, [o, front]);
+  const w = stage.w * 0.5;
+  const h = stage.h * 0.5;
+  if (w < 1 || h < 1) return null;
+  const W = w + 2 * HALO_ROOM;
+  const H = h + 2 * HALO_ROOM;
+  return (
+    <Animated.View pointerEvents="none" style={[styles.halo, { opacity: o, left: stage.w * 0.25 - HALO_ROOM, top: stage.h * 0.25 - HALO_ROOM, width: W, height: H }]}>
+      <Svg width={W} height={H}>
+        <Defs>
+          <RadialGradient
+            id={`haloFade${id}`}
+            gradientUnits="userSpaceOnUse"
+            cx={W / 2}
+            cy={H / 2}
+            rx={stage.w / (2 * HALO_SCALE)}
+            ry={stage.h / (2 * HALO_SCALE)}
+          >
+            <Stop offset="0" stopColor="#fff" stopOpacity={1} />
+            <Stop offset="0.6" stopColor="#fff" stopOpacity={1} />
+            <Stop offset="1" stopColor="#fff" stopOpacity={0} />
+          </RadialGradient>
+          <Mask id={`haloMask${id}`}>
+            <Rect x={0} y={0} width={W} height={H} fill={`url(#haloFade${id})`} />
+          </Mask>
+          <Filter id={`haloBlur${id}`} x="-100%" y="-100%" width="300%" height="300%">
+            <FeGaussianBlur stdDeviation={HALO_BLUR} />
+            <FeColorMatrix type="saturate" values={1.4} />
+          </Filter>
+        </Defs>
+        <G mask={`url(#haloMask${id})`}>
+          <SvgImage
+            href={{ uri: flagSrc(code, Platform.OS === 'android' ? 20 : 80) }}
+            x={HALO_ROOM}
+            y={HALO_ROOM}
+            width={w}
+            height={h}
+            preserveAspectRatio="xMidYMid slice"
+            filter={`url(#haloBlur${id})`}
+          />
+        </G>
+      </Svg>
+    </Animated.View>
+  );
+}
+
+/** A slow drift, each card a little out of step with its neighbours. It runs only while its preview moves. */
+function Drift({ phase, on, children }: { phase: number; on: boolean; children: ReactNode }) {
+  const still = useReducedMotion();
+  const t = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (still || !on) return undefined;
+    const half = (to: number) => Animated.timing(t, { toValue: to, duration: 3250, easing: Easing.inOut(Easing.sin), useNativeDriver: true });
+    const loop = Animated.loop(Animated.sequence([half(1), half(0)]));
+    const start = setTimeout(() => loop.start(), phase * 2100);
+    return () => {
+      clearTimeout(start);
+      loop.stop();
+      t.setValue(0);
+    };
+  }, [t, still, on, phase]);
+  return (
+    <Animated.View style={{ transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, -5] }) }, { rotate: t.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '0.7deg'] }) }] }}>
+      {children}
+    </Animated.View>
+  );
+}
+
 /** A country outline. With a stroke, the drawing gets room for it at the edges. */
 function Outline({ code, maxW, maxH, fill, stroke }: { code: string; maxW: number; maxH: number; fill: string; stroke?: string }) {
   const shape = SHAPES[code];
@@ -197,23 +391,60 @@ function Outline({ code, maxW, maxH, fill, stroke }: { code: string; maxW: numbe
   );
 }
 
-type PreviewProps = { mode: string; region: string; on: boolean; stage: Stage };
+type PreviewProps = { mode: string; region: string; on: boolean; stage: Stage; compact?: boolean };
 type TileProps = { mode: string; size: number; color: string };
 
 // Flags: a fanned hand on a conveyor; the side cards sit in light shade and
 // stay whole inside the stage (web: styles/quiz.css, the narrow rules).
-function FlagsPreview({ mode, region, on, stage }: PreviewProps) {
+// The light lives outside the hand, so when a region deals a new hand it
+// crossfades from the old front flag to the new one (web: FlagsPreview).
+let haloSerial = 0;
+function FlagsPreview(props: PreviewProps) {
+  const [halos, setHalos] = useState<{ id: number; code: string }[]>([]);
+  const onFront = useCallback((code: string) => {
+    setHalos((h) => (h.length && h[h.length - 1].code === code ? h : [...h.slice(-2), { id: ++haloSerial, code }]));
+  }, []);
+  return (
+    <>
+      {halos.map((h, i) => (
+        <FlagHalo key={h.id} id={h.id} code={h.code} front={i === halos.length - 1} stage={props.stage} />
+      ))}
+      <FlagsHand key={props.region} {...props} onFront={onFront} />
+    </>
+  );
+}
+function FlagsHand({ mode, region, on, stage, compact, onFront }: PreviewProps & { onFront: (code: string) => void }) {
   const list = useMemo(() => previewPool(mode, 'flag', region), [mode, region]);
-  const deck = useConveyor(list, on, PERIOD.flag);
+  const deck = useConveyor(list, on, PERIOD.flag, PERIOD.flag);
+  const front = deck.items.find((it) => it.pos === 0)?.value;
+  useEffect(() => {
+    if (front) onFront(front);
+  }, [front, onFront]);
+  // The front card's own width, as WavingFlag sizes it, holds the spread.
+  const [frontAspect, setFrontAspect] = useState(1.5);
+  const f = compact ? FLAG_BOX_COMPACT : FLAG_BOX;
+  const box = { w: stage.w * f.w, h: stage.h * f.h };
+  const frontW = Math.min(box.w, box.h * frontAspect);
+  const spread = Math.min((compact ? FLAG_SPREAD_COMPACT : FLAG_SPREAD) * stage.w, FLAG_HOLD * frontW);
   return (
     <>
       {deck.items.map((it) => (
-        <DeckItem key={it.key} pos={it.pos} slots={FLAG_SLOTS} stage={stage}>
+        <DeckItem key={it.key} pos={it.pos} slots={FLAG_SLOTS} stage={stage} xUnit={spread}>
           {(p) => (
-            <View style={styles.flagCard}>
-              <Flag code={it.value} src={640} maxW={stage.w * 0.54} maxH={stage.h * 0.78} radius={8} />
-              <Animated.View style={[styles.shade, { opacity: p.interpolate({ inputRange: POS, outputRange: [0.4, 0.4, 0, 0.4, 0.4] }) }]} />
-            </View>
+            <Drift phase={it.key % 3} on={on}>
+              <View style={styles.flagCard}>
+                <WavingFlag
+                  code={it.value}
+                  src={640}
+                  maxW={box.w}
+                  maxH={box.h}
+                  radius={8}
+                  waveKey={it.pos === 0 ? it.key : 0}
+                  onAspect={it.pos === 0 ? setFrontAspect : undefined}
+                />
+                <Animated.View style={[styles.shade, { opacity: p.interpolate({ inputRange: POS, outputRange: [0.4, 0.4, 0, 0.4, 0.4] }) }]} />
+              </View>
+            </Drift>
           )}
         </DeckItem>
       ))}
@@ -309,13 +540,17 @@ function GlyphTile({ size, color }: TileProps) {
 }
 
 type HubView = { Preview: ComponentType<PreviewProps>; Tile: ComponentType<TileProps> };
+// A new region deals a new hand: the preview is made again (web: byRegion).
+const byRegion = (Inner: ComponentType<PreviewProps>) => function ByRegion(props: PreviewProps) {
+  return <Inner key={props.region} {...props} />;
+};
 const VIEWS: Record<string, HubView> = {
   flag: { Preview: FlagsPreview, Tile: FlagTile },
-  outline: { Preview: ShapesPreview, Tile: ShapeTile },
-  text: { Preview: TextPreview, Tile: GlyphTile },
+  outline: { Preview: byRegion(ShapesPreview), Tile: ShapeTile },
+  text: { Preview: byRegion(TextPreview), Tile: GlyphTile },
 };
 const POOL_VIEWS: Record<string, HubView> = {
-  capitals: { Preview: CapitalsPreview, Tile: GlyphTile },
+  capitals: { Preview: byRegion(CapitalsPreview), Tile: GlyphTile },
 };
 function hubView(mode: string): HubView {
   const spec = quizOf(mode);
@@ -328,13 +563,18 @@ export function HubTile(props: TileProps) {
   return <Tile {...props} />;
 }
 
-/** The sheet's preview: fills its stage and moves while `on`. A new region deals a new hand. */
-export function HubPreview({ mode, region, on }: { mode: string; region: string; on: boolean }) {
+/**
+ * The shown mode's preview (in the sheet or the panel): fills its stage and
+ * moves while `on`. It follows the stage's size, also while the text under it
+ * eases. A new region deals a new hand. `compact`: the smaller flag hand of a
+ * phone on its side.
+ */
+export function HubPreview({ mode, region, on, compact = false }: { mode: string; region: string; on: boolean; compact?: boolean }) {
   const [stage, setStage] = useState<Stage | null>(null);
   const { Preview } = hubView(mode);
   return (
     <View style={StyleSheet.absoluteFill} onLayout={(e) => setStage({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-      {stage && <Preview key={`${mode}:${region}`} mode={mode} region={region} on={on} stage={stage} />}
+      {stage && <Preview key={mode} mode={mode} region={region} on={on} stage={stage} compact={compact} />}
     </View>
   );
 }
@@ -348,6 +588,9 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
   },
   shade: { ...StyleSheet.absoluteFillObject, borderRadius: 8, backgroundColor: colors.black },
+  // a strip's fold in shadow as it swings (web: the kit's mf-cloth__strip::after)
+  clothShade: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.black },
+  halo: { position: 'absolute', transform: [{ scale: HALO_SCALE }] },
   filled: {
     ...StyleSheet.absoluteFillObject,
     shadowColor: '#4ade80',

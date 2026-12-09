@@ -3,6 +3,7 @@
 // is one row here plus its four strings (quizLanding<Key>Heading, Intro,
 // TabTitle, DescMeta); pages/quizzes/[landing].js, the sitemap and the hub's
 // text section follow this list. test/modesCatalog.test.js checks the strings.
+// A continent is played in full, its island nations included (as on the hub).
 
 export const QUIZ_LANDINGS = [
   { slug: 'europe-map-quiz', mode: 'countries', region: 'Europe', key: 'EuropeMap' },

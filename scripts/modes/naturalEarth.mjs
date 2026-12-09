@@ -26,6 +26,14 @@ async function cached(url, file) {
 
 export const loadNaturalEarth = () => cached(URL, CACHE);
 
+// Natural Earth 1:10m admin-0 countries (~24 MB): the globe's drawn and
+// clicked outlines (buildGlobeCountries.mjs). At 1:50m the coasts drift a
+// kilometre or more off the satellite photo once the quiz zooms in.
+const URL_10M = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson';
+const CACHE_10M = path.join(os.tmpdir(), 'worldguessr-ne', 'ne_10m_admin_0_countries.geojson');
+
+export const loadNaturalEarth10m = () => cached(URL_10M, CACHE_10M);
+
 // Natural Earth 1:10m marine areas (1.7 MB): the named seas, for the sea
 // features of the globe (seas.mjs). The 1:50m file has no Sea of Azov.
 const MARINE_URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_geography_marine_polys.geojson';

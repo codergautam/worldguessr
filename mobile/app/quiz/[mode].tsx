@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, BackHandler, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { QuizRunBody } from '@shared/modes/run';
+import { bestId, type QuizRunBody } from '@shared/modes/run';
 import { quizOf } from '@shared/modes/client';
 import QuizWebView from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
@@ -28,12 +28,20 @@ export default function QuizRunScreen() {
     readBests().then(setBests);
   }, []);
 
+  // A run that has ended has nothing to lose: the X and Android back leave
+  // without asking. Play again or a reloaded page starts a run again.
+  const [ended, setEnded] = useState(false);
+
   const leave = useCallback(() => {
+    if (ended) {
+      router.back();
+      return;
+    }
     Alert.alert(t('leaveGameTitle'), t('leaveGameMessage'), [
       { text: t('cancel'), style: 'cancel' },
       { text: t('leaveGameConfirm'), style: 'destructive', onPress: () => router.back() },
     ]);
-  }, [router]);
+  }, [router, ended]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -52,8 +60,23 @@ export default function QuizRunScreen() {
       .catch(() => {});
   }, [secret]);
 
+  // A new best is saved and kept in this screen too, so a page that the OS
+  // reloads gets the new record, not the one read at mount.
+  const onBest = useCallback((m: string, total: number, board?: string) => {
+    saveBest(m, total, board);
+    setBests((b) => (b ? { ...b, [bestId(m, board)]: total } : b));
+  }, []);
+
   const onExit = useCallback(() => router.back(), [router]);
-  const onPlayAgain = useCallback(() => runGameInterstitial('singleplayer'), []);
+  const onRunEnd = useCallback(() => {
+    setEnded(true);
+    markGameFinished();
+  }, []);
+  const onPlayAgain = useCallback(() => {
+    setEnded(false);
+    return runGameInterstitial('singleplayer');
+  }, []);
+  const onReady = useCallback(() => setEnded(false), []);
 
   // An unknown mode (a bad link) still gets the way back.
   const known = !!mode && !!quizOf(mode);
@@ -66,11 +89,12 @@ export default function QuizRunScreen() {
           region={region || 'all'}
           islands={islands === '1'}
           bests={bests}
-          onBest={saveBest}
+          onBest={onBest}
           onRun={onRun}
-          onRunEnd={markGameFinished}
+          onRunEnd={onRunEnd}
           onPlayAgain={onPlayAgain}
           onExit={onExit}
+          onReady={onReady}
         />
       )}
       {/* In the band the kit keeps clear above its cards for the host's navbar. */}

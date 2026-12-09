@@ -19,7 +19,7 @@ function mountRoundTimer({ paused, multiplayer = false, country = false, blinkRo
     setInterval, clearInterval, Date, Math,
     pinPoint: null, loading: false, singlePlayerRound: { round: 1, locations: [] },
     gameOptions: { timePerRound: 60 }, roundStartTime: Date.now() - 59000,
-    gameOptionsModalShown: false, mapModal: false, showAnswer: false,
+    gameOptionsModalShown: false, mapModal: false, showDiscordModal: false, showAnswer: false,
     playgamaPaused: paused, getPlaygamaPaused: () => paused, blinkRound,
     multiplayerState: multiplayer ? { inGame: true } : undefined,
     countryGuesser: country, submitCountryGuess: countryGuess,

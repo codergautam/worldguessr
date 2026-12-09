@@ -16,7 +16,7 @@ import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, MODE_LABEL_KEYS, quizKe
 import { continentKey } from '../utils/continentLocale';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 import { QuizIntro, LandingIntro } from './QuizAbout';
-import { landingOf, landingPath, landingFromPath, landingKey } from '../../shared/modes/landings.js';
+import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingKey } from '../../shared/modes/landings.js';
 
 // The round screens (kit + globe) load client-side; until then the screen is
 // already the kit's starfield, so the first frame is space, not a blank. A
@@ -63,13 +63,13 @@ export function useQuizScreens({
   session, options, partyEnabled, startParty, midgameAd,
 }) {
   const { t: text } = useTranslation('common');
-  // { mode, region, islands } on the 'quiz' screen. A landing page starts
-  // with its run (`landing`), so the server's HTML is already the round
+  // { mode, region, islands } on the 'quiz' screen. A landing page
+  // starts with its run (`landing`), so the server's HTML is already the round
   // screen and the home page never paints under it.
   // A region page (shared/modes/landings.js) is its mode with the region set.
   const landingPage = landingOf(initialScreen);
   const landingMode = QUIZ_IDS.includes(initialScreen) ? initialScreen : QUIZ_IDS.includes(landingPage?.mode) ? landingPage.mode : null;
-  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, region: landingPage?.region || 'all', islands: false, landing: true } : null));
+  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, region: landingPage?.region || 'all', islands: !!landingPage, landing: true } : null));
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
   // /quizzes the same way: the hub is in the server's HTML (its heading, the
@@ -213,14 +213,16 @@ export function useQuizScreens({
       }
       if (isHubPath(path)) { openHub({ fromLanding: true }); return true; }
       const page = landingFromPath(path);
-      if (page) { openRun(page.mode, { region: page.region, fromLanding: true }); return true; }
+      if (page) { openRun(page.mode, { region: page.region, islands: true, fromLanding: true }); return true; }
       const mode = quizModeFromPath(path);
       if (mode) { openRun(mode, { region: runRef.current?.region, islands: runRef.current?.islands, fromLanding: true }); return true; }
       if (owns(screenRef.current)) { setRun(null); setScreen('home'); return true; }
       return false;
     },
-    // The pill the navbar shows for a run (mode and region).
+    // The pill the navbar shows for a run (mode and region), and what a press
+    // on it does: leave the run for the hub, to pick another quiz.
     navbarLabel: label,
+    onNavbarLabel: () => exitThen(() => openHub()),
     // Title / description / canonical for our landing pages, or null.
     meta(initial) {
       if (initial === HUB) return { title: text('quizzesTabTitle'), desc: text('quizzesDescMeta'), canonical: 'https://www.worldguessr.com/quizzes' };
@@ -228,6 +230,22 @@ export function useQuizScreens({
       if (page) return { title: text(landingKey(page, 'TabTitle')), desc: text(landingKey(page, 'DescMeta')), canonical: `https://www.worldguessr.com${landingPath(page)}` };
       if (!QUIZ_IDS.includes(initial)) return null;
       return { title: text(quizKey(initial, 'TabTitle')), desc: text(quizKey(initial, 'DescMeta')), canonical: `https://www.worldguessr.com${QUIZ_PATHS[initial]}` };
+    },
+    // The About panel (components/aboutPanel.js) for our landing pages: the
+    // page's heading, two plain paragraphs (<key>AboutP1 / P2) and links to
+    // the other quiz pages, so a crawler reaches them all from any one. Null
+    // on the hub, which has its own section (QuizAbout).
+    about(initial) {
+      const page = landingOf(initial);
+      const base = page ? `quizLanding${page.key}` : QUIZ_IDS.includes(initial) ? quizKey(initial) : null;
+      if (!base) return null;
+      const here = page ? landingPath(page) : QUIZ_PATHS[initial];
+      // (/quizzes itself is in the panel's own links.)
+      const links = [
+        ...QUIZ_IDS.map((id) => ({ href: QUIZ_PATHS[id], label: quizKey(id, 'Heading') })),
+        ...QUIZ_LANDINGS.map((l) => ({ href: landingPath(l), label: landingKey(l, 'Heading') })),
+      ].filter((l) => l.href !== here);
+      return { h1: `${base}Heading`, paragraphs: [`${base}AboutP1`, `${base}AboutP2`], faq: [], links };
     },
     // Is this party game ours to render? (Its mode is a quiz.)
     ownsParty: (gameData) => isQuizMode(gameData?.mode),

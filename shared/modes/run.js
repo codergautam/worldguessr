@@ -8,6 +8,13 @@ export function isBetter(mode, total, had) {
   return quizOf(mode)?.race ? !(had > 0 && total >= had) : total > had;
 }
 
+// Where a best is kept. A race's World board with the island nations is a
+// longer board (195 countries against 161), so it has its own best: the kit
+// names the board in its readBest and saveBest calls ("islands").
+export function bestId(mode, board) {
+  return board === 'islands' ? `${mode}_islands` : mode;
+}
+
 // `history`: the run's round records (lat/long, guessLat/guessLong, points,
 // timeTaken, xpEarned, and the quiz fields from quizRoundFields). The caller
 // adds the session secret.

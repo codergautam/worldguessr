@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateRounds, pickLanguageChoices, choicePoint, seededRng } from '../shared/modes/rounds.js';
 // The race's order comes straight from the kit (WG has no wrapper for it).
-import { raceRounds } from '@mapfinder/quiz-kit/core';
+import { raceRounds, MICRO_STATES } from '@mapfinder/quiz-kit/core';
 import { QUIZ_COUNTRIES, QUIZ_COUNTRY_BY_CODE } from '../shared/modes/data/countries.js';
 import { QUIZ_LANGUAGES, QUIZ_LANGUAGE_BY_ID } from '../shared/modes/data/languages.js';
 
@@ -153,5 +153,54 @@ describe('raceRounds', () => {
     const all = codes(raceRounds({ micro: true, rng: seededRng(5) }));
     expect(mean(all.slice(0, 40))).toBeLessThan(mean(all.slice(-40)));
     expect(all.slice(-20).every((c) => tier(c) >= 2)).toBe(true);
+  });
+
+  it('builds the Easy and Medium boards as the first steps of the All board', () => {
+    const easy = codes(raceRounds({ level: 'easy', rng: seededRng(3) }));
+    const medium = codes(raceRounds({ level: 'medium', rng: seededRng(3) }));
+    const all = codes(raceRounds({ level: 'all', rng: seededRng(3) }));
+    expect(easy).toHaveLength(50);
+    expect(medium).toHaveLength(100);
+    expect(easy.every((c) => medium.includes(c))).toBe(true);
+    expect(medium.every((c) => all.includes(c))).toBe(true);
+    expect(GIANTS.every((c) => easy.includes(c))).toBe(true);
+    // Well-known countries are on the beginner board, the obscure ones are not.
+    for (const c of ['LK', 'BD', 'IR', 'NZ', 'CH']) expect(easy).toContain(c);
+    for (const c of ['ER', 'KG', 'TD', 'DJ']) expect(easy).not.toContain(c);
+  });
+
+  it('brings big well-known countries out early on the All board', () => {
+    for (let seed = 1; seed <= 100; seed++) {
+      const order = codes(raceRounds({ rng: seededRng(seed) }));
+      // Sri Lanka and Bangladesh used to come after Eritrea and Kyrgyzstan.
+      for (const c of ['LK', 'BD']) {
+        expect(order.indexOf(c)).toBeLessThan(order.indexOf('ER'));
+        expect(order.indexOf(c)).toBeLessThan(order.indexOf('KG'));
+      }
+    }
+  });
+
+  it('puts well-known countries before unfamiliar ones after the first 100', () => {
+    const known = ['QA', 'SK', 'CR', 'LB', 'GE'];
+    const unfamiliar = ['TD', 'BF', 'NE', 'CF', 'ER', 'BJ', 'GA', 'TJ'];
+    const sum = { known: 0, unfamiliar: 0 };
+    for (let seed = 1; seed <= 100; seed++) {
+      const order = codes(raceRounds({ rng: seededRng(seed) }));
+      // Never an unfamiliar country in the first 100 of the world board.
+      for (const c of unfamiliar) expect(order.indexOf(c)).toBeGreaterThanOrEqual(100);
+      for (const c of known) sum.known += order.indexOf(c) / known.length;
+      for (const c of unfamiliar) sum.unfamiliar += order.indexOf(c) / unfamiliar.length;
+    }
+    // The bands blend a little run to run; on average the known ones lead by far.
+    expect(sum.unfamiliar / 100 - sum.known / 100).toBeGreaterThan(15);
+  });
+
+  it('keeps island states off Easy and Medium, and tops a small continent up', () => {
+    const easyIslands = codes(raceRounds({ level: 'easy', micro: true }));
+    expect(easyIslands.some((c) => MICRO_STATES.includes(c))).toBe(false);
+    expect(codes(raceRounds({ level: 'easy', region: 'Africa' }))).toHaveLength(10);
+    expect(codes(raceRounds({ level: 'easy', region: 'South America' })).length).toBeGreaterThanOrEqual(10);
+    // An unknown level is the full board.
+    expect(codes(raceRounds({ level: 'nope' }))).toHaveLength(codes(raceRounds()).length);
   });
 });

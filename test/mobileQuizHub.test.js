@@ -15,6 +15,23 @@ describe('the mobile quiz hub', () => {
     for (const id of QUIZ_IDS) expect(kinds, id).toContain(quizOf(id).stimulus);
   });
 
+  // One panel for the sheet and the two-column layouts, laid out by hubLayout.
+  it('writes the shown mode\'s panel once and takes its layout from hubLayout', () => {
+    const src = read('mobile/app/quiz/index.tsx');
+    expect(src).toContain('hubLayout(');
+    expect(src.match(/const panel = /g)).toHaveLength(1);
+    expect(src.match(/\{panel\}/g)).toHaveLength(2);
+    expect(src).not.toMatch(/height > width/);
+  });
+
+  // The sheet's offset is read from how far it is shut in every render, so a
+  // new window size never shows a shut sheet or its scrim for a frame.
+  it('drives the sheet by its progress, never by an offset reset after a resize', () => {
+    const src = read('mobile/app/quiz/index.tsx');
+    expect(src).toMatch(/translateY: sheetP\.interpolate\(\{ inputRange: \[0, 1\], outputRange: \[0, closedY\]/);
+    expect(src).not.toMatch(/sheetY|wasOpen/);
+  });
+
   it('the run screen and the page speak the same messages', () => {
     const host = read('mobile/src/components/quiz/QuizWebView.tsx');
     const page = read('embed/quizEntry.jsx');

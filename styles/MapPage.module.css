@@ -86,8 +86,7 @@
 }
 
 .iframe,
-.flag,
-.flagAmbient {
+.flag {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -114,23 +113,76 @@
   opacity: 1;
 }
 
-/* A static image blurred once at decode, not a backdrop-filter: it never
-   re-samples anything behind it. */
-.flagAmbient {
-  object-fit: cover;
-  filter: blur(40px) saturate(1.2);
-  transform: scale(1.2);
-  opacity: 0.55;
+/* The flag's box; the picture inside keeps its own proportions, so the
+   cloth (components/ui/WavingFlag.js) is exactly as large as the flag. */
+/* It keeps the text's side gutter, so a very wide flag (Qatar) on a phone
+   does not run edge to edge above text that is inset. */
+.flag {
+  inset: 12% 32px;
+  width: auto;
+  height: 76%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+  --mf-flag-radius: 0px;
 }
 
-.flag {
-  inset: 12% 0;
-  height: 76%;
-  object-fit: contain;
+/* The shadow is the picture's, not the box's: the picture stays still under
+   the cloth, so the moving strips never make the shadow be drawn again. */
+.flagImg {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100cqw;
+  max-height: 100cqh;
   filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.5));
 }
 
+/* The flag's glow: a blurred copy of the flag, exactly as large as the flag,
+   so the light stays close around it. A static image blurred once, not a
+   backdrop-filter. Under the mouse it gets brighter and a little larger. */
+.flagLit {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+
+.flagHalo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: blur(26px) saturate(1.3);
+  opacity: 0.4;
+  transform: scale(1.04);
+  pointer-events: none;
+  transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) {
+  .flagLit:hover .flagHalo {
+    opacity: 0.46;
+    transform: scale(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flagHalo {
+    transition: none;
+  }
+}
+
+/* A country map's banner is no box: the flag sits on the page's dimmed
+   photo. (A Street View banner keeps its box: overflow hidden is what crops
+   Google's place card.) */
+.bannerFlag {
+  overflow: visible;
+  background: transparent;
+}
+
 .content {
+  position: relative;
   max-width: 1200px;
   margin: 0 auto;
   padding: 24px 32px 28px;
@@ -139,15 +191,6 @@
 .rest {
   padding-top: 0;
   padding-bottom: 56px;
-}
-
-.eyebrow {
-  margin-bottom: 4px;
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
 }
 
 .notice {
@@ -349,6 +392,10 @@
     padding: 5px 11px;
     gap: 6px;
     font-size: 0.85rem;
+  }
+
+  .flag {
+    inset: 12% 18px;
   }
 
   .content {

@@ -1,14 +1,17 @@
 /**
- * The Quizzes page: web's phone layout (components/quiz/QuizzesPage.js and the
- * narrow rules in styles/quiz.css). The modes are plain rows on the home wash,
- * a plate marks the opened one, and a tap opens the mode's card as a bottom
- * sheet with a live preview, the region and Play. Everything comes from the
- * catalog (@shared/modes), so a new mode appears here with no code.
+ * The Quizzes page: web's hub (components/quiz/QuizzesPage.js and the hub
+ * rules in styles/quiz.css) in the web's three layouts, chosen from the window
+ * by hubLayout. On a phone held upright the modes are plain rows on the home
+ * wash, a plate marks the opened one, and a tap opens the mode as a bottom
+ * sheet with a live preview, the region and Play. On a phone on its side and
+ * from 700 wide, the rail and the same panel sit side by side, and a tap on a
+ * row shows that mode in the panel. Everything comes from the catalog
+ * (@shared/modes), so a new mode appears here with no code.
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated, BackHandler, Easing, PanResponder, ScrollView, StyleSheet, Text, View, useWindowDimensions,
-  type StyleProp, type ViewProps, type ViewStyle,
+  type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle,
 } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -16,6 +19,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { REGIONS } from '@shared/modes/catalog';
+import { bestId } from '@shared/modes/run';
 import {
   HUB_GROUPS, HUB_ORDER, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf, regionKey,
 } from '@shared/modes/client';
@@ -24,6 +28,7 @@ import BackButton from '../../src/components/ui/BackButton';
 import WgWordmark from '../../src/components/ui/WgWordmark';
 import { Pressable } from '../../src/components/ui/SfxPressable';
 import { HubPreview, HubTile } from '../../src/components/quiz/hubTiles';
+import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
 import { colors, t } from '../../src/shared';
 import { haptics } from '../../src/services/haptics';
 import { runGameInterstitial } from '../../src/services/ads';
@@ -40,12 +45,16 @@ const EASE_AWAY = Easing.bezier(0.4, 0, 0.9, 0.6);
 const EASE_IN = Easing.bezier(0.55, 0, 1, 0.45);
 // How long the page's exit plays before the next screen (the kit's QUIZ_EXIT_MS).
 const EXIT_MS = 560;
+// A slot or a text block that grows or folds (web: 0.32s var(--qh-ease-out)).
+const FOLD_MS = 320;
 
 const DIM = 'rgba(255, 255, 255, 0.78)';
 const SOFT = 'rgba(255, 255, 255, 0.85)';
 const GOLD = '#ffd700';
-// A region word's side padding (web: --qh-chip-pad on a phone).
-const REGION_PAD = 9;
+// The room between a row's name and its record (web: .quizzesPage__end).
+const RECORD_GAP = 12;
+// Group heads, for the rail's row fit.
+const HEADS = HUB_GROUPS.filter(Boolean).length;
 
 type Rgb = [number, number, number];
 function channels(color: string): Rgb {
@@ -58,7 +67,7 @@ const mix = (base: Rgb, over: Rgb, a: number): Rgb => base.map((c, i) => Math.ro
 const rgb = (c: Rgb, a = 1) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 
 // Back plays the entrance in reverse; Play is a launch: the rail leaves and the
-// sheet swells into the round.
+// sheet (or the panel) swells into the round.
 type Phase = 'in' | 'leaving' | 'launch';
 type Move = { ms: number; delay: number };
 
@@ -90,8 +99,51 @@ function Slide({ shown, from = -28, to = -36, enter, exit, style, children, ...r
   );
 }
 
+/**
+ * The panel beside the rail: it lands last (web's quizHubCardIn), drops away
+ * on Back (quizHubCardOut) and swells into the round on Play (quizHubLaunch).
+ */
+function PanelCard({ phase, launch, style, children }: { phase: Phase; launch: Animated.Value; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  const v = useRef(new Animated.Value(0)).current;
+  const still = useReducedMotion();
+  const shown = phase === 'in';
+  useEffect(() => {
+    // The launch has its own swell; after it the card waits out of sight, so
+    // the page's entrance on return lands it again.
+    if (phase === 'launch') {
+      const id = setTimeout(() => v.setValue(0), EXIT_MS);
+      return () => clearTimeout(id);
+    }
+    const anim = Animated.timing(v, shown
+      ? { toValue: 1, duration: still ? 0 : 750, delay: still ? 0 : 180, easing: EASE_CARD, useNativeDriver: true }
+      : { toValue: 0, duration: still ? 0 : 300, easing: EASE_IN, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [v, phase, shown, still]);
+  return (
+    <Animated.View
+      style={[style, {
+        opacity: launch.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+        transform: [{ scale: launch.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }],
+      }]}
+    >
+      <Animated.View
+        style={[styles.flex, {
+          opacity: v,
+          transform: [
+            { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [shown ? 34 : 28, 0] }) },
+            { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
+          ],
+        }]}
+      >
+        {children}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 /** A row's tile: the marked one tips over with a small spring. */
-function RowTile({ on, size, children }: { on: boolean; size: number; children: React.ReactNode }) {
+function RowTile({ on, size, scale, deg, children }: { on: boolean; size: number; scale: number; deg: number; children: React.ReactNode }) {
   const v = useRef(new Animated.Value(on ? 1 : 0)).current;
   useEffect(() => {
     Animated.timing(v, { toValue: on ? 1 : 0, duration: 350, easing: EASE_SPRING, useNativeDriver: true }).start();
@@ -102,11 +154,128 @@ function RowTile({ on, size, children }: { on: boolean; size: number; children: 
         width: size,
         height: size,
         transform: [
-          { scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.05] }) },
-          { rotate: v.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-3deg'] }) },
+          { scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, scale] }) },
+          { rotate: v.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${deg}deg`] }) },
         ],
       }]}
     >
+      {children}
+    </Animated.View>
+  );
+}
+
+/** The shown row's text moves a little right (web: .quizzesPage__mode--on .quizzesPage__label). */
+function Nudge({ on, dx, style, children }: { on: boolean; dx: number; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  const v = useRef(new Animated.Value(on ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: on ? 1 : 0, duration: 400, easing: EASE_SPRING, useNativeDriver: true }).start();
+  }, [v, on]);
+  return (
+    <Animated.View style={[style, { transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [0, dx] }) }] }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/**
+ * A row's name and its record ("Best" over the number). The record gives way
+ * before the name is cut: the maximum beside the number goes first, then the
+ * whole record (web: .quizzesPage__end, flex 0 1000, and __metaNum). Hidden
+ * copies measure the natural widths, so what is shown never feeds back into
+ * the measure. `away`: the shown row hands its record to the panel (web:
+ * .quizzesPage__mode--on .quizzesPage__meta).
+ */
+function RowTop({ name, nameStyle, label, num, max, size, away }: {
+  name: string; nameStyle: StyleProp<TextStyle>; label: string; num: string | null; max: string | null; size: number; away: boolean;
+}) {
+  const [room, setRoom] = useState(0);
+  const [nat, setNat] = useState({ name: 0, label: 0, num: 0, max: 0 });
+  const measure = (k: keyof typeof nat) => (e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    setNat((n) => (n[k] === w ? n : { ...n, [k]: w }));
+  };
+  const fade = useRef(new Animated.Value(away ? 0 : 1)).current;
+  useEffect(() => {
+    Animated.timing(fade, { toValue: away ? 0 : 1, duration: 300, easing: EASE_OUT, useNativeDriver: true }).start();
+  }, [away, fade]);
+  // A name as wide as the row (or cut) leaves no room for any record.
+  const fits = (w: number) => room > 0 && nat.name > 0 && nat.name + RECORD_GAP + w <= room - 1;
+  const show = num != null && nat.num > 0 && fits(Math.max(nat.label, nat.num));
+  const withMax = show && max != null && nat.max > 0 && fits(Math.max(nat.label, nat.num + nat.max));
+  const numStyle = [styles.rowBest, { fontSize: size, lineHeight: size * 1.2 }];
+  const ofStyle = [styles.rowBestOf, { fontSize: size * 0.72 }];
+  return (
+    <View style={styles.rowTop} onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
+      <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[nameStyle, styles.flex]} numberOfLines={1}>
+        {name}
+      </Text>
+      {show && (
+        <Animated.View style={[styles.rowRecord, { opacity: fade, transform: [{ translateX: fade.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.rowBestLabel}>{label}</Text>
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={numStyle}>
+            {num}
+            {withMax ? <Text style={ofStyle}> / {max}</Text> : null}
+          </Text>
+        </Animated.View>
+      )}
+      {num != null && (
+        <View style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={nameStyle} numberOfLines={1} onLayout={measure('name')}>{name}</Text>
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.rowBestLabel} onLayout={measure('label')}>{label}</Text>
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={numStyle} onLayout={measure('num')}>{num}</Text>
+          {max != null && (
+            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[numStyle, ofStyle]} onLayout={measure('max')}> / {max}</Text>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * Its content's height, eased (web: the text cell's height transition), so a
+ * line that comes or goes (the best line) slides the parts around it instead
+ * of making them jump. The first height is taken as it is. The clip reaches
+ * SHADOW_ROOM past the text on every side, so the question's shadow is
+ * never cut; the layout around it does not move.
+ */
+const SHADOW_ROOM = 12;
+function EaseHeight({ style, children }: { style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  const h = useRef(new Animated.Value(0)).current;
+  const [measured, setMeasured] = useState(false);
+  const still = useReducedMotion();
+  const onLayout = (e: LayoutChangeEvent) => {
+    const to = e.nativeEvent.layout.height;
+    if (!measured || still) {
+      h.setValue(to);
+      setMeasured(true);
+      return;
+    }
+    // layout values: not for the native driver
+    Animated.timing(h, { toValue: to, duration: FOLD_MS, easing: EASE_OUT, useNativeDriver: false }).start();
+  };
+  return (
+    <Animated.View style={[styles.easeClip, measured && { height: h }]}>
+      <View style={[style, styles.easeRoom]} onLayout={onLayout}>{children}</View>
+    </Animated.View>
+  );
+}
+
+/**
+ * Fades its content in once, when it mounts (web: quizHubFadeIn). With
+ * `rise` it also comes up that far, after `delay` (web: a newly shown mode's
+ * text, .quizzesPage__aboutMode).
+ */
+function FadeIn({ ms = 350, delay = 0, rise = 0, style, children }: {
+  ms?: number; delay?: number; rise?: number; style?: StyleProp<ViewStyle>; children: React.ReactNode;
+}) {
+  const v = useRef(new Animated.Value(0)).current;
+  const still = useReducedMotion();
+  useEffect(() => {
+    Animated.timing(v, { toValue: 1, duration: still ? 0 : ms, delay: still ? 0 : delay, easing: EASE_OUT, useNativeDriver: true }).start();
+  }, [v, still, ms, delay]);
+  return (
+    <Animated.View style={[style, { opacity: v }, rise ? { transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] }) }] } : null]}>
       {children}
     </Animated.View>
   );
@@ -116,43 +285,56 @@ export default function QuizHubScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const accent = useSiteAccent();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const [bests, setBests] = useState<QuizBests>({});
   const [region, setRegion] = useState('all');
   const [islands, setIslands] = useState(false);
   // The shown mode keeps the sheet's content through its close.
   const [mode, setMode] = useState(HUB_ORDER[0]);
   const [open, setOpen] = useState(false);
-  // A row is marked once one was opened.
+  // A row is marked once one was opened (on the sheet; beside the rail the
+  // shown row is always marked).
   const [marked, setMarked] = useState(false);
   const [phase, setPhase] = useState<Phase>('in');
+  // The hub stays mounted under a run (freezeOnBlur is off): its previews
+  // stop while it is not the focused screen.
+  const [focused, setFocused] = useState(true);
   const still = useReducedMotion();
   const launch = useRef(new Animated.Value(0)).current;
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const launchingRef = useRef(false);
+  const spec = quizOf(mode);
 
-  // Web's sizes: phones, short phones (max-height 700) and portrait tablets.
-  const tablet = width >= 600 && height > width;
-  const short = height <= 700;
-  const m = {
-    padH: tablet ? 40 : 16,
-    title: tablet ? 72 : short ? 44 : 56,
-    row: tablet ? 100 : short ? 84 : 104,
-    tile: tablet ? 60 : short ? 54 : 62,
-    name: tablet ? 30 : short ? 23 : 24,
-    sub: 16,
-    gap: short ? 10 : 12,
-    // the sheet (web: clamp(30px, 8.8vw, 40px) for the question)
-    ask: short ? 28 : Math.min(40, Math.max(30, width * 0.088)),
-    lede: short ? 15 : 16,
-    playPad: short ? 12 : 16,
-    playText: short ? 21 : 24,
-  };
-  const sheetH = short ? height - insets.top - 56 : Math.min(height - insets.top - 64, 680);
-  const closedY = sheetH + 24;
+  // The layout and every size in it come from the window (hubLayout.ts), so
+  // a rotation, split screen or a fold lays the page out again.
+  const L = useMemo(
+    () => hubLayout({ width, height, insets, rows: HUB_ORDER.length, heads: HEADS, fontScale }),
+    [width, height, insets, fontScale],
+  );
+  const sheet = L.kind === 'sheet';
+  const closedY = L.sheetH + 24;
   const closedYRef = useRef(closedY);
   closedYRef.current = closedY;
-  const sheetY = useRef(new Animated.Value(closedY)).current;
+  // How far the sheet is shut (0 open, 1 shut), not its offset: the offset is
+  // read from it in each render, so a new window size is right in its first
+  // frame and a shut sheet or its scrim never shows.
+  const sheetP = useRef(new Animated.Value(1)).current;
+
+  // Island nations join the world board only: a continent is played in full,
+  // islands and all, so the option eases out of sight there. With nothing to
+  // show, its slot folds shut and Play's column eases shorter (web:
+  // .quizzesPage__second.is-empty).
+  const islandsShown = !!spec?.race && region === 'all';
+  const islandsOn = useRef(new Animated.Value(islandsShown ? 1 : 0)).current;
+  const islandsSlot = useRef(new Animated.Value(islandsShown ? 1 : 0)).current;
+  useEffect(() => {
+    // a region change and a mode change beside the rail both ease it
+    Animated.timing(islandsOn, { toValue: islandsShown ? 1 : 0, duration: 250, easing: EASE_OUT, useNativeDriver: true }).start();
+  }, [islandsShown, islandsOn]);
+  useEffect(() => {
+    // layout values (height, margin): not for the native driver
+    Animated.timing(islandsSlot, { toValue: islandsShown ? 1 : 0, duration: still ? 0 : FOLD_MS, easing: EASE_OUT, useNativeDriver: false }).start();
+  }, [islandsShown, islandsSlot, still]);
 
   // The marked row's plate follows an equipped background (web: --qh-plate).
   const tones = useMemo(() => {
@@ -163,7 +345,7 @@ export default function QuizHubScreen() {
   }, [accent]);
 
   // The regions are plain words; a white rule slides under the chosen one
-  // (web: .quizzesPage__pill). The words wrap, so the rule has a row too.
+  // (web: .quizzesPage__pill). Where the words wrap, the rule has a row too.
   const regionAt = useRef<Record<string, { x: number; y: number; w: number; h: number }>>({});
   const rule = useRef({ x: new Animated.Value(0), y: new Animated.Value(0), w: new Animated.Value(0), on: new Animated.Value(0) }).current;
   const regionRef = useRef(region);
@@ -191,19 +373,21 @@ export default function QuizHubScreen() {
   // the run's new best is on the row.
   useFocusEffect(useCallback(() => {
     launchingRef.current = false;
-    sheetY.setValue(closedYRef.current);
+    sheetP.setValue(1);
     launch.setValue(0);
     setOpen(false);
     setPhase('in');
+    setFocused(true);
     readBests().then(setBests);
     readHubChoices().then((c) => {
       setRegion(c.region);
       setIslands(c.islands);
     });
     return () => {
+      setFocused(false);
       if (exitTimer.current) clearTimeout(exitTimer.current);
     };
-  }, [sheetY, launch]));
+  }, [sheetP, launch]));
 
   // ---- the plate ----
   const rows = useRef<Record<string, { y: number; h: number }>>({});
@@ -220,22 +404,53 @@ export default function QuizHubScreen() {
     else Animated.timing(markerY, { toValue: row.y, duration: 500, easing: EASE_SPRING, useNativeDriver: true }).start();
   }, [markerY]);
   useEffect(() => placeMarker(false), [mode, placeMarker]);
+  const plateShown = !sheet || marked;
   useEffect(() => {
-    Animated.timing(markerOn, { toValue: marked ? 1 : 0, duration: 300, useNativeDriver: true }).start();
-  }, [marked, markerOn]);
+    Animated.timing(markerOn, { toValue: plateShown ? 1 : 0, duration: 300, useNativeDriver: true }).start();
+  }, [plateShown, markerOn]);
+  // The list's width: the maximum beside a row's record needs room for it
+  // (web: hidden under @container (max-width: 400px)).
+  const [listW, setListW] = useState(0);
 
   // ---- the sheet: swipe down, the scrim, the close button or Back close it ----
+  // Beside the rail there is no sheet, so one left open closes (web: the
+  // sheet closes when the window stops matching SHEET_QUERY).
   useEffect(() => {
-    Animated.timing(sheetY, open
+    if (!sheet) setOpen(false);
+  }, [sheet]);
+  // Only opening or closing slides the sheet; a new window size needs nothing.
+  useEffect(() => {
+    Animated.timing(sheetP, open
       ? { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }
-      : { toValue: closedY, duration: 380, easing: EASE_AWAY, useNativeDriver: true }).start();
-  }, [open, closedY, sheetY]);
-  const openSheet = (id: string) => {
+      : { toValue: 1, duration: 380, easing: EASE_AWAY, useNativeDriver: true }).start();
+  }, [open, sheetP]);
+  // Whether the panel's content fits its frame. Then it does not scroll and
+  // a swipe down anywhere on the sheet closes it; otherwise only the head
+  // takes that swipe, so it never fights the scroll.
+  const panelRef = useRef<ScrollView>(null);
+  const panelBox = useRef({ frame: 0, content: 0 });
+  const [panelFits, setPanelFits] = useState(true);
+  const measurePanel = (k: 'frame' | 'content', h: number) => {
+    panelBox.current[k] = h;
+    setPanelFits(panelBox.current.content <= panelBox.current.frame + 0.5);
+  };
+  const showMode = (id: string) => {
     if (phase !== 'in') return;
-    haptics.light();
+    if (sheet) {
+      haptics.light();
+      panelRef.current?.scrollTo({ y: 0, animated: false });
+      // a shut sheet opens on the new mode's slot as it is, with no fold
+      if (!open) {
+        const on = quizOf(id)?.race && region === 'all' ? 1 : 0;
+        islandsSlot.setValue(on);
+        islandsOn.setValue(on);
+      }
+      setOpen(true);
+    } else {
+      haptics.selection();
+    }
     setMode(id);
     setMarked(true);
-    setOpen(true);
   };
   const closeSheet = useCallback(() => {
     setOpen(false);
@@ -262,25 +477,40 @@ export default function QuizHubScreen() {
     return () => sub.remove();
   }, [back]);
   const pan = useMemo(() => {
-    const settle = () => Animated.timing(sheetY, { toValue: 0, duration: 250, easing: EASE_OUT, useNativeDriver: true }).start();
+    const settle = () => Animated.timing(sheetP, { toValue: 0, duration: 250, easing: EASE_OUT, useNativeDriver: true }).start();
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
-      onPanResponderMove: (_, g) => sheetY.setValue(Math.max(0, g.dy)),
+      // a drag that has begun stays the sheet's
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => sheetP.setValue(Math.max(0, g.dy) / Math.max(1, closedYRef.current)),
       onPanResponderRelease: (_, g) => {
         if (g.dy > 120 || (g.dy > 36 && g.vy > 0.55)) closeSheet();
         else settle();
       },
       onPanResponderTerminate: settle,
     });
-  }, [sheetY, closeSheet]);
+  }, [sheetP, closeSheet]);
 
-  const spec = quizOf(mode);
   const [bestPre, bestPost] = t('quizBest', { score: '\u0001' }).split('\u0001');
   // The word alone, for the line above a row's number (web: .quizzesPage__metaLabel).
   const bestWord = `${bestPre}${bestPost}`.trim();
-  // The most a run of the opened mode can score (null for a race: its record is a time).
-  const sheetMax = maxBest(mode);
+  // The most a run of the shown mode can score (null for a race: its record is a time).
+  const shownMax = maxBest(mode);
 
+  // The hub's line for a mode: its own (quiz<Id>Ask) where the round's prompt
+  // points at a stimulus the hub does not show. Same as web's QuizzesPage.
+  const hubAsk = (id: string) => {
+    const key = quizKey(id, 'Ask');
+    const own = t(key);
+    return own && own !== key ? own : t(MODE_PROMPT_KEYS[id]);
+  };
+  // A race's best is for the whole world only (a continent run never sets
+  // one), and for the board the Island nations check picks: the longer board
+  // has its own. Same as web's QuizzesPage.
+  const bestOf = (id: string) => {
+    if (!quizOf(id)?.race) return bests[id] ?? 0;
+    return region !== 'all' ? 0 : bests[bestId(id, islands ? 'islands' : undefined)] ?? 0;
+  };
   const play = async () => {
     if (launchingRef.current || !spec) return;
     launchingRef.current = true;
@@ -292,7 +522,7 @@ export default function QuizHubScreen() {
     const go = () => router.push({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       pathname: '/quiz/[mode]' as any,
-      params: { mode, region: spec.supportsRegion ? region : 'all', islands: spec.race && islands ? '1' : '0' },
+      params: { mode, region: spec.supportsRegion ? region : 'all', islands: spec.race && (region !== 'all' || islands) ? '1' : '0' },
     });
     if (still) {
       go();
@@ -309,22 +539,277 @@ export default function QuizHubScreen() {
   const shown = phase === 'in';
   const n = HUB_ORDER.length;
   const rowExit = (i: number): Move => (phase === 'launch' ? { ms: 300, delay: 0 } : { ms: 260, delay: 80 + Math.min(n - 1 - i, 5) * 35 });
+  // The preview moves only while it can be seen: its sheet open, or its
+  // panel beside the rail, and never under a run (web: on = shown && !busy).
+  const previewOn = shown && focused && (!sheet || open);
+
+  // ---- the rail: the title and the rows (the same in every layout) ----
+  const rail = (
+    <>
+      <Slide shown={shown} enter={{ ms: 550, delay: 80 }} exit={phase === 'launch' ? { ms: 300, delay: 0 } : { ms: 260, delay: 220 }}>
+        {/* one line: a long word in another language gets smaller, it never breaks */}
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.title, { fontSize: L.title, lineHeight: L.title }]}>
+          {t('quizModes')}
+        </Text>
+      </Slide>
+      <View style={[styles.modes, !sheet && styles.modesSide]} onLayout={(e) => setListW(e.nativeEvent.layout.width)}>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.marker, { height: markerH, opacity: markerOn, transform: [{ translateY: markerY }] }]}
+        >
+          <Slide shown={shown} from={0} enter={{ ms: 400, delay: 200 }} exit={rowExit(HUB_ORDER.indexOf(mode))} style={styles.flex}>
+            <View style={[styles.markerPlate, { borderColor: accent.primary, borderRadius: L.rowRadius }]}>
+              <LinearGradient colors={tones.plate} start={{ x: 0.35, y: 0 }} end={{ x: 0.65, y: 1 }} style={StyleSheet.absoluteFillObject} />
+            </View>
+          </Slide>
+        </Animated.View>
+        {HUB_GROUPS.map((group, g) => (
+          <Fragment key={group ?? 'all'}>
+            {group && (
+              <Slide shown={shown} enter={{ ms: 550, delay: 120 + Math.min(g, 10) * 35 }} exit={rowExit(g)}>
+                <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.groupHead, g > 0 && styles.groupHeadNext]}>
+                  {t(groupKey(group))}
+                </Text>
+              </Slide>
+            )}
+            {HUB_ORDER.filter((id) => !group || quizOf(id)?.group === group).map((id) => {
+              const on = id === mode;
+              const color = on ? colors.white : DIM;
+              const i = HUB_ORDER.indexOf(id);
+              const best = L.rowRecord && bestOf(id) > 0 ? fmtBest(id, bestOf(id)) : null;
+              const max = maxBest(id);
+              return (
+                <Slide
+                  key={id}
+                  shown={shown}
+                  enter={{ ms: 550, delay: 140 + Math.min(i, 10) * 35 }}
+                  exit={rowExit(i)}
+                  onLayout={(e) => {
+                    rows.current[id] = { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height };
+                    if (on) placeMarker(true);
+                  }}
+                >
+                <Pressable
+                  sfx="ui"
+                  onPress={() => showMode(id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(MODE_LABEL_KEYS[id])}
+                  accessibilityState={sheet ? undefined : { selected: on }}
+                  style={({ pressed }) => [
+                    styles.row,
+                    sheet ? { minHeight: L.row } : { height: L.row, paddingVertical: 0 },
+                    { paddingLeft: L.rowPadL, paddingRight: L.rowPadR, gap: L.rowGap, borderRadius: L.rowRadius },
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <RowTile on={on} size={L.tile} scale={L.tipScale} deg={L.tipDeg}>
+                    <HubTile mode={id} size={L.tile} color={color} />
+                  </RowTile>
+                  <Nudge on={on} dx={L.nudge} style={styles.rowText}>
+                    <RowTop
+                      name={t(MODE_LABEL_KEYS[id])}
+                      nameStyle={[styles.rowName, { fontFamily: L.nameFont, fontSize: L.name, lineHeight: L.name * 1.25, color }]}
+                      label={bestWord}
+                      num={best}
+                      max={listW > 400 && max ? max.toLocaleString() : null}
+                      size={L.recordSize}
+                      away={L.rowRecordAway && on}
+                    />
+                    {L.rowSub && (
+                      <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.rowSub, { fontSize: 16, lineHeight: 16 * 1.3 }]} numberOfLines={2}>
+                        {hubAsk(id)}
+                      </Text>
+                    )}
+                  </Nudge>
+                  {L.rowSub && <Ionicons name="chevron-forward" size={18} color="rgba(255, 255, 255, 0.5)" />}
+                </Pressable>
+                </Slide>
+              );
+            })}
+          </Fragment>
+        ))}
+      </View>
+    </>
+  );
+
+  // The region words and the white rule under the chosen one; they wrap, or
+  // run in one row on a phone on its side. Wrapped rows touch, so a word's
+  // touch room above and below only adds at the outer rows.
+  const regionWords = (
+    <>
+      {REGIONS.map((r: string) => (
+        <Pressable
+          key={r}
+          onPress={() => {
+            haptics.selection();
+            setRegion(r);
+            saveRegion(r);
+          }}
+          onLayout={(e) => {
+            regionAt.current[r] = { x: e.nativeEvent.layout.x, y: e.nativeEvent.layout.y, w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
+            if (r === region) placeRule(true);
+          }}
+          hitSlop={{ top: L.regionSlop, bottom: L.regionSlop }}
+          accessibilityRole="button"
+          accessibilityState={{ selected: r === region }}
+          style={[styles.region, { height: L.regionH, paddingHorizontal: L.regionPad }]}
+        >
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.regionText, { fontSize: L.region }, r === region && styles.regionTextOn]}>
+            {t(regionKey(r))}
+          </Text>
+        </Pressable>
+      ))}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.regionRule, {
+          opacity: rule.on,
+          left: Animated.add(rule.x, L.regionPad),
+          top: Animated.subtract(rule.y, L.regionH > 36 ? 7 : 5),
+          width: Animated.subtract(rule.w, L.regionPad * 2),
+        }]}
+      />
+    </>
+  );
+
+  // ---- the panel: the shown mode (the same in every layout) ----
+  // It scrolls when it does not fit (large text, a long language, a small
+  // phone); the preview gives up its height first (L.stageMin), never Play.
+  const panel = spec && (
+    <ScrollView
+      ref={panelRef}
+      style={sheet ? styles.flex : [styles.panelScroll, { marginBottom: -L.bleedB }]}
+      contentContainerStyle={[
+        styles.panelBody,
+        { gap: L.gap },
+        sheet
+          ? { paddingLeft: L.sheetPadL, paddingRight: L.sheetPadR, paddingBottom: 18 + insets.bottom }
+          : { paddingHorizontal: PANEL_BLEED, paddingBottom: PANEL_BLEED },
+      ]}
+      bounces={false}
+      overScrollMode="never"
+      showsVerticalScrollIndicator={false}
+      scrollEnabled={!panelFits}
+      onLayout={(e) => measurePanel('frame', e.nativeEvent.layout.height)}
+      onContentSizeChange={(_, h) => measurePanel('content', h)}
+    >
+      <View style={[styles.stage, { minHeight: L.stageMin }]}>
+        {/* On the sheet, a preview mounts the first time a sheet opens. */}
+        {(!sheet || marked) && <HubPreview mode={mode} region={region} on={previewOn} compact={L.previewCompact} />}
+      </View>
+
+      <EaseHeight>
+        {/* Beside the rail a newly shown mode's text fades up (web:
+            .quizzesPage__aboutMode); the sheet opens on it as it is. */}
+        <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }]}>
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.ask, { fontSize: L.ask, lineHeight: L.ask * 1.06 }]}>
+            {hubAsk(mode)}
+          </Text>
+          {L.lede > 0 && (
+            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.lede, { marginTop: L.ledeTop, fontSize: L.lede, lineHeight: L.lede * 1.45 }]}>
+              {t(quizKey(mode, 'Tagline'))}
+            </Text>
+          )}
+          {bestOf(mode) > 0 && (
+            // fades in when it comes back (web: quizzesPage__best--swap)
+            <FadeIn key={spec?.race ? (islands ? 'islands' : 'world') : 'best'}>
+              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sheetBest, { fontSize: L.best }]}>
+                {bestPre}<Text style={[styles.sheetBestScore, { fontSize: L.bestScore }]}>{fmtBest(mode, bestOf(mode))}</Text>
+                {L.bestMax && shownMax ? <Text style={[styles.sheetBestOf, { fontSize: L.best - 1 }]}> / {shownMax.toLocaleString()}</Text> : null}{bestPost}
+              </Text>
+            </FadeIn>
+          )}
+        </FadeIn>
+      </EaseHeight>
+
+      {spec.supportsRegion && (L.regionsWrap ? (
+        // The words wrap. The padding holds the outer rows' touch room inside
+        // the box (a touch never reaches past it); the margins cancel it.
+        <View style={[styles.regions, { marginLeft: -L.regionPad, marginTop: L.regionsTop - L.regionSlop, marginBottom: -L.regionSlop, paddingVertical: L.regionSlop }]}>
+          {regionWords}
+        </View>
+      ) : (
+        // One row that scrolls sideways (web: a phone on its side).
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={[styles.regionsRow, { marginLeft: -L.regionPad, marginVertical: -L.regionSlop }]}
+          contentContainerStyle={{ paddingVertical: L.regionSlop }}
+        >
+          {regionWords}
+        </ScrollView>
+      ))}
+
+      <View style={[styles.actions, { gap: L.actionsGap }]}>
+        <Pressable
+          sfx="ui"
+          onPress={play}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.play, { paddingVertical: L.playPad, borderRadius: L.playRadius }, pressed && styles.pressed]}
+        >
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.playText, { fontSize: L.playText, lineHeight: L.playText * 1.2 }]}>{t('quizPlay')}</Text>
+          <Ionicons name="play" size={L.playText * 0.75} color={colors.white} />
+        </Pressable>
+        {/* Play's second line: a race's Island nations. The slot's margin
+            cancels the column's gap when it is shut. */}
+        <Animated.View
+          pointerEvents={islandsShown ? 'box-none' : 'none'}
+          accessibilityElementsHidden={!islandsShown}
+          importantForAccessibility={islandsShown ? 'auto' : 'no-hide-descendants'}
+          style={[styles.second, {
+            height: islandsSlot.interpolate({ inputRange: [0, 1], outputRange: [0, L.optionH] }),
+            marginTop: islandsSlot.interpolate({ inputRange: [0, 1], outputRange: [-L.actionsGap, 0] }),
+          }]}
+        >
+          {/* always mounted, so it eases out and back (web: is-gone) */}
+          <Animated.View style={{ opacity: islandsOn, transform: [{ translateY: islandsOn.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}>
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                setIslands(!islands);
+                saveIslands(!islands);
+              }}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: islands, disabled: region !== 'all' }}
+              // A real 44 box (a touch never reaches past its parent); the
+              // margins keep the drawn option where it was. It reaches up
+              // only into the gap under Play, never over Play.
+              style={({ pressed }) => [styles.option, {
+                height: L.optionH + L.optionUp + L.optionDown,
+                paddingTop: L.optionUp,
+                paddingBottom: L.optionDown,
+                marginTop: -L.optionUp,
+                marginBottom: -L.optionDown,
+              }, pressed && styles.pressed]}
+            >
+              <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
+              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.optionText, { fontSize: L.optionH < 36 ? 14 : 16 }]}>{t('quizIslands')}</Text>
+            </Pressable>
+          </Animated.View>
+        </Animated.View>
+      </View>
+    </ScrollView>
+  );
 
   return (
     <View style={styles.container}>
       <SiteBackground style={StyleSheet.absoluteFillObject} />
       <View style={styles.darkOverlay} />
-      {/* The home menu's own wash (home.tsx). */}
+      {/* The home menu's own wash (home.tsx); beside the rail it lies on the rail's side, as on web. */}
       <Slide
         shown={shown}
         from={-60}
         to={-60}
         enter={{ ms: 600, delay: 0 }}
         exit={phase === 'launch' ? { ms: 400, delay: 100 } : { ms: 300, delay: 240 }}
-        style={StyleSheet.absoluteFillObject}
+        style={L.washW == null ? StyleSheet.absoluteFillObject : [styles.washSide, { width: L.washW }]}
         pointerEvents="none"
       >
-        <LinearGradient colors={accent.gradient} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFillObject} />
+        <LinearGradient
+          colors={accent.gradient}
+          start={{ x: 0, y: 0 }}
+          end={L.washW == null ? { x: 0, y: 1 } : { x: 1, y: 0 }}
+          style={StyleSheet.absoluteFillObject}
+        />
       </Slide>
 
       <SafeAreaView style={styles.flex} edges={['top', 'left', 'right']}>
@@ -333,203 +818,84 @@ export default function QuizHubScreen() {
           <WgWordmark size="sm" style={styles.wordmark} />
         </View>
 
-        <ScrollView
-          contentContainerStyle={[styles.rail, { paddingHorizontal: m.padH, paddingBottom: insets.bottom + 24 }]}
-          showsVerticalScrollIndicator={false}
-        >
-          <Slide shown={shown} enter={{ ms: 550, delay: 80 }} exit={phase === 'launch' ? { ms: 300, delay: 0 } : { ms: 260, delay: 220 }}>
-            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.title, { fontSize: m.title, lineHeight: m.title }]}>
-              {t('quizModes')}
-            </Text>
-          </Slide>
-          <View style={styles.modes}>
-            <Animated.View
-              pointerEvents="none"
-              style={[styles.marker, { height: markerH, opacity: markerOn, transform: [{ translateY: markerY }] }]}
-            >
-              <Slide shown={shown} from={0} enter={{ ms: 400, delay: 200 }} exit={rowExit(HUB_ORDER.indexOf(mode))} style={styles.flex}>
-                <View style={[styles.markerPlate, { borderColor: accent.primary }]}>
-                  <LinearGradient colors={tones.plate} start={{ x: 0.35, y: 0 }} end={{ x: 0.65, y: 1 }} style={StyleSheet.absoluteFillObject} />
-                </View>
-              </Slide>
-            </Animated.View>
-            {HUB_GROUPS.map((group, g) => (
-              <Fragment key={group ?? 'all'}>
-                {group && (
-                  <Slide shown={shown} enter={{ ms: 550, delay: 120 + Math.min(g, 10) * 35 }} exit={rowExit(g)}>
-                    <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.groupHead, g > 0 && styles.groupHeadNext]}>
-                      {t(groupKey(group))}
-                    </Text>
-                  </Slide>
-                )}
-                {HUB_ORDER.filter((id) => !group || quizOf(id)?.group === group).map((id) => {
-                  const on = id === mode;
-                  const color = on ? colors.white : DIM;
-                  const i = HUB_ORDER.indexOf(id);
-                  return (
-                    <Slide
-                      key={id}
-                      shown={shown}
-                      enter={{ ms: 550, delay: 140 + Math.min(i, 10) * 35 }}
-                      exit={rowExit(i)}
-                      onLayout={(e) => {
-                        rows.current[id] = { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height };
-                        if (on) placeMarker(true);
-                      }}
-                    >
-                    <Pressable
-                      sfx="ui"
-                      onPress={() => openSheet(id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t(MODE_LABEL_KEYS[id])}
-                      style={({ pressed }) => [styles.row, { minHeight: m.row }, pressed && styles.rowPressed]}
-                    >
-                      <RowTile on={on} size={m.tile}>
-                        <HubTile mode={id} size={m.tile} color={color} />
-                      </RowTile>
-                      <View style={styles.rowText}>
-                        <View style={styles.rowTop}>
-                          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.rowName, { fontSize: m.name, lineHeight: m.name * 1.25, color }]} numberOfLines={1}>
-                            {t(MODE_LABEL_KEYS[id])}
-                          </Text>
-                          {bests[id] > 0 && (
-                            <View style={styles.rowRecord}>
-                              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.rowBestLabel}>{bestWord}</Text>
-                              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.rowBest}>{fmtBest(id, bests[id])}</Text>
-                            </View>
-                          )}
-                        </View>
-                        <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.rowSub, { fontSize: m.sub, lineHeight: m.sub * 1.3 }]} numberOfLines={2}>
-                          {t(MODE_PROMPT_KEYS[id])}
-                        </Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={18} color="rgba(255, 255, 255, 0.5)" />
-                    </Pressable>
-                    </Slide>
-                  );
-                })}
-              </Fragment>
-            ))}
+        {sheet ? (
+          <ScrollView
+            contentContainerStyle={[styles.rail, { paddingHorizontal: L.padH, paddingBottom: L.padBottom }]}
+            showsVerticalScrollIndicator={false}
+          >
+            {rail}
+          </ScrollView>
+        ) : (
+          <View style={[styles.flex, { paddingLeft: L.padL, paddingRight: L.padR, paddingBottom: L.padBottom }]}>
+            <View style={[styles.body, { gap: L.colGap }]}>
+              <ScrollView
+                style={[styles.railSide, { width: L.railW + 2 * PANEL_BLEED }]}
+                contentContainerStyle={[styles.railSideBody, { gap: L.railGap }]}
+                showsVerticalScrollIndicator={false}
+              >
+                {rail}
+              </ScrollView>
+              {/* never taller than the body, whatever the top bar measures */}
+              <PanelCard phase={phase} launch={launch} style={[styles.flex, { height: L.panelH, maxHeight: '100%' }]}>
+                {panel}
+              </PanelCard>
+            </View>
           </View>
-        </ScrollView>
+        )}
       </SafeAreaView>
 
-      <Animated.View
-        pointerEvents={open ? 'auto' : 'none'}
-        style={[styles.scrim, { opacity: sheetY.interpolate({ inputRange: [0, closedY], outputRange: [1, 0], extrapolate: 'clamp' }) }]}
-      >
-        <Pressable style={styles.flex} sfx="none" onPress={closeSheet} accessibilityLabel={t('close')} />
-      </Animated.View>
-      <View style={styles.sheetDock} pointerEvents="box-none">
-        <Animated.View
-          {...pan.panHandlers}
-          pointerEvents={open ? 'auto' : 'none'}
-          accessibilityViewIsModal={open}
-          style={[styles.sheetShadow, {
-            height: sheetH,
-            opacity: launch.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-            transform: [{ translateY: sheetY }, { scale: launch.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }],
-          }]}
-        >
-          {spec && (
-            <View style={styles.sheet}>
-              <View style={[styles.sheetBody, { gap: m.gap, paddingBottom: 18 + insets.bottom }]}>
-                <View style={styles.grab} />
-                {/* a small label: the question below is the sheet's title */}
-                <View style={[styles.sheetHead, { minHeight: short ? 36 : 40 }]}>
-                  <View style={[styles.tile, styles.headTile]}>
-                    <HubTile mode={mode} size={30} color={SOFT} />
-                  </View>
-                  <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.sheetName} numberOfLines={1}>
-                    {t(MODE_LABEL_KEYS[mode])}
-                  </Text>
-                  <Pressable onPress={closeSheet} style={styles.close} accessibilityLabel={t('close')}>
-                    <Ionicons name="close" size={22} color={colors.white} />
-                  </Pressable>
-                </View>
-
-                <View style={[styles.stage, { minHeight: short ? 0 : 120 }]}>
-                  {/* A preview mounts the first time a sheet opens. */}
-                  {marked && <HubPreview mode={mode} region={region} on={open} />}
-                </View>
-
-                <View style={styles.about}>
-                  <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.ask, { fontSize: m.ask, lineHeight: m.ask * 1.06 }]}>
-                    {t(MODE_PROMPT_KEYS[mode])}
-                  </Text>
-                  <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.lede, { fontSize: m.lede, lineHeight: m.lede * 1.45 }]}>
-                    {t(quizKey(mode, 'Tagline'))}
-                  </Text>
-                  {bests[mode] > 0 && (
-                    <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.sheetBest}>
-                      {bestPre}<Text style={styles.sheetBestScore}>{fmtBest(mode, bests[mode])}</Text>
-                      {sheetMax ? <Text style={styles.sheetBestOf}> / {sheetMax.toLocaleString()}</Text> : null}{bestPost}
-                    </Text>
-                  )}
-                </View>
-
-                {spec.supportsRegion && (
-                  <View style={styles.regions}>
-                    {REGIONS.map((r: string) => (
-                      <Pressable
-                        key={r}
-                        onPress={() => {
-                          haptics.selection();
-                          setRegion(r);
-                          saveRegion(r);
-                        }}
-                        onLayout={(e) => {
-                          regionAt.current[r] = { x: e.nativeEvent.layout.x, y: e.nativeEvent.layout.y, w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
-                          if (r === region) placeRule(true);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: r === region }}
-                        style={styles.region}
-                      >
-                        <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.regionText, r === region && styles.regionTextOn]}>
-                          {t(regionKey(r))}
-                        </Text>
-                      </Pressable>
-                    ))}
-                    <Animated.View
-                      pointerEvents="none"
-                      style={[styles.regionRule, { opacity: rule.on, left: Animated.add(rule.x, REGION_PAD), top: Animated.subtract(rule.y, 7), width: Animated.subtract(rule.w, REGION_PAD * 2) }]}
-                    />
-                  </View>
-                )}
-
-                <View style={styles.actions}>
-                  <Pressable
-                    sfx="ui"
-                    onPress={play}
-                    accessibilityRole="button"
-                    style={({ pressed }) => [styles.play, { paddingVertical: m.playPad }, pressed && styles.pressed]}
+      {sheet && (
+        <>
+          <Animated.View
+            pointerEvents={open ? 'auto' : 'none'}
+            style={[styles.scrim, { opacity: sheetP.interpolate({ inputRange: [0, 1], outputRange: [1, 0], extrapolate: 'clamp' }) }]}
+          >
+            <Pressable style={styles.flex} sfx="none" onPress={closeSheet} accessibilityLabel={t('close')} />
+          </Animated.View>
+          <View style={styles.sheetDock} pointerEvents="box-none">
+            <Animated.View
+              {...(panelFits ? pan.panHandlers : null)}
+              pointerEvents={open ? 'auto' : 'none'}
+              accessibilityViewIsModal={open}
+              style={[styles.sheetShadow, {
+                height: L.sheetH,
+                opacity: launch.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+                transform: [
+                  { translateY: sheetP.interpolate({ inputRange: [0, 1], outputRange: [0, closedY], extrapolate: 'clamp' }) },
+                  { scale: launch.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) },
+                ],
+              }]}
+            >
+              {spec && (
+                <View style={[styles.sheet, { gap: L.gap }]}>
+                  <View
+                    {...(panelFits ? null : pan.panHandlers)}
+                    style={[styles.sheetTop, { gap: L.gap, paddingLeft: L.sheetPadL, paddingRight: L.sheetPadR }]}
                   >
-                    <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.playText, { fontSize: m.playText, lineHeight: m.playText * 1.2 }]}>{t('quizPlay')}</Text>
-                    <Ionicons name="play" size={m.playText * 0.75} color={colors.white} />
-                  </Pressable>
-                  {/* A race's one choice: its island nations on the board too. */}
-                  {spec.race && (
-                    <Pressable
-                      onPress={() => {
-                        haptics.selection();
-                        setIslands(!islands);
-                        saveIslands(!islands);
-                      }}
-                      accessibilityRole="switch"
-                      accessibilityState={{ checked: islands }}
-                      style={({ pressed }) => [styles.option, pressed && styles.pressed]}
-                    >
-                      <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
-                      <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.optionText}>{t('quizIslands')}</Text>
-                    </Pressable>
-                  )}
+                    <View style={styles.grab} />
+                    {/* a small label: the question below is the sheet's title */}
+                    <View style={[styles.sheetHead, { minHeight: L.headH }]}>
+                      <View style={[styles.tile, styles.headTile]}>
+                        <HubTile mode={mode} size={30} color={SOFT} />
+                      </View>
+                      <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.sheetName} numberOfLines={1}>
+                        {t(MODE_LABEL_KEYS[mode])}
+                      </Text>
+                      {/* a 48 box around the 40 circle; its margins keep the row as it was */}
+                      <Pressable onPress={closeSheet} style={styles.closeBox} accessibilityLabel={t('close')}>
+                        <View style={styles.close}>
+                          <Ionicons name="close" size={22} color={colors.white} />
+                        </View>
+                      </Pressable>
+                    </View>
+                  </View>
+                  {panel}
                 </View>
-              </View>
-            </View>
-          )}
-        </Animated.View>
-      </View>
+              )}
+            </Animated.View>
+          </View>
+        </>
+      )}
     </View>
   );
 }
@@ -537,7 +903,10 @@ export default function QuizHubScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
+  easeClip: { overflow: 'hidden', margin: -SHADOW_ROOM },
+  easeRoom: { padding: SHADOW_ROOM },
   darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  washSide: { position: 'absolute', top: 0, bottom: 0, left: 0 },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -548,6 +917,11 @@ const styles = StyleSheet.create({
   wordmark: { marginTop: 2 },
 
   rail: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingTop: 10, gap: 10 },
+  // Two columns: the rail and the panel, centred on the screen and in its height.
+  body: { flex: 1, width: '100%', maxWidth: HUB_MAX_W, alignSelf: 'center', flexDirection: 'row', alignItems: 'center' },
+  // the plate's shadow keeps its room at the rail's sides
+  railSide: { alignSelf: 'stretch', marginHorizontal: -PANEL_BLEED },
+  railSideBody: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: PANEL_BLEED, paddingVertical: RAIL_PAD_V },
   title: {
     marginLeft: 2,
     color: colors.white,
@@ -557,8 +931,9 @@ const styles = StyleSheet.create({
     textShadowRadius: 6,
   },
   modes: { gap: 6 },
+  modesSide: { gap: 8 },
   groupHead: {
-    height: 30,
+    height: GROUP_HEAD_H,
     paddingLeft: 12,
     paddingBottom: 6,
     textAlignVertical: 'bottom',
@@ -577,31 +952,29 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: 17,
   },
-  markerPlate: { flex: 1, overflow: 'hidden', borderRadius: 16, borderWidth: 2 },
+  markerPlate: { flex: 1, overflow: 'hidden', borderWidth: 2 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
     paddingVertical: 12,
-    paddingLeft: 12,
-    paddingRight: 10,
-    borderRadius: 16,
   },
   rowPressed: { opacity: 0.8 },
   tile: { alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 6 },
-  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  rowTop: { flexDirection: 'row', alignItems: 'center' },
   rowName: {
-    flex: 1,
-    fontFamily: 'Lexend-SemiBold',
     textShadowColor: 'rgba(0, 0, 0, 0.5)',
     textShadowOffset: { width: 1, height: 1 },
     textShadowRadius: 2,
   },
   // "Best" above the number it names (web: .quizzesPage__meta, a column).
-  rowRecord: { alignItems: 'flex-end', gap: 3 },
+  rowRecord: { marginLeft: RECORD_GAP, alignItems: 'flex-end', gap: 3 },
   rowBestLabel: { color: 'rgba(255, 255, 255, 0.62)', fontFamily: 'Lexend-Medium', fontSize: 11, lineHeight: 13 },
-  rowBest: { color: 'rgba(255, 215, 0, 0.8)', fontFamily: 'Lexend-Medium', fontSize: 15, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  rowBest: { color: 'rgba(255, 215, 0, 0.8)', fontFamily: 'Lexend-Medium', fontVariant: ['tabular-nums'] },
+  // " / 50,000" beside a row's record (web: .quizzesPage__of)
+  rowBestOf: { color: 'rgba(255, 255, 255, 0.55)' },
+  // the natural widths of a row's name and record, never seen
+  measure: { position: 'absolute', left: 0, top: 0, alignItems: 'flex-start', opacity: 0 },
   rowSub: {
     color: 'rgba(255, 255, 255, 0.7)',
     fontFamily: 'Lexend',
@@ -629,11 +1002,12 @@ const styles = StyleSheet.create({
     // opaque: the list must not show through
     backgroundColor: 'rgb(12, 14, 13)',
   },
-  sheetBody: { flex: 1, paddingTop: 8, paddingHorizontal: 18 },
+  sheetTop: { paddingTop: 8 },
   grab: { alignSelf: 'center', width: 44, height: 5, marginBottom: -2, borderRadius: 3, backgroundColor: 'rgba(255, 255, 255, 0.28)' },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   headTile: { width: 30, height: 30 },
   sheetName: { flex: 1, color: SOFT, fontFamily: 'Lexend-SemiBold', fontSize: 19 },
+  closeBox: { width: CLOSE_BOX, height: CLOSE_BOX, margin: (40 - CLOSE_BOX) / 2, alignItems: 'center', justifyContent: 'center' },
   close: {
     width: 40,
     height: 40,
@@ -642,9 +1016,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
+  // Beside the rail the panel has room outside its box for the shadows.
+  panelScroll: { flex: 1, marginHorizontal: -PANEL_BLEED },
+  panelBody: { flexGrow: 1 },
   stage: { flex: 1 },
   // the question (the map page's title), its line, the record
-  about: { gap: 8, alignItems: 'flex-start' },
+  about: { alignItems: 'flex-start' },
   ask: {
     color: colors.white,
     fontFamily: 'JockeyOne',
@@ -652,19 +1029,20 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 4 },
     textShadowRadius: 12,
   },
-  lede: { marginTop: -6, color: 'rgba(255, 255, 255, 0.8)', fontFamily: 'Lexend' },
-  sheetBest: { color: 'rgba(255, 255, 255, 0.78)', fontFamily: 'Lexend-Medium', fontSize: 16 },
-  sheetBestScore: { color: GOLD, fontFamily: 'Lexend-Bold', fontSize: 21, fontVariant: ['tabular-nums'] },
+  lede: { color: 'rgba(255, 255, 255, 0.8)', fontFamily: 'Lexend' },
+  sheetBest: { color: 'rgba(255, 255, 255, 0.78)', fontFamily: 'Lexend-Medium' },
+  sheetBestScore: { color: GOLD, fontFamily: 'Lexend-Bold', fontVariant: ['tabular-nums'] },
   // " / 50,000": the most a run can score (web: .quizzesPage__of)
-  sheetBestOf: { color: 'rgba(255, 255, 255, 0.55)', fontFamily: 'Lexend-Medium', fontSize: 15, fontVariant: ['tabular-nums'] },
+  sheetBestOf: { color: 'rgba(255, 255, 255, 0.55)', fontFamily: 'Lexend-Medium', fontVariant: ['tabular-nums'] },
   // plain words that wrap; the white rule is one view that slides
-  regions: { flexDirection: 'row', flexWrap: 'wrap', marginLeft: -REGION_PAD },
-  region: { height: 40, justifyContent: 'center', paddingHorizontal: REGION_PAD },
-  regionText: { color: 'rgba(255, 255, 255, 0.72)', fontFamily: 'Lexend-Medium', fontSize: 15 },
+  regions: { flexDirection: 'row', flexWrap: 'wrap' },
+  regionsRow: { flexGrow: 0 },
+  region: { justifyContent: 'center' },
+  regionText: { color: 'rgba(255, 255, 255, 0.72)', fontFamily: 'Lexend-Medium' },
   regionTextOn: { color: colors.white },
   regionRule: { position: 'absolute', height: 3, borderRadius: 2, backgroundColor: colors.white },
   // Play fills the row (the map page's green button); a small line under it
-  actions: { gap: 4, alignItems: 'center' },
+  actions: { alignItems: 'center' },
   play: {
     alignSelf: 'stretch',
     flexDirection: 'row',
@@ -672,7 +1050,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 14,
     paddingHorizontal: 20,
-    borderRadius: 16,
     borderWidth: 1.5,
     borderColor: '#56d364',
     backgroundColor: '#3fb950',
@@ -684,6 +1061,8 @@ const styles = StyleSheet.create({
   },
   playText: { color: colors.white, fontFamily: 'Lexend-Bold', letterSpacing: 0.4 },
   pressed: { transform: [{ scale: 0.97 }] },
-  option: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10 },
-  optionText: { color: SOFT, fontFamily: 'Lexend-Medium', fontSize: 16 },
+  // Play's second slot; its option can reach past it while the slot folds
+  second: { alignSelf: 'stretch', alignItems: 'center' },
+  option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10 },
+  optionText: { color: SOFT, fontFamily: 'Lexend-Medium' },
 });

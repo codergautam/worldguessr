@@ -1084,7 +1084,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         revealMs: (gameOptions?.timePerRound || 0) * 1000,
         ready: !loading && !!latLong,
         roundKey: `${singlePlayerRound?.round}:${latLong?.lat}:${latLong?.long}:${blinkRestartKey}`,
-        paused: playgamaPaused || gameOptionsModalShown || mapModal,
+        paused: playgamaPaused || gameOptionsModalShown || mapModal || showDiscordModal,
         showAnswer,
     });
     // gameOptions is shared with onboarding, which has no blink rounds: there a
@@ -5576,7 +5576,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // the head's JSON-LD describes); aboutContent follows the live SCREEN, so
     // a player who opens the daily from the home menu (page is still /) gets
     // the daily About, not the home one.
-    const staticAboutContent = initialScreen === 'daily' ? ABOUT_DAILY : initialScreen === 'countryGuesser' ? ABOUT_COUNTRY_GUESSER : !initialScreen ? ABOUT_HOME : null;
+    const staticAboutContent = initialScreen === 'daily' ? ABOUT_DAILY : initialScreen === 'countryGuesser' ? ABOUT_COUNTRY_GUESSER : !initialScreen ? ABOUT_HOME
+        // A mode-screen unit's landing pages bring their own (quiz pages).
+        : modeScreens.map((m) => m.about?.(initialScreen)).find(Boolean) || null;
     const aboutContent = screen === 'daily' ? ABOUT_DAILY : staticAboutContent;
     const showAboutPanel = !!aboutContent && !isApp && !inCoolMathGames && !inGameDistribution
         && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_SCHOOLGUESSR;
@@ -5675,7 +5677,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 SDK auth listener re-verifies, and clearing here would kill the
                 gated-join retry mid-conversion. */}
             {linkGoogleModal && inCrazyGames && <SuggestAccountModal shown={linkGoogleModalOpen} setOpen={(v) => { if (!v) setLinkGoogleModalOpen(false); }} variant={linkGoogleModal} inviterName={linkGoogleInviter} />}
-            {showDiscordModal && typeof window !== 'undefined' && window.innerWidth >= 768 && <DiscordModal shown={true} setOpen={setShowDiscordModal} />}
+            {showDiscordModal && <DiscordModal shown={true} setOpen={setShowDiscordModal} />}
             {pendingNameChangeModal && <PendingNameChangeModal session={session} isOpen={true} onClose={() => setPendingNameChangeModal(false)} />}
             {/* Season 1 migration notice, once per account. The server decides
                 WHETHER (it omits eloNotice entirely once acked), this decides
@@ -5944,6 +5946,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 <Navbar
                     modeLabel={modeScreens.map((m) => m.navbarLabel).find(Boolean) || null}
+                    onModeLabelPress={modeScreens.find((m) => m.navbarLabel)?.onNavbarLabel}
+                    // a mode screen (the quizzes) is played alone: no Friends button
+                    hideFriends={modeScreens.some((m) => m.owns(screen))}
                     joinCodePress={() => {
                         setOnboarding(null)
                         setOnboardingCompleted(true)

@@ -3,6 +3,8 @@ import { useTranslation } from '@/components/useTranslations';
 import { timeAgo } from '@/shared/time/timeAgo';
 import { useMultiplayer } from '@/components/multiplayer/MultiplayerProvider';
 import { cachedNameGlowProps } from '@/components/utils/usernameWithFlag';
+import Link from 'next/link';
+import { NO_PROFILE_LINKS } from '@/components/utils/externalLinks';
 
 /**
  * A friend's name, wearing their equipped glow.
@@ -20,8 +22,20 @@ import { cachedNameGlowProps } from '@/components/utils/usernameWithFlag';
  */
 function FriendName({ friend }) {
     const glow = cachedNameGlowProps(friend?.nameGlow);
-    if (!glow) return friend?.name ?? null;
-    return <span className={glow.className} style={glow.style}>{friend.name}</span>;
+    const label = glow
+        ? <span className={glow.className} style={glow.style}>{friend.name}</span>
+        : friend?.name ?? null;
+    if (NO_PROFILE_LINKS || !friend?.name) return label;
+    return (
+        <Link
+            href={`/user?u=${encodeURIComponent(friend.name)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'inherit', textDecoration: 'underline' }}
+        >
+            {label}
+        </Link>
+    );
 }
 
 export default function FriendsModal({ shown, session, ws, canSendInvite, sendInvite, accountModalPage, setAccountModalPage, friends, setFriends, sentRequests, setSentRequests, receivedRequests, setReceivedRequests }) {

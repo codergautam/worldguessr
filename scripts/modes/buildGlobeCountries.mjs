@@ -4,7 +4,7 @@
 // globe is scored against exactly the shape that was clicked.
 // Run: node scripts/modes/buildGlobeCountries.mjs   (then buildQuizCountries)
 //
-// Source: Natural Earth 1:50m admin-0 (public domain), simplified in degrees
+// Source: Natural Earth 1:10m admin-0 (public domain), simplified in degrees
 // so the file stays small enough to fetch at game start. Every feature keeps
 // just { code } (ISO_A2_EH, null for the few disputed areas), including the
 // non-pool territories, so the globe has no holes in its land.
@@ -12,18 +12,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { simplifyRing } from '../../shared/modes/outline.js';
-import { loadNaturalEarth, loadNaturalEarthMarine } from './naturalEarth.mjs';
+import { loadNaturalEarth10m, loadNaturalEarthMarine } from './naturalEarth.mjs';
 import { seaFeatures } from './seas.mjs';
 import { dropSpikes } from './spikes.mjs';
 
-// Degrees. 0.02 keeps coastlines readable at the zooms the quiz uses and
-// cuts the 3 MB source to roughly a fifth.
-const TOLERANCE = 0.02;
+// Degrees (0.01 = about 1 km). Coasts and small islands then sit on the
+// satellite photo at the zooms the quiz uses; the file is about 3 MB (1 MB
+// gzipped), against 0.9 MB for the old 1:50m at 0.02, which drifted visibly.
+const TOLERANCE = 0.01;
 // .json, not .geojson: ws/classes/Game.js imports it with `with {type:"json"}`,
 // which Node only honours for the .json extension.
 const out = path.resolve('public/modes/countries.json');
 
-const ne = await loadNaturalEarth();
+const ne = await loadNaturalEarth10m();
 const round = (n) => Math.round(n * 1000) / 1000;
 const simp = (ring) => {
   const s = simplifyRing(ring, TOLERANCE).map(([x, y]) => [round(x), round(y)]);

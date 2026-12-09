@@ -290,7 +290,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       const loadTime = window.gameOpen;
       const lastDiscordShown = gameStorage.getItem("shownDiscordModal");
       if(lastDiscordShown) return console.log("Discord modal already shown");
-      if(Date.now() - loadTime > 600000 && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X) {
+      if(Date.now() - loadTime > 600000 && window.innerWidth >= 768 && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X) {
         setShowDiscordModal(true)
         sendEvent('discord_modal_shown')
       } else console.log("Not showing discord modal, waiting for "+(600000 - (Date.now() - loadTime))+"ms")
@@ -803,7 +803,8 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       singlePlayerTimerRef.current = null;
     }
 
-    const modalOpen = gameOptionsModalShown || mapModal;
+    // The Discord invite pops up at a round start; the round clock waits for it.
+    const modalOpen = gameOptionsModalShown || mapModal || showDiscordModal;
 
     if (!singlePlayerRound || singlePlayerRound.done || !gameOptions.timePerRound || showAnswer || loading || blinkRound || !roundStartTime || modalOpen || playgamaPaused) {
       setSpFinal5(false);
@@ -884,7 +885,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
         singlePlayerTimerRef.current = null;
       }
     };
-  }, [roundStartTime, singlePlayerRound?.done, gameOptions.timePerRound, showAnswer, loading, blinkRound, gameOptionsModalShown, mapModal, playgamaPaused])
+  }, [roundStartTime, singlePlayerRound?.done, gameOptions.timePerRound, showAnswer, loading, blinkRound, gameOptionsModalShown, mapModal, showDiscordModal, playgamaPaused])
 
   useEffect(() => {
     if(multiplayerState?.inGame) return;

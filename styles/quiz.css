@@ -97,26 +97,48 @@
 /* The question card's place. Under 1000px wide the kit drops the card 68px,
    below its chip, for screens where the two would meet. From 880px the card
    (34rem, centred) clears WG's chip, so it stays right under the navbar and
-   the globe keeps that room. Solo rounds only: a party has its player list
-   in that corner. */
-@media (min-width: 880px) and (max-width: 999px) and (min-height: 501px) {
+   the globe keeps that room. From 720px the card narrows to clear the chip
+   (10rem a side: the chip, its 16px margin and a gap) and stays up there
+   too; narrower, the fact wraps so far that the card would end lower than
+   it does under the chip. Solo rounds only: a party has its player list in
+   that corner. */
+@media (min-width: 720px) and (max-width: 999px) and (min-height: 500.02px) {
     .wg-quiz-stage .mf-quiz--find .mf-card.mf-find,
     .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
         top: calc(max(8px, env(safe-area-inset-top, 0px)) + var(--mf-band, 56px));
     }
 }
+@media (min-width: 720px) and (max-width: 879.98px) and (min-height: 500.02px) {
+    .wg-quiz-stage .mf-quiz--find .mf-card.mf-find,
+    .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
+        width: min(calc(100vw - 20rem), 34rem);
+        max-width: none;
+    }
+}
 /* The Hint pill. The kit hangs it half over the card's bottom edge, where
    it covered the end of a long fact. It sits just under the card instead,
-   and on a narrow card the feedback line moves under the pill. */
+   centred under the question (the card's words are centred too) and close
+   to it, and the feedback line ("Not quite. Try again.") sits under the
+   pill: a card can be as narrow as its question, so the two would meet. */
 .mf-quiz.mf-quiz--find .mf-find > .mf-tag--hint {
-    top: calc(100% + 8px);
+    top: calc(100% + 6px);
     bottom: auto;
+    left: 0;
     right: 0;
+    width: fit-content;
+    margin-inline: auto;
 }
-@media (max-width: 639px) {
-    .mf-quiz.mf-quiz--find .mf-find .mf-praise {
-        top: calc(100% + 58px);
-    }
+.mf-quiz.mf-quiz--find .mf-find .mf-praise {
+    top: calc(100% + 52px);
+}
+/* Leaving (Back), a praise pill ("First try!") is never shown again. The
+   kit's leaving fade (mfFadeOut) has only an end state, so on a pill whose
+   own animation had already faded it out it started from fully visible: a
+   green pill flashed under the Hint on every Back after a find. The pill
+   holds hidden instead; one still on screen goes with the card. */
+.mf-quiz.mf-quiz--leaving .mf-praise {
+    animation: none;
+    opacity: 0;
 }
 /* "Did you know?" is never cut off. The kit clamps the fact to two lines
    (and, in the race, fixes its slot at two lines). More than half of the
@@ -125,7 +147,7 @@
    reserved third line left an empty band under a short fact and pushed the
    Hint pill down. (Not on a short landscape screen: the kit hides the fact
    there.) */
-@media (min-height: 501px) {
+@media (min-height: 500.02px) {
     .mf-quiz .mf-find__fact,
     .mf-quiz .mf-find__fact.mf-find__fact--slot {
         display: block;
@@ -143,6 +165,104 @@
     transform: translateY(0.1em);
     border-radius: 2px;
 }
+/* A name that is one long word ("Zentralafrikanische", "Äquatorialguinea")
+   never runs past the card's edge: on the narrowest phones the heading is a
+   little smaller, so the longest one fits on a line, and a word that still
+   does not fit breaks inside the card. */
+.mf-quiz .mf-find__heading {
+    overflow-wrap: anywhere;
+}
+@media (max-width: 340px) and (min-height: 500.02px) {
+    .mf-quiz .mf-find__heading {
+        font-size: 1.6rem;
+    }
+}
+/* The end cards (the summary, a picked round's card, the race recap) start
+   under the navbar, as a round's cards do. The kit pads them 12 to 32px from
+   the top, so a card as tall as the screen ran under the wordmark, Back and
+   the mode pill. They scroll in the room that is left. (--wg-inset-top is
+   the app's status bar, set by its page; on web it is not set.) */
+.mf-quiz .mf-summary,
+.mf-quiz .mf-recapdock {
+    padding-top: calc(max(8px, env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + var(--mf-band, 56px));
+}
+/* An end card taller than the screen (ten rounds on a phone, a race's list
+   on a phone on its side) scrolls inside itself. Its buttons stay at its foot
+   and the list scrolls under them, as the Capitals card's foot does, so Play
+   again is never out of sight and the card opens at its top, on the score
+   (the focused button used to pull it down to the bottom). At rest nothing
+   moves: the margin and padding add up to the kit's own spacing. */
+.mf-quiz .mf-summary__actions,
+.mf-quiz .mf-recap__actions {
+    position: sticky;
+    /* down to the card's own edge: it sticks inside the card's padding */
+    bottom: -20px;
+    z-index: 1;
+    margin: 6px -20px -20px;
+    padding: 12px 20px 20px;
+    /* the plate's colour twice: once is a little see-through, and a row
+       would show through the buttons */
+    background:
+        linear-gradient(to bottom, transparent, var(--mf-plate-bg) 12px),
+        linear-gradient(to bottom, transparent, var(--mf-plate-bg) 12px);
+}
+.mf-quiz .mf-recap__actions {
+    margin-top: 8px;
+}
+/* The Capitals facts card keeps under the navbar too. Beside the answer (the
+   kit places it, down to the navbar's band, or inside the limits the app's
+   page gives: --mf-float-top and --mf-float-bottom) it is never taller than
+   that room. On a landscape phone its sheet ends under the Round and Points
+   chip. */
+.mf-quiz .mf-facts--float .mf-facts__card {
+    max-height: calc(100dvh - var(--mf-float-top, calc(var(--mf-band, 56px) + 8px)) - var(--mf-float-bottom, 12px));
+}
+@media (max-height: 500px) {
+    .mf-quiz .mf-facts--sheet .mf-facts__card {
+        max-height: calc(100dvh - var(--mf-band, 56px) - 80px);
+    }
+}
+/* Tap targets. "Next round" is the only way on from a Capitals card, and the
+   kit makes it 40px tall. The review card's arrows are 36px circles: they
+   keep their size and get a wider hit area (the kit's own way for the Hint
+   pill), so the card's foot still fits a 320px phone. */
+.mf-quiz .mf-facts__next {
+    min-height: 44px;
+}
+.mf-quiz .mf-summary__arrow {
+    position: relative;
+}
+.mf-quiz .mf-summary__arrow::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+}
+/* The navbar's mode pill beside a round on a short screen (landscape phones).
+   The question card sits level with the navbar there and keeps --mf-corner-w
+   free at each side. A pill with a region in it ("Countries · North America")
+   is wider than that and lay over the card, so there it ends in an ellipsis.
+   The label is its own box: an ellipsis never draws on the pill itself,
+   which is a flex row. */
+.navbar .navModeLabel > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: inherit;
+    font-weight: inherit;
+}
+@media (max-height: 500px) {
+    .navbar .gameBtn.navBtn.g2_green_button.navModeLabel {
+        max-width: calc(11.5rem - 18px);
+    }
+}
+/* A short window with a mouse (a desktop window, not a phone): the navbar
+   shows the whole wordmark and the word "Back", wider than a phone's "WG"
+   and arrow, so the card keeps more room at each side. */
+@media (max-height: 500px) and (min-width: 600.02px) and (pointer: fine) {
+    .mf-quiz {
+        --mf-corner-w: 14.5rem;
+    }
+}
 /* Buttons in a round. The kit draws a hard edge under each one (0 4px 0 0,
    MapFinder's look) and sinks the button into it on a press. Beside the
    rest of WorldGuessr that edge read as a glitchy outline. They get the
@@ -159,8 +279,21 @@
 .mf-quiz .mf-btn.mf-btn--secondary {
     box-shadow: none;
 }
+/* The Hint pill wears the card's and the chip's dark plate, not the kit's
+   orange: only its bulb keeps a warm colour. */
 .mf-quiz .mf-tag.mf-tag--hint {
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    background: var(--mf-plate-bg);
+    color: var(--mf-text);
+    box-shadow: var(--mf-plate-shadow);
+    transition: opacity 0.2s ease, background-color 0.15s ease;
+}
+.mf-quiz .mf-tag.mf-tag--hint svg {
+    fill: #fbbf24;
+}
+@media (hover: hover) {
+    .mf-quiz .mf-tag.mf-tag--hint:not(:disabled):hover {
+        background: rgba(38, 46, 68, 0.96);
+    }
 }
 .mf-quiz .mf-btn.mf-btn--primary:not(:disabled):active,
 .mf-quiz .mf-facts__next:active,
@@ -449,6 +582,9 @@
     position: relative;
     box-sizing: border-box;
     height: 100%;
+    /* a very wide monitor: the rail and the panel stay near each other */
+    max-width: 1800px;
+    margin-inline: auto;
     padding: 76px 5vw 40px;
     display: grid;
     grid-template-columns: minmax(300px, min(440px, 32vw)) minmax(0, 900px);
@@ -586,6 +722,10 @@
     text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
     transition: color 0.2s ease;
     animation: quizHubSlideIn 0.55s var(--qh-ease-out) calc(0.14s + min(var(--i), 10) * 0.035s) backwards;
+    /* the record's size, and the height of the name's line: the name's own,
+       and never less than the record's two lines ("Best" over its number) */
+    --qh-meta-fs: max(13px, calc(var(--qh-fs) * 0.5));
+    --qh-line-h: max(calc(var(--qh-fs) * 1.25), calc(var(--qh-meta-fs) * 2.1 + 6px));
 }
 .quizzesPage--many .quizzesPage__mode {
     padding-inline-end: 16px;
@@ -630,6 +770,7 @@
     height: calc(var(--qh-tile) * 0.78);
 }
 .quizzesPage__label {
+    flex: 1 1 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -639,10 +780,27 @@
 .quizzesPage__mode--on .quizzesPage__label {
     transform: translateX(6px);
 }
-.quizzesPage__name {
+/* The name and the row's far end on one line that wraps and is one line
+   tall. While the whole name and the end fit, the end sits at the line's far
+   side. When they do not, the end wraps under the line, where it is cut
+   off: whatever is beside a name gives way, whole, before the name loses a
+   letter. Only a name wider than the row itself gets an ellipsis. */
+.quizzesPage__line {
+    min-width: 0;
+    height: var(--qh-line-h);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 12px;
+    overflow: hidden;
     color: inherit;
-    /* room for descenders: the clip below would cut a g or a y */
-    line-height: 1.25;
+}
+.quizzesPage__name {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: inherit;
+    /* the line's height (room for descenders: the clip would cut a g or a y) */
+    line-height: var(--qh-line-h);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -651,15 +809,16 @@
 .quizzesPage__sub {
     display: none;
 }
-/* The row's far end: your best, quiet; the shown row hands it to the card. */
-/* It gives way before the name does (a far larger shrink factor), down to
-   its narrowest content: the maximum beside a record is the first thing to
-   go (see __metaNum), the name's ellipsis the last. */
+/* The row's far end: your best, quiet; the shown row hands it to the card.
+   It asks the line for its narrowest content only (the number; flex-basis:
+   min-content) and then takes what the name leaves. So the maximum beside a
+   record is the first thing to go (see __metaNum), then the whole record
+   (the line's wrap), and the name's ellipsis is the last. */
 .quizzesPage__end {
-    flex: 0 1000 auto;
+    flex: 1 1 auto;
+    flex-basis: min-content;
     min-width: min-content;
-    margin-inline-start: auto;
-    padding-inline-start: 12px;
+    height: var(--qh-line-h);
     display: grid;
     align-items: center;
     justify-items: end;
@@ -674,7 +833,7 @@
     gap: 3px;
     max-width: 100%;
     color: rgba(255, 215, 0, 0.8);
-    font-size: max(13px, calc(var(--qh-fs) * 0.5));
+    font-size: var(--qh-meta-fs);
     font-weight: 500;
     line-height: 1.2;
     white-space: nowrap;
@@ -683,7 +842,7 @@
 }
 /* "Best", above the number it names */
 .quizzesPage__metaLabel {
-    font-size: max(11px, 0.68em);
+    font-size: max(12px, 0.72em);
     font-weight: 500;
     color: rgba(255, 255, 255, 0.62);
 }
@@ -709,7 +868,7 @@
 /* " / 50,000": the most a run can score, beside a record */
 .quizzesPage .quizzesPage__of {
     margin: 0;
-    font-size: 0.72em;
+    font-size: max(12px, 0.72em);
     font-weight: 500;
     color: rgba(255, 255, 255, 0.55);
     text-shadow: none;
@@ -749,20 +908,28 @@
     width: 0.8em;
     height: 0.8em;
 }
-.quizzesPage__goWhere {
-    color: rgba(255, 255, 255, 0.6);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.1;
-    white-space: nowrap;
-}
 @media (hover: hover) and (pointer: fine) {
     .quizzesPage__go {
         display: grid;
     }
+    /* Out of the row's sizing on every row but the shown one: a hidden hint
+       must not take room from a name. */
+    .quizzesPage__mode:not(.quizzesPage__mode--on) .quizzesPage__go {
+        position: absolute;
+        inset-inline-end: 22px;
+    }
     .quizzesPage__mode--on .quizzesPage__go {
         opacity: 1;
         transform: none;
+    }
+}
+/* A slim rail (a compact window): the name keeps the row. The record and
+   "Play" on the shown row leave; both are in the panel beside it. (After
+   the hover rule above, which it must override.) */
+@container (max-width: 280px) {
+    .quizzesPage__go,
+    .quizzesPage__meta {
+        display: none;
     }
 }
 .quizzesPage__chev {
@@ -803,13 +970,13 @@
     position: relative;
     box-sizing: border-box;
     height: min(720px, calc(100vh - 124px));
+    height: min(720px, calc(100dvh - 124px));
     min-height: 440px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    /* the middle row is as tall as Play with the line under it, in every
-       mode, so the picture above never changes size */
-    grid-template-rows: minmax(0, 1fr) minmax(var(--qh-cta-h), auto) auto;
-    --qh-cta-h: 144px;
+    /* the middle row follows the shown words and Play's column, both eased,
+       so the regions and the picture slide into any room a line leaves */
+    grid-template-rows: minmax(0, 1fr) auto auto;
     column-gap: clamp(20px, 3vw, 48px);
     /* the sheet is a flex column (narrow rules) */
     flex-direction: column;
@@ -860,10 +1027,10 @@
 .quizzesPage__item[data-pos="0"] { animation-delay: 0.07s; }
 .quizzesPage__item[data-pos="1"] { animation-delay: 0.14s; }
 
-/* flags: a fanned hand on a conveyor. The sheet lights its stage with the
-   front flag's colours (narrow rules); on the photo the flags need no light. */
+/* flags: a fanned hand on a conveyor, lit from behind by the front flag's
+   own colours: one wide, faint haze (light on the photo, never a neon rim)
+   that crossfades as the cards turn. */
 .quizzesPage__ambient {
-    display: none;
     position: absolute;
     left: 25%;
     top: 25%;
@@ -872,13 +1039,48 @@
     z-index: -1;
     object-fit: cover;
     opacity: 0;
-    filter: blur(28px) saturate(1.5);
-    transform: scale(1.7);
-    transition: opacity 0.9s ease;
+    filter: blur(44px) saturate(1.4);
+    transform: scale(1.9);
+    transition: opacity 1.1s ease;
     pointer-events: none;
 }
 .quizzesPage__ambient--on {
-    opacity: 0.4;
+    opacity: 0.24;
+    /* a light that arrives lit (the first, or a new region's) fades in too */
+    animation: quizAmbientIn 1.1s ease backwards;
+}
+@keyframes quizAmbientIn {
+    from { opacity: 0; }
+}
+/* The hand fits its stage: the side flags stay whole inside the column
+   (front half-width 23cqw + spread 23cqw + a side flag's half 14cqw).
+   Each flag drifts a little, out of step with its neighbours; the front
+   one waves once as it gets there (the round's own wave), and any of them
+   ripples under the mouse (components/ui/WavingFlag.js). */
+.quizzesPage__deck--flags {
+    /* In a short stage the flags are small (their height is the limit), so
+       the side ones move in with them: about the front flag's half-width
+       out, as in a tall stage. The hand stays a fan. */
+    --spread: min(23cqw, 62cqh);
+    --mf-flag-radius: 8px;
+}
+/* The wave runs along the flag a little faster than in a round, so it is
+   over before the card leaves the front (the carousel steps every 2.2s). */
+.quizzesPage__deck--flags .mf-cloth__strip {
+    animation-delay: calc(var(--i) * 24ms);
+}
+.quizzesPage__drift {
+    position: relative;
+    display: block;
+    animation: quizFlagDrift 6.5s ease-in-out infinite;
+    animation-delay: calc(var(--phase, 0) * -2.1s);
+}
+@keyframes quizFlagDrift {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-5px) rotate(0.7deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .quizzesPage__drift { animation: none; }
 }
 .quizzesPage__flag {
     display: block;
@@ -886,7 +1088,7 @@
     height: auto;
     /* small enough that the two flags beside the front one stay whole
        inside the column */
-    max-width: 52cqw;
+    max-width: 46cqw;
     max-height: 72cqh;
     border-radius: 8px;
 }
@@ -909,11 +1111,13 @@
 .quizzesPage__deck--flags [data-pos="2"] {
     z-index: 1;
     opacity: 0;
+    pointer-events: none;
     transform: translate(calc(-50% + var(--spread) * 1.7), -40%) rotate(18deg) scale(0.55);
 }
 .quizzesPage__deck--flags [data-pos="-2"] {
     z-index: 1;
     opacity: 0;
+    pointer-events: none;
     transform: translate(calc(-50% - var(--spread) * 1.7), -40%) rotate(-18deg) scale(0.55);
 }
 
@@ -1118,14 +1322,18 @@
 .quizzesPage__bubble--new .quizzesPage__word {
     animation: quizHubFadeIn 0.4s var(--qh-ease-out) backwards;
 }
-/* Every mode's text sits in one grid cell, so the block keeps the height of
-   the longest and the card never changes size; the shown one fades in after
-   the last one fades out. */
+/* Every mode's text sits in one grid cell; the shown one fades in after
+   the last one fades out. The cell is as tall as the shown mode's words
+   (QuizzesPage sets its height, which eases), so the regions and the
+   carousel slide into any room a line leaves. */
 .quizzesPage__about {
     flex: none;
     grid-area: 2 / 1;
     align-self: center;
     display: grid;
+    align-items: start;
+    /* height set to the shown mode's words (QuizzesPage) */
+    transition: height 0.32s var(--qh-ease-out);
     animation: quizHubRise 0.5s var(--qh-ease-out) 0.42s backwards;
 }
 .quizzesPage__aboutMode {
@@ -1183,27 +1391,67 @@
     text-shadow: 0 0 18px rgba(255, 215, 0, 0.35);
     font-variant-numeric: tabular-nums;
 }
-/* The region slot. A mode without regions folds it shut (its gap too), and
-   the stage above grows into the room; both ease, nothing jumps. */
+/* The region slot: as tall as its rows of words (--qh-option-h is one
+   row). A mode without regions folds it shut (its gap too), and the stage
+   above grows into the room; both ease, nothing jumps. */
 .quizzesPage__option {
     --qh-option-h: 46px;
     --qh-chip-pad: 14px;
     position: relative;
     flex: none;
     grid-area: 3 / 1 / 4 / -1;
-    height: var(--qh-option-h);
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
     margin-top: 4px;
-    transition: height 0.32s var(--qh-ease-out), margin 0.32s var(--qh-ease-out);
+    transition: grid-template-rows 0.32s var(--qh-ease-out), margin 0.32s var(--qh-ease-out);
     animation: quizHubRise 0.5s var(--qh-ease-out) 0.5s backwards;
 }
 .quizzesPage__option.is-folded {
-    height: 0;
+    grid-template-rows: minmax(0, 0fr);
     margin-top: 0;
+}
+/* Play's second button: Island nations (a race on the world board) and
+   Party (every other mode) share one slot. The shown one eases in, the other
+   eases out and slides down a little, for a mode or a region change. */
+.quizzesPage__second {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    justify-items: center;
     overflow: hidden;
+    transition: grid-template-rows 0.32s var(--qh-ease-out), margin 0.32s var(--qh-ease-out);
+}
+/* nothing to show: the slot folds shut (and takes the gap above it with
+   it), so Play's column eases shorter */
+.quizzesPage__second.is-empty {
+    grid-template-rows: minmax(0, 0fr);
+    margin-top: calc(-1 * var(--qh-actions-gap));
+}
+.quizzesPage .quizzesPage__second > .quizzesPage__party {
+    grid-area: 1 / 1;
+    transition: opacity 0.25s ease, transform 0.3s var(--qh-ease-out), visibility 0.3s, filter 0.2s ease, background-color 0.2s ease;
+}
+.quizzesPage .quizzesPage__second > .quizzesPage__party.is-gone {
+    opacity: 0;
+    transform: translateY(6px);
+    visibility: hidden;
+    pointer-events: none;
+}
+/* The slot clips its buttons (it folds), so the keyboard's focus ring is
+   drawn inside the button, where the clip cannot take it. */
+.quizzesPage .quizzesPage__party:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -2px;
+}
+/* the best line fades in when it comes back (World picked again) */
+.quizzesPage__best--swap {
+    animation: quizHubFadeIn 0.35s var(--qh-ease-out) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+    .quizzesPage .quizzesPage__second > .quizzesPage__party,
+    .quizzesPage__best--swap { transition: none; animation: none; }
 }
 .quizzesPage__regions {
-    position: absolute;
-    inset: 0;
+    min-height: 0;
     transition: opacity 0.3s ease, transform 0.4s var(--qh-ease-out), visibility 0.4s;
 }
 .quizzesPage__regions:not(.is-on) {
@@ -1213,27 +1461,21 @@
     pointer-events: none;
     transition-duration: 0.2s;
 }
-/* the track scrolls sideways when it is wider than the card; its far end
-   fades so a cut chip reads as "more" */
+/* The words wrap, so every region is always in view: one row where the
+   panel has the width (English on a desktop), two where it does not (a
+   phone, a long language). Never a cut word, never a row to scroll. (Only a
+   landscape phone, with no height to spare, keeps one row to swipe.) */
 .quizzesPage__chips {
     min-height: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
     /* the first word lines up with the question above */
     margin-inline-start: calc(-1 * var(--qh-chip-pad));
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
-}
-.quizzesPage__chips::-webkit-scrollbar {
-    display: none;
 }
 /* The regions are plain words; a white rule (the home menu's) slides under
-   the chosen one. */
+   the chosen one (QuizzesPage puts it on the chosen word's row). */
 .quizzesPage__track {
     position: relative;
-    display: inline-flex;
-    vertical-align: top;
+    display: flex;
+    flex-wrap: wrap;
 }
 .quizzesPage__pill {
     position: absolute;
@@ -1269,9 +1511,14 @@
     text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
     transition: color 0.2s ease, transform 0.25s var(--qh-ease-spring);
 }
-.quizzesPage__chip:hover,
 .quizzesPage__chip[aria-pressed="true"] {
     color: white !important;
+}
+/* (hover: hover): after a tap a touch screen keeps :hover on the element */
+@media (hover: hover) {
+    .quizzesPage__chip:hover {
+        color: white !important;
+    }
 }
 .quizzesPage__chip:active {
     transform: scale(0.94);
@@ -1287,7 +1534,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    --qh-actions-gap: 8px;
+    gap: var(--qh-actions-gap);
     animation: quizHubRise 0.5s var(--qh-ease-out) 0.56s backwards;
 }
 .quizzesPage .quizzesPage__play,
@@ -1334,12 +1582,14 @@
     width: 20px;
     height: 20px;
 }
-.quizzesPage__party:hover {
-    background-color: rgba(255, 255, 255, 0.12);
-}
-.quizzesPage__play:hover {
-    background-color: #4cc85d;
-    transform: translateY(-2px);
+@media (hover: hover) {
+    .quizzesPage__party:hover {
+        background-color: rgba(255, 255, 255, 0.12);
+    }
+    .quizzesPage__play:hover {
+        background-color: #4cc85d;
+        transform: translateY(-2px);
+    }
 }
 .quizzesPage__play:active,
 .quizzesPage__party:active {
@@ -1434,8 +1684,9 @@
         --qh-chip-pad: 10px;
     }
 }
-/* small laptops and landscape tablets: every region still fits the row */
-@media (max-width: 1100px) {
+/* small laptops and landscape tablets: the seven English words still fit one
+   row (about 550px at this size; the panel is 562px at 1040 and 627px at 1160) */
+@media (max-width: 1160px) {
     .quizzesPage__option {
         --qh-chip-pad: 8px;
     }
@@ -1446,14 +1697,30 @@
         font-size: 15px;
     }
 }
+/* a wide, tall screen has the room: the question, its line, the best and the
+   regions get more air between them */
+@media (min-width: 700px) and (min-height: 781px) {
+    .quizzesPage__aboutMode {
+        gap: 16px;
+    }
+    .quizzesPage__lede {
+        margin-top: 4px;
+    }
+    .quizzesPage__option:not(.is-folded) {
+        margin-top: 12px;
+    }
+}
 /* short desktop screens: the card gives up space, the stage most */
-@media (min-width: 861px) and (min-height: 521px) and (max-height: 780px) {
+@media (min-width: 700px) and (min-height: 521px) and (max-height: 780.98px) {
     .quizzesPage__layout {
         padding-top: 64px;
         padding-bottom: 28px;
     }
     .quizzesPage__show {
         height: calc(100vh - 92px);
+        height: calc(100dvh - 92px);
+        /* the base minimum (440px) is taller than the room below 532px */
+        min-height: 0;
         --qh-card-gap: 12px;
     }
     .quizzesPage__stage {
@@ -1468,9 +1735,113 @@
     }
 }
 
+/* ---------- the shown mode as a column ----------
+   Where the panel is too narrow for the question beside Play (a window up
+   to 1039px wide, and the phone's sheet): the carousel, the question in
+   Jockey One with its line under it, the regions as plain words that wrap
+   (never a cut row), the map page's Play across the row and its second
+   button under it. Landscape phones keep the compact two-column panel
+   (their rules are last). */
+@media (max-width: 1039.98px) and (min-height: 521px), (max-width: 1039.98px) and (orientation: portrait) {
+    .quizzesPage__show {
+        display: flex;
+        gap: 12px;
+        --qh-card-gap: 12px;
+    }
+    .quizzesPage__about,
+    .quizzesPage__option,
+    .quizzesPage__actions {
+        align-self: stretch;
+    }
+    /* the carousel, a little larger in its narrower stage */
+    .quizzesPage__stage {
+        --spread: 31cqw;
+        min-height: 120px;
+        margin: 0;
+    }
+    .quizzesPage__flag {
+        max-width: 54cqw;
+        max-height: 78cqh;
+    }
+    .quizzesPage__deck--flags {
+        --spread: min(27cqw, 62cqh);
+    }
+    .quizzesPage__shape {
+        max-width: 56cqw;
+    }
+    .quizzesPage__thread {
+        bottom: 18px;
+        width: 92%;
+        gap: 10px;
+    }
+    .quizzesPage__bubble {
+        padding: 11px 15px 12px;
+        border-radius: 18px;
+    }
+    .quizzesPage__ask {
+        font-size: clamp(30px, 8.8vw, 40px);
+    }
+    .quizzesPage__lede {
+        font-size: 16px;
+    }
+    /* the region words a size down, closer together */
+    .quizzesPage__option {
+        --qh-option-h: 40px;
+        --qh-chip-pad: 9px;
+        margin-top: 0;
+    }
+    .quizzesPage__chip {
+        font-size: 15px !important;
+    }
+    /* Play fills the row, as on the map page's phone layout */
+    .quizzesPage__actions {
+        --qh-actions-gap: 4px;
+    }
+    .quizzesPage .quizzesPage__play {
+        width: 100%;
+        min-width: 0;
+        padding: 16px 20px;
+        font-size: 1.5rem;
+    }
+}
+/* ---------- wide, compact: 700 to 1039px ----------
+   A tablet held upright, or a desktop window at half a screen: the same two
+   columns with a slimmer rail, and the panel as a column (above). */
+@media (min-width: 700px) and (max-width: 1039.98px) and (min-height: 521px) {
+    .quizzesPage__layout {
+        grid-template-columns: clamp(240px, 30vw, 300px) minmax(0, 1fr);
+    }
+    .quizzesPage__wash {
+        width: max(44vw, 400px);
+    }
+    .quizzesPage__modes {
+        --qh-tile: calc(var(--qh-row) * 0.46);
+    }
+    .quizzesPage .quizzesPage__mode {
+        padding: 0 14px;
+    }
+}
+/* the same, on a short window: the carousel gives up height first, never
+   Play (as the short phone's sheet does) */
+@media (min-width: 700px) and (max-width: 1039.98px) and (min-height: 521px) and (max-height: 700.98px) {
+    .quizzesPage__stage {
+        min-height: 0;
+    }
+    .quizzesPage__ask {
+        font-size: 28px;
+    }
+    .quizzesPage__lede {
+        font-size: 15px;
+    }
+    .quizzesPage .quizzesPage__play {
+        padding: 12px 20px;
+        font-size: 1.3rem;
+    }
+}
+
 /* ---------- narrow: the list is the page, the card a bottom sheet ----------
    Same query as SHEET_QUERY in QuizzesPage.js. */
-@media (max-width: 860px) and (min-height: 521px), (max-width: 1024px) and (orientation: portrait) {
+@media (max-width: 699.98px) and (min-height: 521px), (max-width: 699.98px) and (orientation: portrait) {
     .quizzesPage__wash {
         width: 100%;
         background: linear-gradient(160deg, var(--gradTopBase)), linear-gradient(180deg, var(--gradBottomBase));
@@ -1513,40 +1884,35 @@
         padding: 0 0 6px 12px;
         font-size: 14px;
     }
-    /* name and best share the first line, the prompt gets the full width */
+    /* The tile, then the name's line (name and best) over the prompt,
+       then the chevron. The record is larger here, beside larger names. */
     .quizzesPage .quizzesPage__mode {
         --qh-fs: inherit;
+        --qh-meta-fs: max(15px, calc(var(--qh-fs) * 0.62));
         height: auto;
         min-height: var(--qh-row);
         display: grid;
-        grid-template-columns: var(--qh-tile) minmax(0, 1fr) auto 18px;
-        grid-template-areas: "tile name end chev" "tile sub sub chev";
+        grid-template-columns: var(--qh-tile) minmax(0, 1fr) 18px;
         align-content: center;
         align-items: center;
         column-gap: 14px;
-        row-gap: 6px;
         padding: 12px 10px 12px 12px;
         font-weight: 600;
         border-radius: 16px;
     }
     .quizzesPage--many .quizzesPage__mode {
-        grid-template-areas: "tile name end chev";
         padding-block: 8px;
     }
-    .quizzesPage__label {
-        display: contents;
-    }
-    .quizzesPage__tile {
-        grid-area: tile;
+    /* no nudge on the marked row: the plate marks it */
+    .quizzesPage__mode--on .quizzesPage__label {
+        transform: none;
     }
     .quizzesPage__mode--on .quizzesPage__tile {
         transform: scale(1.05) rotate(-3deg);
     }
-    .quizzesPage__name {
-        grid-area: name;
-    }
     .quizzesPage__sub {
-        grid-area: sub;
+        /* 6px under the name's letters: the line box may be taller than them */
+        margin-top: calc(6px + (var(--qh-fs) * 1.25 - var(--qh-line-h)) / 2);
         display: -webkit-box;
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
@@ -1560,14 +1926,6 @@
     .quizzesPage--many .quizzesPage__sub {
         display: none;
     }
-    .quizzesPage__end {
-        grid-area: end;
-        margin: 0;
-        padding: 0;
-    }
-    .quizzesPage__meta {
-        font-size: 15px;
-    }
     .quizzesPage__mode--on .quizzesPage__meta {
         opacity: 1;
         transform: none;
@@ -1577,7 +1935,6 @@
     }
     .quizzesPage__chev {
         display: block;
-        grid-area: chev;
         width: 18px;
         height: 18px;
         color: rgba(255, 255, 255, 0.5);
@@ -1614,9 +1971,6 @@
         margin: 0 auto;
         height: min(calc(100dvh - 64px), 680px);
         min-height: 0;
-        display: flex;
-        gap: 12px;
-        --qh-card-gap: 12px;
         padding: 8px 18px calc(18px + env(safe-area-inset-bottom, 0px));
         border-radius: 24px 24px 0 0;
         /* opaque: the list must not show through. Neutral, like the wide
@@ -1637,7 +1991,6 @@
     .quizzesPage__about,
     .quizzesPage__option,
     .quizzesPage__actions {
-        align-self: stretch;
         animation: none;
     }
     /* The sheet has no entrance here, so the exits must not list one: a
@@ -1694,81 +2047,16 @@
         width: 22px;
         height: 22px;
     }
-    /* The sheet wears the wide panel's look: the carousel on the bare
-       sheet, the question in Jockey One with its line under it, the regions
-       as plain words and the map page's Play. */
-    .quizzesPage__stage {
-        --spread: 31cqw;
-        min-height: 120px;
-        margin: 0;
-    }
-    .quizzesPage__flag {
-        max-width: 54cqw;
-        max-height: 78cqh;
-    }
-    .quizzesPage__shape {
-        max-width: 56cqw;
-    }
-    .quizzesPage__thread {
-        bottom: 18px;
-        width: 92%;
-        gap: 10px;
-    }
-    .quizzesPage__bubble {
-        padding: 11px 15px 12px;
-        border-radius: 18px;
-    }
-    .quizzesPage__ask {
-        font-size: clamp(30px, 8.8vw, 40px);
-    }
-    .quizzesPage__lede {
-        font-size: 16px;
-    }
-    /* Seven regions do not fit one row of a phone: the words wrap, and the
-       rule goes to the chosen word's row (QuizzesPage). The slot is as tall
-       as its rows; a mode with no regions has no slot. */
-    .quizzesPage__option {
-        --qh-option-h: 40px;
-        --qh-chip-pad: 9px;
-        height: auto;
-        margin-top: 0;
-    }
-    .quizzesPage__option.is-folded {
-        display: none;
-    }
-    .quizzesPage__regions {
-        position: static;
-    }
-    .quizzesPage__chips {
-        overflow: visible;
-        -webkit-mask-image: none;
-        mask-image: none;
-    }
-    .quizzesPage__track {
-        display: flex;
-        flex-wrap: wrap;
-    }
-    .quizzesPage__chip {
-        font-size: 15px !important;
-    }
-    /* Play fills the row, as on the map page's phone layout */
-    .quizzesPage__actions {
-        gap: 4px;
-    }
-    .quizzesPage .quizzesPage__play {
-        width: 100%;
-        min-width: 0;
-        padding: 16px 20px;
-        font-size: 1.5rem;
-    }
 }
-/* portrait tablets: the same page at tablet size */
-@media (min-width: 600px) and (max-width: 1024px) and (orientation: portrait) {
+/* large phones and unfolded ones (600 to 699px): the same page a size up,
+   the list as wide as the sheet (560px) and centred like it */
+@media (min-width: 600px) and (max-width: 699.98px) and (min-height: 521px) {
     .quizzesPage__layout {
         padding: 76px 40px 32px;
     }
     .quizzesPage__rail {
-        max-width: 680px;
+        max-width: 560px;
+        margin-inline: auto;
     }
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
@@ -1789,7 +2077,7 @@
     }
 }
 /* short phones: the sheet gives up preview height first, never Play */
-@media (max-width: 860px) and (min-height: 521px) and (max-height: 700px), (max-height: 700px) and (orientation: portrait) {
+@media (max-width: 699.98px) and (min-height: 521px) and (max-height: 700.98px), (max-width: 699.98px) and (max-height: 700.98px) and (orientation: portrait) {
     .quizzesPage__stage {
         min-height: 0;
     }
@@ -1825,8 +2113,49 @@
         font-size: 1.3rem;
     }
 }
+/* small phones: the regions still fit two rows */
+@media (max-width: 375px) {
+    .quizzesPage__chip {
+        font-size: 14px !important;
+    }
+}
+/* the smallest (320px): closer and a size down, or they take a third row
+   and the carousel loses 40px */
+@media (max-width: 340px) {
+    .quizzesPage__option {
+        --qh-chip-pad: 6px;
+    }
+    .quizzesPage__chip {
+        font-size: 13px !important;
+    }
+}
+/* A short, wide window (a desktop window squeezed to under 521px tall): the
+   wide layout with its tagline, records and Play, only less padding. */
+@media (min-width: 960px) and (max-height: 520.98px) {
+    .quizzesPage__layout {
+        padding-top: 54px;
+        padding-bottom: 12px;
+    }
+    .quizzesPage__title,
+    .quizzesPage--many .quizzesPage__title {
+        font-size: 48px;
+    }
+    .quizzesPage__show {
+        height: calc(100vh - 66px);
+        height: calc(100dvh - 66px);
+        min-height: 0;
+        --qh-card-gap: 10px;
+    }
+    .quizzesPage__stage {
+        margin-bottom: 8px;
+    }
+    .quizzesPage__option {
+        --qh-option-h: 36px;
+        margin-top: 0;
+    }
+}
 /* landscape phones: two columns, everything compact */
-@media (orientation: landscape) and (max-height: 520px) {
+@media (orientation: landscape) and (max-height: 520.98px) and (max-width: 959.98px) {
     .quizzesPage__layout {
         padding: 54px max(20px, env(safe-area-inset-right, 0px)) 12px max(20px, env(safe-area-inset-left, 0px));
         grid-template-columns: minmax(220px, 34vw) minmax(0, 1fr);
@@ -1853,10 +2182,11 @@
     }
     .quizzesPage__show {
         height: calc(100vh - 66px);
-        min-height: 300px;
+        height: calc(100dvh - 66px);
+        /* no minimum: 300px was taller than a 320px-high phone's room */
+        min-height: 0;
         column-gap: 16px;
         --qh-card-gap: 10px;
-        --qh-cta-h: 76px;
     }
     .quizzesPage__lede {
         display: none;
@@ -1873,16 +2203,37 @@
     .quizzesPage__best b {
         font-size: 17px;
     }
+    /* the question's column is narrow here: the record without its maximum */
+    .quizzesPage__best .quizzesPage__of {
+        display: none;
+    }
     .quizzesPage__option {
         --qh-option-h: 34px;
         --qh-chip-pad: 10px;
         margin-top: 0;
     }
+    /* One row of regions to swipe: a second row would cost the carousel its
+       height. Its far end fades, so a cut word reads as "more". */
+    .quizzesPage__chips {
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
+        mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
+    }
+    .quizzesPage__chips::-webkit-scrollbar {
+        display: none;
+    }
+    .quizzesPage__track {
+        display: inline-flex;
+        flex-wrap: nowrap;
+        vertical-align: top;
+    }
     .quizzesPage__chip {
         font-size: 14px !important;
     }
     .quizzesPage__actions {
-        gap: 2px;
+        --qh-actions-gap: 2px;
     }
     .quizzesPage .quizzesPage__play {
         min-width: 150px;
@@ -1890,8 +2241,16 @@
         border-radius: 12px;
         font-size: 18px;
     }
+    /* no wider than Play, so the question beside it keeps its room (a
+       long language wraps to a second line) */
     .quizzesPage .quizzesPage__party {
-        height: 30px;
+        max-width: 150px;
+        height: auto;
+        min-height: 30px;
+        gap: 6px;
+        padding: 0 4px;
+        white-space: normal;
+        line-height: 1.15;
         font-size: 14px;
     }
 }

@@ -1,16 +1,17 @@
 // What the Quizzes page shows of each quiz mode: a live Preview for the card
-// (props: mode, region, on — `on` while it is the shown mode; the caller keys
-// it by mode and region) and a small Tile for the list (props: mode).
+// (props: mode, region, on — `on` while it is the shown mode; a new region
+// deals a new hand, see byRegion) and a small Tile for the list (props: mode).
 // hubView(spec) picks, in order: a view made for the mode's pool (the
 // languages chat), one made for its stimulus kind (the flag hand, the
 // outlines), else the generic view, which previews the mode's own rounds
 // through ModeStimulus (the game's renderer). So every mode shows its real
 // content with no entry here; an entry is only for a nicer custom look.
 
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { IoGridOutline, IoImageOutline, IoLanguageOutline, IoTextOutline } from 'react-icons/io5';
 import { generateRounds } from '../../shared/modes/rounds.js';
 import ModeStimulus from '../modes/ModeStimulus';
+import WavingFlag from '../ui/WavingFlag';
 import { QUIZ_COUNTRIES } from '../../shared/modes/data/countries.js';
 import { QUIZ_LANGUAGES } from '../../shared/modes/data/languages.js';
 import { flagSrc, quizOf } from '../modes/quizClient';
@@ -20,9 +21,11 @@ const inRegion = (c, region) => region === 'all' || c.continent === region;
 const countriesIn = (stimulus, region) => QUIZ_COUNTRIES.filter((c) => inRegion(c, region) && (stimulus !== 'outline' || c.shapeOk));
 
 // A preview steps every PERIOD ms while its mode is selected, the first time
-// after LEAD ms, so a newly selected mode moves at once.
+// after LEAD ms, so a newly selected mode moves at once. The flags' first
+// motion is the front flag's wave (about 2.15s), so their first step waits a
+// whole period: a card never leaves the front in the middle of its wave.
 const PERIOD = { flag: 2200, outline: 2600, text: 3400, rounds: 2600 };
-const LEAD = { flag: 1200, outline: 1200, text: 500, rounds: 1200 };
+const LEAD = { flag: PERIOD.flag, outline: 1200, text: 500, rounds: 1200 };
 
 function shuffled(list) {
   const a = list.slice();
@@ -85,24 +88,48 @@ function Deck({ state, kind, render }) {
   return (
     <div className={`quizzesPage__deck quizzesPage__deck--${kind}`}>
       {state.items.map((it) => (
-        <div key={it.key} className="quizzesPage__item" data-pos={it.pos}>{render(it.code)}</div>
+        <div key={it.key} className="quizzesPage__item" data-pos={it.pos} style={{ '--phase': it.key % 3 }}>{render(it.code, it)}</div>
       ))}
     </div>
   );
 }
 
-// Keyed by region by the caller: a new region deals a new hand.
-function FlagsPreview({ mode, region, on }) {
-  const list = useMemo(() => previewPool(mode, 'flag', region), [mode, region]);
-  const deck = useConveyor(list, on, PERIOD.flag, LEAD.flag);
+// A new region deals a new hand: the preview is made again (its conveyor
+// starts over with the region's own list).
+const byRegion = (Inner) => function ByRegion(props) {
+  return <Inner key={props.region} {...props} />;
+};
+
+// The flag hand, and behind it the front flag's own colours, blurred, as the
+// stage's light. The light lives outside the hand, so when a region deals a
+// new hand it crossfades from the old front flag to the new one (the hand
+// itself is made again).
+let haloSerial = 0;
+function FlagsPreview(props) {
+  const [halos, setHalos] = useState([]);
+  const onFront = useCallback((code) => {
+    setHalos((h) => (h.length && h[h.length - 1].code === code ? h : [...h.slice(-2), { id: ++haloSerial, code }]));
+  }, []);
   return (
     <>
-      {/* the front flag's own colours, blurred, light the stage behind the
-          hand; each card brings its light in and takes it away */}
-      {deck.items.filter((it) => Math.abs(it.pos) <= 1).map((it) => (
-        <img key={it.key} className={`quizzesPage__ambient${it.pos === 0 ? ' quizzesPage__ambient--on' : ''}`} src={flagSrc(it.code, 80)} alt="" aria-hidden="true" />
+      {halos.map((h, i) => (
+        <img key={h.id} className={`quizzesPage__ambient${i === halos.length - 1 ? ' quizzesPage__ambient--on' : ''}`} src={flagSrc(h.code, 80)} alt="" aria-hidden="true" />
       ))}
-      <Deck state={deck} kind="flags" render={(code) => <img className="quizzesPage__flag" src={flagSrc(code, 640)} alt="" draggable={false} decoding="async" />} />
+      <FlagsHand key={props.region} {...props} onFront={onFront} />
+    </>
+  );
+}
+function FlagsHand({ mode, region, on, onFront }) {
+  const list = useMemo(() => previewPool(mode, 'flag', region), [mode, region]);
+  const deck = useConveyor(list, on, PERIOD.flag, LEAD.flag);
+  const front = deck.items.find((it) => it.pos === 0)?.code;
+  useEffect(() => { if (front) onFront(front); }, [front, onFront]);
+  return (
+    <>
+      <Deck state={deck} kind="flags" render={(code, it) => (
+        // only the front card waves, once, as it gets there; any card ripples under the mouse
+        <span className="quizzesPage__drift"><WavingFlag className="quizzesPage__flag" src={flagSrc(code, 640)} wave={it.pos === 0 ? it.key : 0} /></span>
+      )} />
     </>
   );
 }
@@ -297,14 +324,14 @@ function KindTile({ mode }) {
 }
 
 const POOL_VIEWS = {
-  languages: { Preview: LanguagesPreview, Tile: LanguageTile },
-  capitals: { Preview: CapitalsPreview, Tile: KindTile },
+  languages: { Preview: byRegion(LanguagesPreview), Tile: LanguageTile },
+  capitals: { Preview: byRegion(CapitalsPreview), Tile: KindTile },
 };
 const KIND_VIEWS = {
   flag: { Preview: FlagsPreview, Tile: FlagTile },
-  outline: { Preview: ShapesPreview, Tile: ShapeTile },
+  outline: { Preview: byRegion(ShapesPreview), Tile: ShapeTile },
 };
-const GENERIC = { Preview: RoundsPreview, Tile: KindTile };
+const GENERIC = { Preview: byRegion(RoundsPreview), Tile: KindTile };
 export function hubView(spec) {
   return POOL_VIEWS[spec?.pool] || KIND_VIEWS[spec?.stimulus] || GENERIC;
 }

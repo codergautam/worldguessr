@@ -381,7 +381,9 @@ ads.js"></script>*/
             }),
           }}
         />}
-        <script
+        {/* Only where the panel shows questions: a FAQPage with none is
+            invalid markup (a quiz landing page has no FAQ). */}
+        {aboutContent.faq?.length > 0 && <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({
@@ -394,7 +396,7 @@ ads.js"></script>*/
               })),
             }),
           }}
-        />
+        />}
       </>
     )}
 </Head>

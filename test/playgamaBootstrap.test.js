@@ -311,21 +311,30 @@ describe('6x Playgama startup gate', () => {
     const translation = readFileSync(new URL('../components/useTranslations.js', import.meta.url), 'utf8')
       .replace(/^import .*;\r?\n/gm, '').replaceAll('export function', 'function');
     let state = null;
-    let effect;
+    // A render's effects, in the order the hook declares them: the language
+    // event's listener, then the page's lang attribute.
+    let effects = [];
     const portalWindow = { ...events(), language: 'ru' };
+    const page = { documentElement: { lang: 'en' } };
     const context = {
       process: { env: { NEXT_PUBLIC_6X: 'true' } },
-      window: portalWindow, en: {}, es: {}, fr: {}, de: {}, ru: {},
+      window: portalWindow, document: page, en: {}, es: {}, fr: {}, de: {}, ru: {},
       gameStorage: { getItem: vi.fn() }, useRouter: () => ({ asPath: '/es' }), stripBase: value => value,
       useState: () => [state, next => { state = next; }],
-      useEffect: callback => { effect = callback; },
+      useEffect: callback => { effects.push(callback); },
     };
+    const render = () => { effects = []; return context.translate(); };
     runInNewContext(translation + '\nthis.translate = useTranslation;', context);
-    context.translate();
-    const cleanup = effect();
-    expect(context.translate().lang).toBe('ru');
+    render();
+    const cleanup = effects[0]();
+    expect(render().lang).toBe('ru');
+    // the page says the chosen language too
+    effects[1]();
+    expect(page.documentElement.lang).toBe('ru');
     portalWindow.dispatchEvent({ type: 'langChange', detail: 'fr' });
-    expect(context.translate().lang).toBe('fr');
+    expect(render().lang).toBe('fr');
+    effects[1]();
+    expect(page.documentElement.lang).toBe('fr');
     expect(context.gameStorage.getItem).not.toHaveBeenCalled();
     cleanup();
   });

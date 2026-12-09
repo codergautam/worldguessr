@@ -11,7 +11,7 @@ import { HIDE_ACCOUNT_UI } from "../utils/accountUi";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { useChinaLandingUp } from "../china/landingState"; // ChinaGuessr (temporary)
 
-export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGameDistribution, inGame, openAccountModal, shown, backBtnPressed, reloadBtnPressed, setGameOptionsModalShown, onNavbarPress, onFriendsPress, gameOptions, session, screen, multiplayerState, loading, gameOptionsModalShown, accountModalOpen, selectCountryModalShown, partyModalShown, dailyPhase, mapModalOpen, loginModalOpen, onConnectionError, loginQueued, setLoginQueued, countryGuessrMode, latLong, modeLabel }) {
+export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGameDistribution, inGame, openAccountModal, shown, backBtnPressed, reloadBtnPressed, setGameOptionsModalShown, onNavbarPress, onFriendsPress, gameOptions, session, screen, multiplayerState, loading, gameOptionsModalShown, accountModalOpen, selectCountryModalShown, partyModalShown, dailyPhase, mapModalOpen, loginModalOpen, onConnectionError, loginQueued, setLoginQueued, countryGuessrMode, latLong, modeLabel, onModeLabelPress, hideFriends }) {
     const { t: text, lang } = useTranslation("common");
 
     // SP/CG entry: round 1's load only starts from GameUI's post-paint mount
@@ -150,9 +150,12 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                     )}
 
                     {/* A mode screen that has its own (e.g. a quiz run): its
-                        label as a plain pill; there are no options to open. */}
+                        label as a pill; a press goes where the screen says (a
+                        quiz run: back to the hub, to pick another quiz). */}
                     {modeLabel && !accountModalOpen && (
-                        <span className="gameBtn navBtn g2_green_button g2_lexend" style={{ pointerEvents: 'none' }}>{modeLabel}</span>
+                        onModeLabelPress
+                            ? <button className="gameBtn navBtn g2_green_button g2_lexend navModeLabel" onClick={onModeLabelPress}><span>{modeLabel}</span></button>
+                            : <span className="gameBtn navBtn g2_green_button g2_lexend navModeLabel" style={{ pointerEvents: 'none' }}><span>{modeLabel}</span></span>
                     )}
                     {(screen === 'singleplayer' || screen === 'countryGuesser') && !accountModalOpen && (
                         <button className="gameBtn navBtn g2_green_button g2_lexend" disabled={loading} onClick={() => setGameOptionsModalShown(true)}>
@@ -200,7 +203,7 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                         keeps it for exactly that reason. Stats while queueing
                         are covered by the PlayerCard, which home.js now mounts
                         on this screen. */}
-                    {session?.token?.secret && !inQueueScreen && screen !== "home" && screen !== "onboarding" && !["getready", "guess"].includes(multiplayerState?.gameData?.state) && screen !== 'singleplayer' && screen !== 'countryGuesser' && screen !== 'daily' && (
+                    {session?.token?.secret && !hideFriends && !inQueueScreen && screen !== "home" && screen !== "onboarding" && !["getready", "guess"].includes(multiplayerState?.gameData?.state) && screen !== 'singleplayer' && screen !== 'countryGuesser' && screen !== 'daily' && (
                         <div style={{ display: 'contents', visibility: (accountModalOpen || gameOptionsModalShown || mapModalOpen || partyModalShown) ? 'hidden' : 'visible' }}>
                         <button className="gameBtn friendBtn" onClick={onFriendsPress} disabled={!multiplayerState?.connected} aria-label="Friends">
                             <FaUserFriends size={40} className="friendBtnIcon" />

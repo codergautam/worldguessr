@@ -10,6 +10,7 @@ import { toast } from 'react-toastify';
 import { asset, navigate, stripBase, localePath } from '@/lib/basePath';
 import { GlowName, nameGlowProps, GLOW_DARK } from '@/components/utils/usernameWithFlag';
 import { mapTitle, mapDescription, isIndexableMap, mapFallbackShort } from '@/shared/mapSeo';
+import WavingFlag from '@/components/ui/WavingFlag';
 
 // Portal builds live on other origins and must never point a canonical at www.
 const isMainSite = process.env.NEXT_PUBLIC_COOLMATH !== 'true' && process.env.NEXT_PUBLIC_POKI !== 'true'
@@ -177,7 +178,7 @@ export default function MapPage({ }) {
             <>
               {/* Full-bleed. Nothing is laid over the pano: Google's logo and
                   attribution along its bottom edge must stay legible. */}
-              <div className={styles.banner}>
+              <div className={mapData.countryCode ? `${styles.banner} ${styles.bannerFlag}` : styles.banner}>
                 {locationUrls.length > 0 && (
                   <iframe
                     className={fadeClass}
@@ -188,12 +189,19 @@ export default function MapPage({ }) {
                   ></iframe>
                 )}
                 {/* Country maps have no locations to show. A flag cropped to a
-                    wide banner loses its stars, so the whole flag sits over a
-                    blurred copy of itself. */}
+                    wide banner loses its stars, so the whole flag sits straight on
+                    the page's dimmed photo (.bannerFlag). */}
                 {mapData.countryCode && (
                   <>
-                    <img className={styles.flagAmbient} src={`https://flagcdn.com/w320/${mapData.countryCode.toLowerCase()}.png`} alt="" decoding="async" />
-                    <img className={styles.flag} src={`https://flagcdn.com/w1280/${mapData.countryCode.toLowerCase()}.png`} alt="" decoding="async" />
+                    {/* waves once on arrival and ripples under the mouse */}
+                    <div className={styles.flag}>
+                      {/* a small glow in the flag's colours, no wider than the
+                          flag; it grows a little under the mouse */}
+                      <span className={styles.flagLit}>
+                        <img className={styles.flagHalo} src={`https://flagcdn.com/w320/${mapData.countryCode.toLowerCase()}.png`} alt="" decoding="async" />
+                        <WavingFlag className={styles.flagImg} src={`https://flagcdn.com/w1280/${mapData.countryCode.toLowerCase()}.png`} wave={1} />
+                      </span>
+                    </div>
                   </>
                 )}
               </div>
@@ -208,7 +216,6 @@ export default function MapPage({ }) {
 
                 <section className={styles.intro}>
                   <div className={styles.introText}>
-                    <p className={styles.eyebrow}>{text('map')}</p>
                     <h1 className={styles.title}>{mapData.name}</h1>
                     {mapData.description_short && <p className={styles.tagline}>{mapData.description_short}</p>}
 

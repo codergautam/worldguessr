@@ -9,7 +9,10 @@ import { createRoot } from 'react-dom/client';
 import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
 // TEMPORARY (globe frame-rate diagnosis): the probe times the map's own render.
 import { Map as GlMap } from 'maplibre-gl';
-// Web's order (pages/_app.js): MapLibre, the kit's screens, its theme, WG's.
+// MapLibre, the kit's screens, its theme, then WG's sheet last. Web's order
+// is not the same (pages/_app.js loads WG's sheet before the kit's), so an
+// override in styles/quiz.css must outrank the kit's rule to work on web;
+// here it would win by its place alone.
 import maplibreCss from 'maplibre-gl/dist/maplibre-gl.css';
 import kitCss from '@mapfinder/quiz-kit/quiz-kit.css';
 import themeCss from '@mapfinder/quiz-kit/themes/mapfinder.css';
@@ -26,7 +29,7 @@ import { useTranslation } from '@/components/useTranslations';
 import nameFromCode from '@/components/utils/nameFromCode';
 import { cityIntel } from '@/components/quiz/cityIntel';
 import { flagSrc, isFindMode, quizOf } from '@/shared/modes/client';
-import { isBetter, runBody } from '@/shared/modes/run';
+import { bestId, isBetter, runBody } from '@/shared/modes/run';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@/shared/embed/protocol';
 
 // The page's audio session mixes with the app's music instead of interrupting
@@ -38,6 +41,11 @@ const WORKER_URL = blobUrl(workerSrc, 'text/javascript');
 const COUNTRIES_URL = blobUrl(countriesJson, 'application/json');
 const SHAPES_URL = blobUrl(shapesJson, 'application/json');
 
+// A safe-area edge: the WebView's env() inset or the host's (--wg-inset-*,
+// set in applyInbound), whichever is larger. Some Android WebViews report
+// env() as 0 under edge-to-edge; with no host value this is env() alone.
+const inset = (side, min) => `max(${min}px, env(safe-area-inset-${side}, 0px), var(--wg-inset-${side}, 0px))`;
+
 const style = document.createElement('style');
 style.textContent =
   maplibreCss + kitCss + themeCss +
@@ -47,9 +55,32 @@ style.textContent =
     .replace('../public/fonts/geist-latin-ext.woff2', geistLatinExt) +
   'html,body,#root{height:100%;margin:0;padding:0;background:#000;overflow:hidden;}' +
   // The page is full screen in the app, so the top safe-area inset is real
-  // here (on web it is 0). The kit adds it to the Find card's top but not to
-  // the chip above it, which leaves a gap as tall as the notch between them.
-  '@media (max-width:999px) and (min-height:501px){.mf-quiz--find .mf-card.mf-find{top:calc(var(--mf-band,56px) + 68px);}}';
+  // here (on web it is 0). The kit adds it to the Find and Capitals cards' top
+  // but not to the chip above them, which leaves a gap as tall as the notch.
+  // From 720px web's .wg-quiz-stage rule (styles/quiz.css) wins over this and
+  // puts the card beside the chip; the rule after it takes the inset out of
+  // that one too, so on a tablet the card is level with the chip.
+  '@media (max-width:999px) and (min-height:500.02px){.mf-quiz--find .mf-card.mf-find,.mf-quiz--capitals .mf-card.mf-mission{top:calc(var(--mf-band,56px) + 68px);}}' +
+  '@media (min-width:720px) and (max-width:999px) and (min-height:500.02px){.wg-quiz-stage .mf-quiz--find .mf-card.mf-find,.wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission{top:calc(var(--mf-band,56px) + 8px);}}' +
+  // Landscape phones: the chip sits inside the right safe area, so the cards
+  // keep that much more room on each side. Never wider than web's 11.5rem.
+  '@media (max-height:500px){.mf-quiz{--mf-corner-w:max(11.5rem, calc(' + inset('right', 16) + ' + 9.5rem));}}' +
+  // The kit's chip, landscape cards and side facts card read env() alone.
+  // The host's inset keeps them clear of the bars where env() is 0; the chip
+  // moves in by the same inset that --mf-corner-w above sets aside for it.
+  '.mf-quiz__chip{right:' + inset('right', 16) + ';}' +
+  '@media (max-height:500px){.mf-quiz--find .mf-card.mf-find,.mf-quiz--capitals .mf-card.mf-mission{top:' + inset('top', 8) + ';}}' +
+  // The side facts card (landscape phones) ends above the home indicator. Its
+  // box has a top and a bottom, so 100% follows the new bottom.
+  '.mf-facts--side{bottom:' + inset('bottom', 12) + ';left:' + inset('left', 12) + ';}' +
+  '.mf-facts--side .mf-facts__card{max-height:100%;}' +
+  // The end cards (the summary, a picked round's card, the race recap) start
+  // under the band the native X sits in, as the round's cards do, and keep
+  // clear of the system bars. They scroll inside their box.
+  '.mf-summary,.mf-recapdock{padding:calc(' + inset('top', 8) + ' + var(--mf-band,56px)) ' + inset('right', 16) + ' ' + inset('bottom', 16) + ' ' + inset('left', 16) + ';}' +
+  '@media (min-width:640px){.mf-summary,.mf-recapdock{padding-right:32px;padding-bottom:' + inset('bottom', 32) + ';padding-left:' + inset('left', 32) + ';}}' +
+  '@media (max-height:500px){.mf-recapdock{padding-bottom:' + inset('bottom', 12) + ';}}' +
+  '.mf-facts--sheet{bottom:' + inset('bottom', 12) + ';}';
 document.head.appendChild(style);
 
 const LANGS = ['en', 'es', 'fr', 'de', 'ru'];
@@ -163,11 +194,13 @@ function Run({ run }) {
     shapesUrl: SHAPES_URL,
     workerUrl: WORKER_URL,
     pinRenderer: pinPng,
-    readBest: (mode) => bestsRef.current[mode] || 0,
-    saveBest: (mode, total) => {
-      if (!isBetter(mode, total, bestsRef.current[mode] || 0)) return;
-      bestsRef.current = { ...bestsRef.current, [mode]: total };
-      postOut({ type: OUTBOUND.QUIZ_BEST, mode, total });
+    // A race names its board: World with the island nations has its own best.
+    readBest: (mode, board) => bestsRef.current[bestId(mode, board)] || 0,
+    saveBest: (mode, total, board) => {
+      const id = bestId(mode, board);
+      if (!isBetter(mode, total, bestsRef.current[id] || 0)) return;
+      bestsRef.current = { ...bestsRef.current, [id]: total };
+      postOut({ type: OUTBOUND.QUIZ_BEST, mode, total, board });
     },
     // A race has no round points to store (its record is the local best time).
     postRun: ({ spec, region, history }) => {
@@ -177,20 +210,26 @@ function Run({ run }) {
   }), [t, lang, run.volume]);
 
   const Screen = isFindMode(run.mode) ? QuizFind : QuizGame;
+  // Web's solo round stage (useQuizScreens), so web's rules for it apply here
+  // too: its one entrance fade in place of the kit's, and the card's place on
+  // tablets. A board (Languages) shows at once, as on web.
+  const board = quizOf(run.mode)?.input === 'choice';
   return (
-    <Screen
-      {...host}
-      mode={run.mode}
-      region={run.region || 'all'}
-      islands={!!run.islands}
-      onRunEnd={() => postOut({ type: OUTBOUND.QUIZ_RUN_END })}
-      onExit={() => postOut({ type: OUTBOUND.QUIZ_EXIT })}
-      onPlayAgain={(restart) => {
-        // The host may show an ad first; the run restarts when it says so.
-        window.__quizRestart = restart;
-        postOut({ type: OUTBOUND.QUIZ_PLAY_AGAIN });
-      }}
-    />
+    <div className={`wg-quiz-stage${board ? ' wg-quiz-stage--instant' : ''}`}>
+      <Screen
+        {...host}
+        mode={run.mode}
+        region={run.region || 'all'}
+        islands={!!run.islands}
+        onRunEnd={() => postOut({ type: OUTBOUND.QUIZ_RUN_END })}
+        onExit={() => postOut({ type: OUTBOUND.QUIZ_EXIT })}
+        onPlayAgain={(restart) => {
+          // The host may show an ad first; the run restarts when it says so.
+          window.__quizRestart = restart;
+          postOut({ type: OUTBOUND.QUIZ_PLAY_AGAIN });
+        }}
+      />
+    </div>
   );
 }
 
@@ -206,12 +245,25 @@ function App() {
       return;
     }
     if (msg.type !== INBOUND.INIT && msg.type !== INBOUND.UPDATE_PROPS) return;
-    const props = msg.props || {};
+    const { insets, ...props } = msg.props || {};
+    if (insets) {
+      // The host's safe-area insets (the CSS above reads --wg-inset-*). The
+      // tablet facts card is to clamp to --mf-float-*: under the native X
+      // (inset + 52) and clear of the home indicator. A host that sends none
+      // leaves env() alone in charge, as before.
+      const root = document.documentElement.style;
+      const px = (v) => (Number.isFinite(v) ? v : 0);
+      ['top', 'right', 'bottom', 'left'].forEach((side) => root.setProperty(`--wg-inset-${side}`, px(insets[side]) + 'px'));
+      root.setProperty('--mf-float-top', px(insets.top) + 60 + 'px');
+      root.setProperty('--mf-float-bottom', px(insets.bottom) + 12 + 'px');
+    }
     if (props.debug && !window.__quizProbe) {
       window.__quizProbe = true;
       startProbe();
     }
     if (props.lang && LANGS.includes(props.lang)) {
+      // The globe's reveal names read the page's language (kit quizStyle).
+      document.documentElement.lang = props.lang;
       try {
         window.localStorage.setItem('lang', props.lang);
         window.dispatchEvent(new CustomEvent('langChange', { detail: props.lang }));

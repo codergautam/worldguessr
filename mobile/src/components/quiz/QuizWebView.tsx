@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QUIZ_EMBED_HTML } from '../../generated/quizEmbedHtml';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@shared/embed/protocol';
 import type { QuizRunBody } from '@shared/modes/run';
@@ -25,21 +26,27 @@ interface Props {
   region: string;
   islands: boolean;
   bests: QuizBests;
-  onBest: (mode: string, total: number) => void;
+  /** board: a race's board ("islands" keeps its own best). */
+  onBest: (mode: string, total: number, board?: string) => void;
   onRun: (body: QuizRunBody) => void;
   onRunEnd: () => void;
   /** Play again was pressed: resolve when the run may restart (after an ad). */
   onPlayAgain: () => Promise<void>;
   onExit: () => void;
+  /** A page (re)loaded and gets INIT: a new run starts. */
+  onReady?: () => void;
 }
 
-export default function QuizWebView({ mode, region, islands, bests, onBest, onRun, onRunEnd, onPlayAgain, onExit }: Props) {
+export default function QuizWebView({ mode, region, islands, bests, onBest, onRun, onRunEnd, onPlayAgain, onExit, onReady }: Props) {
   const webRef = useRef<WebView>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   // A retry remounts the WebView.
   const [attempt, setAttempt] = useState(0);
   const language = useSettingsStore((s) => s.language);
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
+  // The page is full screen under the native X and the system bars. The kit
+  // reads env(safe-area-inset-*), which some Android WebViews report as 0.
+  const { top, right, bottom, left } = useSafeAreaInsets();
 
   const send = useCallback((msg: object) => {
     webRef.current?.injectJavaScript(`window.${APPLY_FN} && window.${APPLY_FN}(${JSON.stringify(msg)}); true;`);
@@ -51,10 +58,11 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
     return () => clearTimeout(timer);
   }, [status, attempt]);
 
-  // The sound level and the language follow the app's settings mid-run.
+  // The sound level and the language follow the app's settings mid-run, the
+  // insets a turn of the device.
   useEffect(() => {
-    if (status === 'ready') send({ type: INBOUND.UPDATE_PROPS, props: { lang: language, volume: sfxVolume } });
-  }, [status, language, sfxVolume, send]);
+    if (status === 'ready') send({ type: INBOUND.UPDATE_PROPS, props: { lang: language, volume: sfxVolume, insets: { top, right, bottom, left } } });
+  }, [status, language, sfxVolume, top, right, bottom, left, send]);
 
   const revive = useCallback(() => {
     setAttempt((n) => n + 1);
@@ -72,10 +80,11 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
       case OUTBOUND.READY:
         setStatus('ready');
         // debug: TEMPORARY, starts the page's frame-rate probe (see DEBUG below).
-        send({ type: INBOUND.INIT, props: { mode, region, islands, bests, lang: language, volume: sfxVolume, debug: __DEV__ } });
+        send({ type: INBOUND.INIT, props: { mode, region, islands, bests, lang: language, volume: sfxVolume, insets: { top, right, bottom, left }, debug: __DEV__ } });
+        onReady?.();
         break;
       case OUTBOUND.QUIZ_BEST:
-        if (typeof msg.mode === 'string' && typeof msg.total === 'number') onBest(msg.mode, msg.total);
+        if (typeof msg.mode === 'string' && typeof msg.total === 'number') onBest(msg.mode, msg.total, typeof msg.board === 'string' ? msg.board : undefined);
         break;
       case OUTBOUND.QUIZ_RUN:
         if (msg.body && Array.isArray(msg.body.rounds)) onRun(msg.body);
@@ -94,7 +103,7 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
         console.log('[quiz page]', JSON.stringify(msg));
         break;
     }
-  }, [mode, region, islands, bests, language, sfxVolume, send, onBest, onRun, onRunEnd, onPlayAgain, onExit]);
+  }, [mode, region, islands, bests, language, sfxVolume, top, right, bottom, left, send, onBest, onRun, onRunEnd, onPlayAgain, onExit, onReady]);
 
   if (status === 'failed') {
     return (

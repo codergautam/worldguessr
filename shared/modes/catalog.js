@@ -12,9 +12,15 @@ export {
 // still reads in history. Languages: removed by the owner, Nov 30.
 const NOT_OFFERED = ['languages'];
 
-export const MODES = Object.freeze(Object.fromEntries(Object.entries(KIT_MODES).map(
-  ([id, spec]) => [id, NOT_OFFERED.includes(id) ? Object.freeze({ ...spec, enabled: false }) : spec],
-)));
+// WG's menu order (the owner, Dec 8): these first, the rest in the kit's
+// order. Every list of quizzes (hubs, links, sitemap) follows MODES.
+const MENU_ORDER = ['countries', 'capitals', 'shapes'];
+const menuAt = (id) => (MENU_ORDER.includes(id) ? MENU_ORDER.indexOf(id) : MENU_ORDER.length);
+
+export const MODES = Object.freeze(Object.fromEntries(Object.entries(KIT_MODES)
+  .map(([id, spec], i) => [id, NOT_OFFERED.includes(id) ? Object.freeze({ ...spec, enabled: false }) : spec, i])
+  .sort((x, y) => (x[0] === DEFAULT_MODE ? -1 : y[0] === DEFAULT_MODE ? 1 : menuAt(x[0]) - menuAt(y[0]) || x[2] - y[2]))
+  .map(([id, spec]) => [id, spec])));
 
 // The kit's own lookups, over WG's list.
 export function getMode(id) {
