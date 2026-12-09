@@ -12,6 +12,7 @@ import { syncedClearCache } from '../serverUtils/cacheBus.js';
 import timezoneToCountry, { VALID_COUNTRY_CODES } from '../serverUtils/timezoneToCountry.js';
 import UserStatsService from '../components/utils/userStatsService.js';
 import { clientIp, createIpLimiter } from '../serverUtils/ipThrottle.js';
+import { sanitizeAcquisition } from '../components/utils/attribution.js';
 
 /**
  * Step 3 of the passwordless login: POST { loginId, code, username?, tz? }.
@@ -196,6 +197,11 @@ export default async function handler(req, res) {
       fields.countryCode = cc;
       fields.timeZone = tz;
     }
+    // First-touch campaign record (components/utils/attribution.js). Inside
+    // $setOnInsert, so it is written only by the insert that creates the
+    // account, never onto an existing one.
+    const acquisition = sanitizeAcquisition(req.body?.acquisition);
+    if (acquisition) fields.acquisition = acquisition;
     let r;
     try {
       r = await User.findOneAndUpdate(

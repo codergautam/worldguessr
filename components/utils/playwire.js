@@ -1,5 +1,7 @@
 // Playwire RAMP glue shared by the script loader (headContent.js) and the ad
 // slots (bannerAdPlaywire.js).
+import { startAdRevenueTracking } from "./adRevenue";
+
 // worldguessr.com's RAMP account:
 export const RAMP_PUB_ID = "1025355";
 export const RAMP_WEB_ID = "75156";
@@ -62,6 +64,9 @@ export function loadRampScript() {
 
   // First eviction pass as soon as RAMP boots — see sweepVideoUnits.
   sweepVideoUnits();
+  // Revenue estimate listeners (GPT slotRenderEnded + Prebid bidWon) as soon
+  // as RAMP boots. They only listen; see utils/adRevenue.js.
+  rampQue(startAdRevenueTracking);
 }
 
 // Active unit ids whose name matches. MUST be called inside a rampQue

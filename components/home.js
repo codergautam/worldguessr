@@ -23,6 +23,8 @@ import { useTranslation } from '@/components/useTranslations'
 import useWindowDimensions from "@/components/useWindowDimensions";
 import Script from "next/script";
 import sendEvent from "@/components/utils/sendEvent";
+import { signInEvent } from "@/components/auth/signInEvent";
+import { attributionQuery } from "@/components/utils/attribution";
 import trackVisibleTime from "@/components/utils/visibleTime";
 import { useMultiplayer, initialMultiplayerState } from "@/components/multiplayer/MultiplayerProvider";
 import { getPlatform } from "@/components/utils/getPlatform";
@@ -480,11 +482,18 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // THIS page; publishSession is what tells every other subscriber
     // (pages/_app.js owns `--site-bg` off it, so without this an owner keeps
     // the stock background until they refresh).
-    const applySignIn = (data, { method, isNew }) => {
-        // GA4 recommended names. A fresh Google account has no username yet
-        // (SetUsernameModal gates on the same); the email flow reports
-        // isNewAccount because its new accounts already carry a name.
-        sendEvent(isNew ? "sign_up" : "login", { method });
+    // How the account that still needs a name signed in, so SetUsernameModal's
+    // sign_up can carry it. null after a reload (the modal then sends none).
+    const [signUpMethod, setSignUpMethod] = useState(null);
+    const applySignIn = (data, { method }) => {
+        // GA4 recommended names. sign_up fires ONCE per account, when it is
+        // complete: here only for a new email account (created with its
+        // name); a Google / Apple account without a name reports `login`
+        // and its sign_up comes from SetUsernameModal. Rules and reasons:
+        // components/auth/signInEvent.js.
+        const ev = signInEvent(method, data);
+        sendEvent(ev.name, ev.params);
+        if (!data.username) setSignUpMethod(method);
         publishSession(data);
         setSession({ token: data });
         window.localStorage.setItem("wg_secret", data.secret);
@@ -511,7 +520,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 ).then((res) => res.json()).then((data) => {
                     if (data.secret) {
                         signedIn = true;
-                        applySignIn(data, { method: "google", isNew: !data.username });
+                        applySignIn(data, { method: "google" });
                     } else if (data.error) {
                         // Explicit server refusal — e.g. a blocklisted perm-banned
                         // identity trying to re-register (403 from googleAuth's
@@ -606,7 +615,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             const data = await res.json();
             if (data.secret) {
                 signedIn = true;
-                applySignIn(data, { method: "apple", isNew: !data.username });
+                applySignIn(data, { method: "apple" });
             } else {
                 console.error("[Auth] Apple sign-in refused:", data.error);
                 toast.error(data.error || "Login error, contact support if this persists", { autoClose: 12000 });
@@ -1209,7 +1218,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         if (!inPoki && !inSixX && typeof window !== 'undefined' && !isDailyPath(window.location.pathname)) {
             const lang = (typeof window !== 'undefined' && window.language) || 'en';
             const dailyPath = lang === 'en' ? '/daily' : `/${lang}/daily`;
-            window.history.pushState({ wgDaily: true }, '', dailyPath);
+            // Keep utm_* / click ids: Playwire reads them from the URL when
+            // RAMP boots, which on a phone can be after this tap.
+            window.history.pushState({ wgDaily: true }, '', dailyPath + attributionQuery(window.location.search));
         }
         setNavSlideOut(true);
         setTimeout(() => {
@@ -1222,7 +1233,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // Infer locale from current path: /daily → /, /es/daily → /es, etc.
             const match = /^\/(es|fr|de|ru|en)\/daily$/.exec(window.location.pathname);
             const target = match ? `/${match[1]}` : '/';
-            window.history.pushState({}, '', target);
+            window.history.pushState({}, '', target + attributionQuery(window.location.search));
         }
         setScreen('home');
     }, [isDailyPath]);
@@ -1347,7 +1358,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         if (prev === 'daily' && screen !== 'daily' && isDailyPath(window.location.pathname)) {
             const match = /^\/(es|fr|de|ru|en)\/daily$/.exec(window.location.pathname);
             const target = match ? `/${match[1]}` : '/';
-            window.history.pushState({}, '', target);
+            window.history.pushState({}, '', target + attributionQuery(window.location.search));
         }
         // ChinaGuessr (temporary): the one exit choke point. Every way out of a
         // china round (back button, results exit, popstate, ws kick, a map
@@ -1659,7 +1670,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     {}
                 ).then((res) => res.json()).then((data) => {
                     if (data.secret) {
-                        sendEvent(data.username ? "login" : "sign_up", { method: "google" });
+                        // Same event rules as applySignIn: no sign_up here.
+                        const ev = signInEvent("google", data);
+                        sendEvent(ev.name, ev.params);
+                        if (!data.username) setSignUpMethod("google");
                         // Shared store first, same as the popup flow above.
                         publishSession(data);
                         setSession({ token: data });
@@ -5639,7 +5653,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     }}
                 />
             )}
-            {session?.token?.secret && !session.token.username && <SetUsernameModal shown={true} session={session} />}
+            {session?.token?.secret && !session.token.username && <SetUsernameModal shown={true} session={session} method={signUpMethod} />}
             {/* Email + code login. Stays mounted so ui/Modal can play its exit;
                 it resets itself on every open. Closed by the session effect
                 above once applySignIn publishes the session. Google is a
@@ -5655,7 +5669,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         : text(linkGoogleModal === '2v2' ? 'linkGoogle2v2Desc' : 'linkGoogleRankedDesc'))
                     : undefined}
                 onClose={closeLoginModal}
-                onSuccess={(data) => applySignIn(data, { method: "email", isNew: !!data.isNewAccount })}
+                onSuccess={(data) => applySignIn(data, { method: "email" })}
                 onGoogle={googleLogin ? () => { setLoginQueued(true); googleLogin(); } : null}
                 googleBusy={loginQueued}
                 onApple={appleLogin}

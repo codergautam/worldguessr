@@ -394,6 +394,27 @@ const userSchema = new mongoose.Schema({
   deletionRequestedAt: {
     type: Date,
     default: null
+  },
+
+  // First-touch campaign record, written once when the account is complete
+  // (api/emailVerify.js on creation, api/setName.js on the first name of a
+  // Google / Apple account) and never overwritten. Shape and sanitising:
+  // components/utils/attribution.js. Unset on accounts from before it existed.
+  acquisition: {
+    type: new mongoose.Schema({
+      utm_source: String,
+      utm_medium: String,
+      utm_campaign: String,
+      utm_term: String,
+      utm_content: String,
+      gclid: String,
+      gbraid: String,
+      wbraid: String,
+      referrer: String,     // host name only
+      landing_path: String, // no query string
+      landed_at: Date,
+    }, { _id: false }),
+    default: undefined,
   }
 });
 
