@@ -61,6 +61,17 @@ describe('createRevenueTracker', () => {
     expect(sent[0]).toMatchObject({ impressions: 1, prebid_value: 0, estimated_value: 0.0005 });
   });
 
+  it('a render known by element id and ad unit path matches a win under either', () => {
+    const { tr, sent, advance } = tracker();
+    tr.bidWon('/22/wg_head', 4);
+    advance(100);
+    tr.render(['standard_iab_head2', '/22/wg_head'], 0);
+    tr.render(['standard_iab_cntr1', '/22/wg_cntr'], 0);
+    tr.bidWon('standard_iab_cntr1', 2);
+    tr.flush(true);
+    expect(sent[0]).toMatchObject({ impressions: 2, prebid_value: 0.006, estimated_value: 0 });
+  });
+
   it('one win is used by one render only', () => {
     const { tr, sent, advance } = tracker();
     tr.render('u', 0);
@@ -152,12 +163,13 @@ describe('latestAuctionCpm', () => {
 function fakePage({ withGpt = true, withPrebid = true, bids = {} } = {}) {
   const docListeners = {};
   const winListeners = {};
+  const winCapture = {};
   const handlers = {};
   const gtag = vi.fn();
   const win = {
     gtag,
     location: { hostname: 'www.worldguessr.com', search: '' },
-    addEventListener: (t, fn) => { winListeners[t] = fn; },
+    addEventListener: (t, fn, capture) => { winListeners[t] = fn; winCapture[t] = capture === true; },
   };
   win.self = win;
   win.top = win;
@@ -181,9 +193,11 @@ function fakePage({ withGpt = true, withPrebid = true, bids = {} } = {}) {
     visibilityState: 'visible',
     addEventListener: (t, fn) => { docListeners[t] = fn; },
   };
-  const hide = () => { globalThis.document.visibilityState = 'hidden'; docListeners.visibilitychange(); };
+  // visibilitychange is fired at document and bubbles; the tracker listens
+  // on window in the capture phase.
+  const hide = () => { globalThis.document.visibilityState = 'hidden'; winListeners.visibilitychange(); };
   const events = () => gtag.mock.calls.filter((c) => c[0] === 'event' && c[1] === 'ad_revenue_estimate').map((c) => c[2]);
-  return { win, handlers, winListeners, hide, events, addGpt, addPrebid };
+  return { win, handlers, winListeners, winCapture, docListeners, hide, events, addGpt, addPrebid };
 }
 
 async function start() {
@@ -193,7 +207,8 @@ async function start() {
   return mod;
 }
 
-const slot = (id) => ({ getSlotElementId: () => id });
+// path: the GPT ad unit path; left out, the slot has no getAdUnitPath.
+const slot = (id, path) => ({ getSlotElementId: () => id, ...(path ? { getAdUnitPath: () => path } : {}) });
 
 describe('startAdRevenueTracking', () => {
   afterEach(() => {
@@ -266,6 +281,30 @@ describe('startAdRevenueTracking', () => {
     vi.advanceTimersByTime(10 * 60_000);
     expect(page.events()).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('matches Prebid codes that are ad unit paths, not element ids', async () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    const page = fakePage({
+      bids: {
+        '/22/wg_cntr': [{ auctionId: 'a1', cpm: 1.5, responseTimestamp: now }],
+        '/22/wg_head': [{ auctionId: 'a2', cpm: 0.8, responseTimestamp: now }],
+      },
+    });
+    await start();
+    page.handlers.slotRenderEnded({ isEmpty: false, slot: slot('standard_iab_cntr1', '/22/wg_cntr') });
+    page.handlers.bidWon({ adUnitCode: '/22/wg_cntr', cpm: 1.5 });
+    page.handlers.slotRenderEnded({ isEmpty: false, slot: slot('standard_iab_head2', '/22/wg_head') }); // Google won
+    page.hide();
+    expect(page.events()).toEqual([expect.objectContaining({ impressions: 2, prebid_value: 0.0015, estimated_value: 0.0008 })]);
+  });
+
+  it('listens for hide in the capture phase on window, before gtag flushes', async () => {
+    const page = fakePage();
+    await start();
+    expect(page.winCapture).toEqual({ visibilitychange: true, pagehide: true });
+    expect(page.docListeners).toEqual({});
   });
 
   it('pagehide flushes too', async () => {

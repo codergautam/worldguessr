@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { signInEvent, firstUsernameSignUpEvent, emailVerifyCreatedAccount } from '../components/auth/signInEvent.js';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { signInEvent, firstUsernameSignUpEvent, emailVerifyCreatedAccount, claimSignUpOnce } from '../components/auth/signInEvent.js';
 
 // Google Ads bids on the GA4 sign_up event, so these rules decide what one
 // conversion is: exactly one sign_up per account, when it has a username.
@@ -79,6 +79,40 @@ describe('firstUsernameSignUpEvent', () => {
     expect(firstUsernameSignUpEvent({ ok: false, status: 400, data: { message: 'taken' } }, 'google')).toBeNull();
     expect(firstUsernameSignUpEvent({ ok: false, status: 0, data: { error: 'errorNetworkRequest' } }, 'google')).toBeNull();
     expect(firstUsernameSignUpEvent(undefined, 'google')).toBeNull();
+  });
+});
+
+describe('claimSignUpOnce', () => {
+  const fakeStorage = () => {
+    const data = new Map();
+    return { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, String(v)) };
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('a stale second tab that saves the same name sends no second sign_up', () => {
+    vi.stubGlobal('window', { localStorage: fakeStorage() });
+    // api/setName.js answers firstUsername: true to both saves (the second
+    // looks like a retried save of the same name).
+    const res = { ok: true, data: { success: true, firstUsername: true } };
+    const sent = [];
+    for (let tab = 0; tab < 2; tab++) {
+      const ev = firstUsernameSignUpEvent(res, 'google');
+      if (ev && claimSignUpOnce('acc1')) sent.push(ev.name);
+    }
+    expect(sent).toEqual(['sign_up']);
+  });
+
+  it('is kept per account', () => {
+    vi.stubGlobal('window', { localStorage: fakeStorage() });
+    expect(claimSignUpOnce('acc1')).toBe(true);
+    expect(claimSignUpOnce('acc2')).toBe(true);
+    expect(claimSignUpOnce('acc1')).toBe(false);
+  });
+
+  it('sends when it cannot keep the mark (no account id, storage blocked)', () => {
+    vi.stubGlobal('window', { get localStorage() { throw new Error('SecurityError'); } });
+    expect(claimSignUpOnce('acc1')).toBe(true);
+    expect(claimSignUpOnce(undefined)).toBe(true);
   });
 });
 

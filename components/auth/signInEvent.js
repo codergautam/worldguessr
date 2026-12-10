@@ -50,3 +50,17 @@ export function firstUsernameSignUpEvent(res, method) {
   if (res.data?.pendingReview || res.data?.firstUsername === false) return null;
   return { name: 'sign_up', params: method ? { method } : {} };
 }
+
+// True the first time it runs for accountId in this browser, then false.
+// A second tab that still shows SetUsernameModal and saves the SAME name gets
+// firstUsername: true again: api/setName.js cannot tell it from a retried
+// save of this tab. No accountId, or no storage: true (send).
+export function claimSignUpOnce(accountId) {
+  if (!accountId) return true;
+  const key = `wg_sign_up_sent_${accountId}`;
+  try {
+    if (window.localStorage.getItem(key)) return false;
+    window.localStorage.setItem(key, '1');
+  } catch (e) { /* storage blocked: send */ }
+  return true;
+}

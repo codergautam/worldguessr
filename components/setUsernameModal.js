@@ -4,7 +4,7 @@ import { FaCheck, FaTimes } from 'react-icons/fa';
 import { useTranslation } from '@/components/useTranslations';
 import sendEvent from './utils/sendEvent';
 import { USERNAME_MAX, LEN_VARS, postJson, usernameSyncVerdict, checkUsernameAvailability } from './auth/loginApi';
-import { firstUsernameSignUpEvent } from './auth/signInEvent';
+import { firstUsernameSignUpEvent, claimSignUpOnce } from './auth/signInEvent';
 import { getFirstTouch } from './utils/attribution';
 
 /**
@@ -78,7 +78,8 @@ export default function SetUsernameModal({ shown, session, method = null }) {
       // The ONE sign_up of a Google / Apple account (signInEvent.js), and
       // Google Ads bids on it: reload when gtag reports the hit sent, or
       // after 1s at most (gtag blocked or slow), so the reload cannot cut it.
-      const ev = firstUsernameSignUpEvent(r, method);
+      let ev = firstUsernameSignUpEvent(r, method);
+      if (ev && !claimSignUpOnce(session.token.accountId)) ev = null;
       if (ev) sendEvent(ev.name, { ...ev.params, event_callback: leave, event_timeout: 1000 });
       setTimeout(leave, ev ? 1000 : 200);
       return;

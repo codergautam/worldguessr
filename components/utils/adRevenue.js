@@ -3,8 +3,9 @@
 // RAMP has no per-impression revenue callback. What the page can see:
 //   - Google Publisher Tag `slotRenderEnded`: one per filled impression.
 //   - Prebid (`window.__pwpbjs__`) `bidWon`: the winning header bid's cpm, when
-//     a Prebid bid wins the slot. The Prebid adUnitCode is the GPT slot
-//     element id (e.g. standard_iab_cntr1).
+//     a Prebid bid wins the slot. Prebid ties an adUnitCode to a GPT slot by
+//     its element id OR its ad unit path, and which one RAMP uses is not
+//     known, so a render is matched by both.
 // When Google's own demand wins, no bidWon fires and Google's price is not
 // visible; it had to beat the best Prebid bid of that auction, so that bid
 // is the (floor) estimate.
@@ -94,22 +95,25 @@ export function createRevenueTracker({ send, now = () => Date.now(), scale = REV
   };
 
   return {
-    // A filled impression of `unit`; floorCpm = the best Prebid bid of its
-    // latest auction (0 when none).
-    render(unit, floorCpm) {
+    // A filled impression of the slot Prebid may call any of `codes` (its
+    // element id and ad unit path; one code is fine); floorCpm = the best
+    // Prebid bid of its latest auction (0 when none).
+    render(codes, floorCpm) {
       const t = now();
+      const units = Array.isArray(codes) ? codes : [codes];
       earlyWins = earlyWins.filter((w) => t - w.at <= MATCH_MS);
-      const i = earlyWins.findIndex((w) => w.unit === unit);
+      const i = earlyWins.findIndex((w) => units.includes(w.unit));
       const wonCpm = i >= 0 ? earlyWins.splice(i, 1)[0].cpm : null;
-      pending.push({ unit, at: t, floorCpm: floorCpm > 0 ? floorCpm : 0, wonCpm });
+      pending.push({ units, at: t, floorCpm: floorCpm > 0 ? floorCpm : 0, wonCpm });
     },
-    // A Prebid win of `unit` at `cpm` (USD): goes to the newest unmatched
-    // render of that unit inside MATCH_MS, else waits for its render.
+    // A Prebid win of adUnitCode `unit` at `cpm` (USD): goes to the newest
+    // unmatched render with that code inside MATCH_MS, else waits for its
+    // render.
     bidWon(unit, cpm) {
       const t = now();
       for (let i = pending.length - 1; i >= 0; i--) {
         const p = pending[i];
-        if (p.unit === unit && p.wonCpm === null && t - p.at <= MATCH_MS) {
+        if (p.units.includes(unit) && p.wonCpm === null && t - p.at <= MATCH_MS) {
           p.wonCpm = cpm;
           return;
         }
@@ -187,26 +191,39 @@ export function startAdRevenueTracking() {
       if (!timer) timer = setTimeout(() => { timer = null; flush(false); }, FLUSH_MS);
     };
 
-    document.addEventListener('visibilitychange', () => {
+    // Capture listeners on window: they run before gtag.js's own hide
+    // listeners (visibilitychange on document, pagehide on window, both
+    // without capture), so this last event is queued before gtag sends its
+    // batch as the tab closes.
+    window.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flush(true);
-    });
-    window.addEventListener('pagehide', () => flush(true));
+    }, true);
+    window.addEventListener('pagehide', () => flush(true), true);
 
-    const lastRenderAt = new Map(); // unit -> time of its previous filled render
+    const lastRenderAt = new Map(); // slot element id -> time of its previous render
     whenReady(() => window.googletag && window.googletag.cmd, () => {
       window.googletag.cmd.push(() => {
         try {
           window.googletag.pubads().addEventListener('slotRenderEnded', (event) => {
             try {
               if (!event || !event.slot) return;
-              const unit = event.slot.getSlotElementId();
+              const id = event.slot.getSlotElementId();
+              let path = null;
+              try { path = event.slot.getAdUnitPath(); } catch (e) { /* id only */ }
+              const codes = path && path !== id ? [id, path] : [id];
               const t = Date.now();
               // Unfilled: not an impression, but its auction is spent.
-              if (event.isEmpty) { lastRenderAt.set(unit, t); return; }
+              if (event.isEmpty) { lastRenderAt.set(id, t); return; }
               let floorCpm = 0;
-              try { floorCpm = latestAuctionCpm(bidsForUnit(window.__pwpbjs__, unit), t, lastRenderAt.get(unit) || 0); } catch (e) { /* no bids */ }
-              lastRenderAt.set(unit, t);
-              tracker.render(unit, floorCpm);
+              try {
+                const since = lastRenderAt.get(id) || 0;
+                for (const code of codes) {
+                  floorCpm = latestAuctionCpm(bidsForUnit(window.__pwpbjs__, code), t, since);
+                  if (floorCpm > 0) break;
+                }
+              } catch (e) { /* no bids */ }
+              lastRenderAt.set(id, t);
+              tracker.render(codes, floorCpm);
               arm();
             } catch (e) { /* analytics only */ }
           });
