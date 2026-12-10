@@ -53,7 +53,7 @@ function scriptedClaude(turns) {
 
 let mail;
 let apiCalls;
-const api = async (route, body) => { apiCalls.push({ route, body }); return route === 'requestStatus' ? { status: 'awaiting_approval', kind: 'emailChange', newEmail: 'n***@gmail.com' } : { success: true, status: 'applied' }; };
+const api = async (route, body) => { apiCalls.push({ route, body }); return route === 'requestStatus' ? { status: 'awaiting_approval', kind: 'emailChange', newEmail: 'n***@gmail.com' } : { success: true, status: 'applied', newEmail: 'new@gmail.com' }; };
 const config = { owner: OWNER, user: 'support@worldguessr.com', dryRun: false };
 const agentWith = (turns, cfg = config) => makeAgent({ mail, claude: scriptedClaude(turns), api, config: cfg, system: 'policy' });
 
@@ -208,6 +208,7 @@ describe('owner approvals', () => {
     expect(apiCalls.find((c) => c.route === 'decide').body).toEqual({ requestId: 'r1', decision: 'approve', decidedBy: OWNER });
     expect(mail.sent.map((m) => m.to)).toEqual([OWNER, 'sam@gmail.com']);
     expect(mail.sent[1]).toMatchObject({ inReplyTo: '<p1@x>', subject: 'Re: email change' });
+    expect(mail.sent[1].text).toContain('now uses new@gmail.com');
   });
   it('an unsigned "approve" from the owner address is never applied', async () => {
     approvalAsk();

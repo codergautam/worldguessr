@@ -2,9 +2,10 @@ import mongoose from 'mongoose';
 
 // A support change that cannot be applied in one call. Applied in
 // serverUtils/support/apply.js.
-//  - emailChange that is not from a verified owner: proof of the new inbox
-//    (the email was signed by the new address, or a code sent there came
-//    back), then a staff approval.
+//  - emailChange that is not from a verified owner: a code sent to the
+//    account's CURRENT address that comes back applies it. A player who lost
+//    that address proves the new inbox instead (signed by it, or a code sent
+//    there), then a staff approval.
 //  - linkLogin: moving an Apple login between accounts; always staff approval.
 // A verified owner's email change applies at once and is recorded here as
 // 'applied'. The From line of an email is never proof (it can be forged);
@@ -36,8 +37,12 @@ const supportRequestSchema = new mongoose.Schema({
     // 'applying': claimed by one apply call, so two approvals cannot both run.
     enum: ['code_sent', 'awaiting_approval', 'applying', 'applied', 'rejected', 'expired'],
   },
-  // sha256(requestId:code) of the code mailed to the new address, never the code.
+  // sha256(requestId:code) of the emailed code, never the code.
   codeHash: { type: String, default: null },
+  // Where the code went. 'current': the account's own address, so a right
+  // code proves the owner and applies the change. 'new': the new address,
+  // which proves only that inbox, so staff still approve.
+  codeTo: { type: String, default: null, enum: [null, 'current', 'new'] },
   codeAttempts: { type: Number, default: 0 },
   codeExpiresAt: { type: Date, default: null },
   verifiedAt: { type: Date, default: null },

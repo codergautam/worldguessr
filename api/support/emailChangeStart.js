@@ -12,16 +12,19 @@ import {
 
 /**
  * POST /api/support/emailChangeStart  (header x-support-key)
- * Body: { accountId, newEmail, rawHeaders, note? }  (rawHeaders: the support email's header block)
+ * Body: { accountId, newEmail, rawHeaders, canReachCurrentEmail?, note? }
+ *   rawHeaders: the support email's header block. canReachCurrentEmail: the
+ *   player can still open the address on the account.
  *
  * Moves an account to a new address, with as few steps as the proof allows:
  *  1. Email signed by the account's CURRENT address: applied now. Both
  *     addresses get a notice.                                  -> 'applied'
- *  2. Email signed by the NEW address (the old one is dead, say a school
- *     address): the new inbox is proven, so no code; a staff member
- *     approves.                                                -> 'awaiting_approval'
- *  3. Anything else: one code to the new address; after the player replies
- *     with it (emailChangeConfirm), a staff member approves.   -> 'code_sent'
+ *  2. The player can still open the current address: one code goes THERE;
+ *     a right code (emailChangeConfirm) applies the change.    -> 'code_sent'
+ *  3. Current address lost, email signed by the NEW address: the new inbox
+ *     is proven, so no code; a staff member approves.          -> 'awaiting_approval'
+ *  4. Anything else: one code to the new address; after the player replies
+ *     with it, a staff member approves.                        -> 'code_sent'
  * "Signed" means verifySender proved the From line; a bare From proves nothing.
  * CrazyGames-only accounts (no address) are refused with crazyGamesAccount.
  *
@@ -33,10 +36,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_DAY = 3;
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_CODE_MAILS_PER_HOUR = 30;
-
-function notice(to, lines) {
-  return sendSupportMail({ to, subject: 'Your WorldGuessr account email was changed', text: [...lines, '', 'The WorldGuessr Support Team'].join('\n') });
-}
 
 export default async function handler(req, res) {
   if (!requireSupportKey(req, res)) return;
@@ -63,6 +62,7 @@ export default async function handler(req, res) {
   const verifiedOwner = requester.verified && ownsAccount(user, requester.email);
   const verifiedNew = requester.verified && canonicalEmail(requester.email) === canonicalEmail(newEmail);
   const newCanonical = canonicalEmail(newEmail);
+  const codeToCurrent = !verifiedOwner && body.canReachCurrentEmail === true && !!user.email;
 
   // Caps on requests MADE (any status), so nobody can keep mailing codes to
   // one inbox (Gmail dot/plus spellings count as one) or keep queueing
@@ -77,7 +77,7 @@ export default async function handler(req, res) {
       SupportRequest.countDocuments({ kind: 'emailChange', codeExpiresAt: { $ne: null }, createdAt: { $gte: new Date(Date.now() - HOUR_MS) } }),
     ]);
     if (forAccount >= MAX_PER_DAY || forAddress >= MAX_PER_DAY) return res.status(429).json({ error: 'tooManyRequests' });
-    if (!verifiedNew && codesLastHour >= MAX_CODE_MAILS_PER_HOUR) return res.status(429).json({ error: 'tooManyRequests' });
+    if ((codeToCurrent || !verifiedNew) && codesLastHour >= MAX_CODE_MAILS_PER_HOUR) return res.status(429).json({ error: 'tooManyRequests' });
   }
 
   const request = new SupportRequest({
@@ -85,39 +85,43 @@ export default async function handler(req, res) {
     emailAtStart: normalizeEmail(user.email) || null,
     requesterEmail: requester.email, requesterVerified: requester.verified,
     mode: verifiedOwner ? 'self' : 'recovery',
-    status: verifiedOwner ? 'applying' : verifiedNew ? 'awaiting_approval' : 'code_sent',
+    status: verifiedOwner ? 'applying' : verifiedNew && !codeToCurrent ? 'awaiting_approval' : 'code_sent',
   });
   const id = String(request._id);
   const name = user.username || 'your account';
 
   if (verifiedOwner) {
-    const oldEmail = user.email;
     request.verifiedAt = new Date();
     const result = await applyRequest(request);
     if (!result.ok) {
       await logSupportAction({ tool: 'emailChangeStart', accountId, requesterEmail: requester.email, detail: { requestId: id, error: result.error } });
       return res.status(409).json({ error: result.error });
     }
-    await Promise.all([
-      notice(newEmail, [`The account "${name}" now uses this email address. Sign in with it from now on.`]),
-      notice(oldEmail, [`At your request, the account "${name}" was moved to ${maskEmail(newEmail)}.`, 'If you did not ask for this, reply to this email right away.']),
-    ]);
     await logSupportAction({ tool: 'emailChangeStart', accountId, requesterEmail: requester.email, detail: { requestId: id, applied: true, newEmail: maskEmail(newEmail) } });
     return res.status(200).json({ success: true, requestId: id, status: 'applied' });
   }
 
   let codeSentTo = null;
-  if (!verifiedNew) {
+  if (codeToCurrent || !verifiedNew) {
     const code = String(crypto.randomInt(100000, 1000000));
+    const to = codeToCurrent ? user.email : newEmail;
+    request.codeTo = codeToCurrent ? 'current' : 'new';
     request.codeHash = hashLoginCode(id, code);
     request.codeExpiresAt = new Date(Date.now() + CODE_TTL_MS);
     const sent = await sendSupportMail({
-      to: newEmail,
+      to,
       subject: `${code} is your WorldGuessr email change code`,
       text: [
-        `Someone asked WorldGuessr support to move the account "${name}" to this email address.`,
-        '',
-        `If that was you, reply to your support email with this code: ${code}`,
+        ...(codeToCurrent ? [
+          `Someone asked WorldGuessr support to move your account "${name}" to ${newEmail}.`,
+          '',
+          `If that was you, reply to your support email with this code: ${code}`,
+          'Never give this code to anyone else. Whoever has it can take your account.',
+        ] : [
+          `Someone asked WorldGuessr support to move the account "${name}" to this email address.`,
+          '',
+          `If that was you, reply to your support email with this code: ${code}`,
+        ]),
         '',
         'The code works for 48 hours. If you did not ask for this, ignore this email and nothing will change.',
         '',
@@ -125,7 +129,7 @@ export default async function handler(req, res) {
       ].join('\n'),
     });
     if (!sent.ok) return res.status(502).json({ error: 'mailFailed' });
-    codeSentTo = maskEmail(newEmail);
+    codeSentTo = maskEmail(to);
   } else {
     request.verifiedAt = new Date();
   }

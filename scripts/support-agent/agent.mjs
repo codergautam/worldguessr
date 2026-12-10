@@ -205,7 +205,7 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
           ? 'Hi,\n\nWe could not confirm this change, so your account stays as it was. If you think this is a mistake, reply to this email.'
           : st.kind === 'linkLogin'
             ? `Hi,\n\nDone: Sign in with Apple now opens your account. ${signOut}`
-            : `Hi,\n\nDone: your account now uses ${st.newEmail || 'the new address'}. Sign in with that address from now on. ${signOut}`;
+            : `Hi,\n\nDone: your account now uses ${result.newEmail || 'the new address'}. Sign in with that address from now on. ${signOut}`;
         await mail.send({
           to: player,
           subject: reSubject(header(ask, 'x-wg-player-subject') || ''),

@@ -41,16 +41,17 @@ export const TOOLS = [
   },
   {
     name: 'email_change_start',
-    description: "Move an account to a new email address. If the sender owns the account it applies at once. If the email came from the new address, it goes to the owner's approval with no code. Otherwise a 6-digit code goes to the new address: ask the player to reply with it, then call email_change_confirm.",
+    description: "Move an account to a new email address. If the sender owns the account it applies at once. If the player can still open the account's current address, a 6-digit code goes there and the right code applies the change. If they lost that address, it goes to the owner's approval (with a code to the new address first unless the email came from it). On code_sent, ask the player to reply with the code from the address in codeSentTo, then call email_change_confirm.",
     input_schema: obj({
       accountId: s('Account id from lookup_account.'),
       newEmail: s('The address the player wants.'),
+      canReachCurrentEmail: { type: 'boolean', description: 'false only when the player said they can no longer open the address on the account (lost, closed, a school address they left). Otherwise true.' },
       note: s('For the human approver: why you believe this player owns the account.'),
     }),
   },
   {
     name: 'email_change_confirm',
-    description: 'Confirm an email change with the 6-digit code the player received at the new address and sent back.',
+    description: 'Confirm an email change with the 6-digit code the player received and sent back. Answers applied (done: tell them to sign in with the new address) or awaiting_approval.',
     input_schema: obj({ requestId: s('From email_change_start (shown in the thread history).'), code: s('The digits the player sent.') }),
   },
   {

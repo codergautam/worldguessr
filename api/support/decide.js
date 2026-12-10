@@ -54,5 +54,9 @@ export default async function handler(req, res) {
     detail: { requestId, kind: request.kind, decision, applied: decision === 'approve' && result.ok, error: result.error || null },
   });
   if (!result.ok) return res.status(409).json({ error: result.error, status: request.status });
-  return res.status(200).json({ success: true, status: request.status, sourceLeftWithoutLogin: result.sourceLeftWithoutLogin });
+  return res.status(200).json({
+    success: true, status: request.status, sourceLeftWithoutLogin: result.sourceLeftWithoutLogin,
+    // The player's own new address, for the done email the agent sends them.
+    newEmail: request.status === 'applied' && request.kind === 'emailChange' ? request.newEmail : undefined,
+  });
 }
