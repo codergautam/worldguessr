@@ -7,7 +7,8 @@ import mongoose from 'mongoose';
 
 const db = vi.hoisted(() => ({ users: [] }));
 
-vi.mock('jsonwebtoken', () => ({ default: { verify: (token) => ({ userId: token }) } }));
+// A token 'other:<id>' was issued to another CrazyGames game.
+vi.mock('jsonwebtoken', () => ({ default: { verify: (token) => (token.startsWith('other:') ? { userId: token.slice(6), gameId: '20267' } : { userId: token, gameId: '24079' }) } }));
 vi.mock('axios', () => ({ default: { get: async () => ({ data: { publicKey: 'k' } }) } }));
 vi.mock('recachegoose', () => ({ default: { clearCache: () => {} } }));
 vi.mock('../serverUtils/eloRankQuery.js', () => ({ computeEloRank: async () => 1 }));
@@ -76,5 +77,14 @@ describe('crazyAuth sign-up race', () => {
   it('two different players with the same name still get two accounts', async () => {
     await Promise.all([call({ token: 'cg-a', username: 'Sam' }), call({ token: 'cg-b', username: 'Sam' })]);
     expect(db.users.map(u => u.crazyGamesId).sort()).toEqual(['cg-a', 'cg-b']);
+  });
+
+  it('refuses a token issued to another CrazyGames game, even for an existing account', async () => {
+    const mine = await call({ token: 'cg-3', username: 'Eve' });
+    const replay = await call({ token: 'other:cg-3', username: 'Eve' });
+    expect(mine.code).toBe(200);
+    expect(replay).toEqual({ code: 400, data: { error: 'Invalid token' } });
+    expect(await call({ token: 'other:cg-new', username: 'Mallory' })).toMatchObject({ code: 400 });
+    expect(db.users).toHaveLength(1);
   });
 });

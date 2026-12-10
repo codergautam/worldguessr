@@ -73,9 +73,8 @@ export function useDailyChallenge({ session, autoFetchResults = false, dateOverr
     setLoadingResults(true);
     try {
       const q = new URLSearchParams({ date });
-      if (secret) q.set('secret', secret);
-      else if (guestId) q.set('guestId', guestId);
-      const res = await fetch(`${apiUrl}/api/dailyChallenge/results?${q.toString()}`);
+      if (!secret && guestId) q.set('guestId', guestId);
+      const res = await fetch(`${apiUrl}/api/dailyChallenge/results?${q.toString()}`, secret ? { headers: { 'x-wg-secret': secret } } : undefined);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setResults(data);

@@ -328,7 +328,11 @@ async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { date, secret, guestId, lite } = req.query;
+  const { date, guestId, lite } = req.query;
+  // The secret comes in the x-wg-secret header, never the URL: URLs end up in
+  // proxy and CDN logs. The query form is still read for app builds already
+  // installed; drop it once they are gone.
+  const secret = req.headers?.['x-wg-secret'] || req.query.secret;
   if (!date || !isValidDailyDate(date)) {
     return res.status(400).json({ error: 'Invalid date' });
   }

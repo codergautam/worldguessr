@@ -9,7 +9,11 @@ import { clearUserEloCaches } from '../serverUtils/userEloCaches.js';
 
 // given a username return the elo and the rank of the user
 export default async function handler(req, res) {
-  const { username, secret, id } = req.query;
+  const { username, id } = req.query;
+  // The secret comes in the x-wg-secret header, never the URL: URLs end up in
+  // proxy and CDN logs. The query form is still read for app builds already
+  // installed; drop it once they are gone.
+  const secret = req.headers?.['x-wg-secret'] || req.query.secret;
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
   console.log(`[API] eloRank: ${username || '(by secret)'} | IP: ${ip}`);
 

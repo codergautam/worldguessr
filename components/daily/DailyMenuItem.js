@@ -53,10 +53,9 @@ export default function DailyMenuItem({ session, onClick }) {
       // lite=1: this pill only reads the caller's own block, so the server
       // skips the per-date distribution aggregation for it.
       const params = new URLSearchParams({ date: today, lite: '1' });
-      if (secret) params.set('secret', secret);
-      else params.set('guestId', guestId);
+      if (!secret) params.set('guestId', guestId);
       try {
-        const res = await fetch(`${apiUrlRef.current}/api/dailyChallenge/results?${params.toString()}`);
+        const res = await fetch(`${apiUrlRef.current}/api/dailyChallenge/results?${params.toString()}`, secret ? { headers: { "x-wg-secret": secret } } : undefined);
         if (!res.ok) throw new Error('fail');
         const data = await res.json();
         if (cancelled) return;

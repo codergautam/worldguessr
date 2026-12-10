@@ -652,7 +652,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
         // Fetch fresh data when account modal opens (to get updated elo after games)
         if (accountModalOpen) {
-            fetch(clientConfig().apiUrl + "/api/eloRank?username=" + session.token.username+"&secret=" + session.token.secret)
+            fetch(clientConfig().apiUrl + "/api/eloRank?username=" + session.token.username, { headers: { "x-wg-secret": session.token.secret } })
                 .then((res) => res.json())
                 .then((data) => {
                     if (data && data.elo !== undefined) {
