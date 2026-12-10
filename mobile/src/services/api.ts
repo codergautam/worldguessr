@@ -871,8 +871,9 @@ export const api = {
 
   // Daily Challenge
   dailyChallenge: {
-    locations: async (date: string) => {
+    locations: async (date: string, secret?: string) => {
       const q = new URLSearchParams({ date });
+      if (secret) q.set('secret', secret);
       return fetchApi<DailyLocationsResponse>(`/api/dailyChallenge/locations?${q.toString()}`);
     },
 
@@ -880,10 +881,10 @@ export const api = {
     // that reads nothing but `user` (the home menu status) should pass it.
     results: async (date: string, secret?: string, guestId?: string, options?: { lite?: boolean }) => {
       const q = new URLSearchParams({ date });
-      // The secret goes in a header, never the URL (URLs land in proxy logs).
-      if (!secret && guestId) q.set('guestId', guestId);
+      if (secret) q.set('secret', secret);
+      else if (guestId) q.set('guestId', guestId);
       if (options?.lite) q.set('lite', '1');
-      return fetchApi<DailyResultsResponse>(`/api/dailyChallenge/results?${q.toString()}`, secret ? { headers: { 'x-wg-secret': secret } } : {});
+      return fetchApi<DailyResultsResponse>(`/api/dailyChallenge/results?${q.toString()}`);
     },
 
     leaderboard: async (date: string) => {

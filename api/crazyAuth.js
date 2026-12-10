@@ -26,8 +26,6 @@ let cachedPublicKey = null;
 let publicKeyCacheTime = 0;
 const PUBLIC_KEY_CACHE_TTL = 60 * 60 * 1000; // 1 hour
 
-const CRAZYGAMES_GAME_IDS = new Set(['24079', '63e848bc-cbff-4c4e-a5c1-6cd14c38c69a']);
-
 async function getCrazyGamesPublicKey() {
   const now = Date.now();
   if (cachedPublicKey && (now - publicKeyCacheTime) < PUBLIC_KEY_CACHE_TTL) {
@@ -158,15 +156,6 @@ export default async function handler(req, res) {
     const publicKey = await getCrazyGamesPublicKey();
     decodedToken = verify(token, publicKey, { algorithms: ["RS256"] });
   } catch (error) {
-    return res.status(400).json({ error: 'Invalid token' });
-  }
-
-  // Every CrazyGames game signs with the same key, so a token from another
-  // game would pass the signature check and log that player in here. The
-  // token must carry OUR gameId (24079 on the public game page; the portal
-  // URL's id is accepted too in case that is the one tokens carry).
-  if (!CRAZYGAMES_GAME_IDS.has(String(decodedToken.gameId))) {
-    console.log('[crazyAuth] token for another game:', decodedToken.gameId);
     return res.status(400).json({ error: 'Invalid token' });
   }
 
