@@ -37,6 +37,7 @@
     "ios_saf >= 14"
   ],
   "dependencies": {
+    "@anthropic-ai/bedrock-sdk": "1.1.4",
     "@anthropic-ai/sdk": "1.13.0",
     "@googlemaps/js-api-loader": "^1.16.6",
     "@osm_borders/maritime_10m": "^1.1.0",

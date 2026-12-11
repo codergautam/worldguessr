@@ -43,11 +43,11 @@ The API trusts only Purelymail's own verdict: the topmost `Authentication-Result
 
 ## Running the agent
 
-`scripts/support-agent/` is the loop that uses these routes: it reads support@ over IMAP, answers each new email with Claude (`claude-opus-5-5`) and the routes above, and moves everything it cannot settle to the **Needs reply** folder, unread and flagged. That covers escalations, model refusals, turns without a decision, emails that fail 3 times, any thread a person already owns (part of it is in Needs reply, or someone answered it by hand), and any thread where the agent has already replied 3 times. Business mail is forwarded to the owner. Requests that need approval are emailed to the owner; a signed reply starting with APPROVE or REJECT applies the decision and tells the player.
+`scripts/support-agent/` is the loop that uses these routes: it reads support@ over IMAP, answers each new email with Claude Opus 5.5 on Amazon Bedrock (`anthropic.claude-opus-5-5`, AWS credentials from the default chain) and the routes above, and moves everything it cannot settle to the **Needs reply** folder, unread and flagged. That covers escalations, model refusals, turns without a decision, emails that fail 3 times, any thread a person already owns (part of it is in Needs reply, or someone answered it by hand), and any thread where the agent has already replied 3 times. Business mail is forwarded to the owner. Requests that need approval are emailed to the owner; a signed reply starting with APPROVE or REJECT applies the decision and tells the player.
 
 ```sh
 SUPPORT_AGENT_DRY_RUN=1 node scripts/support-agent/index.mjs   # one pass, changes nothing, prints replies
 node scripts/support-agent/index.mjs                            # poll every 2 minutes
 ```
 
-Env (see the header of `scripts/support-agent/index.mjs`): `SUPPORT_IMAP_PASSWORD`, `SUPPORT_API_URL`, `SUPPORT_AGENT_KEY`, `ANTHROPIC_API_KEY`, and optionally `SUPPORT_OWNER_EMAIL` (default gautam@worldguessr.com). Node 20+.
+Env (see the header of `scripts/support-agent/index.mjs`): `SUPPORT_IMAP_PASSWORD`, `SUPPORT_API_URL`, `SUPPORT_AGENT_KEY`, AWS credentials for Bedrock (default chain; `AWS_REGION`, default us-east-1), and optionally `SUPPORT_OWNER_EMAIL` (default gautam@worldguessr.com). Node 20+.

@@ -21,14 +21,15 @@
  *   SUPPORT_AGENT_DRY_RUN=1 one pass that reads and thinks but changes nothing:
  *                           write tools are skipped, replies are only printed.
  *   SUPPORT_POLL_SECONDS    default 120
- *   Anthropic credentials as the SDK reads them (ANTHROPIC_API_KEY, ...).
+ *   AWS credentials for Amazon Bedrock, from the AWS default chain (env keys,
+ *   a profile, or an `aws login` session). AWS_REGION, default us-east-1.
  *
  * Needs Node 20+.
  */
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import Anthropic from '@anthropic-ai/sdk';
+import { AnthropicBedrockMantle } from '@anthropic-ai/bedrock-sdk';
 import { openMailbox, HUMAN_FOLDER } from './mailbox.mjs';
 import { makeApi } from './tools.mjs';
 import { makeAgent } from './agent.mjs';
@@ -63,7 +64,7 @@ await mail.connect();
 const styleSamples = await mail.styleSamples();
 const agent = makeAgent({
   mail,
-  claude: new Anthropic(),
+  claude: new AnthropicBedrockMantle({ awsRegion: process.env.AWS_REGION || 'us-east-1' }),
   api: makeApi({ baseUrl: config.apiUrl, key: config.apiKey }),
   config,
   system: fs.readFileSync(path.join(here, 'prompt.md'), 'utf8'),

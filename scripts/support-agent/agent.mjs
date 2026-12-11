@@ -12,7 +12,8 @@ import { verifySender } from '../../serverUtils/support/verifySender.js';
  * Dependencies are passed in (mailbox, Claude client, support API) so the
  * decisions can be tested without a real inbox.
  */
-export const MODEL = 'claude-opus-5-5';
+// Claude Opus 5.5 on Amazon Bedrock (the Mantle client in index.mjs).
+export const MODEL = 'anthropic.claude-opus-5-5';
 const MAX_TOOL_ROUNDS = 10;
 const MAX_FAILURES = 3;
 // After this many agent replies in one thread, a person takes the next email.
@@ -102,8 +103,6 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
       const response = await claude.beta.messages.create({
         model: MODEL,
         max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
         output_config: { effort: 'medium' },
         system: systemBlocks,
         tools: TOOLS,
