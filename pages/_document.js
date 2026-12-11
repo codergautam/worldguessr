@@ -67,9 +67,12 @@ export default function Document({ pathname }) {
 
         {/* Google Analytics. NOT on the 6x (Playgama) build: Playgama's
             technical requirements and self-check reject a game that embeds
-            GA4 or a similar analytics system. Every gtag caller in _app.js
-            goes through `window.gtag?.()`, so with no stub they are no-ops. */}
-        {process.env.NEXT_PUBLIC_6X !== 'true' && (
+            GA4 or a similar analytics system. Not on Poki either: its
+            agreement bars tracking tools it hasn't approved (DuckMath, a Poki
+            build variant, keeps GA). Every gtag caller in _app.js goes through
+            `window.gtag?.()`, so with no stub they are no-ops. */}
+        {process.env.NEXT_PUBLIC_6X !== 'true' &&
+          !(process.env.NEXT_PUBLIC_POKI === 'true' && process.env.NEXT_PUBLIC_DUCKMATH !== 'true') && (
         <script
           dangerouslySetInnerHTML={{
             __html: `

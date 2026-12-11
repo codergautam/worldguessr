@@ -2816,12 +2816,22 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // doesn't tear down and re-open the connection — which previously caused the
     // server to kick the older connection with a "userAlreadyConnected" error.
 
+    // Last gameplay state reported to the portal SDKs. They expect one start per
+    // round and one stop when it ends; this effect re-runs on every round-state
+    // change, so without it a start fired again on each guess.
+    const portalGameplayRef = useRef(null);
+
     useEffect(() => {
         if (process.env.NEXT_PUBLIC_6X !== "true" && (inCrazyGames || window.poki)) {
-            // Determine if actual gameplay is happening
-            const isInGameplay = ((screen === "singleplayer" || screen === "countryGuesser") && singlePlayerRound && !singlePlayerRound.done) ||
-                (screen === "onboarding" && onboarding && !onboarding.completed) ||
+            // Determine if actual gameplay is happening. The answer screen
+            // between rounds is a break, not gameplay.
+            const isInGameplay = ((screen === "singleplayer" || screen === "countryGuesser") && singlePlayerRound && !singlePlayerRound.done && !showAnswer) ||
+                (screen === "onboarding" && onboarding && !onboarding.completed && !showAnswer) ||
+                (screen === "daily" && dailyPhase === "game") ||
                 (multiplayerState?.inGame && multiplayerState?.gameData?.state === "guess");
+
+            if (portalGameplayRef.current === isInGameplay) return;
+            portalGameplayRef.current = isInGameplay;
 
             if (isInGameplay) {
                 try {
@@ -2839,7 +2849,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 } catch (e) { }
             }
         }
-    }, [screen, inCrazyGames, singlePlayerRound, onboarding, multiplayerState?.inGame, multiplayerState?.gameData?.state])
+    }, [screen, inCrazyGames, singlePlayerRound, onboarding, showAnswer, dailyPhase, multiplayerState?.inGame, multiplayerState?.gameData?.state])
 
     useEffect(() => {
         // Wait for verified (not just connected) to ensure verify message was received by server
@@ -6557,17 +6567,6 @@ document.addEventListener(
   { passive: false }
 );
             window.gameOpen = Date.now();
-
-            setTimeout(() => {
-                if (window.PokiSDK) {
-                    window.PokiSDK.init().then(() => {
-                        window.poki = true;
-                        window.PokiSDK.gameLoadingFinished();
-                    }).catch(() => {
-                        // Poki init failed — load the game anyway.
-                    });
-                }
-            }, 1000);
 
 
   	window.aiptag = window.aiptag || {cmd: []};

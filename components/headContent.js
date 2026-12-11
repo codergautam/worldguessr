@@ -198,6 +198,18 @@ ads.js"></script>*/
       const script = document.createElement('script');
       script.src = "https://game-cdn.poki.com/scripts/v2/poki-sdk.js";
       script.async = true;
+      // Init as soon as the SDK arrives, however slow the network is. A fixed
+      // delay skipped init entirely when the script took longer to load.
+      script.onload = () => {
+        if (!window.PokiSDK || window.__pokiInitStarted) return;
+        window.__pokiInitStarted = true;
+        window.PokiSDK.init().then(() => {
+          window.poki = true;
+          window.PokiSDK.gameLoadingFinished();
+        }).catch(() => {
+          // Poki init failed (e.g. ad blocker) — load the game anyway.
+        });
+      };
       document.body.appendChild(script);
 
 
