@@ -18,7 +18,7 @@ import ClueBanner from "./clueBanner";
 import ExplanationModal from "./explanationModal";
 import sendEvent from "./utils/sendEvent";
 import { playSfx, preloadSfx, stopSfx } from "./utils/audio";
-import PlaywireAd from "./bannerAdPlaywire";
+import BannerAd from "./bannerAd";
 import useAdFree from "@/lib/adFree";
 import CrazyGamesBanner from "./bannerAdCrazyGames";
 import GameDistributionBanner from "./bannerAdGameDistribution";
@@ -1674,7 +1674,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     screens and tears down once per game. Keep the gate. */}
 { !multiplayerState && !adFree && !onboarding && !inCrazyGames && !inCoolMathGames && !inGameDistribution && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X && !singlePlayerRound?.done && !onboarding?.completed && (
     <div className={`topAdFixed ${(multiplayerTimerShown || onboardingTimerShown || singlePlayerRound)?'moreDown':''}`}>
-      <PlaywireAd
+      <BannerAd
         selectorId="pw-game-ad"
         showAdvertisementText={false} screenH={height} types={AD_TYPES_LEADERBOARD} screenW={Math.max(400, width-450)} vertThresh={0.3} />
     </div>

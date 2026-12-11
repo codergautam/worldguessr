@@ -36,7 +36,7 @@ const UNIT_FOR_SIZE = {
 
 // Largest type that fits: width within 90% of the screen, height within
 // vertThresh of it. Later entries win — order sizes smallest → largest.
-function findAdType(screenW, screenH, types, vertThresh) {
+export function findAdType(screenW, screenH, types, vertThresh) {
   let type = 0;
   for (let i = 0; i < types.length; i++) {
     if (types[i][0] <= screenW * 0.9 && types[i][1] <= screenH * vertThresh) {
@@ -183,7 +183,7 @@ function PlaywireAd({
 // slot in its tree; every prop is a scalar except `types`, a fresh array
 // literal each parent render — compare its entries, not its identity, so
 // the ad subtree drops out of every gameplay commit entirely.
-function propsEqual(a, b) {
+export function propsEqual(a, b) {
   if (
     a.selectorId !== b.selectorId ||
     a.screenW !== b.screenW ||
