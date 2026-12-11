@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}</style>
+</head>
+<body>
+<script>
+  // One Infolinks slot, sized by its parent (components/bannerAdInfolinks.js).
+  // keepFrame keeps the tag inside this frame instead of the game page.
+  var q = new URLSearchParams(location.search);
+  window.infolinks_config = {
+    pid: 3448812,
+    iframe: true,
+    slot: { width: Number(q.get("w")) || 728, height: Number(q.get("h")) || 90, keepFrame: true }
+  };
+</script>
+<script src="https://resources.infolinks.com/js/infolinks_main.js"></script>
+</body>
+</html>
