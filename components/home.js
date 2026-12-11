@@ -113,7 +113,7 @@ import StreetView from "./streetview/streetView";
 const CustomStreetView = dynamic(() => import("./streetview/customStreetView"), { ssr: false });
 // import getTimeString, { getMaintenanceDate } from "./maintenanceTime";
 // import MaintenanceBanner from "./MaintenanceBanner";
-import PlaywireAd from "./bannerAdPlaywire";
+import BannerAd from "./bannerAd";
 import useAdFree from "@/lib/adFree";
 import GameDistributionBanner from "./bannerAdGameDistribution";
 import PlaygamaBanner from "./bannerAdPlaygama";
@@ -5858,7 +5858,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     the unit on the next spaAds declare). */}
                 {!adFree && screen === 'home' && onboardingCompleted === true && !inCrazyGames && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION &&
                     <div className="home_ad">
-                        <PlaywireAd
+                        <BannerAd
                             selectorId="pw-home-ad"
                             showAdvertisementText={false} screenH={height} types={height < 510 ? HOME_AD_TYPES_SHORT : HOME_AD_TYPES_TALL} screenW={width} vertThresh={width < 600 ? 0.28 : 0.5} />
                     </div>
@@ -5869,7 +5869,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     GameUI deliberately owns Playwire only for non-multiplayer. */}
                 {!adFree && multiplayerPlaywireAdShown && !inCrazyGames && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION && !process.env.NEXT_PUBLIC_SCHOOLGUESSR &&
                     <div className={`topAdFixed ${multiplayerTimerShownForAd ? 'moreDown' : ''}`}>
-                        <PlaywireAd
+                        <BannerAd
                             selectorId="pw-game-ad"
                             showAdvertisementText={false} screenH={height} types={MULTIPLAYER_AD_TYPES_LEADERBOARD} screenW={Math.max(400, width - 450)} vertThresh={0.3} />
                     </div>

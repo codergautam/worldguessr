@@ -13,7 +13,7 @@ function mountSdkEffect(env = {}, search = '') {
   const scripts = [];
   const listeners = [];
   const loadPlaygamaBridge = vi.fn();
-  const loadRampScript = vi.fn();
+  const loadAdStack = vi.fn();
   const document = {
     readyState: 'loading',
     createElement: () => ({}),
@@ -32,13 +32,13 @@ function mountSdkEffect(env = {}, search = '') {
     },
     document,
     loadPlaygamaBridge,
-    loadRampScript,
-    preloadRampScript: vi.fn(),
+    loadAdStack,
+    preloadAdStack: vi.fn(),
     console: { log: vi.fn() },
     setTimeout: vi.fn(),
     clearTimeout: vi.fn(),
   });
-  return { scripts, listeners, loadPlaygamaBridge, loadRampScript };
+  return { scripts, listeners, loadPlaygamaBridge, loadAdStack };
 }
 
 describe('portal SDK selection', () => {
@@ -52,7 +52,7 @@ describe('portal SDK selection', () => {
     expect(result.loadPlaygamaBridge).toHaveBeenCalledOnce();
     expect(result.scripts).toEqual([]);
     expect(result.listeners).toEqual([]);
-    expect(result.loadRampScript).not.toHaveBeenCalled();
+    expect(result.loadAdStack).not.toHaveBeenCalled();
   });
 
   it('keeps the dedicated CrazyGames launch on its native SDK', () => {
@@ -66,7 +66,7 @@ describe('portal SDK selection', () => {
   it('keeps the main site ad SDK deferred until interaction', () => {
     const result = mountSdkEffect();
     expect(result.loadPlaygamaBridge).not.toHaveBeenCalled();
-    expect(result.loadRampScript).not.toHaveBeenCalled();
+    expect(result.loadAdStack).not.toHaveBeenCalled();
     expect(result.scripts).toEqual([]);
     expect(result.listeners).toContain('pointerdown');
   });
