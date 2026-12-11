@@ -41,6 +41,17 @@ const MARINE_CACHE = path.join(os.tmpdir(), 'worldguessr-ne', 'ne_10m_geography_
 
 export const loadNaturalEarthMarine = () => cached(MARINE_URL, MARINE_CACHE);
 
+// Natural Earth 1:10m admin-1 states and provinces, the version without the
+// large lakes: the boards of the States quiz (buildStates.mjs). The plain
+// version runs each state out to its border in the water, so Michigan and
+// Ontario would cover half of the Great Lakes. Neighbouring states share
+// exact vertices in this file, which lets the build give both sides one
+// simplified border.
+const ADMIN1_URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces_lakes.geojson';
+const ADMIN1_CACHE = path.join(os.tmpdir(), 'worldguessr-ne', 'admin1', 'ne_10m_admin_1_states_provinces_lakes.geojson');
+
+export const loadNaturalEarthAdmin1 = () => cached(ADMIN1_URL, ADMIN1_CACHE);
+
 // code -> [feature]. ISO_A2_EH is the corrected code (ISO_A2 is "-99" for
 // France, Norway and Kosovo in this dataset).
 export function neFeaturesByCode(geojson) {

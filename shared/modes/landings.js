@@ -4,6 +4,7 @@
 // TabTitle, DescMeta); pages/quizzes/[landing].js, the sitemap and the hub's
 // text section follow this list. test/modesCatalog.test.js checks the strings.
 // A continent is played in full, its island nations included (as on the hub).
+// A States page is one country's board (its region is the country's code).
 
 export const QUIZ_LANDINGS = [
   { slug: 'europe-map-quiz', mode: 'countries', region: 'Europe', key: 'EuropeMap' },
@@ -12,6 +13,20 @@ export const QUIZ_LANDINGS = [
   { slug: 'north-america-map-quiz', mode: 'countries', region: 'North America', key: 'NorthAmericaMap' },
   { slug: 'south-america-map-quiz', mode: 'countries', region: 'South America', key: 'SouthAmericaMap' },
   { slug: 'oceania-map-quiz', mode: 'countries', region: 'Oceania', key: 'OceaniaMap' },
+  // (A slug never starts with ru, es, fr or de: getLangFromPath matches "/fr"
+  // anywhere in the path.)
+  { slug: 'us-states-quiz', mode: 'states', region: 'US', key: 'UsStates' },
+  { slug: 'canada-provinces-quiz', mode: 'states', region: 'CA', key: 'CanadaProvinces' },
+  { slug: 'mexico-states-quiz', mode: 'states', region: 'MX', key: 'MexicoStates' },
+  { slug: 'brazil-states-quiz', mode: 'states', region: 'BR', key: 'BrazilStates' },
+  { slug: 'uk-regions-quiz', mode: 'states', region: 'GB', key: 'UkRegions' },
+  { slug: 'germany-states-quiz', mode: 'states', region: 'DE', key: 'GermanyStates' },
+  { slug: 'regions-of-france-quiz', mode: 'states', region: 'FR', key: 'FranceRegions' },
+  { slug: 'spain-regions-quiz', mode: 'states', region: 'ES', key: 'SpainRegions' },
+  { slug: 'italy-regions-quiz', mode: 'states', region: 'IT', key: 'ItalyRegions' },
+  { slug: 'netherlands-provinces-quiz', mode: 'states', region: 'NL', key: 'NetherlandsProvinces' },
+  { slug: 'india-states-quiz', mode: 'states', region: 'IN', key: 'IndiaStates' },
+  { slug: 'australia-states-quiz', mode: 'states', region: 'AU', key: 'AustraliaStates' },
 ];
 
 // What a page hands Home as its initial screen, and back.

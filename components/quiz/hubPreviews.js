@@ -15,7 +15,8 @@ import WavingFlag from '../ui/WavingFlag';
 import { QUIZ_COUNTRIES } from '../../shared/modes/data/countries.js';
 import { QUIZ_LANGUAGES } from '../../shared/modes/data/languages.js';
 import { flagSrc, quizOf } from '../modes/quizClient';
-import { loadShapes, shapeFor } from '../modes/loadShapes';
+import { defaultRegion } from '../../shared/modes/client.js';
+import { loadShapes, shapeFor, shapesData } from '../modes/loadShapes';
 
 const inRegion = (c, region) => region === 'all' || c.continent === region;
 const countriesIn = (stimulus, region) => QUIZ_COUNTRIES.filter((c) => inRegion(c, region) && (stimulus !== 'outline' || c.shapeOk));
@@ -134,8 +135,8 @@ function FlagsHand({ mode, region, on, onFront }) {
   );
 }
 
-function Outline({ code }) {
-  const shape = shapeFor(code);
+function Outline({ code, path }) {
+  const shape = shapeFor(code, path);
   if (!shape) return null;
   return (
     <svg className="quizzesPage__shape" viewBox={shape.viewBox} aria-hidden="true">
@@ -144,16 +145,17 @@ function Outline({ code }) {
   );
 }
 
-// shapes.json, loaded once per page (loadShapes caches it).
-function useShapes() {
-  const [ready, setReady] = useState(() => !!shapeFor('AU'));
+// shapes.json (or another outline file), loaded once per page (loadShapes
+// caches it): its data once there, else null.
+function useShapes(path) {
+  const [data, setData] = useState(() => shapesData(path));
   useEffect(() => {
-    if (ready) return undefined;
+    if (data) return undefined;
     let live = true;
-    loadShapes().then(() => { if (live) setReady(true); }).catch(() => {});
+    loadShapes(path).then((d) => { if (live) setData(d); }).catch(() => {});
     return () => { live = false; };
-  }, [ready]);
-  return ready;
+  }, [data, path]);
+  return data;
 }
 
 // Keyed by region by the caller, like the flags.
@@ -162,6 +164,29 @@ function ShapesPreview({ mode, region, on }) {
   const list = useMemo(() => previewPool(mode, 'outline', region), [mode, region, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const deck = useConveyor(list, on, PERIOD.outline, LEAD.outline);
   return ready ? <Deck state={deck} kind="shapes" render={(code) => <Outline code={code} />} /> : null;
+}
+
+// States: the outlines of the chosen country's states. The file holds eight
+// a board, its best known first; that one leads, the rest are dealt at
+// random. The deck mounts once the file is there, so its hand is the board's.
+const STATE_SHAPES = '/modes/states/shapes.json';
+const boardCodes = (data, region) => Object.keys(data?.shapes || {}).filter((c) => c.startsWith(`${region}-`));
+function StatesPreview({ region, on }) {
+  const data = useShapes(STATE_SHAPES);
+  return data ? <StatesDeck data={data} region={region} on={on} /> : null;
+}
+function StatesDeck({ data, region, on }) {
+  const list = useMemo(() => {
+    const [lead, ...rest] = boardCodes(data, region);
+    return lead ? [lead, ...shuffled(rest)] : [''];
+  }, [data, region]);
+  const deck = useConveyor(list, on, PERIOD.outline, LEAD.outline);
+  return <Deck state={deck} kind="shapes" render={(code) => <Outline code={code} path={STATE_SHAPES} />} />;
+}
+// The row's tile: the default country's best-known state.
+function StatesTile({ mode }) {
+  const code = boardCodes(useShapes(STATE_SHAPES), defaultRegion(mode))[0];
+  return code ? <Outline code={code} path={STATE_SHAPES} /> : null;
 }
 
 // One sentence of each sample, never a paragraph.
@@ -326,6 +351,7 @@ function KindTile({ mode }) {
 const POOL_VIEWS = {
   languages: { Preview: byRegion(LanguagesPreview), Tile: LanguageTile },
   capitals: { Preview: byRegion(CapitalsPreview), Tile: KindTile },
+  board: { Preview: byRegion(StatesPreview), Tile: StatesTile },
 };
 const KIND_VIEWS = {
   flag: { Preview: FlagsPreview, Tile: FlagTile },

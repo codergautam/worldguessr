@@ -1,18 +1,20 @@
 /**
  * What the quiz hub remembers on this device, under web's own keys
  * (components/quiz/runStore.js, QuizzesPage.js): the best per mode (a race
- * also keeps one for its board with the island nations, see bestId), the
- * region and the island-nations choice.
+ * also keeps one for its board with the island nations, States one per
+ * country, see bestId), the region of each region list and the
+ * island-nations choice.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { REGIONS } from '@shared/modes/catalog';
-import { QUIZ_IDS, quizOf } from '@shared/modes/client';
-import { bestId, isBetter } from '@shared/modes/run';
+import { QUIZ_IDS, isRegionOf, regionStoreKey } from '@shared/modes/client';
+import { bestId, bestIds, isBetter } from '@shared/modes/run';
 
 const bestKey = (id: string) => `wg_quiz_best_${id}`;
-// Every best the hub can show: one per mode, and a race's islands board.
-const BEST_IDS: string[] = QUIZ_IDS.flatMap((id: string) => (quizOf(id)?.race ? [id, bestId(id, 'islands')] : [id]));
-const REGION_KEY = 'wg_quiz_region';
+// Every best the hub can show (bestIds: one per board a mode keeps).
+const BEST_IDS: string[] = QUIZ_IDS.flatMap((id: string) => bestIds(id));
+// One stored region per list: the continents for the map quizzes together,
+// and a key of its own for a mode with its own regions (regionStoreKey).
+const REGION_KEYS: string[] = [...new Set<string>(QUIZ_IDS.map((id: string) => regionStoreKey(id)))];
 const ISLANDS_KEY = 'wg_quiz_islands';
 
 export type QuizBests = Record<string, number>;
@@ -38,17 +40,28 @@ export async function saveBest(mode: string, total: number, board?: string): Pro
   } catch {}
 }
 
-export async function readHubChoices(): Promise<{ region: string; islands: boolean }> {
+/**
+ * The stored region of each list (by regionStoreKey), each one checked
+ * against its own list; a list with nothing valid stored is left out, so the
+ * hub falls back to the mode's default region.
+ */
+export async function readHubChoices(): Promise<{ regions: Record<string, string>; islands: boolean }> {
   try {
-    const [[, region], [, islands]] = await AsyncStorage.multiGet([REGION_KEY, ISLANDS_KEY]);
-    return { region: region && (REGIONS as readonly string[]).includes(region) ? region : 'all', islands: islands === '1' };
+    const pairs = await AsyncStorage.multiGet([...REGION_KEYS, ISLANDS_KEY]);
+    const regions: Record<string, string> = {};
+    REGION_KEYS.forEach((key, i) => {
+      const r = pairs[i]?.[1];
+      if (QUIZ_IDS.some((id: string) => regionStoreKey(id) === key && isRegionOf(id, r))) regions[key] = r as string;
+    });
+    return { regions, islands: pairs[REGION_KEYS.length]?.[1] === '1' };
   } catch {
-    return { region: 'all', islands: false };
+    return { regions: {}, islands: false };
   }
 }
 
-export function saveRegion(region: string): void {
-  AsyncStorage.setItem(REGION_KEY, region).catch(() => {});
+/** Remembers `region` for the list `mode` picks from (its regionStoreKey). */
+export function saveRegion(mode: string, region: string): void {
+  AsyncStorage.setItem(regionStoreKey(mode), region).catch(() => {});
 }
 
 export function saveIslands(on: boolean): void {

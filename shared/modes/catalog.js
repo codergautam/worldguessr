@@ -14,7 +14,7 @@ const NOT_OFFERED = ['languages'];
 
 // WG's menu order (the owner, Dec 8): these first, the rest in the kit's
 // order. Every list of quizzes (hubs, links, sitemap) follows MODES.
-const MENU_ORDER = ['countries', 'capitals', 'shapes'];
+const MENU_ORDER = ['countries', 'states', 'capitals', 'shapes'];
 const menuAt = (id) => (MENU_ORDER.includes(id) ? MENU_ORDER.indexOf(id) : MENU_ORDER.length);
 
 export const MODES = Object.freeze(Object.fromEntries(Object.entries(KIT_MODES)

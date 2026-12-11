@@ -13,18 +13,18 @@ import {
   IoCheckbox, IoChevronForward, IoClose, IoPeopleOutline, IoPlay, IoSquareOutline,
 } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
-import { REGIONS } from '../../shared/modes/catalog.js';
-import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, groupKey, quizKey } from '../modes/quizClient';
-import { HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_ORDER as ORDER, fmtBest, maxBest } from '../../shared/modes/client.js';
-import { bestId } from '../../shared/modes/run.js';
-import { continentKey } from '../utils/continentLocale';
+import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, groupKey, quizKey } from '../modes/quizClient';
+import {
+  HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_ORDER as ORDER, fmtBest, maxBest,
+  regionsOf, defaultRegion, isRegionOf, manyRegions, regionStoreKey, regionLabel, playChoice, hubAskKeys,
+} from '../../shared/modes/client.js';
+import { bestId, bestBoards, hubBoard } from '../../shared/modes/run.js';
+import nameFromCode from '../utils/nameFromCode';
 import { hubView } from './hubPreviews';
 import gameStorage from '../utils/localStorage';
 import { readBest } from './runStore';
 import { QuizAbout } from './QuizAbout';
 
-// One region for the map quizzes (Flags and Shapes).
-const REGION_KEY = 'wg_quiz_region';
 // A race (Countries) with its island nations on the board too.
 const ISLANDS_KEY = 'wg_quiz_islands';
 // Hover shows a row's mode after a short intent delay, and after a longer
@@ -77,9 +77,11 @@ function useMatch(query) {
 }
 
 export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled = true, leaving = false, historyOk = true, backRef, landing = false }) {
-  const { t: text } = useTranslation('common');
+  const { t: text, lang } = useTranslation('common');
   const [mode, setMode] = useState(() => (QUIZ_IDS.includes(initialMode) ? initialMode : ORDER[0]));
-  const [region, setRegionState] = useState('all');
+  // The chosen region of each list (regionStoreKey): the continents, shared
+  // by the map quizzes, and a list of its own for a mode that has one.
+  const [regions, setRegions] = useState({});
   const [islands, setIslandsState] = useState(false);
   const [best, setBest] = useState({});
   const [launching, setLaunching] = useState(false);
@@ -122,13 +124,17 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
 
   useEffect(() => {
     const t = setTimeout(() => setSettled(true), ENTRANCE_MS);
-    const saved = gameStorage.getItem(REGION_KEY);
-    if (REGIONS.includes(saved)) setRegionState(saved);
+    const saved = {};
+    for (const id of QUIZ_IDS) {
+      const key = regionStoreKey(id);
+      const r = gameStorage.getItem(key);
+      if (!(key in saved) && isRegionOf(id, r)) saved[key] = r;
+    }
+    setRegions(saved);
     if (gameStorage.getItem(ISLANDS_KEY) === '1') setIslandsState(true);
     const b = {};
     for (const id of QUIZ_IDS) {
-      b[id] = readBest(id);
-      if (quizOf(id)?.race) b[bestId(id, 'islands')] = readBest(id, 'islands');
+      for (const board of bestBoards(id)) b[bestId(id, board)] = readBest(id, board);
     }
     setBest(b);
     // Browser Back closes the sheet; Forward reopens it. A reload loses the
@@ -156,12 +162,18 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const quiz = quizOf(mode);
+  const regionFor = (id) => {
+    const r = regions[regionStoreKey(id)];
+    return isRegionOf(id, r) ? r : defaultRegion(id);
+  };
+  const region = regionFor(mode);
 
   // One region for every map quiz (Flags and Shapes), so a row can start its
-  // quiz at once.
+  // quiz at once; a mode with its own list keeps its own.
   const setRegion = (value) => {
-    setRegionState(value);
-    try { gameStorage.setItem(REGION_KEY, value); } catch {}
+    const key = regionStoreKey(mode);
+    setRegions((prev) => ({ ...prev, [key]: value }));
+    try { gameStorage.setItem(key, value); } catch {}
   };
   const setIslands = (on) => {
     setIslandsState(on);
@@ -170,21 +182,31 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
   // The best the hub shows: a race's is for the whole world only (a
   // continent run never sets one, so none shows beside it), and for the
   // board the Island nations check picks: the longer board has its own.
+  // A mode with its own regions shows the chosen one's (hubBoard).
   const bestOf = (id) => {
-    if (!quizOf(id)?.race) return best[id];
-    return region !== 'all' ? 0 : best[bestId(id, islands ? 'islands' : undefined)];
+    const board = hubBoard(id, regionFor(id), islands);
+    return board === null ? 0 : best[bestId(id, board)];
   };
 
   // The regions' rule slides to the chosen word (words differ in width, and
-  // on a phone they wrap to more than one row).
+  // on a phone they wrap to more than one row). The words' box is as tall as
+  // their rows, and its height eases when a mode with another list (more or
+  // fewer rows) is shown; the first one is set with no ease.
   useLayoutEffect(() => {
     const track = trackRef.current;
     if (!track) return undefined;
+    const scroller = track.parentElement;
     const place = () => {
+      const h = `${track.offsetHeight}px`;
+      if (!scroller.style.height) {
+        scroller.style.transition = 'none';
+        scroller.style.height = h;
+        scroller.getBoundingClientRect();
+        scroller.style.transition = '';
+      } else scroller.style.height = h;
       const chip = track.querySelector('[aria-pressed="true"]');
       if (!chip) return;
       setPill({ x: chip.offsetLeft, y: chip.offsetTop, w: chip.offsetWidth, h: chip.offsetHeight });
-      const scroller = track.parentElement;
       const left = chip.offsetLeft - (scroller.clientWidth - chip.offsetWidth) / 2;
       scroller.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
     };
@@ -196,7 +218,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
     track.querySelectorAll('.quizzesPage__chip').forEach((c) => ro.observe(c));
     document.fonts?.ready.then(place);
     return () => ro.disconnect();
-  }, [region]);
+  }, [region, mode]);
 
   // The plate goes to the shown row (rows differ in height on phones, and
   // group headings sit between them).
@@ -270,14 +292,14 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
     if (busy) return;
     setMode(id);
     setLaunching(true);
-    const race = !!quizOf(id)?.race;
     // Island states join the full board only.
-    onPlay(id, quizOf(id)?.supportsRegion ? region : 'all', race && (region !== 'all' || islands));
+    const choice = playChoice(id, regionFor(id), islands);
+    onPlay(id, choice.region, choice.islands);
   };
   const party = (id) => {
     clearTimeout(hoverRef.current);
     if (busy) return;
-    onParty(id, region);
+    onParty(id, regionFor(id));
   };
 
   // ---- the sheet (narrow screens) ----
@@ -411,14 +433,22 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
     const max = maxBest(id);
     return <>{fmtBest(id, bestOf(id))}{max ? <span className="quizzesPage__of"> / {max.toLocaleString()}</span> : null}</>;
   };
-  // The hub's line for a mode: its own (quiz<Id>Ask) where the round's prompt
-  // points at a stimulus the hub does not show ("Find this country").
+  // The hub's line for a mode: the chosen region's ("Find all 50 US states"),
+  // else its own (quiz<Id>Ask) where the round's prompt points at a stimulus
+  // the hub does not show ("Find this country"), else the prompt.
   const hubAsk = (id) => {
-    const key = quizKey(id, 'Ask');
-    const own = text(key);
-    return own && own !== key ? own : text(MODE_PROMPT_KEYS[id]);
+    const keys = hubAskKeys(id, regionFor(id));
+    const own = keys.map((key) => [key, text(key)]).find(([key, s]) => s && s !== key);
+    return own ? own[1] : text(keys[keys.length - 1]);
   };
-  const regionName = (r) => (r === 'all' ? text('allCountries') : text(continentKey(r)));
+  const regionName = (r) => regionLabel(mode, r, { t: text, countryName: (c) => nameFromCode(c, lang) });
+  // The one line under the question, where the mode has one (States has
+  // none: its country's line says it all).
+  const tagline = (id) => {
+    const key = quizKey(id, 'Tagline');
+    const s = text(key);
+    return s && s !== key ? s : null;
+  };
   const name = text(MODE_LABEL_KEYS[mode]);
   const { Tile: ShownTile } = hubView(quiz);
 
@@ -542,7 +572,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
               const on = id === mode && !busy && (!narrow || open);
               return (
                 <div key={id} className={`quizzesPage__layer quizzesPage__layer--${q.stimulus}${id === mode ? ' quizzesPage__layer--on' : ''}`} aria-hidden="true">
-                  <Preview mode={id} region={region} on={on} />
+                  <Preview mode={id} region={regionFor(id)} on={on} />
                 </div>
               );
             })}
@@ -556,10 +586,13 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
               return (
                 <div key={id} className={`quizzesPage__aboutMode${id === mode ? ' is-on' : ''}`} aria-hidden={id !== mode}>
                   <div className="quizzesPage__info">
-                    <h2 className="quizzesPage__ask">{hubAsk(id)}</h2>
+                    {/* keyed by its words: a new region's line (States:
+                        each country has its own) fades in while the cell
+                        grows to it, instead of lying over the regions */}
+                    <h2 key={hubAsk(id)} className="quizzesPage__ask quizzesPage__ask--swap">{hubAsk(id)}</h2>
                     {/* one line under the question (wide screens) */}
-                    <p className="quizzesPage__lede">{text(quizKey(id, 'Tagline'))}</p>
-                    {bestOf(id) > 0 && <p key={q?.race ? (islands ? 'islands' : 'world') : 'best'} className="quizzesPage__best quizzesPage__best--swap">{bestPre}<b>{record(id)}</b>{bestPost}</p>}
+                    {tagline(id) && <p className="quizzesPage__lede">{tagline(id)}</p>}
+                    {bestOf(id) > 0 && <p key={hubBoard(id, regionFor(id), islands) ?? 'best'} className="quizzesPage__best quizzesPage__best--swap">{bestPre}<b>{record(id)}</b>{bestPost}</p>}
                   </div>
                 </div>
               );
@@ -569,11 +602,11 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
           {/* The region choice; a mode without regions folds it shut and the
               stage above takes the room (an eased height, never a jump). */}
           <div className={`quizzesPage__option${quiz.supportsRegion ? '' : ' is-folded'}`}>
-            <div className={`quizzesPage__regions${quiz.supportsRegion ? ' is-on' : ''}`} inert={!quiz.supportsRegion || undefined}>
+            <div className={`quizzesPage__regions${quiz.supportsRegion ? ' is-on' : ''}${manyRegions(mode) ? ' quizzesPage__regions--many' : ''}`} inert={!quiz.supportsRegion || undefined}>
               <div className="quizzesPage__chips">
                 <div ref={trackRef} className="quizzesPage__track" role="group" aria-label={text('quizRegion')}>
                   <span className="quizzesPage__pill" style={pill ? { width: pill.w, height: pill.h, transform: `translate(${pill.x}px, ${pill.y}px)` } : { opacity: 0 }} aria-hidden="true" />
-                  {REGIONS.map((r) => (
+                  {regionsOf(mode).map((r) => (
                     <button
                       key={r}
                       type="button"

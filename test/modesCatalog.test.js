@@ -14,6 +14,7 @@ import { QUIZ_LANGUAGES } from '../shared/modes/data/languages.js';
 import { poolSize } from '../shared/modes/rounds.js';
 import { quizKey, groupKey } from '../components/modes/quizClient.js';
 import { QUIZ_LANDINGS, landingKey } from '../shared/modes/landings.js';
+import { regionsOf } from '../shared/modes/client.js';
 
 // The globe's polygons (scripts/modes/buildGlobeCountries.mjs): what the
 // player clicks and what both sides score against.
@@ -131,7 +132,10 @@ describe("every region page is wired", () => {
     const slugs = new Set();
     for (const l of QUIZ_LANDINGS) {
       expect(isSelectableMode(l.mode), l.slug).toBe(true);
-      expect(MODES[l.mode].supportsRegion && isRegion(l.region), l.slug).toBe(true);
+      // a continent, or one of the mode's own regions (States: a country)
+      expect(MODES[l.mode].supportsRegion && regionsOf(l.mode).includes(l.region), l.slug).toBe(true);
+      // getLangFromPath matches "/fr" anywhere in a path
+      expect(/^(ru|es|fr|de)/.test(l.slug), l.slug).toBe(false);
       // A slug must not take a mode's own path (pages/quizzes/<id>.js).
       expect(MODES[l.slug], l.slug).toBeUndefined();
       expect(slugs.has(l.slug), l.slug).toBe(false);
@@ -150,8 +154,11 @@ describe("every selectable quiz mode is wired", () => {
     expect(ids.length).toBeGreaterThan(0);
     for (const id of ids) {
       // Heading / Intro: the landing text (components/quiz/QuizAbout.js).
-      // Tagline: the hub's one line under the question (QuizzesPage.js).
-      for (const part of ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Tagline"]) {
+      // Tagline: the hub's one line under the question (QuizzesPage.js). A
+      // mode with its own regions has none (the owner, Dec 9): its region's
+      // line (quiz<Id>Ask<Region>, test/modesRun.test.js) says it all.
+      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", ...(MODES[id].regions ? [] : ["Tagline"])];
+      for (const part of parts) {
         expect(en[quizKey(id, part)], `${id}: ${quizKey(id, part)}`).toBeTruthy();
       }
       expect(fs.existsSync(new URL(`../pages/quizzes/${id}.js`, import.meta.url)), `pages/quizzes/${id}.js`).toBe(true);

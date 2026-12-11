@@ -12,9 +12,10 @@ import { Image } from 'expo-image';
 import Svg, { Defs, FeColorMatrix, FeGaussianBlur, Filter, G, Image as SvgImage, Mask, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import shapesData from '@modes/shapes.json';
+import stateShapesData from '@modes/states/shapes.json';
 import { QUIZ_COUNTRIES } from '@shared/modes/data/countries';
 import { generateRounds } from '@shared/modes/rounds';
-import { flagSrc, quizOf } from '@shared/modes/client';
+import { defaultRegion, flagSrc, quizOf } from '@shared/modes/client';
 import { colors } from '../../shared';
 import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 
@@ -22,6 +23,9 @@ type Country = { code: string; continent: string; tier: number; shapeOk: boolean
 type Round = { country: string; text?: string };
 type Shape = { d: string; viewBox: string };
 const SHAPES = (shapesData as { shapes: Record<string, Shape> }).shapes;
+// States: eight outlines a board, its best-known first (web: the same file).
+const STATE_SHAPES = (stateShapesData as { shapes: Record<string, Shape> }).shapes;
+const boardCodes = (region: string) => Object.keys(STATE_SHAPES).filter((c) => c.startsWith(`${region}-`));
 const COUNTRIES = QUIZ_COUNTRIES as Country[];
 
 // A preview steps every PERIOD ms while it is shown (its sheet open, or its
@@ -376,9 +380,9 @@ function Drift({ phase, on, children }: { phase: number; on: boolean; children: 
   );
 }
 
-/** A country outline. With a stroke, the drawing gets room for it at the edges. */
-function Outline({ code, maxW, maxH, fill, stroke }: { code: string; maxW: number; maxH: number; fill: string; stroke?: string }) {
-  const shape = SHAPES[code];
+/** A country outline (or a state's, from `shapes`). With a stroke, the drawing gets room for it at the edges. */
+function Outline({ code, maxW, maxH, fill, stroke, shapes = SHAPES }: { code: string; maxW: number; maxH: number; fill: string; stroke?: string; shapes?: Record<string, Shape> }) {
+  const shape = shapes[code];
   if (!shape) return null;
   const [x, y, vw, vh] = shape.viewBox.split(' ').map(Number);
   const height = Math.min(maxH, (maxW * vh) / vw);
@@ -455,6 +459,18 @@ function FlagsHand({ mode, region, on, stage, compact, onFront }: PreviewProps &
 // Shapes: an outline is still a mystery; the one in front fills in.
 function ShapesPreview({ mode, region, on, stage }: PreviewProps) {
   const list = useMemo(() => previewPool(mode, 'outline', region), [mode, region]);
+  return <OutlineDeck list={list} shapes={SHAPES} on={on} stage={stage} />;
+}
+// States: the outlines of the chosen country's states, its best-known one
+// first and the rest dealt at random (web: StatesPreview).
+function StatesPreview({ region, on, stage }: PreviewProps) {
+  const list = useMemo(() => {
+    const [lead, ...rest] = boardCodes(region);
+    return lead ? [lead, ...shuffled(rest)] : [];
+  }, [region]);
+  return list.length ? <OutlineDeck list={list} shapes={STATE_SHAPES} on={on} stage={stage} /> : null;
+}
+function OutlineDeck({ list, shapes, on, stage }: { list: string[]; shapes: Record<string, Shape>; on: boolean; stage: Stage }) {
   const deck = useConveyor(list, on, PERIOD.outline);
   const box = { maxW: stage.w * 0.56, maxH: stage.h * 0.66 };
   return (
@@ -463,9 +479,9 @@ function ShapesPreview({ mode, region, on, stage }: PreviewProps) {
         <DeckItem key={it.key} pos={it.pos} slots={SHAPE_SLOTS} stage={stage}>
           {(p) => (
             <View>
-              <Outline code={it.value} {...box} fill="none" stroke="rgba(255, 255, 255, 0.6)" />
+              <Outline code={it.value} shapes={shapes} {...box} fill="none" stroke="rgba(255, 255, 255, 0.6)" />
               <Animated.View style={[styles.filled, { opacity: p.interpolate({ inputRange: POS, outputRange: [0, 0, 1, 0, 0] }) }]}>
-                <Outline code={it.value} {...box} fill={colors.white} stroke={colors.white} />
+                <Outline code={it.value} shapes={shapes} {...box} fill={colors.white} stroke={colors.white} />
               </Animated.View>
             </View>
           )}
@@ -534,6 +550,11 @@ function FlagTile({ mode, size }: TileProps) {
 function ShapeTile({ mode, size, color }: TileProps) {
   return <Outline code={seededCode(mode, 'outline')} maxW={size} maxH={size * 0.88} fill={color} />;
 }
+// The default country's best-known state (web: StatesTile).
+function StateTile({ mode, size, color }: TileProps) {
+  const code = boardCodes(defaultRegion(mode))[0];
+  return code ? <Outline code={code} shapes={STATE_SHAPES} maxW={size} maxH={size * 0.88} fill={color} /> : null;
+}
 // Text has no picture small enough for a row; its tile is a glyph.
 function GlyphTile({ size, color }: TileProps) {
   return <Ionicons name={'text-outline' as ComponentProps<typeof Ionicons>['name']} size={size * 0.78} color={color} />;
@@ -551,6 +572,7 @@ const VIEWS: Record<string, HubView> = {
 };
 const POOL_VIEWS: Record<string, HubView> = {
   capitals: { Preview: byRegion(CapitalsPreview), Tile: GlyphTile },
+  board: { Preview: byRegion(StatesPreview), Tile: StateTile },
 };
 function hubView(mode: string): HubView {
   const spec = quizOf(mode);

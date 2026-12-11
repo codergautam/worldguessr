@@ -1,8 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
 import { getMode } from '../shared/modes/catalog.js';
-import { bestId, isBetter, runBody } from '../shared/modes/run.js';
+import { bestId, bestBoards, bestIds, hubBoard, isBetter, runBody } from '../shared/modes/run.js';
 import { readBest, saveBest } from '../components/quiz/runStore.js';
-import { fmtBest, regionKey, HUB_ORDER, QUIZ_IDS } from '../shared/modes/client.js';
+import {
+  fmtBest, regionKey, HUB_ORDER, QUIZ_IDS, regionsOf, defaultRegion, isRegionOf, regionStoreKey, regionLabel, playChoice, hubAskKeys,
+} from '../shared/modes/client.js';
 import en from '../public/locales/en/common.json';
 import { REGIONS } from '../shared/modes/catalog.js';
 
@@ -22,6 +25,73 @@ describe('a quiz run (shared by web and mobile)', () => {
     expect(bestId('countries', 'all')).toBe('countries');
     expect(bestId('countries', 'islands')).toBe('countries_islands');
     expect(bestId('shapes')).toBe('shapes');
+  });
+
+  it('keeps a best per country for States, and lists every board', () => {
+    expect(bestId('states', 'US')).toBe('states_US');
+    expect(bestId('states', 'DE')).toBe('states_DE');
+    // a word that is not one of its regions is not a board
+    expect(bestId('states', 'Europe')).toBe('states');
+    expect(bestId('countries', 'US')).toBe('countries');
+    expect(bestBoards('countries')).toEqual([undefined, 'islands']);
+    expect(bestBoards('shapes')).toEqual([undefined]);
+    expect(bestBoards('states')).toEqual(regionsOf('states'));
+    expect(bestIds('countries')).toEqual(['countries', 'countries_islands']);
+    expect(bestIds('states')[0]).toBe('states_US');
+    expect(bestIds('states')).toHaveLength(12);
+  });
+
+  it('shows the best of the board the hub picks', () => {
+    expect(hubBoard('states', 'CA', false)).toBe('CA');
+    expect(hubBoard('states', 'CA', true)).toBe('CA');
+    expect(hubBoard('countries', 'all', false)).toBeUndefined();
+    expect(hubBoard('countries', 'all', true)).toBe('islands');
+    // a continent run sets no best, so none shows
+    expect(hubBoard('countries', 'Europe', false)).toBeNull();
+    expect(hubBoard('shapes', 'Europe', false)).toBeUndefined();
+  });
+
+  it('gives States its own regions: countries, the first the default', () => {
+    expect(regionsOf('states')).toEqual(['US', 'CA', 'MX', 'BR', 'GB', 'DE', 'FR', 'ES', 'IT', 'NL', 'IN', 'AU']);
+    expect(defaultRegion('states')).toBe('US');
+    expect(regionsOf('countries')).toBe(REGIONS);
+    expect(defaultRegion('countries')).toBe('all');
+    expect(isRegionOf('states', 'Europe')).toBe(false);
+    expect(isRegionOf('countries', 'US')).toBe(false);
+    // the continent modes share one stored choice; States keeps its own
+    expect(regionStoreKey('countries')).toBe(regionStoreKey('shapes'));
+    expect(regionStoreKey('states')).not.toBe(regionStoreKey('countries'));
+    const host = { t: (k) => `t:${k}`, countryName: (c) => `n:${c}` };
+    expect(regionLabel('states', 'DE', host)).toBe('n:DE');
+    expect(regionLabel('countries', 'Europe', host)).toBe('t:continentEurope');
+    expect(regionLabel('countries', 'all', host)).toBe('t:allCountries');
+  });
+
+  it('starts what the hub picked', () => {
+    // States: the country, never island nations
+    expect(playChoice('states', 'IN', true)).toEqual({ region: 'IN', islands: false });
+    expect(playChoice('states', 'Europe', false)).toEqual({ region: 'US', islands: false });
+    // the race's world board takes the check; a continent is played in full
+    expect(playChoice('countries', 'all', false)).toEqual({ region: 'all', islands: false });
+    expect(playChoice('countries', 'all', true)).toEqual({ region: 'all', islands: true });
+    expect(playChoice('countries', 'Asia', false)).toEqual({ region: 'Asia', islands: true });
+    expect(playChoice('shapes', 'Asia', true)).toEqual({ region: 'Asia', islands: false });
+  });
+
+  it('has a hub line for every States country, and its other strings', () => {
+    for (const r of regionsOf('states')) {
+      const [own] = hubAskKeys('states', r);
+      expect(en[own], own).toBeTruthy();
+    }
+    expect(hubAskKeys('shapes', 'Asia')).toEqual(['quizShapesAsk', 'quizShapesPrompt']);
+    // no line under its question on the hub (the owner, Dec 9)
+    expect(en.quizStatesTagline).toBeUndefined();
+    for (const lang of ['de', 'es', 'fr', 'ru']) {
+      const t = JSON.parse(fs.readFileSync(new URL(`../public/locales/${lang}/common.json`, import.meta.url), 'utf8'));
+      for (const k of ['quizStates', 'quizStatesPrompt', 'quizStatesTabTitle', 'quizStatesDescMeta', ...regionsOf('states').map((r) => `quizStatesAsk${r}`)]) {
+        expect(t[k], `${lang}: ${k}`).toBeTruthy();
+      }
+    }
   });
 
   it('web stores the two race boards apart', () => {

@@ -18,10 +18,10 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { REGIONS } from '@shared/modes/catalog';
-import { bestId } from '@shared/modes/run';
+import { bestId, hubBoard } from '@shared/modes/run';
 import {
-  HUB_GROUPS, HUB_ORDER, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf, regionKey,
+  HUB_GROUPS, HUB_ORDER, MODE_LABEL_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf,
+  defaultRegion, hubAskKeys, isRegionOf, manyRegions, playChoice, regionLabel, regionStoreKey, regionsOf,
 } from '@shared/modes/client';
 import SiteBackground from '../../src/components/SiteBackground';
 import BackButton from '../../src/components/ui/BackButton';
@@ -29,7 +29,8 @@ import WgWordmark from '../../src/components/ui/WgWordmark';
 import { Pressable } from '../../src/components/ui/SfxPressable';
 import { HubPreview, HubTile } from '../../src/components/quiz/hubTiles';
 import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
-import { colors, t } from '../../src/shared';
+import { colors, getCurrentLanguage, t } from '../../src/shared';
+import { nameFromCode } from '../../src/shared/data/countryHelpers';
 import { haptics } from '../../src/services/haptics';
 import { runGameInterstitial } from '../../src/services/ads';
 import { readBests, readHubChoices, saveIslands, saveRegion, type QuizBests } from '../../src/services/quizStore';
@@ -50,6 +51,8 @@ const FOLD_MS = 320;
 
 const DIM = 'rgba(255, 255, 255, 0.78)';
 const SOFT = 'rgba(255, 255, 255, 0.85)';
+// The sheet's surface (opaque: the list must not show through).
+const SHEET_BG = 'rgb(12, 14, 13)';
 const GOLD = '#ffd700';
 // The room between a row's name and its record (web: .quizzesPage__end).
 const RECORD_GAP = 12;
@@ -287,10 +290,17 @@ export default function QuizHubScreen() {
   const accent = useSiteAccent();
   const { width, height, fontScale } = useWindowDimensions();
   const [bests, setBests] = useState<QuizBests>({});
-  const [region, setRegion] = useState('all');
+  // The chosen region of each list (regionStoreKey): the continents, shared
+  // by the map quizzes, and a list of its own for a mode that has one.
+  const [regions, setRegions] = useState<Record<string, string>>({});
   const [islands, setIslands] = useState(false);
   // The shown mode keeps the sheet's content through its close.
   const [mode, setMode] = useState(HUB_ORDER[0]);
+  const regionFor = (id: string) => {
+    const r = regions[regionStoreKey(id)];
+    return isRegionOf(id, r) ? r : defaultRegion(id);
+  };
+  const region = regionFor(mode);
   const [open, setOpen] = useState(false);
   // A row is marked once one was opened (on the sheet; beside the rail the
   // shown row is always marked).
@@ -350,9 +360,14 @@ export default function QuizHubScreen() {
   const rule = useRef({ x: new Animated.Value(0), y: new Animated.Value(0), w: new Animated.Value(0), on: new Animated.Value(0) }).current;
   const regionRef = useRef(region);
   regionRef.current = region;
+  // Where the words are one row that scrolls, the chosen one is brought to
+  // the middle (web: the same scroll in QuizzesPage's rule effect).
+  const regionsRowRef = useRef<ScrollView>(null);
+  const regionsRowW = useRef(0);
   const placeRule = useCallback((jump: boolean) => {
     const at = regionAt.current[regionRef.current];
     if (!at) return;
+    regionsRowRef.current?.scrollTo({ x: Math.max(0, at.x - (regionsRowW.current - at.w) / 2), animated: !jump && !still });
     if (jump || still) {
       rule.x.setValue(at.x);
       rule.y.setValue(at.y + at.h);
@@ -380,7 +395,7 @@ export default function QuizHubScreen() {
     setFocused(true);
     readBests().then(setBests);
     readHubChoices().then((c) => {
-      setRegion(c.region);
+      setRegions(c.regions);
       setIslands(c.islands);
     });
     return () => {
@@ -441,7 +456,7 @@ export default function QuizHubScreen() {
       panelRef.current?.scrollTo({ y: 0, animated: false });
       // a shut sheet opens on the new mode's slot as it is, with no fold
       if (!open) {
-        const on = quizOf(id)?.race && region === 'all' ? 1 : 0;
+        const on = quizOf(id)?.race && regionFor(id) === 'all' ? 1 : 0;
         islandsSlot.setValue(on);
         islandsOn.setValue(on);
       }
@@ -497,19 +512,28 @@ export default function QuizHubScreen() {
   // The most a run of the shown mode can score (null for a race: its record is a time).
   const shownMax = maxBest(mode);
 
-  // The hub's line for a mode: its own (quiz<Id>Ask) where the round's prompt
-  // points at a stimulus the hub does not show. Same as web's QuizzesPage.
+  // The hub's line for a mode: the chosen region's ("Find all 50 US states"),
+  // else its own (quiz<Id>Ask) where the round's prompt points at a stimulus
+  // the hub does not show, else the prompt. Same as web's QuizzesPage.
   const hubAsk = (id: string) => {
-    const key = quizKey(id, 'Ask');
-    const own = t(key);
-    return own && own !== key ? own : t(MODE_PROMPT_KEYS[id]);
+    const keys = hubAskKeys(id, regionFor(id));
+    const own = keys.map((key) => [key, t(key)]).find(([key, s]) => s && s !== key);
+    return own ? own[1] : t(keys[keys.length - 1]);
   };
   // A race's best is for the whole world only (a continent run never sets
   // one), and for the board the Island nations check picks: the longer board
-  // has its own. Same as web's QuizzesPage.
+  // has its own; States shows the chosen country's. Same as web's QuizzesPage.
   const bestOf = (id: string) => {
-    if (!quizOf(id)?.race) return bests[id] ?? 0;
-    return region !== 'all' ? 0 : bests[bestId(id, islands ? 'islands' : undefined)] ?? 0;
+    const board = hubBoard(id, regionFor(id), islands);
+    return board === null ? 0 : bests[bestId(id, board)] ?? 0;
+  };
+  const regionName = (r: string) => regionLabel(mode, r, { t, countryName: (c: string) => nameFromCode(c, getCurrentLanguage()) });
+  // The one line under the question, where the mode has one (States has
+  // none: its country's line says it all). Same as web's QuizzesPage.
+  const tagline = (id: string) => {
+    const key = quizKey(id, 'Tagline');
+    const s = t(key);
+    return s && s !== key ? s : null;
   };
   const play = async () => {
     if (launchingRef.current || !spec) return;
@@ -519,10 +543,12 @@ export default function QuizHubScreen() {
     // never show one while the sheet is still closing: the sheet stays up
     // under the ad and goes with the push.
     await runGameInterstitial('singleplayer').catch(() => {});
+    // Island states join the full board only (playChoice, as on web).
+    const choice = playChoice(mode, region, islands);
     const go = () => router.push({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       pathname: '/quiz/[mode]' as any,
-      params: { mode, region: spec.supportsRegion ? region : 'all', islands: spec.race && (region !== 'all' || islands) ? '1' : '0' },
+      params: { mode, region: choice.region, islands: choice.islands ? '1' : '0' },
     });
     if (still) {
       go();
@@ -637,13 +663,13 @@ export default function QuizHubScreen() {
   // touch room above and below only adds at the outer rows.
   const regionWords = (
     <>
-      {REGIONS.map((r: string) => (
+      {regionsOf(mode).map((r: string) => (
         <Pressable
           key={r}
           onPress={() => {
             haptics.selection();
-            setRegion(r);
-            saveRegion(r);
+            setRegions((prev) => ({ ...prev, [regionStoreKey(mode)]: r }));
+            saveRegion(mode, r);
           }}
           onLayout={(e) => {
             regionAt.current[r] = { x: e.nativeEvent.layout.x, y: e.nativeEvent.layout.y, w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
@@ -655,7 +681,7 @@ export default function QuizHubScreen() {
           style={[styles.region, { height: L.regionH, paddingHorizontal: L.regionPad }]}
         >
           <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.regionText, { fontSize: L.region }, r === region && styles.regionTextOn]}>
-            {t(regionKey(r))}
+            {regionName(r)}
           </Text>
         </Pressable>
       ))}
@@ -701,17 +727,20 @@ export default function QuizHubScreen() {
         {/* Beside the rail a newly shown mode's text fades up (web:
             .quizzesPage__aboutMode); the sheet opens on it as it is. */}
         <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }]}>
-          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.ask, { fontSize: L.ask, lineHeight: L.ask * 1.06 }]}>
-            {hubAsk(mode)}
-          </Text>
-          {L.lede > 0 && (
+          {/* a new region's line (States: each country has its own) fades in (web: .quizzesPage__ask--swap) */}
+          <FadeIn key={hubAsk(mode)} ms={220} delay={100}>
+            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.ask, { fontSize: L.ask, lineHeight: L.ask * 1.06 }]}>
+              {hubAsk(mode)}
+            </Text>
+          </FadeIn>
+          {L.lede > 0 && tagline(mode) && (
             <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.lede, { marginTop: L.ledeTop, fontSize: L.lede, lineHeight: L.lede * 1.45 }]}>
-              {t(quizKey(mode, 'Tagline'))}
+              {tagline(mode)}
             </Text>
           )}
           {bestOf(mode) > 0 && (
             // fades in when it comes back (web: quizzesPage__best--swap)
-            <FadeIn key={spec?.race ? (islands ? 'islands' : 'world') : 'best'}>
+            <FadeIn key={hubBoard(mode, region, islands) ?? 'best'}>
               <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sheetBest, { fontSize: L.best }]}>
                 {bestPre}<Text style={[styles.sheetBestScore, { fontSize: L.bestScore }]}>{fmtBest(mode, bestOf(mode))}</Text>
                 {L.bestMax && shownMax ? <Text style={[styles.sheetBestOf, { fontSize: L.best - 1 }]}> / {shownMax.toLocaleString()}</Text> : null}{bestPost}
@@ -721,22 +750,32 @@ export default function QuizHubScreen() {
         </FadeIn>
       </EaseHeight>
 
-      {spec.supportsRegion && (L.regionsWrap ? (
+      {/* A long list (the countries of States) is one row on the sheet too. */}
+      {spec.supportsRegion && (L.regionsWrap && !(sheet && manyRegions(mode)) ? (
         // The words wrap. The padding holds the outer rows' touch room inside
         // the box (a touch never reaches past it); the margins cancel it.
         <View style={[styles.regions, { marginLeft: -L.regionPad, marginTop: L.regionsTop - L.regionSlop, marginBottom: -L.regionSlop, paddingVertical: L.regionSlop }]}>
           {regionWords}
         </View>
       ) : (
-        // One row that scrolls sideways (web: a phone on its side).
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={[styles.regionsRow, { marginLeft: -L.regionPad, marginVertical: -L.regionSlop }]}
-          contentContainerStyle={{ paddingVertical: L.regionSlop }}
-        >
-          {regionWords}
-        </ScrollView>
+        // One row that scrolls sideways (web: a phone on its side). On the
+        // sheet its far end fades into the surface, so a cut word reads as
+        // "more" (web: the mask on .quizzesPage__regions--many).
+        <View style={{ marginLeft: -L.regionPad, marginVertical: -L.regionSlop }}>
+          <ScrollView
+            ref={regionsRowRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            onLayout={(e) => { regionsRowW.current = e.nativeEvent.layout.width; }}
+            style={styles.regionsRow}
+            contentContainerStyle={{ paddingVertical: L.regionSlop }}
+          >
+            {regionWords}
+          </ScrollView>
+          {sheet && (
+            <LinearGradient pointerEvents="none" colors={['rgba(12, 14, 13, 0)', SHEET_BG]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.regionsFade} />
+          )}
+        </View>
       ))}
 
       <View style={[styles.actions, { gap: L.actionsGap }]}>
@@ -999,8 +1038,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    // opaque: the list must not show through
-    backgroundColor: 'rgb(12, 14, 13)',
+    backgroundColor: SHEET_BG,
   },
   sheetTop: { paddingTop: 8 },
   grab: { alignSelf: 'center', width: 44, height: 5, marginBottom: -2, borderRadius: 3, backgroundColor: 'rgba(255, 255, 255, 0.28)' },
@@ -1037,6 +1075,7 @@ const styles = StyleSheet.create({
   // plain words that wrap; the white rule is one view that slides
   regions: { flexDirection: 'row', flexWrap: 'wrap' },
   regionsRow: { flexGrow: 0 },
+  regionsFade: { position: 'absolute', top: 0, right: 0, bottom: 0, width: 28 },
   region: { justifyContent: 'center' },
   regionText: { color: 'rgba(255, 255, 255, 0.72)', fontFamily: 'Lexend-Medium' },
   regionTextOn: { color: colors.white },

@@ -18,3 +18,15 @@ export declare const HUB_ORDER: string[];
 export declare const fmtBest: (id: string, v: number) => string;
 export declare const maxBest: (id: string) => number | null;
 export declare const regionKey: (region: string) => string;
+export declare const regionsOf: (id: string) => readonly string[];
+export declare const defaultRegion: (id: string) => string;
+export declare const isRegionOf: (id: string, region: string | null | undefined) => boolean;
+export declare const manyRegions: (id: string) => boolean;
+export declare const regionStoreKey: (id: string) => string;
+export declare const regionLabel: (
+  id: string,
+  region: string,
+  host: { t: (key: string) => string; countryName: (code: string) => string },
+) => string;
+export declare function playChoice(id: string, region: string, islands: boolean): { region: string; islands: boolean };
+export declare function hubAskKeys(id: string, region: string): string[];

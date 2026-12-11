@@ -22,13 +22,33 @@ import quizCss from '@/styles/quiz.css';
 import workerSrc from 'text:node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs';
 import countriesJson from 'text:public/modes/countries.json';
 import shapesJson from 'text:public/modes/shapes.json';
+// The States boards, one file per country (web fetches /modes/states/<cc>.json).
+import boardUS from 'text:public/modes/states/us.json';
+import boardCA from 'text:public/modes/states/ca.json';
+import boardMX from 'text:public/modes/states/mx.json';
+import boardBR from 'text:public/modes/states/br.json';
+import boardGB from 'text:public/modes/states/gb.json';
+import boardDE from 'text:public/modes/states/de.json';
+import boardFR from 'text:public/modes/states/fr.json';
+import boardES from 'text:public/modes/states/es.json';
+import boardIT from 'text:public/modes/states/it.json';
+import boardNL from 'text:public/modes/states/nl.json';
+import boardIN from 'text:public/modes/states/in.json';
+import boardAU from 'text:public/modes/states/au.json';
 import pinPng from '../public/src-v2.png';
 import geistLatin from '../public/fonts/geist-latin.woff2';
 import geistLatinExt from '../public/fonts/geist-latin-ext.woff2';
 import { useTranslation } from '@/components/useTranslations';
 import nameFromCode from '@/components/utils/nameFromCode';
 import { cityIntel } from '@/components/quiz/cityIntel';
-import { flagSrc, isFindMode, quizOf } from '@/shared/modes/client';
+import { translatedHost } from '@/components/quiz/translatedHost';
+// Facts and capital names in the player's language (web loads them from
+// /modes/facts/<lang>.json); parsed only for the run's language.
+import factsDe from 'text:public/modes/facts/de.json';
+import factsEs from 'text:public/modes/facts/es.json';
+import factsFr from 'text:public/modes/facts/fr.json';
+import factsRu from 'text:public/modes/facts/ru.json';
+import { defaultRegion, flagSrc, isFindMode, quizOf } from '@/shared/modes/client';
 import { bestId, isBetter, runBody } from '@/shared/modes/run';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@/shared/embed/protocol';
 
@@ -40,6 +60,22 @@ const blobUrl = (text, type) => URL.createObjectURL(new Blob([text], { type }));
 const WORKER_URL = blobUrl(workerSrc, 'text/javascript');
 const COUNTRIES_URL = blobUrl(countriesJson, 'application/json');
 const SHAPES_URL = blobUrl(shapesJson, 'application/json');
+// A run makes a blob URL for its own country's board only, once.
+const FACTS = { de: factsDe, es: factsEs, fr: factsFr, ru: factsRu };
+const factsParsed = {};
+const factsFor = (lang) => {
+  const k = String(lang || '').slice(0, 2);
+  if (!(k in factsParsed)) {
+    try { factsParsed[k] = FACTS[k] ? JSON.parse(FACTS[k]) : null; } catch (e) { factsParsed[k] = null; }
+  }
+  return factsParsed[k];
+};
+const BOARDS = { US: boardUS, CA: boardCA, MX: boardMX, BR: boardBR, GB: boardGB, DE: boardDE, FR: boardFR, ES: boardES, IT: boardIT, NL: boardNL, IN: boardIN, AU: boardAU };
+const boardUrls = {};
+const boardUrl = (region) => {
+  if (!boardUrls[region]) boardUrls[region] = blobUrl(BOARDS[region] || '{}', 'application/json');
+  return boardUrls[region];
+};
 
 // A safe-area edge: the WebView's env() inset or the host's (--wg-inset-*,
 // set in applyInbound), whichever is larger. Some Android WebViews report
@@ -55,13 +91,12 @@ style.textContent =
     .replace('../public/fonts/geist-latin-ext.woff2', geistLatinExt) +
   'html,body,#root{height:100%;margin:0;padding:0;background:#000;overflow:hidden;}' +
   // The page is full screen in the app, so the top safe-area inset is real
-  // here (on web it is 0). The kit adds it to the Find and Capitals cards' top
-  // but not to the chip above them, which leaves a gap as tall as the notch.
-  // From 720px web's .wg-quiz-stage rule (styles/quiz.css) wins over this and
-  // puts the card beside the chip; the rule after it takes the inset out of
-  // that one too, so on a tablet the card is level with the chip.
-  '@media (max-width:999px) and (min-height:500.02px){.mf-quiz--find .mf-card.mf-find,.mf-quiz--capitals .mf-card.mf-mission{top:calc(var(--mf-band,56px) + 68px);}}' +
-  '@media (min-width:720px) and (max-width:999px) and (min-height:500.02px){.wg-quiz-stage .mf-quiz--find .mf-card.mf-find,.wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission{top:calc(var(--mf-band,56px) + 8px);}}' +
+  // here (on web it is 0). Under 1000px wide the chip's and the Find and
+  // Capitals cards' tops are web's (.wg-quiz-stage, styles/quiz.css), which
+  // add this inset: the chip is level with the native Back button and the
+  // card starts under that row. The native Back button ends 52px under the
+  // inset (web's ends at 45px), so the app's cards start 8px under it.
+  '@media (max-width:999px) and (min-height:500.02px){.wg-quiz-stage .mf-quiz--find .mf-card.mf-find,.wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission{top:calc(' + inset('top', 0) + ' + 60px);}}' +
   // Landscape phones: the chip sits inside the right safe area, so the cards
   // keep that much more room on each side. Never wider than web's 11.5rem.
   '@media (max-height:500px){.mf-quiz{--mf-corner-w:max(11.5rem, calc(' + inset('right', 16) + ' + 9.5rem));}}' +
@@ -192,6 +227,7 @@ function Run({ run }) {
     flagUrl: flagSrc,
     countriesUrl: COUNTRIES_URL,
     shapesUrl: SHAPES_URL,
+    boardUrl,
     workerUrl: WORKER_URL,
     pinRenderer: pinPng,
     // A race names its board: World with the island nations has its own best.
@@ -206,7 +242,7 @@ function Run({ run }) {
     postRun: ({ spec, region, history }) => {
       if (!spec?.race && history.length) postOut({ type: OUTBOUND.QUIZ_RUN, body: runBody({ spec, region, history }) });
     },
-    cityIntel,
+    ...translatedHost({ lang, data: factsFor(lang), load: () => Promise.resolve(factsFor(lang)), cityIntel }),
   }), [t, lang, run.volume]);
 
   const Screen = isFindMode(run.mode) ? QuizFind : QuizGame;
@@ -219,7 +255,7 @@ function Run({ run }) {
       <Screen
         {...host}
         mode={run.mode}
-        region={run.region || 'all'}
+        region={run.region || defaultRegion(run.mode)}
         islands={!!run.islands}
         onRunEnd={() => postOut({ type: OUTBOUND.QUIZ_RUN_END })}
         onExit={() => postOut({ type: OUTBOUND.QUIZ_EXIT })}

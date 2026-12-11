@@ -142,9 +142,11 @@ export default function MapDetailView({
     return () => { if (svTimer.current) clearInterval(svTimer.current); };
   }, [mapData?.data]);
 
-  const flagUrl = mapData?.countryCode
-    ? `https://flagcdn.com/w2560/${mapData.countryCode.toLowerCase()}.png`
-    : null;
+  // The whole flag, and a small copy that is blurred into the light behind
+  // it (web: pages/map.js, the same two sizes).
+  const flagCode = mapData?.countryCode ? mapData.countryCode.toLowerCase() : null;
+  const flagUrl = flagCode ? `https://flagcdn.com/w1280/${flagCode}.png` : null;
+  const flagGlowUrl = flagCode ? `https://flagcdn.com/w320/${flagCode}.png` : null;
 
   const streetViewLocation = mapData?.data?.[svIndex]
     ? { lat: Number(mapData.data[svIndex].lat), long: Number(mapData.data[svIndex].lng) }
@@ -194,9 +196,15 @@ export default function MapDetailView({
       )}
 
       {/* Map Header Image */}
-      <View style={styles.mapHeader}>
-        {flagUrl ? (
-          <Image source={{ uri: flagUrl }} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+      <View style={[styles.mapHeader, flagUrl && styles.mapHeaderFlag]}>
+        {flagUrl && flagGlowUrl ? (
+          <>
+            {/* A flag cropped to the banner loses its stars: the whole flag
+                is shown, over a faint blurred copy of itself (web's glow;
+                the banner's own edge keeps the light inside). */}
+            <Image source={{ uri: flagGlowUrl }} style={[StyleSheet.absoluteFillObject, styles.flagGlow]} resizeMode="cover" blurRadius={24} />
+            <Image source={{ uri: flagUrl }} style={styles.flag} resizeMode="contain" />
+          </>
         ) : streetViewLocation ? (
           <Animated.View style={[StyleSheet.absoluteFillObject, { opacity: svBannerOpacity }]}>
             <StreetViewWebView
@@ -376,6 +384,21 @@ export const mapDetailStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     backgroundColor: 'rgba(0,30,15,0.4)',
+  },
+  // A country map: taller, so the whole flag has room above the name.
+  mapHeaderFlag: {
+    height: 264,
+    backgroundColor: 'transparent',
+  },
+  flagGlow: {
+    opacity: 0.4,
+  },
+  flag: {
+    position: 'absolute',
+    top: 20,
+    left: 20,
+    right: 20,
+    bottom: 92,
   },
   mapHeaderOverlay: {
     position: 'absolute',

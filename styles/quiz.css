@@ -94,25 +94,51 @@
 @keyframes quizHubDim {
     to { background-color: rgba(0, 0, 0, 0.5); }
 }
-/* The question card's place. Under 1000px wide the kit drops the card 68px,
-   below its chip, for screens where the two would meet. From 880px the card
-   (34rem, centred) clears WG's chip, so it stays right under the navbar and
-   the globe keeps that room. From 720px the card narrows to clear the chip
-   (10rem a side: the chip, its 16px margin and a gap) and stays up there
-   too; narrower, the fact wraps so far that the card would end lower than
-   it does under the chip. Solo rounds only: a party has its player list in
-   that corner. */
-@media (min-width: 720px) and (max-width: 999px) and (min-height: 500.02px) {
-    .wg-quiz-stage .mf-quiz--find .mf-card.mf-find,
-    .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
-        top: calc(max(8px, env(safe-area-inset-top, 0px)) + var(--mf-band, 56px));
-    }
+/* The chip and the question card under 1000px wide (solo rounds: a party
+   has its player list in that corner). The kit puts the chip in a row of
+   its own under the navbar and the card under the chip, which cost a phone
+   45 to 60px of globe. The navbar's right corner is empty in a round, so the
+   chip sits there, level with the wordmark and Back (in the app: level with
+   the native Back button, under the status bar), and the card starts right
+   under that row at its full width. */
+/* at every size and in every mode the chip is in that corner: the kit's
+   place, a navbar's height lower, left the corner above it empty */
+.wg-quiz-stage .mf-quiz__chip {
+    top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
 }
-@media (min-width: 720px) and (max-width: 879.98px) and (min-height: 500.02px) {
+@media (max-width: 999px) and (min-height: 500.02px) {
+    /* The kit's small chip, in every mode (the kit keeps the Languages
+       board's large), with a little less padding: its two lines fit the
+       row's height, and it never reaches Back on a 320px phone. */
+    .wg-quiz-stage .mf-quiz .mf-quiz__chip {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 4px);
+    }
+    .wg-quiz-stage .mf-quiz .mf-quiz-chip {
+        min-width: 8.4em;
+        padding: 5px 14px;
+        font-size: 1rem;
+    }
+    /* The race's chip holds two short numbers (the count and the clock):
+       they share one line. A scored round's chip keeps two lines: "Round
+       #3 / 10" and the points on one line would be long and hard to read. */
+    .wg-quiz-stage .mf-quiz--race .mf-quiz__chip {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
+    }
+    .wg-quiz-stage .mf-quiz--race .mf-quiz-chip {
+        flex-direction: row;
+        align-items: baseline;
+        justify-content: center;
+        gap: 10px;
+        min-width: 0;
+        padding-block: 8px;
+    }
     .wg-quiz-stage .mf-quiz--find .mf-card.mf-find,
     .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
-        width: min(calc(100vw - 20rem), 34rem);
-        max-width: none;
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + var(--mf-band, 56px));
+    }
+    /* the race's one-line chip is shorter: its card starts 4px higher */
+    .wg-quiz-stage .mf-quiz--race .mf-card.mf-find {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + var(--mf-band, 56px) - 4px);
     }
 }
 /* The Hint pill. The kit hangs it half over the card's bottom edge, where
@@ -222,6 +248,13 @@
         max-height: calc(100dvh - var(--mf-band, 56px) - 80px);
     }
 }
+/* While the planet is dragged the facts card steps back (the kit's
+   .mf-facts--ghost). The kit eases that only for the card that floats
+   beside the answer; the phone's bottom sheet and the landscape side card
+   snapped to faint and back. Every placement fades the same way. */
+.mf-quiz .mf-facts {
+    transition: opacity 0.2s ease;
+}
 /* Tap targets. "Next round" is the only way on from a Capitals card, and the
    kit makes it 40px tall. The review card's arrows are 36px circles: they
    keep their size and get a wider hit area (the kit's own way for the Hint
@@ -236,24 +269,6 @@
     content: '';
     position: absolute;
     inset: -4px;
-}
-/* The navbar's mode pill beside a round on a short screen (landscape phones).
-   The question card sits level with the navbar there and keeps --mf-corner-w
-   free at each side. A pill with a region in it ("Countries · North America")
-   is wider than that and lay over the card, so there it ends in an ellipsis.
-   The label is its own box: an ellipsis never draws on the pill itself,
-   which is a flex row. */
-.navbar .navModeLabel > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: inherit;
-    font-weight: inherit;
-}
-@media (max-height: 500px) {
-    .navbar .gameBtn.navBtn.g2_green_button.navModeLabel {
-        max-width: calc(11.5rem - 18px);
-    }
 }
 /* A short window with a mouse (a desktop window, not a phone): the navbar
    shows the whole wordmark and the word "Back", wider than a phone's "WG"
@@ -2535,5 +2550,54 @@
     .quizLanding__text,
     .quizLanding__play {
         animation: none;
+    }
+}
+/* The region words' box is as tall as their rows (QuizzesPage sets its
+   height). It eases when another mode shows a list with more or fewer rows
+   (the continents, the countries of States), and the rows still to come stay
+   hidden until there is room for them. (:where: the landscape phone's
+   one-row scroller, earlier in this file, keeps its own overflow.) */
+:where(.quizzesPage__chips) {
+    overflow: hidden;
+    overflow: clip;
+}
+.quizzesPage__chips {
+    transition: height 0.32s var(--qh-ease-out);
+}
+/* A new region's question (each States country has its own line) fades in
+   as a newly shown mode's does, while the cell's height eases to it. */
+.quizzesPage__ask--swap {
+    animation: quizHubFadeIn 0.22s ease 0.1s backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+    .quizzesPage__ask--swap { animation: none; }
+}
+/* the box clips its words, so the keyboard's focus ring is drawn inside the
+   word (as on Party, above) */
+.quizzesPage .quizzesPage__chip:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .quizzesPage__chips { transition: none; }
+}
+/* The phone's sheet: a long list of regions (the twelve countries of States)
+   is one row to swipe, as on a landscape phone; wrapped it would take four
+   rows from the carousel. Its far end fades, so a cut word reads as "more". */
+@media (max-width: 699.98px) and (min-height: 521px), (max-width: 699.98px) and (orientation: portrait) {
+    .quizzesPage__regions--many .quizzesPage__chips {
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
+        mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
+    }
+    .quizzesPage__regions--many .quizzesPage__chips::-webkit-scrollbar {
+        display: none;
+    }
+    .quizzesPage__regions--many .quizzesPage__track {
+        display: inline-flex;
+        flex-wrap: nowrap;
+        vertical-align: top;
     }
 }

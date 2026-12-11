@@ -8,7 +8,7 @@ import { Alert, BackHandler, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { bestId, type QuizRunBody } from '@shared/modes/run';
-import { quizOf } from '@shared/modes/client';
+import { defaultRegion, quizOf } from '@shared/modes/client';
 import QuizWebView from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
 import { colors, t } from '../../src/shared';
@@ -86,7 +86,7 @@ export default function QuizRunScreen() {
       {known && bests && (
         <QuizWebView
           mode={mode}
-          region={region || 'all'}
+          region={region || defaultRegion(mode)}
           islands={islands === '1'}
           bests={bests}
           onBest={onBest}

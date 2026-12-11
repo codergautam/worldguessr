@@ -12,8 +12,8 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@/components/useTranslations';
 import { isQuizMode, QUIZ_PARTIES } from '../../shared/modes/catalog.js';
 import { QUIZ_EXIT_MS } from '@mapfinder/quiz-kit/core';
-import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, MODE_LABEL_KEYS, quizKey } from '../modes/quizClient';
-import { continentKey } from '../utils/continentLocale';
+import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey } from '../modes/quizClient';
+import { defaultRegion, isRegionOf } from '../../shared/modes/client.js';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 import { QuizIntro, LandingIntro } from './QuizAbout';
 import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingKey } from '../../shared/modes/landings.js';
@@ -54,6 +54,9 @@ const HUB = 'quizzes';
 const RUN = 'quiz';
 const isHubPath = (p) => /^\/quizzes\/?$/.test(p || '');
 const isQuizPath = (p) => isHubPath(p) || !!quizModeFromPath(p) || !!landingFromPath(p);
+// A region page plays its continent in full, island nations included; a mode
+// with regions of its own (States) has no such choice.
+const landingIslands = (page) => !quizOf(page.mode)?.regions;
 
 // Inputs from home: the screen state, whether URLs may be rewritten, and the
 // few app services a quiz needs (ads between games, starting a party, the
@@ -69,7 +72,7 @@ export function useQuizScreens({
   // A region page (shared/modes/landings.js) is its mode with the region set.
   const landingPage = landingOf(initialScreen);
   const landingMode = QUIZ_IDS.includes(initialScreen) ? initialScreen : QUIZ_IDS.includes(landingPage?.mode) ? landingPage.mode : null;
-  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, region: landingPage?.region || 'all', islands: !!landingPage, landing: true } : null));
+  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, region: landingPage?.region || defaultRegion(landingMode), islands: !!landingPage && landingIslands(landingPage), landing: true } : null));
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
   // /quizzes the same way: the hub is in the server's HTML (its heading, the
@@ -145,11 +148,11 @@ export function useQuizScreens({
     setRun(null);
     setScreen(HUB);
   }
-  function openRun(mode, { region = 'all', islands = false, fromLanding = false } = {}) {
+  function openRun(mode, { region, islands = false, fromLanding = false } = {}) {
     if (!quizOf(mode)) return;
     if (!fromLanding) pushUrl(QUIZ_PATHS[mode], { wgQuiz: mode });
     lastModeRef.current = mode;
-    setRun({ mode, region, islands });
+    setRun({ mode, region: region ?? defaultRegion(mode), islands });
     setScreen(RUN);
   }
 
@@ -183,10 +186,6 @@ export function useQuizScreens({
     if (owns(screen)) import('./KitRounds').catch(() => {});
   }, [screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const label = screen === RUN && run
-    ? `${text(MODE_LABEL_KEYS[run.mode])}${run.region && run.region !== 'all' ? ` · ${text(continentKey(run.region))}` : ''}`
-    : null;
-
   return {
     // Is this screen one of ours? (The wordmark's new-location shortcut and
     // other Street View chrome stay out of it.)
@@ -213,16 +212,17 @@ export function useQuizScreens({
       }
       if (isHubPath(path)) { openHub({ fromLanding: true }); return true; }
       const page = landingFromPath(path);
-      if (page) { openRun(page.mode, { region: page.region, islands: true, fromLanding: true }); return true; }
+      if (page) { openRun(page.mode, { region: page.region, islands: landingIslands(page), fromLanding: true }); return true; }
       const mode = quizModeFromPath(path);
-      if (mode) { openRun(mode, { region: runRef.current?.region, islands: runRef.current?.islands, fromLanding: true }); return true; }
+      if (mode) {
+        // the run's region only where it is one of this mode's (a continent is not a States region)
+        const r = runRef.current?.region;
+        openRun(mode, { region: isRegionOf(mode, r) ? r : undefined, islands: runRef.current?.islands, fromLanding: true });
+        return true;
+      }
       if (owns(screenRef.current)) { setRun(null); setScreen('home'); return true; }
       return false;
     },
-    // The pill the navbar shows for a run (mode and region), and what a press
-    // on it does: leave the run for the hub, to pick another quiz.
-    navbarLabel: label,
-    onNavbarLabel: () => exitThen(() => openHub()),
     // Title / description / canonical for our landing pages, or null.
     meta(initial) {
       if (initial === HUB) return { title: text('quizzesTabTitle'), desc: text('quizzesDescMeta'), canonical: 'https://www.worldguessr.com/quizzes' };

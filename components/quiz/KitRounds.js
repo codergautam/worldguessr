@@ -3,7 +3,7 @@
 // socket and chrome. Client only (useQuizScreens loads it with ssr:false), so
 // MapLibre stays out of the home bundle and never runs during prerender.
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
 // MapLibre's stylesheet loads with this chunk, never on the pages that have
@@ -22,6 +22,7 @@ import BannerText from '../bannerText';
 import deriveTeamEndFallback from '../utils/teamDuelEndFallback';
 import { readBest, saveBest, postRun } from './runStore';
 import { cityIntel } from './cityIntel';
+import { translatedHost } from './translatedHost';
 
 const RoundOverScreen = dynamic(() => import('../roundOverScreen'), { ssr: false });
 const EMPTY = [];
@@ -33,10 +34,38 @@ const WORKER_URL = new URL('../../node_modules/maplibre-gl/dist/maplibre-gl-work
 // Sounds in play are the kit's own MapFinder tones; WG only passes its volume
 // setting (0 = muted). The hub and menus keep WG's click sound.
 
+// public/modes/facts/<lang>.json (facts and capital names), once per page.
+const factsFiles = new Map();
+function loadFacts(lang) {
+  if (!factsFiles.has(lang)) {
+    factsFiles.set(lang, fetch(asset(`/modes/facts/${lang}.json`))
+      .then((r) => {
+        if (!r.ok) throw new Error(`facts ${r.status}`);
+        return r.json();
+      })
+      .catch((e) => {
+        factsFiles.delete(lang);
+        throw e;
+      }));
+  }
+  return factsFiles.get(lang);
+}
+
 // What every round screen gets from WG.
 function useHost(session) {
   const { t: text, lang } = useTranslation('common');
   const volume = getSfxVolume();
+  // Facts and capital names in the player's language: the file arrives after
+  // the first frame, and the names change once it is there.
+  const [facts, setFacts] = useState(null);
+  useEffect(() => {
+    setFacts(null);
+    if (lang.startsWith('en')) return undefined;
+    let live = true;
+    loadFacts(lang).then((d) => { if (live) setFacts(d); }).catch(() => {});
+    return () => { live = false; };
+  }, [lang]);
+  const translated = useMemo(() => translatedHost({ lang, data: facts, load: () => loadFacts(lang), cityIntel }), [lang, facts]);
   return useMemo(() => ({
     t: text,
     lang,
@@ -45,6 +74,8 @@ function useHost(session) {
     flagUrl: flagSrc,
     countriesUrl: asset('/modes/countries.json'),
     shapesUrl: asset('/modes/shapes.json'),
+    // A board mode's file for its region (States: one country's states).
+    boardUrl: (region) => asset(`/modes/states/${region.toLowerCase()}.json`),
     workerUrl: WORKER_URL,
     pinRenderer: asset('/src-v2.png'),
     hideAccountUi: HIDE_ACCOUNT_UI,
@@ -52,8 +83,8 @@ function useHost(session) {
     saveBest,
     // A race has no round points to store (its record is the local best time).
     postRun: ({ spec, region, history }) => { if (!spec?.race) postRun({ session, spec, region, history }); },
-    cityIntel,
-  }), [text, lang, session, volume]);
+    ...translated,
+  }), [text, lang, session, volume, translated]);
 }
 
 // A singleplayer run. `onPlayAgainSp(then)` is the ad between games: the

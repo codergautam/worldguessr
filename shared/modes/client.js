@@ -2,7 +2,7 @@
 // quizClient.js re-exports it) and mobile (@shared/modes/client). Pure helpers
 // only. The registry itself is catalog.js.
 
-import { MODES, DEFAULT_MODE, getMode, isQuizMode } from './catalog.js';
+import { MODES, DEFAULT_MODE, REGIONS, getMode, isQuizMode } from './catalog.js';
 import { TRY_POINTS } from './score.js';
 
 // The quiz spec for a mode id, or null for classic / unknown / missing.
@@ -73,3 +73,35 @@ export const fmtBest = (id, v) => (quizOf(id)?.race ? `${Math.floor(v / 60000)}:
 export const maxBest = (id) => (!quizOf(id) || quizOf(id).race ? null : quizOf(id).defaultRounds * TRY_POINTS[0]);
 // A region's string key (public/locales): the world, or its continent.
 export const regionKey = (region) => (region === 'all' ? 'allCountries' : `continent${region.replace(/ /g, '')}`);
+
+// ---- regions ----
+// A mode picks from the continents (REGIONS, the world first), or from its
+// own list on its spec: States plays one country's board at a time, so its
+// regions are the countries that have one. The first entry is the default.
+export const regionsOf = (id) => quizOf(id)?.regions || REGIONS;
+export const defaultRegion = (id) => regionsOf(id)[0];
+export const isRegionOf = (id, region) => regionsOf(id).includes(region);
+// A list longer than eight is one row to swipe on a phone's sheet (web and
+// the app), as on a phone on its side: wrapped, the twelve countries of
+// States would take four rows from the preview.
+export const manyRegions = (id) => regionsOf(id).length > 8;
+// The hub remembers one region for the continent modes together, and one for
+// each mode that has its own list (a country is not a region of Capitals).
+export const regionStoreKey = (id) => (quizOf(id)?.regions ? `wg_quiz_region_${id}` : 'wg_quiz_region');
+// A region's name: a continent's string, or a country's name from the host
+// (web and the app each have their own nameFromCode).
+export const regionLabel = (id, region, { t, countryName }) => (quizOf(id)?.regions ? countryName(region) : t(regionKey(region)));
+// What Play starts from the hub's choices. Island nations is a choice on the
+// world board only: a continent is played in full, islands and all, and a
+// mode with its own regions has no such choice.
+export function playChoice(id, region, islands) {
+  const q = quizOf(id);
+  const r = q?.supportsRegion && isRegionOf(id, region) ? region : defaultRegion(id);
+  return { region: r, islands: !!q?.race && !q.regions && (r !== 'all' || !!islands) };
+}
+// A mode's line on the hub: the one for the chosen region where a mode with
+// its own regions has one (quiz<Id>Ask<Region>: "Find all 50 US states"),
+// else the mode's own (quiz<Id>Ask), else the round's prompt.
+export function hubAskKeys(id, region) {
+  return [quizOf(id)?.regions ? quizKey(id, `Ask${region}`) : null, quizKey(id, 'Ask'), quizKey(id, 'Prompt')].filter(Boolean);
+}
