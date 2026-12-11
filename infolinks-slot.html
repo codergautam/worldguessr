@@ -6,15 +6,19 @@
 <style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}</style>
 </head>
 <body>
+<div id="slot"><input type="hidden" name="IL_IN_ARTICLE" id="marker"></div>
 <script>
   // One Infolinks slot, sized by its parent (components/bannerAdInfolinks.js).
-  // keepFrame keeps the tag inside this frame instead of the game page.
+  // InArticle is the only product Infolinks serves for this account: it draws
+  // its ad at the IL_IN_ARTICLE marker, in "728x90" or "300x250".
   var q = new URLSearchParams(location.search);
-  window.infolinks_config = {
-    pid: 3448812,
-    iframe: true,
-    slot: { width: Number(q.get("w")) || 728, height: Number(q.get("h")) || 90, keepFrame: true }
-  };
+  var w = Number(q.get("w")) || 728;
+  document.getElementById("slot").style.width = w + "px";
+  document.getElementById("marker").setAttribute("data-as", w === 300 ? "300x250" : "728x90");
+  var infolinks_pid = 3448812;
+  var infolinks_wsid = 0;
+  // Without this the tag refuses to run inside a frame.
+  var infolinks_no_if = 0;
 </script>
 <script src="https://resources.infolinks.com/js/infolinks_main.js"></script>
 </body>
