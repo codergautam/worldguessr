@@ -36,6 +36,7 @@ import { asset, stripBase } from '@/lib/basePath';
 import { DEFAULT_BACKGROUND_PATH, accentForSku, backgroundUrlForSku, paintSiteBackground } from '@/lib/siteBackground';
 import { useSession } from '@/components/auth/auth';
 import installErrorTracking from '@/lib/errorTracking';
+import { captureAttribution } from '@/components/utils/attribution';
 import installGdFetchShim from '@/lib/gdFetchShim';
 import getPlatform from '@/components/utils/getPlatform';
 import { attachUiClickSounds } from '@/components/utils/audio';
@@ -56,6 +57,11 @@ if (typeof window !== 'undefined') {
     installGdFetchShim();
   }
   __errorTrackingCleanup = installErrorTracking();
+  // Before hydration: page effects rewrite the URL (pages/map.js, the
+  // ?code= sign-in return) and child effects run before ours, so a later
+  // read could miss the campaign params. One storage read and at most two
+  // small writes, no network.
+  captureAttribution();
   // Fast Refresh / HMR: tear down so edits to errorTracking.js take effect
   // without a full page reload, and so we don't leak listeners across reloads.
   if (typeof module !== 'undefined' && module.hot) {

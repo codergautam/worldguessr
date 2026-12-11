@@ -4,6 +4,8 @@ import { FaCheck, FaTimes } from 'react-icons/fa';
 import { useTranslation } from '@/components/useTranslations';
 import sendEvent from './utils/sendEvent';
 import { USERNAME_MAX, LEN_VARS, postJson, usernameSyncVerdict, checkUsernameAvailability } from './auth/loginApi';
+import { firstUsernameSignUpEvent, claimSignUpOnce } from './auth/signInEvent';
+import { getFirstTouch } from './utils/attribution';
 
 /**
  * The first username after a Google / Apple sign-in. (The email + code flow
@@ -32,7 +34,8 @@ const SHELL = {
   closeButton: { display: 'none' },
 };
 
-export default function SetUsernameModal({ shown, session }) {
+// method: how this session signed in ('google' | 'apple'), when home.js saw it.
+export default function SetUsernameModal({ shown, session, method = null }) {
   const { t: text } = useTranslation('common');
   const [username, setUsername] = useState('');
   const [avail, setAvail] = useState('idle'); // idle | checking | ok | taken | invalid | unknown (no verdict; may continue)
@@ -66,12 +69,19 @@ export default function SetUsernameModal({ shown, session }) {
     if (!canSubmit || window.settingName) return;
     setBusy(true); setErr(null);
     window.settingName = true;
-    const r = await postJson('/api/setName', { username, token: session.token.secret }, 'setName');
+    const r = await postJson('/api/setName', { username, token: session.token.secret, acquisition: getFirstTouch() }, 'setName');
     if (r.ok) {
-      sendEvent('sign_up');
       // Stay busy: the page is leaving. The reload is what re-verifies the
       // session (and the websocket) with the name in place.
-      setTimeout(() => window.location.reload(), 200);
+      let left = false;
+      const leave = () => { if (!left) { left = true; window.location.reload(); } };
+      // The ONE sign_up of a Google / Apple account (signInEvent.js), and
+      // Google Ads bids on it: reload when gtag reports the hit sent, or
+      // after 1s at most (gtag blocked or slow), so the reload cannot cut it.
+      let ev = firstUsernameSignUpEvent(r, method);
+      if (ev && !claimSignUpOnce(session.token.accountId)) ev = null;
+      if (ev) sendEvent(ev.name, { ...ev.params, event_callback: leave, event_timeout: 1000 });
+      setTimeout(leave, ev ? 1000 : 200);
       return;
     }
     window.settingName = false;

@@ -1,0 +1,247 @@
+// Estimated Playwire ad revenue into GA4, aggregated.
+//
+// RAMP has no per-impression revenue callback. What the page can see:
+//   - Google Publisher Tag `slotRenderEnded`: one per filled impression.
+//   - Prebid (`window.__pwpbjs__`) `bidWon`: the winning header bid's cpm, when
+//     a Prebid bid wins the slot. Prebid ties an adUnitCode to a GPT slot by
+//     its element id OR its ad unit path, and which one RAMP uses is not
+//     known, so a render is matched by both.
+// When Google's own demand wins, no bidWon fires and Google's price is not
+// visible; it had to beat the best Prebid bid of that auction, so that bid
+// is the (floor) estimate.
+//
+// Per rendered impression, USD = cpm / 1000 * REVENUE_SCALE, where cpm is:
+//   (a) the matched Prebid bidWon for that unit           -> prebid_value
+//   (b) else the highest Prebid bid of the unit's latest
+//       auction (Google won)                              -> estimated_value
+//   (c) else 0 (still counted as an impression)
+// Per-country calibration happens in reporting, never on the client.
+//
+// Aggregated, never one event per impression (~59M impressions a month):
+// flushed ~60s after the first unsent impression and on tab hide / pagehide
+// as ONE `ad_revenue_estimate` event. Not `ad_impression`: GA4 only processes
+// that for app streams or linked AdSense / Ad Manager accounts.
+//
+// Started only from loadRampScript() (utils/playwire.js), inside rampQue, so
+// it is a no-op on every build that never loads RAMP. It only LISTENS: no
+// slot, refresh, passive-mode or pageview call, and every vendor touch is in
+// a try/catch so ad code can never break the game.
+import sendEvent from './sendEvent';
+
+// Multiplier for every estimate (reporting calibration lever).
+export const REVENUE_SCALE = 1.0;
+
+const FLUSH_MS = 60 * 1000;
+// How long a render waits for its bidWon (Prebid fires it when the creative
+// inside the rendered slot calls renderAd, so it usually comes AFTER
+// slotRenderEnded), and how long an early bidWon waits for its render. Slot
+// refresh is 30s, so a window this size cannot reach the next render.
+export const MATCH_MS = 10 * 1000;
+// A Prebid bid older than this is not "the auction for this render".
+export const AUCTION_MAX_AGE_MS = 60 * 1000;
+// GPT / Prebid wait: every 2s for up to 10 minutes. RAMP may load them only
+// at the first slot declare, and a new player spends minutes in onboarding,
+// which has no slot. A property check, stopped as soon as both are found.
+const READY_TRIES = 300;
+const READY_RETRY_MS = 2000;
+
+// A bid's cpm in USD, or 0. Prebid converts cpm to the ad server currency
+// when its currency module runs; a bid in any other currency is skipped
+// rather than summed as dollars.
+export function usdCpm(bid) {
+  const cpm = Number(bid && bid.cpm);
+  if (!Number.isFinite(cpm) || cpm <= 0) return 0;
+  if (bid.currency && bid.currency !== 'USD') return 0;
+  return cpm;
+}
+
+// The highest cpm of the most recent auction among `bids` (one ad unit's
+// bids), counting only bids that came after `since` (the unit's previous
+// render) and are under AUCTION_MAX_AGE_MS old. 0 when there is none.
+// `since` matters: a refresh whose own auction drew no bids must not fall
+// back to the previous auction, whose winner was already counted.
+export function latestAuctionCpm(bids, now, since = 0) {
+  if (!Array.isArray(bids)) return 0;
+  const stamp = (b) => Number(b.responseTimestamp || b.requestTimestamp || 0);
+  let auctionId = null;
+  let latest = -Infinity;
+  for (const b of bids) {
+    if (!b || !b.auctionId) continue;
+    const at = stamp(b);
+    if (at <= since || now - at > AUCTION_MAX_AGE_MS) continue;
+    if (at >= latest) { latest = at; auctionId = b.auctionId; }
+  }
+  if (auctionId === null) return 0;
+  let best = 0;
+  for (const b of bids) {
+    if (b && b.auctionId === auctionId) best = Math.max(best, usdCpm(b));
+  }
+  return best;
+}
+
+const round6 = (v) => Math.round(v * 1e6) / 1e6;
+
+// The aggregation, without any browser API (test/adRevenue.test.js).
+// send(params) receives the ad_revenue_estimate params.
+export function createRevenueTracker({ send, now = () => Date.now(), scale = REVENUE_SCALE }) {
+  let pending = []; // rendered, waiting up to MATCH_MS for a late bidWon
+  let earlyWins = []; // bidWon that came before its render
+  let totals = { impressions: 0, prebid: 0, estimated: 0 };
+
+  const settle = (imp) => {
+    totals.impressions += 1;
+    if (imp.wonCpm !== null) totals.prebid += (imp.wonCpm / 1000) * scale;
+    else if (imp.floorCpm > 0) totals.estimated += (imp.floorCpm / 1000) * scale;
+  };
+
+  return {
+    // A filled impression of the slot Prebid may call any of `codes` (its
+    // element id and ad unit path; one code is fine); floorCpm = the best
+    // Prebid bid of its latest auction (0 when none).
+    render(codes, floorCpm) {
+      const t = now();
+      const units = Array.isArray(codes) ? codes : [codes];
+      earlyWins = earlyWins.filter((w) => t - w.at <= MATCH_MS);
+      const i = earlyWins.findIndex((w) => units.includes(w.unit));
+      const wonCpm = i >= 0 ? earlyWins.splice(i, 1)[0].cpm : null;
+      pending.push({ units, at: t, floorCpm: floorCpm > 0 ? floorCpm : 0, wonCpm });
+    },
+    // A Prebid win of adUnitCode `unit` at `cpm` (USD): goes to the newest
+    // unmatched render with that code inside MATCH_MS, else waits for its
+    // render.
+    bidWon(unit, cpm) {
+      const t = now();
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const p = pending[i];
+        if (p.units.includes(unit) && p.wonCpm === null && t - p.at <= MATCH_MS) {
+          p.wonCpm = cpm;
+          return;
+        }
+      }
+      earlyWins.push({ unit, cpm, at: t });
+    },
+    // Settle every render older than MATCH_MS (all of them when `all`) and
+    // send one event if anything settled. Returns how many renders are still
+    // waiting, so the caller knows whether to flush again later.
+    flush(all) {
+      const t = now();
+      const waiting = [];
+      for (const p of pending) {
+        if (all || t - p.at >= MATCH_MS) settle(p);
+        else waiting.push(p);
+      }
+      pending = waiting;
+      if (totals.impressions > 0) {
+        const value = round6(totals.prebid + totals.estimated);
+        send({
+          ad_revenue: value,
+          value,
+          currency: 'USD',
+          impressions: totals.impressions,
+          prebid_value: round6(totals.prebid),
+          estimated_value: round6(totals.estimated),
+          ad_platform: 'playwire',
+        });
+        totals = { impressions: 0, prebid: 0, estimated: 0 };
+      }
+      return pending.length;
+    },
+  };
+}
+
+function bidsForUnit(pbjs, unit) {
+  if (!pbjs) return [];
+  if (typeof pbjs.getBidResponsesForAdUnitCode === 'function') {
+    return pbjs.getBidResponsesForAdUnitCode(unit)?.bids || [];
+  }
+  if (typeof pbjs.getBidResponses === 'function') {
+    return pbjs.getBidResponses()?.[unit]?.bids || [];
+  }
+  return [];
+}
+
+// Run fn once check() is true: now, or polled (READY_TRIES x READY_RETRY_MS;
+// GPT and Prebid are loaded by RAMP and may not exist yet at its boot).
+function whenReady(check, fn, tries = READY_TRIES) {
+  try {
+    if (check()) { fn(); return; }
+  } catch (e) {
+    return;
+  }
+  if (tries > 0) setTimeout(() => whenReady(check, fn, tries - 1), READY_RETRY_MS);
+}
+
+let started = false;
+
+export function startAdRevenueTracking() {
+  if (started || typeof window === 'undefined' || typeof document === 'undefined') return;
+  started = true;
+  try {
+    const tracker = createRevenueTracker({ send: (params) => sendEvent('ad_revenue_estimate', params) });
+    let timer = null;
+    const flush = (all) => {
+      try {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (tracker.flush(all) > 0) arm();
+      } catch (e) { /* analytics only */ }
+    };
+    // One timer at most, and only while something is unsent: an idle tab
+    // runs no periodic work.
+    const arm = () => {
+      if (!timer) timer = setTimeout(() => { timer = null; flush(false); }, FLUSH_MS);
+    };
+
+    // Capture listeners on window: they run before gtag.js's own hide
+    // listeners (visibilitychange on document, pagehide on window, both
+    // without capture), so this last event is queued before gtag sends its
+    // batch as the tab closes.
+    window.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush(true);
+    }, true);
+    window.addEventListener('pagehide', () => flush(true), true);
+
+    const lastRenderAt = new Map(); // slot element id -> time of its previous render
+    whenReady(() => window.googletag && window.googletag.cmd, () => {
+      window.googletag.cmd.push(() => {
+        try {
+          window.googletag.pubads().addEventListener('slotRenderEnded', (event) => {
+            try {
+              if (!event || !event.slot) return;
+              const id = event.slot.getSlotElementId();
+              let path = null;
+              try { path = event.slot.getAdUnitPath(); } catch (e) { /* id only */ }
+              const codes = path && path !== id ? [id, path] : [id];
+              const t = Date.now();
+              // Unfilled: not an impression, but its auction is spent.
+              if (event.isEmpty) { lastRenderAt.set(id, t); return; }
+              let floorCpm = 0;
+              try {
+                const since = lastRenderAt.get(id) || 0;
+                for (const code of codes) {
+                  floorCpm = latestAuctionCpm(bidsForUnit(window.__pwpbjs__, code), t, since);
+                  if (floorCpm > 0) break;
+                }
+              } catch (e) { /* no bids */ }
+              lastRenderAt.set(id, t);
+              tracker.render(codes, floorCpm);
+              arm();
+            } catch (e) { /* analytics only */ }
+          });
+        } catch (e) { /* analytics only */ }
+      });
+    });
+
+    whenReady(() => window.__pwpbjs__ && window.__pwpbjs__.que, () => {
+      window.__pwpbjs__.que.push(() => {
+        try {
+          window.__pwpbjs__.onEvent('bidWon', (bid) => {
+            try {
+              const cpm = usdCpm(bid);
+              if (bid && bid.adUnitCode && cpm > 0) tracker.bidWon(bid.adUnitCode, cpm);
+            } catch (e) { /* analytics only */ }
+          });
+        } catch (e) { /* analytics only */ }
+      });
+    });
+  } catch (e) { /* analytics only: never break RAMP's queue */ }
+}

@@ -4,6 +4,8 @@ import Modal from '@/components/ui/Modal';
 import { useTranslation } from '@/components/useTranslations';
 import { HIDE_ACCOUNT_UI } from '@/components/utils/accountUi';
 import sendEvent from '@/components/utils/sendEvent';
+import { getFirstTouch } from '@/components/utils/attribution';
+import { emailVerifyCreatedAccount } from './signInEvent';
 import {
   USERNAME_MIN,
   USERNAME_MAX,
@@ -226,13 +228,18 @@ export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, 
     setBusy(true); setErr(null); setCodeState('busy');
     const r = await postJson('/api/emailVerify', {
       loginId, code: c, username: isNew ? username : undefined, tz: deviceTz(), clientId: clientIdRef.current,
+      // Stored on the account only when this verify creates it.
+      acquisition: isNew ? getFirstTouch() : undefined,
     }, 'emailVerify');
 
     if (r.ok && r.data.secret) {
       // The focal moment: green lands, then the dialog leaves (home closes it
       // off the session effect once applySignIn publishes the session).
       setCodeState('ok');
-      setTimeout(() => onSuccess?.(r.data), 450);
+      // isNewAccount decides the one sign_up (auth/signInEvent.js); a slow
+      // signup's retried request reports false, so correct it here.
+      const data = { ...r.data, isNewAccount: emailVerifyCreatedAccount(r.data, isNew ? username : null) };
+      setTimeout(() => onSuccess?.(data), 450);
       return;
     }
 
