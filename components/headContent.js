@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/router";
 import { asset, stripBase } from '@/lib/basePath';
 import { getLangFromPath } from '@/components/useTranslations';
-import { loadRampScript, preloadRampScript } from '@/components/utils/playwire';
+import { loadAdStack, preloadAdStack } from '@/components/utils/adArm';
 import { loadPlaygamaBridge } from '@/components/utils/playgamaBridge';
 import { APP_STORE_URL, DISCORD_URL, GITHUB_URL, PLAY_STORE_RATING, PLAY_STORE_URL, YOUTUBE_URL } from '@/lib/aboutContent';
 
@@ -83,9 +83,9 @@ export default function HeadContent({ text, inCoolMathGames, inCrazyGames = fals
       const onFirstInteraction = () => {
         removeInteractionListeners();
         if ('requestIdleCallback' in window) {
-          requestIdleCallback(loadRampScript, { timeout: 1500 });
+          requestIdleCallback(loadAdStack, { timeout: 1500 });
         } else {
-          setTimeout(loadRampScript, 200);
+          setTimeout(loadAdStack, 200);
         }
       };
       const removeInteractionListeners = () => {
@@ -102,9 +102,9 @@ export default function HeadContent({ text, inCoolMathGames, inCrazyGames = fals
       // giving up the interaction gate (execution still waits for a user).
       const schedulePreload = () => {
         if ('requestIdleCallback' in window) {
-          requestIdleCallback(preloadRampScript, { timeout: 4000 });
+          requestIdleCallback(preloadAdStack, { timeout: 4000 });
         } else {
-          setTimeout(preloadRampScript, 3000);
+          setTimeout(preloadAdStack, 3000);
         }
       };
       if (document.readyState === 'complete') schedulePreload();
@@ -117,16 +117,16 @@ export default function HeadContent({ text, inCoolMathGames, inCrazyGames = fals
       // (past the initial-load burst, within typical menu dwell), via idle
       // callback, executing from the preloaded cache. Desktop keeps the
       // pure gate — mousemove fires it effectively instantly anyway.
-      // loadRampScript is idempotent, so gate + timer can't double-load.
+      // loadAdStack is idempotent, so gate + timer can't double-load.
       // (2s, down from 3.5s, Aug 3: revenue concession — the only inventory
       // still sacrificed is sub-2s bounces, which never monetize anyway.)
       let touchFallbackTimer = null;
       const scheduleTouchFallback = () => {
         touchFallbackTimer = setTimeout(() => {
           if ('requestIdleCallback' in window) {
-            requestIdleCallback(loadRampScript, { timeout: 2000 });
+            requestIdleCallback(loadAdStack, { timeout: 2000 });
           } else {
-            loadRampScript();
+            loadAdStack();
           }
         }, 2000);
       };
