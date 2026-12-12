@@ -5,7 +5,7 @@
 // a few VPN or travel cases land in the wrong group, which is fine for a
 // split test.
 import { loadRampScript, preloadRampScript } from "./playwire";
-import { unlockInfolinks } from "./infolinks";
+import { preloadInfolinks, unlockInfolinks } from "./infolinks";
 
 const KEY = "wg_ad_arm";
 const US_TIME_ZONE =
@@ -51,5 +51,6 @@ export function loadAdStack() {
 }
 
 export function preloadAdStack() {
-  if (getAdArm() !== "infolinks") preloadRampScript();
+  if (getAdArm() === "infolinks") preloadInfolinks();
+  else preloadRampScript();
 }
