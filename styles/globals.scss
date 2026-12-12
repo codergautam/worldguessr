@@ -6577,8 +6577,7 @@ img.countryGuessrBtn__emoji {
 /* Short viewports (landscape phones): collapse 4 country buttons to a single row
    so the banner + buttons don't eat the full screen. 3/4 buttons fit at ~22-24%;
    6 continent buttons still wrap nicely at 1 1 14%. */
-@media (max-height: 500px) and (pointer: coarse),
-       (max-height: 500px) and (max-width: 900px) {
+@media (max-height: 500px) and (pointer: coarse) {
     .countryGuessrOptions {
         bottom: 4px;
         padding: 6px 8px;
@@ -6597,7 +6596,7 @@ img.countryGuessrBtn__emoji {
 
     .countryGuessrBtn {
         flex: 1 1 0;
-        min-width: 0;
+        min-width: max-content;
         padding: 4px 3px;
         gap: 2px;
         border-radius: 8px;
@@ -6616,6 +6615,12 @@ img.countryGuessrBtn__emoji {
     .countryGuessrBtn__name {
         font-size: 0.65rem;
         line-height: 1.1;
+    }
+
+    .countryGuessrOptions:not(.continentMode) .countryGuessrBtnRow {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
     }
 
     .countryGuessrOptions.continentMode .countryGuessrBtnRow {
