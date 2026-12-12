@@ -105,4 +105,33 @@ describe("getAdArm", () => {
     noteAdSlot();
     expect(loadRampScript).toHaveBeenCalledOnce();
   });
+
+  it("opens the gate at page idle for the Infolinks arm, with no interaction", async () => {
+    setup({ tz: "America/Chicago", ua: DESKTOP_UA, stored: "infolinks" });
+    vi.resetModules();
+    const loadRampScript = vi.fn();
+    const preloadRampScript = vi.fn();
+    const unlockInfolinks = vi.fn();
+    const preloadInfolinks = vi.fn();
+    vi.doMock("../components/utils/playwire", () => ({ loadRampScript, preloadRampScript }));
+    vi.doMock("../components/utils/infolinks", () => ({ unlockInfolinks, preloadInfolinks }));
+    const { preloadAdStack, noteAdSlot } = await import("../components/utils/adArm");
+
+    preloadAdStack();
+    expect(preloadInfolinks).toHaveBeenCalledOnce();
+    expect(unlockInfolinks).not.toHaveBeenCalled();
+    noteAdSlot();
+    expect(unlockInfolinks).toHaveBeenCalledOnce();
+    expect(loadRampScript).not.toHaveBeenCalled();
+    vi.doUnmock("../components/utils/infolinks");
+  });
+
+  it("keeps the interaction gate for the Playwire arm at page idle", async () => {
+    const { preloadAdStack, noteAdSlot, loadRampScript, preloadRampScript } = await freshStack();
+
+    noteAdSlot();
+    preloadAdStack();
+    expect(preloadRampScript).toHaveBeenCalledOnce();
+    expect(loadRampScript).not.toHaveBeenCalled();
+  });
 });
