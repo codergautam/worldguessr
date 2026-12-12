@@ -19,3 +19,17 @@ export function onInfolinksUnlocked(fn) {
   waiters.add(fn);
   return () => waiters.delete(fn);
 }
+
+// Opens the connection and fetches the loader ahead of the first slot, which
+// otherwise starts from nothing after the gate opens. Runs nothing.
+export function preloadInfolinks() {
+  if (typeof document === "undefined" || document.getElementById("il-preload")) return;
+  const connect = document.createElement("link");
+  connect.rel = "preconnect";
+  connect.href = "https://resources.infolinks.com";
+  const loader = document.createElement("link");
+  loader.id = "il-preload";
+  loader.rel = "prefetch";
+  loader.href = "https://resources.infolinks.com/js/infolinks_main.js";
+  document.head.append(connect, loader);
+}

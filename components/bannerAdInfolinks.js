@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { findAdType, propsEqual } from "./bannerAdPlaywire";
 import { onInfolinksUnlocked } from "./utils/infolinks";
 import sendEvent from "./utils/sendEvent";
@@ -9,9 +9,22 @@ import sendEvent from "./utils/sendEvent";
 // tag for that one slot: mounting loads a fresh ad, unmounting removes it.
 //
 // Refresh matches Playwire's config (30s, only while the tab is visible) by
-// reloading the iframe. Infolinks asks to be told about refresh before it
-// runs live.
+// loading a new iframe. Infolinks needs several seconds to fill one, so the
+// ad on screen stays until the new one has filled, then gives way to it.
+// Infolinks asks to be told about refresh before it runs live.
 const REFRESH_MS = 30 * 1000;
+const FILL_WAIT_MS = 15 * 1000;
+
+function isFilled(frame) {
+  try {
+    const area = frame.contentDocument.querySelector('[id^="IL_IN_ARTICLE_AD_AREA"]');
+    if (!area || !area.offsetHeight || !area.childElementCount) return false;
+    const img = area.querySelector("img");
+    return !img || img.complete;
+  } catch (e) {
+    return false;
+  }
+}
 
 // Infolinks serves this account InArticle only, on desktop in these sizes.
 const isServed = ([w, h]) => (w === 728 && h === 90) || (w === 300 && h === 250);
@@ -22,7 +35,9 @@ const FRAME_SPARE = 40;
 function InfolinksAd({ types, vertThresh = 0.3, screenW, screenH, showAdvertisementText = true }) {
   const [isClient, setIsClient] = useState(false); // false | true | "debug"
   const [unlocked, setUnlocked] = useState(false);
-  const [load, setLoad] = useState(0);
+  const [load, setLoad] = useState(0); // newest frame
+  const [shown, setShown] = useState(0); // frame the player sees
+  const loadingFrame = useRef(null);
 
   useEffect(() => {
     // ?iltest forces the real tag on localhost.
@@ -43,11 +58,24 @@ function InfolinksAd({ types, vertThresh = 0.3, screenW, screenH, showAdvertisem
   useEffect(() => {
     if (!live) return;
     sendEvent(`ad_request_${w}x${h}_infolinks`);
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") setLoad((n) => n + 1);
-    }, REFRESH_MS);
-    return () => clearInterval(id);
   }, [live, w, h]);
+
+  useEffect(() => {
+    if (!live) return;
+    if (load === shown) {
+      const id = setInterval(() => {
+        if (document.visibilityState === "visible") setLoad(shown + 1);
+      }, REFRESH_MS);
+      return () => clearInterval(id);
+    }
+    const started = Date.now();
+    const id = setInterval(() => {
+      if (isFilled(loadingFrame.current)) setShown(load);
+      // No fill: keep the ad on screen and try again at the next refresh.
+      else if (Date.now() - started > FILL_WAIT_MS) setLoad(shown);
+    }, 250);
+    return () => clearInterval(id);
+  }, [live, load, shown]);
 
   if (!size || !isClient) return null;
 
@@ -80,17 +108,26 @@ function InfolinksAd({ types, vertThresh = 0.3, screenW, screenH, showAdvertisem
           overflow: "hidden",
         }}
       >
-        {live && (
-          <iframe
-            key={`${w}x${h}-${load}`}
-            src={`/infolinks-slot.html?w=${w}&h=${h}`}
-            width={w}
-            height={h + FRAME_SPARE}
-            title="Advertisement"
-            scrolling="no"
-            style={{ border: 0, display: "block", background: "transparent" }}
-          />
-        )}
+        {live &&
+          (load === shown ? [shown] : [load, shown]).map((n) => (
+            <iframe
+              key={`${w}x${h}-${n}`}
+              ref={n === load ? loadingFrame : undefined}
+              src={`/infolinks-slot.html?w=${w}&h=${h}`}
+              width={w}
+              height={h + FRAME_SPARE}
+              title="Advertisement"
+              scrolling="no"
+              style={{
+                border: 0,
+                position: "absolute",
+                top: 0,
+                left: 0,
+                zIndex: n === shown ? 1 : 0,
+                background: "transparent",
+              }}
+            />
+          ))}
         {isClient === "debug" && (
           <div
             style={{
