@@ -10,8 +10,6 @@ const SCRIPT_ID = "ramp-script";
 // declared explicitly through bannerAdPlaywire.js. Passive mode is also what
 // keeps the dashboard-side video player off the page: auto units (video
 // included) only spawn from spaNewPage(), which this codebase never calls.
-// Pageviews ride the first spaAds call instead (shouldCountPageView below),
-// so skipping spaNewPage costs no reporting.
 function ensureRampStub() {
   window.ramp = window.ramp || {};
   window.ramp.que = window.ramp.que || [];
@@ -113,17 +111,4 @@ export function sweepVideoUnits() {
       if (videoUnits.length) window.ramp.destroyUnits(videoUnits);
     } catch (e) {}
   });
-}
-
-// Pageviews are registered by the ad slots themselves (bannerAdPlaywire.js),
-// but only ONCE per session: slot mounts happen on every screen hop, SP
-// round-over remount, and size-flipping resize — counting each would inflate
-// pageviews ~2x+ and tank reported RPM. The first spaAds call of the session
-// carries countPageView: true; every later one passes false (the layout
-// re-declare itself is unaffected).
-let pageViewCounted = false;
-export function shouldCountPageView() {
-  if (pageViewCounted) return false;
-  pageViewCounted = true;
-  return true;
 }

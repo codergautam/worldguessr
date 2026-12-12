@@ -2307,9 +2307,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             page_location: window.location.origin + (screen === "home" ? "/" : `/${screen.toLowerCase()}`),
             page_title: `WorldGuessr - ${screen}`,
         });
-        // Playwire pageviews are NOT registered here: each ad slot mount
-        // declares its layout via spaAds({countPageView: true}), so the
-        // slot lifecycle IS the pageview signal (bannerAdPlaywire.js).
     }, [screen]);
 
     // game_start = a round is actually in front of the player. Every mode

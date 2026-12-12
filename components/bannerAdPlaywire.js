@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { rampQue, shouldCountPageView, sweepVideoUnits } from "./utils/playwire";
+import { rampQue, sweepVideoUnits } from "./utils/playwire";
 import sendEvent from "./utils/sendEvent";
 
 // Nitro-style slot lifecycle: WE pick the creative size client-side from
@@ -92,15 +92,10 @@ function PlaywireAd({
         // cached stale one.
         const injectionId = `${selectorId}-${++mountSeq}`;
         adDivRef.current.id = injectionId;
-        // Declare the current ad layout: spaAds destroys whatever ran
-        // before and loads exactly this list. countPageView only on the
-        // session's FIRST call — slot mounts fire on every screen hop /
-        // round remount / resize, and counting each would inflate
-        // pageviews (see shouldCountPageView in utils/playwire.js).
-        const countPageView = shouldCountPageView();
         window.ramp.spaAds({
           ads: [{ type: unitType, selectorId: injectionId }],
-          countPageView,
+          // PageOS counts the initial view at startup. Slot changes must not add views.
+          countPageview: false,
         });
         sendEvent(`ad_request_${size[0]}x${size[1]}_${unitType}`);
       } catch (e) {}
