@@ -13,7 +13,6 @@ import sendEvent from "./utils/sendEvent";
 // Refresh matches Playwire's config (30s, only while the tab is visible) by
 // loading a new iframe. Infolinks needs several seconds to fill one, so the
 // ad on screen stays until the new one has filled, then gives way to it.
-// Infolinks asks to be told about refresh before it runs live.
 const REFRESH_MS = 30 * 1000;
 const FILL_WAIT_MS = 15 * 1000;
 
@@ -52,8 +51,8 @@ function isFilled(frame) {
 
 // Infolinks serves this account InArticle only, on desktop in these sizes.
 const isServed = ([w, h]) => (w === 728 && h === 90) || (w === 300 && h === 250);
-// InArticle leaves the slot empty unless its frame is taller than the ad
-// (20px is enough, measured). The box below clips the spare height.
+// InArticle leaves the slot empty unless its frame is taller than the ad.
+// The box below clips the spare height.
 const FRAME_SPARE = 40;
 
 function InfolinksAd({ types, vertThresh = 0.3, screenW, screenH, showAdvertisementText = true }) {

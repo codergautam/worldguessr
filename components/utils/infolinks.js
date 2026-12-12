@@ -1,5 +1,4 @@
-// Infolinks slots wait for the same first-interaction gate as RAMP
-// (headContent.js) before they load anything.
+// Infolinks slots load nothing until the ad stack starts (utils/adArm.js).
 let unlocked = false;
 const waiters = new Set();
 

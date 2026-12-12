@@ -48,9 +48,10 @@ export function preloadRampScript() {
   document.head.appendChild(link);
 }
 
-// Idempotent script injection. Only ever called from headContent.js's
-// first-interaction gate — NEVER eagerly (July perf overhaul: the ad stack
-// and everything it drags in stays off the initial load).
+// Idempotent script injection. Only ever called from utils/adArm.js, after
+// headContent.js's first-interaction gate has opened and an ad slot exists —
+// NEVER eagerly (July perf overhaul: the ad stack and everything it drags in
+// stays off the initial load).
 export function loadRampScript() {
   if (document.getElementById(SCRIPT_ID)) return;
   ensureRampStub();

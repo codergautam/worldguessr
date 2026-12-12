@@ -97,9 +97,9 @@ const StreetView = ({
       loading="eager"
       style={{
         width: "100vw",
-        // 80px off the top buries Google's address card (66px tall at every
-        // width); 15px off the bottom as before. Every extra hidden pixel is
-        // still drawn by the viewer: at +300px it fetched twice the tiles.
+        // 80px off the top buries Google's address card (66px tall), 15px off
+        // the bottom its controls. Keep the overhang small: the viewer draws
+        // and fetches tiles for the hidden strip too.
         height: "calc(100vh + 95px)",
         zIndex: 100,
         transform: "translateY(-80px)",
