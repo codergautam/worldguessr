@@ -59,17 +59,22 @@ describe("getAdArm", () => {
     expect(await freshArm()).toBe("infolinks");
   });
 
-  it("starts the ad stack only once the gate is open and a slot exists", async () => {
+  async function freshStack() {
     setup({ tz: "Europe/London", ua: DESKTOP_UA });
     vi.resetModules();
     const loadRampScript = vi.fn();
     const preloadRampScript = vi.fn();
     vi.doMock("../components/utils/playwire", () => ({ loadRampScript, preloadRampScript }));
-    const { loadAdStack, preloadAdStack, noteAdSlot } = await import("../components/utils/adArm");
+    const mod = await import("../components/utils/adArm");
+    return { ...mod, loadRampScript, preloadRampScript };
+  }
+
+  it("starts the ad stack only once the gate is open and a slot exists", async () => {
+    const { loadAdStack, preloadAdStack, noteAdSlot, loadRampScript, preloadRampScript } = await freshStack();
 
     preloadAdStack();
     loadAdStack();
-    expect(preloadRampScript).not.toHaveBeenCalled();
+    expect(preloadRampScript).toHaveBeenCalledOnce();
     expect(loadRampScript).not.toHaveBeenCalled();
 
     noteAdSlot();
@@ -79,18 +84,25 @@ describe("getAdArm", () => {
   });
 
   it("waits for the gate when the slot comes first", async () => {
-    setup({ tz: "Europe/London", ua: DESKTOP_UA });
-    vi.resetModules();
-    const loadRampScript = vi.fn();
-    const preloadRampScript = vi.fn();
-    vi.doMock("../components/utils/playwire", () => ({ loadRampScript, preloadRampScript }));
-    const { loadAdStack, preloadAdStack, noteAdSlot } = await import("../components/utils/adArm");
+    const { loadAdStack, noteAdSlot, loadRampScript } = await freshStack();
 
     noteAdSlot();
     expect(loadRampScript).not.toHaveBeenCalled();
-    preloadAdStack();
-    expect(preloadRampScript).toHaveBeenCalledOnce();
     loadAdStack();
+    expect(loadRampScript).toHaveBeenCalledOnce();
+  });
+
+  it("starts on idle when a slot is coming, and not twice once one mounts", async () => {
+    const { loadAdStack, noteAdSlot, adSlotComing, loadRampScript } = await freshStack();
+    let idle = null;
+    window.requestIdleCallback = (fn) => { idle = fn; };
+
+    loadAdStack();
+    adSlotComing();
+    expect(loadRampScript).not.toHaveBeenCalled();
+    idle();
+    expect(loadRampScript).toHaveBeenCalledOnce();
+    noteAdSlot();
     expect(loadRampScript).toHaveBeenCalledOnce();
   });
 });

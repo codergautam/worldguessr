@@ -19,6 +19,7 @@ import ExplanationModal from "./explanationModal";
 import sendEvent from "./utils/sendEvent";
 import { playSfx, preloadSfx, stopSfx } from "./utils/audio";
 import BannerAd from "./bannerAd";
+import { adSlotComing } from "./utils/adArm";
 import useAdFree from "@/lib/adFree";
 import CrazyGamesBanner from "./bannerAdCrazyGames";
 import GameDistributionBanner from "./bannerAdGameDistribution";
@@ -1366,6 +1367,9 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     setShowAnswer(true)
     if(showCountryButtons || setShowCountryButtons)setShowCountryButtons(false);
     if(onboarding) {
+      // The tutorial shows no ads; start the ad stack now so it is ready for
+      // the first slot after it.
+      adSlotComing();
       // Arm-neutral bounce signal for the onboarding A/B: a submitted guess
       // takes identical intent in both variants (session_engaged is
       // focus-biased toward the modal arm; game_start auto-fires on dropin's
