@@ -97,13 +97,17 @@ const StreetView = ({
       loading="eager"
       style={{
         width: "100vw",
-        height: "calc(100vh + 300px)",
+        // 80px off the top buries Google's address card (66px tall at every
+        // width); 15px off the bottom as before. Every extra hidden pixel is
+        // still drawn by the viewer: at +300px it fetched twice the tiles.
+        height: "calc(100vh + 95px)",
         zIndex: 100,
-        transform: "translateY(-285px)",
+        transform: "translateY(-80px)",
         border: "none",
         backgroundColor: "#1a1a2e", // Dark background to prevent white flash during loading
       }}
       id="streetview"
+      title="Street View"
     />
   );
 };

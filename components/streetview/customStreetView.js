@@ -2236,7 +2236,7 @@ const CustomStreetView = ({
       />
       {navVisible && navEngine && <SvNavOverlay engine={navEngine} visible={navVisible} />}
       {/* Compass. The Google embed's own compass never reached the screen (the
-          iframe is shoved up 285px to bury Google's controls) and the WebGL
+          iframe is shoved up 80px to bury Google's controls) and the WebGL
           pano draws no Google chrome at all, so No Move / NMPZ ship their own
           — a rebuild of Maps' compass control: four-facet needle, red north,
           grey south, lit from the top-left. `yaw` is a true bearing (verified
