@@ -8,7 +8,10 @@
    descriptor (Lexend is variable 100..900, Jockey One is static 400).
    Browsers group faces by descriptors BEFORE unicode-range segmentation; a
    mismatched shadow face wins style matching, covers no Latin, and dumps
-   Latin text to the system font instead of the real family. */
+   Latin text to the system font instead of the real family.
+   Jockey One is font-display: block, not swap: the welcome heading is in the
+   first frame, and Arial standing in for a condensed display face is a
+   visible flash. Headings wait for the font (3s cap) instead. */
 @font-face {
     font-family: 'Lexend';
     font-style: normal;
@@ -29,7 +32,7 @@
     font-family: 'Jockey One';
     font-style: normal;
     font-weight: 400;
-    font-display: swap;
+    font-display: block;
     src: url(../public/fonts/oswald-cyrillic.woff2) format('woff2');
     unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
@@ -37,7 +40,7 @@
     font-family: 'Jockey One';
     font-style: normal;
     font-weight: 400;
-    font-display: swap;
+    font-display: block;
     src: url(../public/fonts/oswald-cyrillic-ext.woff2) format('woff2');
     unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
 }
@@ -67,7 +70,7 @@
     font-family: 'Jockey One';
     font-style: normal;
     font-weight: 400;
-    font-display: swap;
+    font-display: block;
     src: url(../public/fonts/jockey-one-latin-ext.woff2) format('woff2');
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -75,7 +78,7 @@
     font-family: 'Jockey One';
     font-style: normal;
     font-weight: 400;
-    font-display: swap;
+    font-display: block;
     src: url(../public/fonts/jockey-one-latin.woff2) format('woff2');
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -9317,6 +9320,67 @@ div:hover .elo-badge {
         backdrop-filter: blur(10px);
         transition: none;
     }
+}
+
+// The overlay before home.js has activated it (welcomeOverlay.js `active`).
+// Hidden for everyone except a likely-new visitor, for whom _document.js has
+// already painted the dark blur (html.wg-welcome-pending body::after): there
+// it shows above that cover and leaves the dimming to it.
+.welcome-modal-backdrop--prepaint {
+    display: none;
+}
+
+html.wg-welcome-pending .welcome-modal-backdrop--prepaint {
+    display: flex;
+    z-index: 10001;
+    background: none;
+    backdrop-filter: none;
+
+    .welcome-modal {
+        opacity: 1;
+        transform: none;
+        transition: none;
+    }
+}
+
+// The same entrance as .welcome-modal.visible below, as animations instead of
+// transitions so it plays from the HTML with no script. --prepainted is the
+// live overlay that started this way: the animation names are unchanged
+// across the hand-off, so a running entrance carries on instead of restarting.
+// The resting values are the shown state, which is what keeps the transitions
+// below from firing a second entrance on activation. `backwards` only: a
+// forwards fill would hold the content up over the exit fade.
+html.wg-welcome-pending .welcome-modal-backdrop--prepaint,
+.welcome-modal-backdrop--prepainted {
+    .welcome-modal {
+        animation: welcomeFade 0.25s ease backwards, welcomeScale 0.3s ease backwards;
+    }
+
+    .welcome-modal > * {
+        opacity: 1;
+        transform: none;
+        transition: none;
+        animation: welcomeFade 0.5s ease backwards, welcomeRise 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    }
+
+    .welcome-modal > :nth-child(2) { animation-delay: 0.08s; }
+    .welcome-modal > :nth-child(3) { animation-delay: 0.16s; }
+    .welcome-modal > :nth-child(4) { animation-delay: 0.24s; }
+    .welcome-modal > :nth-child(5) { animation-delay: 0.32s; }
+}
+
+// From 0.01, not 0: the heading is the page's largest paint, and a frame at
+// exactly 0 is not counted as painted.
+@keyframes welcomeFade {
+    from { opacity: 0.01; }
+}
+
+@keyframes welcomeRise {
+    from { transform: translateY(18px); }
+}
+
+@keyframes welcomeScale {
+    from { transform: scale(0.97); }
 }
 
 .welcome-modal {
