@@ -9,7 +9,14 @@ export default function Modal({
   variant = "default",
   disableBackdropClose = false,
   borderless = false,
-  coveredEntry = false
+  coveredEntry = false,
+  // The welcome overlay is still dimming and blurring the page: draw no
+  // backdrop of our own until it goes, so the two never stack or crossfade,
+  // and sit above it so the dialog itself is not blurred.
+  backdropHidden = false,
+  // Blur the page like the surface this modal took over from, so the swap
+  // does not sharpen it in one frame. Fades out with the backdrop on close.
+  backdropBlur = false
 }) {
   // A conditionally mounted open modal must paint on its first render. Starting
   // false forced an otherwise unnecessary blank commit before every modal.
@@ -53,7 +60,7 @@ export default function Modal({
 
   return (
     <div 
-      className={`modal-backdrop modal-backdrop--${variant} ${coveredEntry && !isClosing ? 'covered-entry' : ''} ${isClosing ? 'closing' : ''}`}
+      className={`modal-backdrop modal-backdrop--${variant} ${coveredEntry && !isClosing ? 'covered-entry' : ''} ${backdropHidden ? 'backdrop-hidden' : ''} ${backdropBlur ? 'backdrop-blur' : ''} ${isClosing ? 'closing' : ''}`}
       onClick={handleBackdropClick}
     >
       <div className={`modal ${variant} ${borderless ? 'borderless' : ''} ${isClosing ? 'closing' : ''}`}>
@@ -107,6 +114,33 @@ export default function Modal({
              surface performs its entrance. The destination variant supplies
              the exact resting background for this class. */
           animation: none;
+        }
+
+        .modal-backdrop.backdrop-hidden {
+          background: transparent;
+          /* Above the welcome overlay (10000, 10001 pre-paint), whose blur
+             would otherwise blur this dialog too until it is gone. */
+          z-index: 10002;
+        }
+
+        .modal-backdrop.backdrop-blur {
+          backdrop-filter: blur(10px);
+          -webkit-backdrop-filter: blur(10px);
+        }
+
+        .modal-backdrop.backdrop-blur.closing {
+          /* Ease the blur radius itself to zero. Fading the layer's opacity
+             leaves the radius at full until the layer is removed, which reads
+             as the page snapping sharp. The dialog fades itself (slideOut). */
+          animation: blurOut 0.2s ease-out forwards;
+        }
+
+        @keyframes blurOut {
+          to {
+            background: rgba(0, 0, 0, 0);
+            backdrop-filter: blur(0px);
+            -webkit-backdrop-filter: blur(0px);
+          }
         }
 
         .modal {

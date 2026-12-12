@@ -55,7 +55,9 @@ export default function WelcomeOverlay({ onModeSelected, onSkip, autoSelect, act
     if (!active || dismissedRef.current) return;
     dismissedRef.current = true;
     setVisible(false);
-    setLeaving(true);
+    // A login exit keeps the backdrop at full strength: the login modal's
+    // own takes over on the frame this overlay unmounts (see LoginModal).
+    if (!extra?.auto) setLeaving(true);
     setTimeout(() => {
       sendEvent("onboarding_mode_selected", { mode, ...extra });
       done();

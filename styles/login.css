@@ -27,6 +27,11 @@
 .modal-backdrop:has(> .modal > .modal-content > .wgLogin) {
   background: rgba(0, 0, 0, 0.62);
 }
+/* ui/Modal's backdropHidden, restated: the override above outranks the
+   shell's own rule. */
+.modal-backdrop.backdrop-hidden:has(> .modal > .modal-content > .wgLogin) {
+  background: transparent;
+}
 .modal-backdrop .modal:has(> .modal-content > .wgLogin) {
   background: #171c19;
   color: #ffffff;

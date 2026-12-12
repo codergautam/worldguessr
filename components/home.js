@@ -5396,6 +5396,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 button inside it (null when the build has no client id). */}
             <LoginModal
                 open={loginModalOpen}
+                underOverlay={welcomeOverlayShown && screen === "onboarding"}
                 // Locked-mode upsells (openLoginUpsell) swap the headline and
                 // pitch for the mode's copy; a plain sign-in keeps the defaults.
                 title={linkGoogleModal ? text(linkGoogleModal === '2v2' ? 'signInToPlay2v2' : 'signInToPlayRanked') : undefined}
