@@ -5452,8 +5452,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 or it snapped back. */}
             <ToastContainer pauseOnFocusLoss={false} draggablePercent={25} />
 
-            {welcomeOverlayShown && screen === "onboarding" && (
+            {/* Rendered before the new-visitor decision too (inactive), so it is
+                in the exported HTML and paints on the first frame: see `active`
+                in welcomeOverlay.js. One mount carries through to the live
+                overlay. */}
+            {((welcomeOverlayShown && screen === "onboarding") || (onboardingCompleted !== true && screen === "home")) && (
                 <WelcomeOverlay
+                    active={welcomeOverlayShown && screen === "onboarding"}
                     onModeSelected={selectOnboardingMode}
                     // Login pressed while this overlay is still up.
                     //
