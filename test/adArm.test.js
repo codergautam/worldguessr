@@ -58,4 +58,39 @@ describe("getAdArm", () => {
     setup({ tz: "Europe/London", ua: DESKTOP_UA, stored: "infolinks" });
     expect(await freshArm()).toBe("infolinks");
   });
+
+  it("starts the ad stack only once the gate is open and a slot exists", async () => {
+    setup({ tz: "Europe/London", ua: DESKTOP_UA });
+    vi.resetModules();
+    const loadRampScript = vi.fn();
+    const preloadRampScript = vi.fn();
+    vi.doMock("../components/utils/playwire", () => ({ loadRampScript, preloadRampScript }));
+    const { loadAdStack, preloadAdStack, noteAdSlot } = await import("../components/utils/adArm");
+
+    preloadAdStack();
+    loadAdStack();
+    expect(preloadRampScript).not.toHaveBeenCalled();
+    expect(loadRampScript).not.toHaveBeenCalled();
+
+    noteAdSlot();
+    expect(loadRampScript).toHaveBeenCalledOnce();
+    noteAdSlot();
+    expect(loadRampScript).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the gate when the slot comes first", async () => {
+    setup({ tz: "Europe/London", ua: DESKTOP_UA });
+    vi.resetModules();
+    const loadRampScript = vi.fn();
+    const preloadRampScript = vi.fn();
+    vi.doMock("../components/utils/playwire", () => ({ loadRampScript, preloadRampScript }));
+    const { loadAdStack, preloadAdStack, noteAdSlot } = await import("../components/utils/adArm");
+
+    noteAdSlot();
+    expect(loadRampScript).not.toHaveBeenCalled();
+    preloadAdStack();
+    expect(preloadRampScript).toHaveBeenCalledOnce();
+    loadAdStack();
+    expect(loadRampScript).toHaveBeenCalledOnce();
+  });
 });

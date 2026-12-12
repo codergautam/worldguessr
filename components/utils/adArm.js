@@ -43,14 +43,38 @@ export function getAdArm() {
   return arm;
 }
 
-// Called from headContent's first-interaction gate in place of the RAMP
-// loader: the Infolinks arm never loads RAMP at all.
-export function loadAdStack() {
+// The ad stack starts once headContent's gate has opened AND an ad slot
+// exists. A new player's tutorial shows no ads, so nothing loads there; the
+// stack starts when their first slot mounts. The Infolinks arm never loads
+// RAMP at all.
+let gateOpen = false;
+let preloadDue = false;
+let slotSeen = false;
+
+function start() {
   if (getAdArm() === "infolinks") unlockInfolinks();
   else loadRampScript();
 }
 
-export function preloadAdStack() {
+function preload() {
   if (getAdArm() === "infolinks") preloadInfolinks();
   else preloadRampScript();
+}
+
+export function loadAdStack() {
+  gateOpen = true;
+  if (slotSeen) start();
+}
+
+export function preloadAdStack() {
+  preloadDue = true;
+  if (slotSeen) preload();
+}
+
+// Called by every banner slot when it mounts.
+export function noteAdSlot() {
+  if (slotSeen) return;
+  slotSeen = true;
+  if (gateOpen) start();
+  else if (preloadDue) preload();
 }
