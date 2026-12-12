@@ -3,7 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
-<style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}</style>
+<style>
+html,body{margin:0;padding:0;overflow:hidden;background:transparent}
+/* InArticle unfolds open over a second, as between paragraphs of an article. A fixed game slot just shows the ad. */
+[id^="IL_IN_ARTICLE"],[id^="IL_IN_ARTICLE"] *{transition:none!important;animation:none!important}
+</style>
 </head>
 <body>
 <div id="slot"><input type="hidden" name="IL_IN_ARTICLE" id="marker"></div>
