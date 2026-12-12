@@ -44,11 +44,11 @@ export function getAdArm() {
 }
 
 // The ad stack starts once headContent's gate has opened AND an ad slot
-// exists. A new player's tutorial shows no ads, so nothing loads there; the
-// stack starts when their first slot mounts. The Infolinks arm never loads
-// RAMP at all.
+// exists or is about to. A new player's tutorial shows no ads, so nothing
+// runs while they read the welcome screen and play round 1; the stack starts
+// at their first guess (adSlotComing), in time for their first slot. The
+// Infolinks arm never loads RAMP at all.
 let gateOpen = false;
-let preloadDue = false;
 let slotSeen = false;
 
 function start() {
@@ -56,19 +56,16 @@ function start() {
   else loadRampScript();
 }
 
-function preload() {
-  if (getAdArm() === "infolinks") preloadInfolinks();
-  else preloadRampScript();
-}
-
 export function loadAdStack() {
   gateOpen = true;
   if (slotSeen) start();
 }
 
+// Network only, so it is safe for everyone: the bytes are there when the
+// stack does start.
 export function preloadAdStack() {
-  preloadDue = true;
-  if (slotSeen) preload();
+  if (getAdArm() === "infolinks") preloadInfolinks();
+  else preloadRampScript();
 }
 
 // Called by every banner slot when it mounts.
@@ -76,5 +73,12 @@ export function noteAdSlot() {
   if (slotSeen) return;
   slotSeen = true;
   if (gateOpen) start();
-  else if (preloadDue) preload();
+}
+
+// A slot will mount soon (a new player guessed, or skipped the tutorial).
+// Idle, so the stack never boots inside the tap that triggered it.
+export function adSlotComing() {
+  if (slotSeen) return;
+  if ("requestIdleCallback" in window) window.requestIdleCallback(noteAdSlot, { timeout: 2000 });
+  else setTimeout(noteAdSlot, 200);
 }

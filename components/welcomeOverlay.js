@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from '@/components/useTranslations';
 import sendEvent from './utils/sendEvent';
+import { adSlotComing } from './utils/adArm';
 
 /**
  * `autoSelect`: a mode this overlay must commit to on its own, no tap. The
@@ -47,6 +48,8 @@ export default function WelcomeOverlay({ onModeSelected, onSkip, autoSelect }) {
   }
 
   function skip() {
+    // Skipping lands on the menu, where the home ad mounts.
+    adSlotComing();
     dismiss("skipped", onSkip);
   }
 
