@@ -61,11 +61,15 @@ export function loadAdStack() {
   if (slotSeen) start();
 }
 
-// Network only, so it is safe for everyone: the bytes are there when the
-// stack does start.
+// Runs once the page has loaded and gone idle. Network only for Playwire:
+// the bytes are there when the stack does start. The Infolinks arm also
+// opens its gate here, with no interaction: its slot is one small frame
+// (no stall over 26ms measured) and its own chain takes seconds to fill.
 export function preloadAdStack() {
-  if (getAdArm() === "infolinks") preloadInfolinks();
-  else preloadRampScript();
+  if (getAdArm() === "infolinks") {
+    preloadInfolinks();
+    loadAdStack();
+  } else preloadRampScript();
 }
 
 // Called by every banner slot when it mounts.
