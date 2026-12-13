@@ -108,8 +108,7 @@ export default function initWebsocket(url, existingWebsocket, timeoutMs, numberO
               }
           };
           
-          websocket.onerror = function (event) {
-              console.error(`[WS ${attemptId}] WebSocket error occurred:`, event);
+          websocket.onerror = function () {
               if(!hasReturned) {
                   rejectInternal('error');
               }
@@ -134,7 +133,6 @@ export default function initWebsocket(url, existingWebsocket, timeoutMs, numberO
               console.log(`[WS ${attemptId}] Connection failed (reason: ${reason}), retries remaining: ${numberOfRetries}`);
               
               if(numberOfRetries <= 0) {
-                  console.error(`[WS ${attemptId}] No more retries, connection failed gracefully`);
                   reject(new Error(`WebSocket connection failed: ${reason}`));
               } else if(!window.dontReconnect) {
                   console.info(`[WS ${attemptId}] Retrying connection in 5 seconds (${numberOfRetries - 1} retries remaining)`);

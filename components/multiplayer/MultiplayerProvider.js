@@ -315,8 +315,8 @@ export function MultiplayerProvider({ children }) {
             newWs = await initWebsocket(clientConfig().websocketUrl, null, 5000, 0);
             break;
           } catch (error) {
-            console.log(`Connection attempt ${currentAttempt}/${maxAttempts} failed`);
             if (currentAttempt < maxAttempts) {
+              console.warn(`Connection attempt ${currentAttempt}/${maxAttempts} failed`, error.message);
               currentAttempt++;
               await new Promise((resolve) => setTimeout(resolve, 5000));
             } else {

@@ -299,9 +299,9 @@ ads.js"></script>*/
 {/* No height=device-height here. On iOS Safari it pins the layout height to the
     full screen, taller than the toolbar-visible area, so the document becomes
     scrollable by the difference. A fast switch from a scrolled tab then leaves the
-    page panned down: top cut off, black bar at the bottom, until reload. Zoom
-    prevention comes from maximum-scale and user-scalable, not from height. */}
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, viewport-fit=cover, user-scalable=no"/>
+    page panned down: top cut off, black bar at the bottom, until reload.
+    The html/body touch-action rule guards against accidental page pinches. */}
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
     <link rel="icon" type={isSchoolGuessr ? "image/png" : "image/x-icon"} href={asset(isSchoolGuessr ? "/schoolguessrlogo.png" : "/icon.ico")} />
 <meta name="google-site-verification" content="7s9wNJJCXTQqp6yr1GiQxREhloXKjtlbOIPTHZhtY04" />
 <meta name="yandex-verification" content="2eb7e8ef6fb55e24" />
