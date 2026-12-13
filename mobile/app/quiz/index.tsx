@@ -334,18 +334,18 @@ export default function QuizHubScreen() {
 
   // Keep Play and the regions still while the World-only option fades away.
   const islandsShown = islandOption(mode, region);
-  const keepIslandSpace = sheet && islandOption(mode, 'all');
+  const keepIslandSpace = islandOption(mode, 'all');
   const islandOpacity = islandsShown ? 1 : 0;
   const islandsOn = useRef(new Animated.Value(islandOpacity)).current;
-  const islandsSlot = useRef(new Animated.Value(islandsShown ? 1 : 0)).current;
+  const islandsSlot = useRef(new Animated.Value(keepIslandSpace ? 1 : 0)).current;
   useEffect(() => {
     // a region change and a mode change beside the rail both ease it
     Animated.timing(islandsOn, { toValue: islandOpacity, duration: 250, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: true }).start();
   }, [islandOpacity, islandsOn]);
   useEffect(() => {
     // layout values (height, margin): not for the native driver
-    Animated.timing(islandsSlot, { toValue: islandsShown ? 1 : 0, duration: FOLD_MS, easing: EASE_OUT, useNativeDriver: false }).start();
-  }, [islandsShown, islandsSlot]);
+    Animated.timing(islandsSlot, { toValue: keepIslandSpace ? 1 : 0, duration: FOLD_MS, easing: EASE_OUT, useNativeDriver: false }).start();
+  }, [keepIslandSpace, islandsSlot]);
 
   // The marked row's plate follows an equipped background (web: --qh-plate).
   const tones = useMemo(() => {
@@ -465,9 +465,8 @@ export default function QuizHubScreen() {
       panelRef.current?.scrollTo({ y: 0, animated: false });
       // a shut sheet opens on the new mode's slot as it is, with no fold
       if (!open) {
-        const next = islandOption(id, regionFor(id));
-        islandsSlot.setValue(next ? 1 : 0);
-        islandsOn.setValue(next ? 1 : 0);
+        islandsSlot.setValue(islandOption(id, 'all') ? 1 : 0);
+        islandsOn.setValue(islandOption(id, regionFor(id)) ? 1 : 0);
       }
       setOpen(true);
     } else {

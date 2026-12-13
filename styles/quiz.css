@@ -1763,6 +1763,15 @@
     }
 }
 
+/* Share spare preview height with the space above and below the regions
+   when Play sits beside the question. */
+@media (min-width: 1040px) and (min-height: 600px) {
+    .quizzesPage__option:not(.is-folded) {
+        --qh-region-space: clamp(0px, 16dvh - 96px, 28px);
+        margin-block: calc(4px + var(--qh-region-space)) var(--qh-region-space);
+    }
+}
+
 /* ---------- the shown mode as a column ----------
    Where the panel is too narrow for the question beside Play (a window up
    to 1039px wide, and the phone's sheet): the carousel, the question in

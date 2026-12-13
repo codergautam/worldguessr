@@ -34,6 +34,7 @@ const AIM_MS = 320;
 // Narrow screens: the list is the page, the card a bottom sheet. Same query
 // in styles/quiz.css.
 const SHEET_QUERY = '(max-width: 699.98px) and (min-height: 521px), (max-width: 699.98px) and (orientation: portrait)';
+const STACKED_QUERY = '(max-width: 1039.98px) and (min-height: 521px), (max-width: 1039.98px) and (orientation: portrait)';
 // With a mouse, hover shows a mode, so a click on its row plays it.
 const HOVER_QUERY = '(hover: hover) and (pointer: fine)';
 const matches = (q) => typeof window !== 'undefined' && !!window.matchMedia?.(q).matches;
@@ -93,6 +94,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const narrow = useMatch(SHEET_QUERY);
+  const stacked = useMatch(STACKED_QUERY);
   const open = sheet && narrow;
   const busy = launching;
 
@@ -477,7 +479,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
     </button>
   );
   const showIslands = islandOption(mode, region);
-  const keepIslandSpace = narrow && islandOption(mode, 'all');
+  const keepIslandSpace = stacked && islandOption(mode, 'all');
   const showParty = partyEnabled && !quiz.race;
 
   let rowIndex = 0;
