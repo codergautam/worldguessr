@@ -20,7 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { bestId, hubBoard } from '@shared/modes/run';
 import {
-  HUB_GROUPS, HUB_ORDER, MODE_LABEL_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf,
+  HUB_GROUPS, HUB_ORDER, HUB_LAUNCH_MS, MODE_LABEL_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf,
   defaultRegion, flagSrc, hubAskKeys, isRegionOf, manyRegions, islandOption, playChoice, regionLabel, regionStoreKey, regionsOf,
 } from '@shared/modes/client';
 import SiteBackground from '../../src/components/SiteBackground';
@@ -40,11 +40,12 @@ import { GAME_HUD_MAX_FONT_MULT } from '../../src/styles/webType';
 
 // Web's easings (styles/quiz.css --qh-ease-*).
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
+const EASE_LIST = Easing.bezier(0.28, 0.42, 0.34, 1);
 const EASE_SPRING = Easing.bezier(0.3, 1.3, 0.5, 1);
 const EASE_CARD = Easing.bezier(0.22, 0.9, 0.28, 1);
 const EASE_AWAY = Easing.bezier(0.4, 0, 0.9, 0.6);
 const EASE_IN = Easing.bezier(0.55, 0, 1, 0.45);
-// How long the page's exit plays before the next screen (the kit's QUIZ_EXIT_MS).
+// Back has a longer exit than Play.
 const EXIT_MS = 560;
 // A slot or a text block that grows or folds (web: 0.32s var(--qh-ease-out)).
 const FOLD_MS = 320;
@@ -72,7 +73,8 @@ const rgb = (c: Rgb, a = 1) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 // Back plays the entrance in reverse; Play is a launch: the rail leaves and the
 // sheet (or the panel) swells into the round.
 type Phase = 'in' | 'leaving' | 'launch';
-type Move = { ms: number; delay: number };
+type Move = { ms: number; delay: number; easing?: typeof EASE_LIST };
+const listIn = (delay: number): Move => ({ ms: 450, delay, easing: EASE_LIST });
 
 /** A part of the page: in from the left (web's quizHubSlideIn), out the same way. */
 function Slide({ shown, from = -28, to = -36, enter, exit, style, children, ...rest }: ViewProps & {
@@ -85,12 +87,12 @@ function Slide({ shown, from = -28, to = -36, enter, exit, style, children, ...r
       toValue: shown ? 1 : 0,
       duration: move.ms,
       delay: move.delay,
-      easing: shown ? EASE_OUT : EASE_IN,
+      easing: move.easing ?? (shown ? EASE_OUT : EASE_IN),
       useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
-  }, [v, shown, move.ms, move.delay]);
+  }, [v, shown, move.ms, move.delay, move.easing]);
   return (
     <Animated.View
       {...rest}
@@ -112,7 +114,7 @@ function PanelCard({ phase, launch, style, children }: { phase: Phase; launch: A
     // The launch has its own swell; after it the card waits out of sight, so
     // the page's entrance on return lands it again.
     if (phase === 'launch') {
-      const id = setTimeout(() => v.setValue(0), EXIT_MS);
+      const id = setTimeout(() => v.setValue(0), HUB_LAUNCH_MS);
       return () => clearTimeout(id);
     }
     const anim = Animated.timing(v, shown
@@ -317,6 +319,8 @@ export default function QuizHubScreen() {
   const sheet = L.kind === 'sheet';
   const countryPicker = sheet && manyRegions(mode);
   const [picking, setPicking] = useState(false);
+  const pickerY = useRef(new Animated.Value(0)).current;
+  const pickerHeight = height - insets.top - 56;
   useEffect(() => {
     if (!open || !countryPicker) setPicking(false);
   }, [open, countryPicker]);
@@ -554,8 +558,8 @@ export default function QuizHubScreen() {
     // The launch: the rail leaves and the sheet swells into the round. The
     // page is put back when the screen has focus again.
     setPhase('launch');
-    Animated.timing(launch, { toValue: 1, duration: 500, easing: EASE_IN, useNativeDriver: true }).start();
-    exitTimer.current = setTimeout(go, EXIT_MS);
+    Animated.timing(launch, { toValue: 1, duration: HUB_LAUNCH_MS, easing: EASE_IN, useNativeDriver: true }).start();
+    exitTimer.current = setTimeout(go, HUB_LAUNCH_MS);
   };
 
   // Each part's way out (web: styles/quiz.css, "exits"). Leaving goes bottom-up.
@@ -569,7 +573,7 @@ export default function QuizHubScreen() {
   // ---- the rail: the title and the rows (the same in every layout) ----
   const rail = (
     <>
-      <Slide shown={shown} enter={{ ms: 550, delay: 80 }} exit={phase === 'launch' ? { ms: 300, delay: 0 } : { ms: 260, delay: 220 }}>
+      <Slide shown={shown} enter={listIn(0)} exit={phase === 'launch' ? { ms: 300, delay: 0 } : { ms: 260, delay: 220 }}>
         {/* one line: a long word in another language gets smaller, it never breaks */}
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.title, { fontSize: L.title, lineHeight: L.title }]}>
           {t('quizModes')}
@@ -589,7 +593,7 @@ export default function QuizHubScreen() {
         {HUB_GROUPS.map((group, g) => (
           <Fragment key={group ?? 'all'}>
             {group && (
-              <Slide shown={shown} enter={{ ms: 550, delay: 120 + Math.min(g, 10) * 35 }} exit={rowExit(g)}>
+              <Slide shown={shown} enter={listIn(20 + Math.min(g, 10) * 35)} exit={rowExit(g)}>
                 <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.groupHead, g > 0 && styles.groupHeadNext]}>
                   {t(groupKey(group))}
                 </Text>
@@ -607,7 +611,7 @@ export default function QuizHubScreen() {
                 <Slide
                   key={id}
                   shown={shown}
-                  enter={{ ms: 550, delay: 140 + Math.min(i, 10) * 35 }}
+                  enter={listIn(40 + Math.min(i, 10) * 35)}
                   exit={rowExit(i)}
                   onLayout={(e) => {
                     rows.current[id] = { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height };
@@ -777,7 +781,10 @@ export default function QuizHubScreen() {
       {sheet && playButton}
 
       {spec.supportsRegion && (countryPicker ? (
-        <Pressable accessibilityRole="button" onPress={() => setPicking(true)} style={[styles.country, styles.selectedCountry]}>
+        <Pressable accessibilityRole="button" onPress={() => {
+          pickerY.setValue(pickerHeight);
+          setPicking(true);
+        }} style={[styles.country, styles.selectedCountry]}>
           <Text style={styles.countryLabel}>{t('country')}</Text>
           <Image source={{ uri: flagSrc(region, 80) }} style={styles.countryFlag} contentFit="contain" />
           <Text style={styles.countryName}>{regionName(region)}</Text>
@@ -859,7 +866,7 @@ export default function QuizHubScreen() {
         from={-60}
         to={-60}
         enter={{ ms: 600, delay: 0 }}
-        exit={phase === 'launch' ? { ms: 400, delay: 100 } : { ms: 300, delay: 240 }}
+        exit={phase === 'launch' ? { ms: HUB_LAUNCH_MS, delay: 0 } : { ms: 300, delay: 240 }}
         style={L.washW == null ? StyleSheet.absoluteFillObject : [styles.washSide, { width: L.washW }]}
         pointerEvents="none"
       >
@@ -918,10 +925,13 @@ export default function QuizHubScreen() {
             <Pressable style={styles.flex} sfx="none" onPress={closeSheet} accessibilityLabel={t('close')} />
           </Animated.View>
           {countryPicker && picking && (
-            <Modal transparent animationType="none" onRequestClose={() => setPicking(false)}>
+            <Modal transparent animationType="none" onRequestClose={() => setPicking(false)}
+              onShow={() => Animated.timing(pickerY, { toValue: 0, duration: 420, easing: EASE_CARD, useNativeDriver: true }).start()}>
               <View style={styles.pickerDock}>
-                <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t('close')} onPress={() => setPicking(false)} />
-                <FadeIn ms={250} rise={14} style={[styles.picker, { maxHeight: height - insets.top - 56 }]}>
+                <FadeIn ms={240} style={styles.pickerBackdrop}>
+                  <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t('close')} onPress={() => setPicking(false)} />
+                </FadeIn>
+                <Animated.View style={[styles.picker, { maxHeight: pickerHeight, transform: [{ translateY: pickerY }] }]}>
                   <View style={styles.sheetHead}>
                     <Text style={styles.sheetName}>{t('country')}</Text>
                     <Pressable style={styles.closeBox} accessibilityLabel={t('close')} onPress={() => setPicking(false)}>
@@ -939,7 +949,7 @@ export default function QuizHubScreen() {
                       </Pressable>
                     ))}
                   </ScrollView>
-                </FadeIn>
+                </Animated.View>
               </View>
             </Modal>
           )}
@@ -1121,7 +1131,8 @@ const styles = StyleSheet.create({
   // plain words that wrap; the white rule is one view that slides
   regions: { flexDirection: 'row', flexWrap: 'wrap' },
   regionsRow: { flexGrow: 0 },
-  pickerDock: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0, 0, 0, 0.65)' },
+  pickerDock: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
+  pickerBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.65)' },
   picker: { width: '100%', maxWidth: 560, backgroundColor: SHEET_BG, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 16, paddingHorizontal: 18, gap: 12 },
   choices: { flexDirection: 'row', flexWrap: 'wrap' },
   country: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },

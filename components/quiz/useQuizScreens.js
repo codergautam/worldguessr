@@ -11,9 +11,8 @@ import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@/components/useTranslations';
 import { isQuizMode, QUIZ_PARTIES } from '../../shared/modes/catalog.js';
-import { QUIZ_EXIT_MS } from '@mapfinder/quiz-kit/core';
 import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey } from '../modes/quizClient';
-import { playChoice } from '../../shared/modes/client.js';
+import { HUB_LAUNCH_MS, playChoice } from '../../shared/modes/client.js';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 import { QuizIntro, LandingIntro } from './QuizAbout';
 import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingForBoard, landingKey } from '../../shared/modes/landings.js';
@@ -69,6 +68,7 @@ export function useQuizScreens({
   const landingPage = landingOf(initialScreen);
   const landingMode = QUIZ_IDS.includes(initialScreen) ? initialScreen : QUIZ_IDS.includes(landingPage?.mode) ? landingPage.mode : null;
   const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, ...playChoice(landingMode, landingPage?.region), landing: true } : null));
+  const [outgoing, setOutgoing] = useState(null);
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
   // /quizzes the same way: the hub is in the server's HTML (its heading, the
@@ -84,12 +84,10 @@ export function useQuizScreens({
     setIntroDone(true);
     setTimeout(() => setIntroLeft(true), INTRO_OUT_MS);
   };
-  const [leaving, setLeaving] = useState(false);
-  // The mode whose Play was pressed, while the hub plays its launch (and any
-  // ad after it): the stage's space shows under the hub from that moment.
-  const [launchMode, setLaunchMode] = useState(null);
-  const leavingRef = useRef(false);
-  const exitTimerRef = useRef(null);
+  // Mount the selected globe under the hub's exit. Standby holds the
+  // clock and input until the ad callback starts the same round.
+  const [launch, setLaunch] = useState(null);
+  const launchTimerRef = useRef(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
   // Counts changes of screen or run, so a callback that arrives late (after
@@ -100,29 +98,14 @@ export function useQuizScreens({
 
   const owns = (s) => s === HUB || s === RUN;
 
-  // The screen plays its exit (`leaving`) before the next one replaces it.
-  const exitThen = (action) => {
-    if (leavingRef.current) return;
-    leavingRef.current = true;
-    setLeaving(true);
-    exitTimerRef.current = setTimeout(() => {
-      exitTimerRef.current = null;
-      leavingRef.current = false;
-      setLeaving(false);
-      action();
-    }, QUIZ_EXIT_MS);
-  };
-  // Any other change of screen or run (browser Back, another quiz) cancels a
-  // pending exit, so its timer cannot fire later and a new screen never
-  // mounts with the exit playing.
+  // Back switches screens immediately and cancels any pending Play.
   useLayoutEffect(() => () => {
+    if (screen === HUB) setOutgoing(null);
     visitRef.current += 1;
-    setLaunchMode(null);
-    if (!exitTimerRef.current) return;
-    clearTimeout(exitTimerRef.current);
-    exitTimerRef.current = null;
-    leavingRef.current = false;
-    setLeaving(false);
+    setLaunch(null);
+    if (!launchTimerRef.current) return;
+    clearTimeout(launchTimerRef.current);
+    launchTimerRef.current = null;
   }, [screen, run]);
 
   // The Quizzes page's sheet has its own history entry (Back closes it); a
@@ -139,6 +122,7 @@ export function useQuizScreens({
   const hubBackRef = useRef(null);
   function openHub({ fromLanding = false } = {}) {
     if (!fromLanding) pushUrl('/quizzes', { wgQuizzes: true });
+    setOutgoing(screenRef.current === RUN ? run : null);
     setRun(null);
     setScreen(HUB);
   }
@@ -188,14 +172,15 @@ export function useQuizScreens({
     // Is this screen one of ours? (The wordmark's new-location shortcut and
     // other Street View chrome stay out of it.)
     owns,
+    hasMenuWash: screen === HUB,
     // Did the player arrive on one of our landing pages? (No tutorial.)
     isLanding: (initial) => initial === HUB || QUIZ_IDS.includes(initial) || !!landingOf(initial),
     openHub: () => openHub(),
     // The navbar Back. True when handled.
     handleBack() {
-      if (screen === RUN && !inGame) { exitThen(() => openHub()); return true; }
+      if (screen === RUN && !inGame) { openHub(); return true; }
       if (screen === HUB) {
-        if (!hubBackRef.current?.()) exitThen(() => setScreen('home'));
+        if (!hubBackRef.current?.()) setScreen('home');
         return true;
       }
       return false;
@@ -248,46 +233,41 @@ export function useQuizScreens({
     // Is this party game ours to render? (Its mode is a quiz.)
     ownsParty: (gameData) => isQuizMode(gameData?.mode),
     render() {
-      // One stage holds the round from Play on: the space under the hub's
-      // launch, then the loading placeholder, then the kit. It owns the one
-      // entrance fade (styles/quiz.css .wg-quiz-stage), so swapping what is
-      // inside it never fades the screen out and back in.
-      const solo = run && (screen === RUN || bootRef.current) ? run : null;
-      // A board mode (Languages) has no space to show early: the hub dims
-      // itself on the way out and the board holds that dim (styles/quiz.css).
+      const fading = screen === HUB && outgoing && !launch;
       const board = (m) => quizOf(m)?.input === 'choice';
-      const stageMode = solo ? solo.mode : screen === HUB && !board(launchMode) ? launchMode : null;
+      const warming = screen === HUB && launch && !board(launch.mode);
+      const solo = warming ? launch : fading ? outgoing : run && (screen === RUN || bootRef.current) ? run : null;
+      const stageMode = solo?.mode;
       if (solo) {
         fallbackMode = solo.mode;
         fallbackInstant = !!solo.landing;
       }
-      // The photo's dim (styles/quiz.css .quizzesDim) is one layer under both
-      // screens for as long as a quiz screen is up. It belonged to the hub
-      // once: a round that ended then faded out to the bright photo, and the
-      // hub dimmed it again, which read as a flicker. It leaves only with
-      // the hub's own exit to the home screen (not with a launch).
-      const dimOut = screen === HUB && leaving && !launchMode;
-      // The stage comes next so the hub (same z-index) stays on top of it.
+      // Keep one dim under both screens to avoid flashing the bright photo.
+      // The stage sits below the hub on Play and above it on Back.
       return (
         <>
           {(stageMode || screen === HUB || hubBootRef.current) && (
-            <div className={`quizzesDim${dimOut ? ' quizzesDim--out' : ''}`} aria-hidden="true" />
+            <div className="quizzesDim" aria-hidden="true" />
           )}
           {stageMode && (
-            <div className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}`}>
-              {solo ? (
-                <SoloRound
-                  standby={!!solo.landing && !introDone}
-                  key={`${solo.mode}:${solo.region}:${solo.islands ? 1 : 0}`}
-                  mode={solo.mode}
-                  region={solo.region}
-                  islands={solo.islands}
-                  session={session}
-                  leaving={leaving}
-                  onExit={() => exitThen(() => openHub())}
-                  onPlayAgainSp={(then) => midgameAd(then)}
-                />
-              ) : <SpaceFallback mode={stageMode} />}
+            <div
+              className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}${fading ? ' wg-quiz-stage--out' : ''}`}
+              data-warming={warming || undefined}
+              inert={fading || warming || undefined}
+              onAnimationEnd={(e) => {
+                if (e.animationName === 'wgQuizStageOut') setOutgoing(null);
+              }}
+            >
+              <SoloRound
+                standby={!!warming || (!!solo.landing && !introDone)}
+                key={`${solo.mode}:${solo.region}:${solo.islands ? 1 : 0}`}
+                mode={solo.mode}
+                region={solo.region}
+                islands={solo.islands}
+                session={session}
+                onExit={() => openHub()}
+                onPlayAgainSp={(then) => midgameAd(then)}
+              />
               {solo?.landing && !introLeft && (landingPage
                 ? <LandingIntro page={landingPage} heading={text(landingKey(landingPage, 'Heading'))} intro={text(landingKey(landingPage, 'Intro'))} leaving={introDone} onPlay={playFromIntro} />
                 : <QuizIntro mode={solo.mode} leaving={introDone} onPlay={playFromIntro} />)}
@@ -298,18 +278,19 @@ export function useQuizScreens({
               // Arrived on /quizzes itself: the page explains itself below the hub.
               landing={initialScreen === HUB && !skipUrlSync}
               partyEnabled={QUIZ_PARTIES && partyEnabled}
-              leaving={leaving}
+              fromRun={prevScreenRef.current === RUN}
               historyOk={!skipUrlSync}
               backRef={hubBackRef}
               initialMode={lastModeRef.current}
               // The ad may end long after the exit (portal builds); if the
               // player went Back meanwhile, the run must not open over home.
               onPlay={(mode, region, islands) => {
-                setLaunchMode(mode);
-                exitThen(() => {
+                setLaunch({ mode, ...playChoice(mode, region, islands) });
+                launchTimerRef.current = setTimeout(() => {
+                  launchTimerRef.current = null;
                   const visit = visitRef.current;
                   midgameAd(() => { if (visitRef.current === visit) openRun(mode, { region, islands }); });
-                });
+                }, HUB_LAUNCH_MS);
               }}
               onParty={(mode, region) => {
                 lastModeRef.current = mode;

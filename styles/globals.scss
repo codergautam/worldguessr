@@ -868,6 +868,24 @@ body:has(.map-launch) .navbar {
     animation: nav_bg_fade_in 0.3s ease-in-out;
 }
 
+// Match the shorter handoff in navSlideOutThen when the wash stays.
+.g2_nav_ui.g2_keep_wash.g2_slide_out {
+    animation-duration: 150ms;
+}
+body:has(.g2_keep_wash.g2_slide_out) :is(.home__footer, .community_banner, .hudCorner--leaving, .navbar .friendBtn) {
+    transition-duration: 150ms;
+}
+
+// Between menus with the same gradient, only the contents slide away.
+@media (min-width: 700px) and (min-height: 601px) {
+    .g2_nav_ui.g2_keep_wash {
+        animation: none;
+    }
+    .g2_nav_ui.g2_keep_wash.g2_slide_out > * {
+        animation: nav_slide_out 150ms ease-in forwards;
+    }
+}
+
 /* Pre-onboarding gate: the exported HTML ships this class (onboardingCompleted
    starts null), and without a rule the empty gradient column paints from first
    frame until startOnboarding() unmounts home — a green flash on first visit.
@@ -1996,6 +2014,10 @@ body:has(.map-launch) .navbar {
 
 .backBtn:hover {
     background-color: darkred;
+}
+
+.backBtn.g2_red_button:hover {
+    transform: none;
 }
 
 .reloadBtn {

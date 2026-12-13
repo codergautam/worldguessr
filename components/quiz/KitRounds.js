@@ -91,14 +91,12 @@ function useHost(session, mode) {
 // restart waits for it, so a race clock never runs under the ad (portals
 // require play to pause). `standby`: a landing page's intro is
 // over the screen, so the planet only turns and the run waits for its Play.
-export function SoloRound({ mode, region, islands, session, leaving, standby = false, onExit, onPlayAgainSp }) {
+export function SoloRound({ mode, region, islands, session, standby = false, onExit, onPlayAgainSp }) {
   const host = useHost(session, mode);
   const Run = isFindMode(mode) ? QuizFind : QuizGame;
   // Play Again during the ad: one ad per press, and no restart once the
-  // player has left the run (Back under the ad, the exit fade).
+  // player has left the run (Back under the ad).
   const adPendingRef = useRef(false);
-  const leavingRef = useRef(false);
-  leavingRef.current = !!leaving;
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -110,7 +108,7 @@ export function SoloRound({ mode, region, islands, session, leaving, standby = f
     adPendingRef.current = true;
     onPlayAgainSp(() => {
       adPendingRef.current = false;
-      if (mountedRef.current && !leavingRef.current) restart();
+      if (mountedRef.current) restart();
     });
   };
   return (
@@ -119,7 +117,6 @@ export function SoloRound({ mode, region, islands, session, leaving, standby = f
       mode={mode}
       region={region}
       islands={islands}
-      leaving={leaving}
       standby={standby}
       onExit={onExit}
       onPlayAgain={playAgain}

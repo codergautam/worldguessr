@@ -5,8 +5,7 @@
 // Play and Party. Narrow screens: the list is the page and a tap opens the
 // same card as a bottom sheet.
 //
-// `leaving` plays the exit (the entrance in reverse); Play plays a launch
-// exit instead, so the round screen seems to grow out of the card.
+// Back restores the hub immediately. Play expands the card into the round.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -15,7 +14,7 @@ import {
 import { useTranslation } from '@/components/useTranslations';
 import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, groupKey, quizKey } from '../modes/quizClient';
 import {
-  HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_ORDER as ORDER, fmtBest, maxBest,
+  HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, fmtBest, maxBest,
   regionsOf, defaultRegion, isRegionOf, flagSrc, manyRegions, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys,
 } from '../../shared/modes/client.js';
 import { bestId, bestBoards, hubBoard } from '../../shared/modes/run.js';
@@ -42,8 +41,8 @@ const matches = (q) => typeof window !== 'undefined' && !!window.matchMedia?.(q)
 // the list scrolls instead.
 const ROW_MAX = GROUPED ? 64 : 96;
 const ROW_MIN = 42;
-// The page's entrance (styles: the card lands last, 0.18s + 0.75s).
-const ENTRANCE_MS = 1000;
+// Keep overflow hidden until both the wash and last row have settled.
+const ENTRANCE_MS = Math.max(600, 450 + 40 + Math.min(ORDER.length - 1, 10) * 35);
 // The open sheet's mode for this tab, so a reload can bring the sheet back.
 const SHEET_KEY = 'wg_quiz_sheet';
 function sheetStore(id) {
@@ -76,7 +75,7 @@ function useMatch(query) {
   return on;
 }
 
-export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled = true, leaving = false, historyOk = true, backRef, landing = false }) {
+export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
   const { t: text, lang } = useTranslation('common');
   const [mode, setMode] = useState(() => (QUIZ_IDS.includes(initialMode) ? initialMode : ORDER[0]));
   // The chosen region of each list (regionStoreKey): the continents, shared
@@ -87,14 +86,15 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
   const [launching, setLaunching] = useState(false);
   // Scrolling waits for the entrance: mid-slide the card counts as content
   // below the fold, and a scrollbar would flash in and out.
-  const [settled, setSettled] = useState(false);
+  const [returning] = useState(fromRun);
+  const [settled, setSettled] = useState(fromRun);
   const [sheet, setSheet] = useState(false);
   // The previews deal a random hand, so they are not in the server's HTML.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const narrow = useMatch(SHEET_QUERY);
   const open = sheet && narrow;
-  const busy = leaving || launching;
+  const busy = launching;
 
   const rowsRef = useRef({});
   const listRef = useRef(null);
@@ -121,7 +121,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
   const [pill, setPill] = useState(null);
 
   useEffect(() => {
-    const t = setTimeout(() => setSettled(true), ENTRANCE_MS);
+    const t = returning ? null : setTimeout(() => setSettled(true), ENTRANCE_MS);
     const saved = {};
     for (const id of QUIZ_IDS) {
       const key = regionStoreKey(id);
@@ -533,8 +533,8 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, partyEnabled
 
   return (
     <div
-      className={`quizzesPage${GROUPED ? ' quizzesPage--many' : ''}${settled ? ' quizzesPage--settled' : ''}${open ? ' quizzesPage--sheet' : ''}${leaving && !launching ? ' quizzesPage--leaving' : ''}${launching ? ` quizzesPage--launch${quizOf(mode)?.input === 'choice' ? ' quizzesPage--toboard' : ''}` : ''}`}
-      style={{ '--n': ORDER.length }}
+      style={{ '--qh-exit-time': `${HUB_LAUNCH_MS}ms` }}
+      className={`quizzesPage${GROUPED ? ' quizzesPage--many' : ''}${settled ? ' quizzesPage--settled' : ''}${open ? ' quizzesPage--sheet' : ''}${returning ? ' quizzesPage--returning' : ''}${launching ? ` quizzesPage--launch${quizOf(mode)?.input === 'choice' ? ' quizzesPage--toboard' : ''}` : ''}`}
     >
       <div className="quizzesPage__wash" aria-hidden="true" />
       <div className="quizzesPage__layout">

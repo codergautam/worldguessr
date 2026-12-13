@@ -5,6 +5,9 @@
 import { MODES, DEFAULT_MODE, REGIONS, getMode, isQuizMode } from './catalog.js';
 import { TRY_POINTS } from './score.js';
 
+// Start the round when the hub finishes fading out.
+export const HUB_LAUNCH_MS = 320;
+
 // The quiz spec for a mode id, or null for classic / unknown / missing.
 export function quizOf(id) {
   return isQuizMode(id) ? getMode(id) : null;

@@ -1140,6 +1140,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // like every other portal.
     const inSixX = process.env.NEXT_PUBLIC_6X === "true";
     const [navSlideOut, setNavSlideOut] = useState(false);
+    const [keepNavWash, setKeepNavWash] = useState(false);
     // IS THE TOP-RIGHT COLUMN LEAVING WITH THE MENU, OR JUST MOVING?
     //
     // Most destinations unmount it, so it fades out alongside the footer — it
@@ -1161,14 +1162,15 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // `keepCorner` is for destinations that keep the top-right column mounted
     // (see cornerLeaving above). Passing it where the column actually unmounts
     // would bring back the hard pop the fade exists to hide.
-    const navSlideOutThen = (action, { keepCorner = false } = {}) => {
+    const navSlideOutThen = (action, { keepCorner = false, keepWash = false } = {}) => {
+        setKeepNavWash(keepWash);
         setNavSlideOut(true);
         setCornerLeaving(!keepCorner);
         setTimeout(() => {
             setNavSlideOut(false); // Reset for next use
             setCornerLeaving(false);
             action();
-        }, 300);
+        }, keepWash ? 150 : 300);
     };
 
     // Forum SSO. On top-level web, go straight into DiscourseConnect:
@@ -1224,6 +1226,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // RAMP boots, which on a phone can be after this tap.
             window.history.pushState({ wgDaily: true }, '', dailyPath + attributionQuery(window.location.search));
         }
+        setKeepNavWash(false);
         setNavSlideOut(true);
         setTimeout(() => {
             setNavSlideOut(false);
@@ -2409,6 +2412,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     });
     const modeScreens = [quizScreens];
     modeScreensRef.current = modeScreens;
+    const hasMenuWash = modeScreens.some((m) => m.hasMenuWash);
+    useLayoutEffect(() => {
+        if (screen !== 'home') setKeepNavWash(hasMenuWash);
+    }, [screen, hasMenuWash]);
     const partyModeScreen = multiplayerState?.inGame ? modeScreens.find((m) => m.ownsParty(multiplayerState.gameData)) : null;
     const modeMeta = modeScreens.map((m) => m.meta(initialScreen)).find(Boolean) || null;
     // Tell the provider to actually open the WS. Provider is lazy by default
@@ -6345,7 +6352,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 {screen == "home" &&
                     <div className={`home__content g2_modal ${screen !== "home" ? "hidden" : "cshown"} `}>
-                        <div className={`g2_nav_ui ${navSlideOut ? 'g2_slide_out' : ''} ${onboardingCompleted !== true ? 'hide' : ''}`} >
+                        <div className={`g2_nav_ui ${keepNavWash ? 'g2_keep_wash' : ''} ${navSlideOut ? 'g2_slide_out' : ''} ${onboardingCompleted !== true ? 'hide' : ''}`} >
 
 
                             {onboardingCompleted === null ? (
@@ -6401,7 +6408,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                     <ModeItem className="home__mode--quizzes" icon={<IoFlagOutline />} label={text("quizModes")}
                                                         onClick={() => {
                                                             if (loading) return;
-                                                            navSlideOutThen(() => quizScreens.openHub());
+                                                            navSlideOutThen(() => quizScreens.openHub(), { keepWash: true });
                                                         }} />
                                                 </div>
 

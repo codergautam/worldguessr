@@ -67,6 +67,13 @@
 .wg-quiz-stage--instant {
     animation: none;
 }
+.wg-quiz-stage--out {
+    z-index: 101;
+    animation: wgQuizStageOut 180ms ease-in-out forwards;
+}
+@keyframes wgQuizStageOut {
+    to { opacity: 0; }
+}
 @keyframes wgQuizStageIn {
     from { opacity: 0; }
 }
@@ -353,6 +360,12 @@
 .mf-quiz .mf-btn.mf-btn--secondary:disabled {
     box-shadow: none;
 }
+/* MapLibre controls the marker's inline opacity for globe occlusion.
+   Fade its contents before the marker is removed at 320ms. */
+.mf-label--out > span {
+    opacity: 0;
+    transition: opacity 280ms ease-in-out;
+}
 /* A wrong pick's arrow comes in once and then holds still. The kit also
    rocks it back and forth for as long as it shows (mfArrowGo); the owner
    does not want that. */
@@ -566,11 +579,10 @@
    plate slides to the shown one; past five modes they fall into groups and
    QuizzesPage fits the row height to the screen), and the card on the right
    shows that mode. Narrow screens: the list is the page and the card is a
-   bottom sheet. Entrances fill backwards only; the exits (Back = the
-   entrance in reverse, Play = a launch) run forwards and finish inside
-   QUIZ_EXIT_MS. */
+   bottom sheet. Play launches the card into the round within HUB_LAUNCH_MS. */
 .quizzesPage {
     --qh-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --qh-list-in: quizHubSlideIn 450ms cubic-bezier(0.28, 0.42, 0.34, 1);
     --qh-ease-in: cubic-bezier(0.55, 0, 1, 0.45);
     --qh-ease-spring: cubic-bezier(0.3, 1.3, 0.5, 1);
     --qh-ease-card: cubic-bezier(0.22, 0.9, 0.28, 1);
@@ -603,7 +615,6 @@
 /* No scrollbar while the page slides in or out (the moving card would count
    as overflow for a moment; QuizzesPage sets --settled) or under the sheet. */
 .quizzesPage:not(.quizzesPage--settled),
-.quizzesPage--leaving,
 .quizzesPage--launch,
 .quizzesPage--sheet {
     overflow: hidden;
@@ -616,7 +627,7 @@
     width: max(44vw, 560px);
     background: linear-gradient(65deg, var(--gradTopBase)), linear-gradient(90deg, var(--gradBottomBase));
     pointer-events: none;
-    animation: quizHubWashIn 0.6s var(--qh-ease-out) backwards;
+    animation: var(--qh-wash-in, quizHubWashIn) 0.6s var(--qh-ease-out) backwards;
 }
 .quizzesPage__layout {
     position: relative;
@@ -652,7 +663,7 @@
     font-weight: 400;
     line-height: 0.9;
     text-shadow: 2px 3px 6px rgba(0, 0, 0, 0.45);
-    animation: quizHubSlideIn 0.55s var(--qh-ease-out) 0.08s backwards;
+    animation: var(--qh-list-in) backwards;
 }
 .quizzesPage--many .quizzesPage__title {
     font-size: clamp(50px, 4.6vw, 70px);
@@ -709,7 +720,7 @@
     font-weight: 500;
     color: rgba(255, 255, 255, 0.55);
     text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.45);
-    animation: quizHubSlideIn 0.55s var(--qh-ease-out) calc(0.12s + min(var(--i), 10) * 0.035s) backwards;
+    animation: var(--qh-list-in) calc(20ms + min(var(--i), 10) * 35ms) backwards;
 }
 /* QuizzesPage moves it to the shown row (offset and height). */
 .quizzesPage__marker {
@@ -725,7 +736,7 @@
     box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
     pointer-events: none;
     transition: transform 0.5s var(--qh-ease-spring), height 0.3s var(--qh-ease-out), opacity 0.3s ease;
-    animation: quizHubFadeIn 0.4s var(--qh-ease-out) 0.2s backwards;
+    animation: quizHubFadeIn 0.3s var(--qh-ease-out) 0.06s backwards;
 }
 .quizzesPage--many .quizzesPage__marker {
     border-radius: 14px;
@@ -755,7 +766,7 @@
     line-height: 1;
     text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
     transition: color 0.2s ease;
-    animation: quizHubSlideIn 0.55s var(--qh-ease-out) calc(0.14s + min(var(--i), 10) * 0.035s) backwards;
+    animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 35ms) backwards;
     /* the record's size, and the height of the name's line: the name's own,
        and never less than the record's two lines ("Best" over its number) */
     --qh-fs: max(18px, min(36px, 10cqi, calc(var(--qh-row) * 0.42), calc((100cqi - var(--qh-tile) * 1.34 - 50px) / 6.6)));
@@ -985,9 +996,6 @@
     pointer-events: none;
     animation: quizHubFadeIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
-.quizzesDim--out {
-    animation: quizHubFadeIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards, quizHubFadeOut 0.3s cubic-bezier(0.55, 0, 1, 0.45) 0.1s forwards;
-}
 .quizzesPage__show {
     position: relative;
     box-sizing: border-box;
@@ -1003,7 +1011,7 @@
     /* the sheet is a flex column (narrow rules) */
     flex-direction: column;
     --qh-card-gap: 14px;
-    animation: quizHubCardIn 0.75s var(--qh-ease-card) 0.18s backwards;
+    animation: quizHubCardIn 0.48s var(--qh-ease-card) 0.04s backwards;
 }
 .quizzesPage__show:focus {
     outline: none;
@@ -1353,7 +1361,7 @@
     align-items: start;
     /* height set to the shown mode's words (QuizzesPage) */
     transition: height 0.32s var(--qh-ease-out);
-    animation: quizHubRise 0.5s var(--qh-ease-out) 0.42s backwards;
+    animation: quizHubRise 0.34s var(--qh-ease-out) 0.10s backwards;
 }
 .quizzesPage__aboutMode {
     grid-area: 1 / 1;
@@ -1423,7 +1431,7 @@
     grid-template-rows: minmax(0, 1fr);
     margin-top: 4px;
     transition: grid-template-rows 0.32s var(--qh-ease-out), margin 0.32s var(--qh-ease-out);
-    animation: quizHubRise 0.5s var(--qh-ease-out) 0.5s backwards;
+    animation: quizHubRise 0.34s var(--qh-ease-out) 0.14s backwards;
 }
 .quizzesPage__option.is-folded {
     grid-template-rows: minmax(0, 0fr);
@@ -1556,7 +1564,7 @@
     align-items: center;
     --qh-actions-gap: 8px;
     gap: var(--qh-actions-gap);
-    animation: quizHubRise 0.5s var(--qh-ease-out) 0.56s backwards;
+    animation: quizHubRise 0.34s var(--qh-ease-out) 0.16s backwards;
 }
 .quizzesPage .quizzesPage__play,
 .quizzesPage .quizzesPage__party {
@@ -1617,48 +1625,54 @@
     transition-duration: 0.08s;
 }
 
+/* Let tiles load under the hub, but save the full fade for the camera move. */
+.wg-quiz-stage .mf-globe--in .mf-globe__map {
+    animation-timing-function: ease-in-out;
+}
+.wg-quiz-stage[data-warming] .mf-globe--in .mf-globe__map {
+    animation-play-state: paused;
+}
+
 /* ---------- exits ----------
-   Back: the entrance in reverse (card, then the rows bottom-up, the title,
-   the wash). Play: the rail leaves and the card swells into the round. The
-   entrance stays first in each list so a quick exit never restarts it. */
-.quizzesPage--leaving,
+   Keep the entrance first in each launch animation so a quick Play
+   never restarts it. */
 .quizzesPage--launch {
+    --qh-exit: var(--qh-exit-time) ease-in-out forwards;
     pointer-events: none;
 }
-.quizzesPage--leaving .quizzesPage__show {
-    animation: quizHubCardIn 0.75s var(--qh-ease-card) 0.18s backwards, quizHubCardOut 0.3s var(--qh-ease-in) forwards;
-}
-.quizzesPage--leaving .quizzesPage__mode,
-.quizzesPage--leaving .quizzesPage__ghead {
-    animation: quizHubSlideIn 0.55s var(--qh-ease-out) calc(0.14s + min(var(--i), 10) * 0.035s) backwards,
-        quizHubSlideOut 0.26s var(--qh-ease-in) calc(0.08s + min(var(--n) - 1 - var(--i), 5) * 0.035s) forwards;
-}
-.quizzesPage--leaving .quizzesPage__marker {
-    animation: quizHubFadeIn 0.4s var(--qh-ease-out) 0.2s backwards, quizHubMarkerOut 0.26s var(--qh-ease-in) calc(0.08s + min(var(--n) - 1 - var(--i), 5) * 0.035s) forwards;
-}
-.quizzesPage--leaving .quizzesPage__title {
-    animation: quizHubSlideIn 0.55s var(--qh-ease-out) 0.08s backwards, quizHubSlideOut 0.26s var(--qh-ease-in) 0.22s forwards;
-}
-.quizzesPage--leaving .quizzesPage__wash {
-    animation: quizHubWashIn 0.6s var(--qh-ease-out) backwards, quizHubWashOut 0.3s var(--qh-ease-in) 0.24s forwards;
-}
 .quizzesPage--launch .quizzesPage__show {
-    animation: quizHubCardIn 0.75s var(--qh-ease-card) 0.18s backwards, quizHubLaunch 0.5s var(--qh-ease-in) forwards;
+    animation: quizHubCardIn 0.48s var(--qh-ease-card) 0.04s backwards, quizHubLaunch var(--qh-exit);
 }
 .quizzesPage--launch .quizzesPage__mode,
 .quizzesPage--launch .quizzesPage__ghead {
-    animation: quizHubSlideIn 0.55s var(--qh-ease-out) calc(0.14s + min(var(--i), 10) * 0.035s) backwards, quizHubSlideOut 0.3s var(--qh-ease-in) forwards;
+    animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 35ms) backwards, quizHubSlideOut 0.3s var(--qh-ease-in) forwards;
 }
 .quizzesPage--launch .quizzesPage__marker {
-    animation: quizHubFadeIn 0.4s var(--qh-ease-out) 0.2s backwards, quizHubMarkerOut 0.3s var(--qh-ease-in) forwards;
+    animation: quizHubFadeIn 0.3s var(--qh-ease-out) 0.06s backwards, quizHubMarkerOut 0.3s var(--qh-ease-in) forwards;
 }
 .quizzesPage--launch .quizzesPage__title {
-    animation: quizHubSlideIn 0.55s var(--qh-ease-out) 0.08s backwards, quizHubSlideOut 0.3s var(--qh-ease-in) forwards;
+    animation: var(--qh-list-in) backwards, quizHubSlideOut 0.3s var(--qh-ease-in) forwards;
 }
 .quizzesPage--launch .quizzesPage__wash {
-    animation: quizHubWashIn 0.6s var(--qh-ease-out) backwards, quizHubWashOut 0.4s var(--qh-ease-in) 0.1s forwards;
+    animation: var(--qh-wash-in, quizHubWashIn) 0.6s var(--qh-ease-out) backwards, quizHubWashOut var(--qh-exit);
 }
 
+/* On return, start past the entrance. Play adds its launch as the
+   second animation, which still starts at zero. */
+.quizzesPage--returning :is(.quizzesPage__wash, .quizzesPage__title, .quizzesPage__mode,
+    .quizzesPage__ghead, .quizzesPage__marker, .quizzesPage__show, .quizzesPage__about,
+    .quizzesPage__option, .quizzesPage__actions, .quizzesPage__item) {
+    animation-delay: -2s, 0s;
+}
+
+@media (min-width: 700px) and (min-height: 601px) {
+    .quizzesPage__wash {
+        --qh-wash-in: quizHubWashExpand;
+    }
+}
+@keyframes quizHubWashExpand {
+    from { width: max(30vw, 440px); }
+}
 @keyframes quizHubWashIn {
     from { opacity: 0; transform: translateX(-60px); }
 }
@@ -1677,9 +1691,6 @@
 @keyframes quizHubCardIn {
     from { opacity: 0; transform: translateY(34px) scale(0.97); }
 }
-@keyframes quizHubCardOut {
-    to { opacity: 0; transform: translateY(28px) scale(0.97); }
-}
 @keyframes quizHubLaunch {
     to { opacity: 0; transform: scale(1.06); }
 }
@@ -1688,9 +1699,6 @@
 }
 @keyframes quizHubFadeIn {
     from { opacity: 0; }
-}
-@keyframes quizHubFadeOut {
-    to { opacity: 0; }
 }
 @keyframes quizHubDeal {
     from { opacity: 0; translate: 48px 16px; }
@@ -2018,14 +2026,13 @@
     .quizzesPage__actions {
         margin-top: calc(var(--qh-actions-gap) - var(--qh-card-gap));
     }
-    /* The sheet has no entrance here, so the exits must not list one: a
-       fresh card entrance under the launch starts at opacity 0 and the
-       sheet flickers out and back before it fades. */
-    .quizzesPage--launch .quizzesPage__show {
-        animation: quizHubLaunch 0.5s var(--qh-ease-in) forwards;
+    /* Fade the sheet and list as one layer so the rows never show
+       through the sheet's controls. */
+    .quizzesPage--launch .quizzesPage__layout {
+        animation: wgQuizStageOut var(--qh-exit);
     }
-    .quizzesPage--leaving .quizzesPage__show {
-        animation: quizHubCardOut 0.3s var(--qh-ease-in) forwards;
+    .quizzesPage--launch .quizzesPage__show {
+        animation: none;
     }
     .quizzesPage__grab {
         display: block;
@@ -2703,10 +2710,14 @@
     touch-action: pan-y;
 }
 .quizzesPage__picker[open] {
-    animation: quizHubRise 0.25s var(--qh-ease-out);
+    animation: quizPickerIn 420ms var(--qh-ease-card) backwards;
+}
+@keyframes quizPickerIn {
+    from { transform: translateY(100%); }
 }
 .quizzesPage__picker::backdrop {
     background: rgba(0, 0, 0, 0.65);
+    animation: quizHubFadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .quizzesPage__picker > div {
     padding: 16px 18px calc(32px + env(safe-area-inset-bottom, 0px));
