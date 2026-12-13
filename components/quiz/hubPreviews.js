@@ -8,7 +8,7 @@
 // content with no entry here; an entry is only for a nicer custom look.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { IoGridOutline, IoImageOutline, IoLanguageOutline, IoTextOutline } from 'react-icons/io5';
+import { IoGridOutline, IoImageOutline, IoLanguageOutline, IoLocationSharp, IoTextOutline } from 'react-icons/io5';
 import { generateRounds } from '../../shared/modes/rounds.js';
 import ModeStimulus from '../modes/ModeStimulus';
 import WavingFlag from '../ui/WavingFlag';
@@ -350,7 +350,7 @@ function KindTile({ mode }) {
 
 const POOL_VIEWS = {
   languages: { Preview: byRegion(LanguagesPreview), Tile: LanguageTile },
-  capitals: { Preview: byRegion(CapitalsPreview), Tile: KindTile },
+  capitals: { Preview: byRegion(CapitalsPreview), Tile: IoLocationSharp },
   board: { Preview: byRegion(StatesPreview), Tile: StatesTile },
 };
 const KIND_VIEWS = {

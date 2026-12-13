@@ -125,9 +125,12 @@ const StreetView = ({
       loading="eager"
       style={{
         width: "100vw",
-        height: "calc(100vh + 300px)",
+        // 80px off the top buries Google's address card (66px tall), 15px off
+        // the bottom its controls. Keep the overhang small: the viewer draws
+        // and fetches tiles for the hidden strip too.
+        height: "calc(100vh + 95px)",
         zIndex: 100,
-        transform: blink && blurred ? "translateY(-285px) scale(1.08)" : "translateY(-285px)",
+        transform: blink && blurred ? "translateY(-80px) scale(1.08)" : "translateY(-80px)",
         filter: blink ? (blurred ? "blur(28px) brightness(0.6)" : "none") : undefined,
         // Eases both ways: into the reveal, back to blur, and off at the guess.
         transition: blink ? blinkPanoTransition(blurred) : undefined,
@@ -136,6 +139,7 @@ const StreetView = ({
         backgroundColor: "#1a1a2e", // Dark background to prevent white flash during loading
       }}
       id="streetview"
+      title="Street View"
     />
   );
 };

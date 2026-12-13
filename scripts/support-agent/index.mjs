@@ -14,9 +14,6 @@
  *   SUPPORT_IMAP_PASSWORD   required. The mailbox password (never logged).
  *   SUPPORT_API_URL         required. e.g. https://api.worldguessr.com
  *   SUPPORT_AGENT_KEY       required. Same value as on the API server.
- *   SUPPORT_STAFF_SECRET    a staff account's session secret, used ONLY to apply
- *                           a change after the owner approves it by a signed email.
- *                           Unset: approval replies are refused and requests stay pending.
  *   SUPPORT_OWNER_EMAIL     business forwards and approval asks go here.
  *                           Default gautam@worldguessr.com.
  *   SUPPORT_IMAP_USER       default support@worldguessr.com
@@ -24,14 +21,15 @@
  *   SUPPORT_AGENT_DRY_RUN=1 one pass that reads and thinks but changes nothing:
  *                           write tools are skipped, replies are only printed.
  *   SUPPORT_POLL_SECONDS    default 120
- *   Anthropic credentials as the SDK reads them (ANTHROPIC_API_KEY, ...).
+ *   AWS credentials for Amazon Bedrock, from the AWS default chain (env keys,
+ *   a profile, or an `aws login` session). AWS_REGION, default us-east-1.
  *
  * Needs Node 20+.
  */
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import Anthropic from '@anthropic-ai/sdk';
+import { AnthropicBedrockMantle } from '@anthropic-ai/bedrock-sdk';
 import { openMailbox, HUMAN_FOLDER } from './mailbox.mjs';
 import { makeApi } from './tools.mjs';
 import { makeAgent } from './agent.mjs';
@@ -49,7 +47,6 @@ const config = {
   smtpHost: env('SUPPORT_SMTP_HOST', 'smtp.purelymail.com'),
   apiUrl: env('SUPPORT_API_URL').replace(/\/$/, ''),
   apiKey: env('SUPPORT_AGENT_KEY'),
-  staffSecret: process.env.SUPPORT_STAFF_SECRET || null,
   owner: env('SUPPORT_OWNER_EMAIL', 'gautam@worldguessr.com').toLowerCase(),
   dryRun: process.env.SUPPORT_AGENT_DRY_RUN === '1',
   pollMs: Number(env('SUPPORT_POLL_SECONDS', '120')) * 1000,
@@ -67,7 +64,7 @@ await mail.connect();
 const styleSamples = await mail.styleSamples();
 const agent = makeAgent({
   mail,
-  claude: new Anthropic(),
+  claude: new AnthropicBedrockMantle({ awsRegion: process.env.AWS_REGION || 'us-east-1' }),
   api: makeApi({ baseUrl: config.apiUrl, key: config.apiKey }),
   config,
   system: fs.readFileSync(path.join(here, 'prompt.md'), 'utf8'),

@@ -7,10 +7,12 @@ import { useTranslation } from '@/components/useTranslations'
 import config from '@/clientConfig';
 import { getHeaders } from '@/components/auth/auth';
 import { toast } from 'react-toastify';
-import { asset, navigate, stripBase, localePath } from '@/lib/basePath';
+import { asset, stripBase, localePath } from '@/lib/basePath';
 import { GlowName, nameGlowProps, GLOW_DARK } from '@/components/utils/usernameWithFlag';
 import { mapTitle, mapDescription, isIndexableMap, mapFallbackShort } from '@/shared/mapSeo';
 import WavingFlag from '@/components/ui/WavingFlag';
+import { MapLaunch } from '@/components/MapLaunch';
+import Navbar from '@/components/ui/navbar';
 
 // Portal builds live on other origins and must never point a canonical at www.
 const isMainSite = process.env.NEXT_PUBLIC_COOLMATH !== 'true' && process.env.NEXT_PUBLIC_POKI !== 'true'
@@ -24,6 +26,7 @@ export default function MapPage({ }) {
   const [fadeClass, setFadeClass] = useState(styles.iframe);
   const { t: text } = useTranslation('common');
   const [mapData, setMapData] = useState({});
+  const [launching, setLaunching] = useState(false);
   const foldRef = useRef(null);
 
   // The edge Worker (workers/seo-edge) appends a crawlable #map-seo block
@@ -49,7 +52,8 @@ export default function MapPage({ }) {
     // load assets relative to the document and must keep their URL shape.
     if (isMainSite && slug && !fullPath.startsWith('/map/') && !window.location.search.includes('crazygames')
         && /^[a-z0-9_-]{1,80}$/i.test(slug)) {
-      try { window.history.replaceState(null, '', `/map/${slug}`); } catch {}
+      const as = `/map/${slug}`;
+      try { window.history.replaceState({ ...window.history.state, as }, '', as); } catch {}
     }
 
     if (!slug) {
@@ -127,10 +131,26 @@ export default function MapPage({ }) {
     return () => ro.disconnect();
   }, [mapData.name]);
 
-  const handlePlayButtonClick = () => {
-    // localePath('/') → '/fr' when we're at /fr/map, so Play lands directly on
-    // the localised home instead of hitting / and bouncing through LocalizedHome.
-    window.location.href = `${localePath('/')}?map=${mapData.countryCode || mapData.slug}${window.location.search.includes('crazygames') ? '&crazygames=true' : ''}`;
+  useEffect(() => {
+    if (isMainSite && !window.location.search.includes('crazygames')) {
+      router.prefetch(localePath('/')).catch(() => {});
+    }
+  }, [router]);
+
+  const handlePlayButtonClick = async () => {
+    const crazy = window.location.search.includes('crazygames');
+    const target = `${localePath('/')}?map=${encodeURIComponent(mapData.countryCode || mapData.slug)}${crazy ? '&crazygames=true' : ''}`;
+    if (!isMainSite || crazy) {
+      window.location.href = target;
+      return;
+    }
+    setLaunching(true);
+    try {
+      if (!await router.push(target)) setLaunching(false);
+    } catch (error) {
+      if (error.cancelled) setLaunching(false);
+      else window.location.href = target;
+    }
   };
 
   const backToGame = () => {
@@ -140,7 +160,7 @@ export default function MapPage({ }) {
   // .maps-page is the accent scope (styles/globals.scss), so --primary and the
   // HUD-chip tones below follow an equipped background like the maps browser.
   return (
-    <div className={`maps-page ${styles.page}`}>
+    <>
       <Head>
         {/* shared/mapSeo.js: the same functions the edge Worker uses for the
             raw HTML, so the crawler's tags and the hydrated tags agree. */}
@@ -162,6 +182,7 @@ export default function MapPage({ }) {
       </Head>
       <style>{`.mainBody { user-select: auto !important; }`}</style>
 
+      <div className={`maps-page ${styles.page}`} inert={launching}>
       <div className={styles.scroll}>
         {/* The first screen: top bar, banner and intro never exceed the
             viewport, so Play is always visible without scrolling. The banner
@@ -235,7 +256,7 @@ export default function MapPage({ }) {
                   </div>
 
                   <div className={styles.cta}>
-                    <button className={styles.play} onClick={handlePlayButtonClick}>
+                    <button className={styles.play} onClick={handlePlayButtonClick} disabled={launching} aria-busy={launching}>
                       <FaPlay /> {text('playThisMap')}
                     </button>
                     <p className={styles.author}>
@@ -289,6 +310,14 @@ export default function MapPage({ }) {
           </div>
         )}
       </div>
-    </div>
+      </div>
+      {launching && (
+        <>
+          <MapLaunch label={`${text('loading')}...`} />
+          <Navbar shown loading screen="singleplayer" backBtnPressed={backToGame} onNavbarPress={backToGame}
+            gameOptions={{ location: mapData.countryCode || mapData.slug, countryMap: !!mapData.countryCode, communityMapName: mapData.name }} />
+        </>
+      )}
+    </>
   );
 }

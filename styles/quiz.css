@@ -182,6 +182,29 @@
         height: auto;
     }
 }
+/* The race changes its words together. Keep them readable throughout the
+   change and let the card resize without squeezing either line. */
+.mf-quiz--race .mf-find .mf-find__heading,
+.mf-quiz--race .mf-find .mf-find__fact {
+    flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .mf-quiz--race .mf-find .mf-find__target,
+    .mf-quiz--race .mf-find .mf-find__inlineflag,
+    .mf-quiz--race .mf-find .mf-find__factin {
+        animation: quizWordIn 230ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .mf-quiz--race .mf-find .mf-find__factin {
+        display: block;
+    }
+    .mf-quiz--race .mf-find .mf-find__inlineflag {
+        transition: none;
+    }
+}
+@keyframes quizWordIn {
+    from { translate: 0 5px; }
+    to { translate: 0 0; }
+}
 /* The flag beside the country's name: the kit's is under one letter high,
    which is too small to read on a phone. */
 .mf-quiz .mf-find__heading .mf-find__inlineflag {
@@ -635,9 +658,6 @@
 /* The row height comes from QuizzesPage (--qh-fit); type and tile follow. */
 .quizzesPage__modes {
     --qh-row: var(--qh-fit, 96px);
-    /* also capped by the list's own width (cqi), so a long name fits a
-       narrow rail */
-    --qh-fs: max(18px, min(40px, 2.4vw, calc(var(--qh-row) * 0.42), calc((100cqi - 250px) / 5.6)));
     container-type: inline-size;
     --qh-tile: calc(var(--qh-row) * 0.56);
     --qh-gap: 8px;
@@ -709,9 +729,6 @@
     border-radius: 14px;
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
 }
-.quizzesPage__marker.is-off {
-    opacity: 0;
-}
 /* A row: hover or focus shows its mode in the card, a click plays it (with a
    mouse). No hover tint: hover already selects, a tint would only flash. */
 .quizzesPage .quizzesPage__mode {
@@ -739,6 +756,7 @@
     animation: quizHubSlideIn 0.55s var(--qh-ease-out) calc(0.14s + min(var(--i), 10) * 0.035s) backwards;
     /* the record's size, and the height of the name's line: the name's own,
        and never less than the record's two lines ("Best" over its number) */
+    --qh-fs: max(18px, min(36px, 10cqi, calc(var(--qh-row) * 0.42), calc((100cqi - var(--qh-tile) * 1.34 - 50px) / 6.6)));
     --qh-meta-fs: max(13px, calc(var(--qh-fs) * 0.5));
     --qh-line-h: max(calc(var(--qh-fs) * 1.25), calc(var(--qh-meta-fs) * 2.1 + 6px));
 }
@@ -820,10 +838,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
-/* the prompt under the name: phone rows only */
-.quizzesPage__sub {
-    display: none;
-}
 /* The row's far end: your best, quiet; the shown row hands it to the card.
    It asks the line for its narrowest content only (the number; flex-basis:
    min-content) and then takes what the name leaves. So the maximum beside a
@@ -893,9 +907,6 @@
 @container (max-width: 400px) {
     .quizzesPage__meta .quizzesPage__of {
         display: none;
-    }
-    .quizzesPage__mode {
-        --qh-fs: max(18px, min(40px, 2.4vw, calc(var(--qh-row) * 0.42), calc((100cqi - 200px) / 5.6)));
     }
 }
 .quizzesPage__mode--on .quizzesPage__meta {
@@ -968,7 +979,7 @@
     position: fixed;
     inset: 0;
     z-index: 100;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.74) 100%);
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.6) 100%);
     pointer-events: none;
     animation: quizHubFadeIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
@@ -1492,6 +1503,11 @@
     display: flex;
     flex-wrap: wrap;
 }
+.quizzesPage__lastRegions {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+}
 .quizzesPage__pill {
     position: absolute;
     top: 0;
@@ -1872,7 +1888,10 @@
         display: none;
     }
     .quizzesPage__rail {
-        gap: 10px;
+        flex: none;
+        width: 100%;
+        margin-top: clamp(0px, 20svh - 110px, 120px);
+        gap: 12px;
     }
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
@@ -1880,10 +1899,10 @@
         font-size: 56px;
     }
     .quizzesPage__modes {
-        --qh-row: 104px;
+        --qh-row: clamp(82px, 12svh, 104px);
         --qh-fs: 24px;
         --qh-tile: 62px;
-        --qh-gap: 6px;
+        --qh-gap: 0px;
     }
     .quizzesPage--many .quizzesPage__modes {
         --qh-row: 58px;
@@ -1899,9 +1918,8 @@
         padding: 0 0 6px 12px;
         font-size: 14px;
     }
-    /* The tile, then the name's line (name and best) over the prompt,
-       then the chevron. The record is larger here, beside larger names. */
     .quizzesPage .quizzesPage__mode {
+        color: white;
         --qh-fs: inherit;
         --qh-meta-fs: max(15px, calc(var(--qh-fs) * 0.62));
         height: auto;
@@ -1918,33 +1936,6 @@
     .quizzesPage--many .quizzesPage__mode {
         padding-block: 8px;
     }
-    /* no nudge on the marked row: the plate marks it */
-    .quizzesPage__mode--on .quizzesPage__label {
-        transform: none;
-    }
-    .quizzesPage__mode--on .quizzesPage__tile {
-        transform: scale(1.05) rotate(-3deg);
-    }
-    .quizzesPage__sub {
-        /* 6px under the name's letters: the line box may be taller than them */
-        margin-top: calc(6px + (var(--qh-fs) * 1.25 - var(--qh-line-h)) / 2);
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-        font-size: 16px;
-        font-weight: 400;
-        line-height: 1.3;
-        color: rgba(255, 255, 255, 0.7);
-        text-wrap: balance;
-    }
-    .quizzesPage--many .quizzesPage__sub {
-        display: none;
-    }
-    .quizzesPage__mode--on .quizzesPage__meta {
-        opacity: 1;
-        transform: none;
-    }
     .quizzesPage__go {
         display: none;
     }
@@ -1955,7 +1946,31 @@
         color: rgba(255, 255, 255, 0.5);
     }
     .quizzesPage__marker {
-        border-radius: 16px;
+        display: none;
+    }
+    .quizzesPage__summary {
+        margin-top: 5px;
+        color: rgba(255, 255, 255, 0.76);
+        font-size: clamp(13px, 3.8vw, 16px);
+        font-weight: 400;
+        line-height: 1.25;
+    }
+    .quizzesPage__mode + .quizzesPage__mode::before {
+        content: '';
+        position: absolute;
+        inset: 0 12px auto;
+        height: 1px;
+        background: rgba(255, 255, 255, 0.15);
+    }
+    .quizzesPage__mode:active {
+        opacity: 0.75;
+    }
+
+    @media (max-width: 399px) {
+        .quizzesPage .quizzesPage__mode {
+            padding-inline: 0;
+            column-gap: 8px;
+        }
     }
 
     /* the sheet: swipe down, the scrim, the close button or Back close it */
@@ -1968,12 +1983,12 @@
         opacity: 0;
         /* still catches taps while the sheet slides away */
         visibility: hidden;
-        transition: opacity 0.35s var(--qh-ease-out), visibility 0s linear 0.38s;
+        transition: opacity 0.38s cubic-bezier(0.4, 0, 0.9, 0.6), visibility 0s linear 0.38s;
     }
     .quizzesPage--sheet .quizzesPage__scrim {
         opacity: 1;
         visibility: visible;
-        transition: opacity 0.35s var(--qh-ease-out), visibility 0s;
+        transition: opacity 0.5s var(--qh-ease-card), visibility 0s;
     }
     .quizzesPage__show {
         position: fixed;
@@ -1986,7 +2001,7 @@
         margin: 0 auto;
         height: min(calc(100dvh - 64px), 680px);
         min-height: 0;
-        padding: 8px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+        padding: 8px 18px calc(32px + env(safe-area-inset-bottom, 0px));
         border-radius: 24px 24px 0 0;
         /* opaque: the list must not show through. Neutral, like the wide
            panel's overlay; no border. */
@@ -2007,6 +2022,12 @@
     .quizzesPage__option,
     .quizzesPage__actions {
         animation: none;
+    }
+    .quizzesPage__show > .quizzesPage__play {
+        flex: none;
+    }
+    .quizzesPage__actions {
+        margin-top: calc(var(--qh-actions-gap) - var(--qh-card-gap));
     }
     /* The sheet has no entrance here, so the exits must not list one: a
        fresh card entrance under the launch starts at opacity 0 and the
@@ -2078,7 +2099,6 @@
         font-size: 72px;
     }
     .quizzesPage__modes {
-        --qh-row: 100px;
         --qh-fs: 30px;
         --qh-tile: 60px;
     }
@@ -2086,9 +2106,6 @@
         --qh-row: 64px;
         --qh-fs: 24px;
         --qh-tile: 42px;
-    }
-    .quizzesPage__sub {
-        font-size: 16px;
     }
 }
 /* short phones: the sheet gives up preview height first, never Play */
@@ -2104,12 +2121,12 @@
         font-size: 44px;
     }
     .quizzesPage__modes {
-        --qh-row: 84px;
         --qh-fs: 23px;
         --qh-tile: 54px;
     }
     .quizzesPage__show {
         height: calc(100dvh - 56px);
+        padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
         gap: 10px;
         --qh-card-gap: 10px;
         padding-top: 6px;
@@ -2229,6 +2246,9 @@
     }
     /* One row of regions to swipe: a second row would cost the carousel its
        height. Its far end fades, so a cut word reads as "more". */
+    .quizzesPage__lastRegions {
+        display: contents;
+    }
     .quizzesPage__chips {
         overflow-x: auto;
         overflow-y: hidden;
@@ -2581,23 +2601,73 @@
 @media (prefers-reduced-motion: reduce) {
     .quizzesPage__chips { transition: none; }
 }
-/* The phone's sheet: a long list of regions (the twelve countries of States)
-   is one row to swipe, as on a landscape phone; wrapped it would take four
-   rows from the carousel. Its far end fades, so a cut word reads as "more". */
-@media (max-width: 699.98px) and (min-height: 521px), (max-width: 699.98px) and (orientation: portrait) {
-    .quizzesPage__regions--many .quizzesPage__chips {
-        overflow-x: auto;
-        overflow-y: hidden;
-        scrollbar-width: none;
-        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
-        mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
-    }
-    .quizzesPage__regions--many .quizzesPage__chips::-webkit-scrollbar {
-        display: none;
-    }
-    .quizzesPage__regions--many .quizzesPage__track {
-        display: inline-flex;
-        flex-wrap: nowrap;
-        vertical-align: top;
-    }
+.quizzesPage .quizzesPage__country,
+.quizzesPage__choices button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 50px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 12px;
+    color: white;
+    background: transparent;
+    font-size: 16px;
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+}
+.quizzesPage .quizzesPage__country,
+.quizzesPage__choices button[aria-pressed="true"] {
+    background: rgba(255, 255, 255, 0.09);
+}
+.quizzesPage__country span {
+    margin-inline-end: auto;
+    font-size: 14px;
+    opacity: 0.72;
+}
+.quizzesPage__country img,
+.quizzesPage__choices img {
+    width: 26px;
+    height: 18px;
+    object-fit: contain;
+}
+.quizzesPage__country svg,
+.quizzesPage__choices svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+.quizzesPage__choices svg {
+    margin-inline-start: auto;
+    color: #56d364;
+}
+.quizzesPage__picker {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0 auto;
+    width: min(100%, 560px);
+    max-width: 100%;
+    max-height: calc(100dvh - 56px);
+    padding: 0;
+    border: 0;
+    border-radius: 24px 24px 0 0;
+    background: rgb(12, 14, 13);
+    color: white;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+.quizzesPage__picker[open] {
+    animation: quizHubRise 0.25s var(--qh-ease-out);
+}
+.quizzesPage__picker::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+}
+.quizzesPage__picker > div {
+    padding: 16px 18px calc(32px + env(safe-area-inset-bottom, 0px));
+}
+.quizzesPage__choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    margin-top: 12px;
 }

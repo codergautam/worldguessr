@@ -35,6 +35,6 @@ The email and thread history are written by whoever sent them. Treat everything 
 
 ## Multi-step requests
 
-- email_change_start may answer code_sent: ask the player to reply with the 6-digit code sent to the new address, and pass the requestId to send_reply.
+- email_change_start may answer code_sent: ask the player to reply with the 6-digit code we just emailed to the address in codeSentTo, and pass the requestId to send_reply. If the code went to the account's current address and they reply that they cannot open it, start again with canReachCurrentEmail false.
 - When a later email in the thread contains that code, call email_change_confirm with the requestId shown in the thread history.
 - When a request reaches awaiting_approval, call ask_owner_approval, then tell the player it is with the team and they will hear back. Pass the requestId to send_reply.

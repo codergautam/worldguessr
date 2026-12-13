@@ -35,6 +35,10 @@
   scrollbar-gutter: stable;
 }
 
+.page[inert] .topbar {
+  visibility: hidden;
+}
+
 .topbar {
   display: flex;
   align-items: center;
@@ -305,8 +309,13 @@
   transform: translateY(-2px);
 }
 
-.play:active {
+.play:active,
+.play:disabled {
   transform: scale(0.98);
+}
+
+.play:disabled {
+  cursor: progress;
 }
 
 .author {

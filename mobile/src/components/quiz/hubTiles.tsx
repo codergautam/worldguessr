@@ -115,9 +115,9 @@ const POS = [-2, -1, 0, 1, 2];
 const SPREAD = 0.31;
 // The flag hand is a little tighter, so its side cards stay whole (web:
 // .quizzesPage__deck--flags --spread). In a wide, short stage the spread is
-// held to the front card's width, so the side cards still overlap it.
+// capped at 62% of the stage height.
 const FLAG_SPREAD = 0.27;
-const FLAG_HOLD = 0.55;
+
 // A phone on its side keeps the web's base hand: smaller flags, closer
 // together (.quizzesPage__flag 46cqw x 72cqh, --spread 23cqw).
 const FLAG_BOX = { w: 0.54, h: 0.78 };
@@ -144,15 +144,27 @@ type Stage = { w: number; h: number };
 
 /** One card of a deck. `children` gets its slot as an animated value (0 = front). */
 function DeckItem({ pos, slots, stage, xUnit = stage.w, children }: {
-  pos: number; slots: Slots; stage: Stage; xUnit?: number; children: (p: Animated.Value) => ReactNode;
+  pos: number; slots: Slots; stage: Stage; xUnit?: number; children: (fade: Animated.Value, fill: Animated.Value) => ReactNode;
 }) {
+  const still = useReducedMotion();
   const p = useRef(new Animated.Value(pos)).current;
+  const fade = useRef(new Animated.Value(pos)).current;
+  const fill = useRef(new Animated.Value(pos === 0 ? 1 : 0)).current;
   useEffect(() => {
-    Animated.timing(p, { toValue: pos, duration: 750, easing: EASE_CARD, useNativeDriver: true }).start();
-  }, [p, pos]);
+    const motion = Animated.parallel([
+      Animated.timing(p, { toValue: pos, duration: still ? 0 : 750, easing: EASE_CARD, useNativeDriver: true }),
+      Animated.timing(fade, { toValue: pos, duration: still ? 0 : 550, easing: EASE_OUT, useNativeDriver: true }),
+      ...(slots === SHAPE_SLOTS ? [Animated.timing(fill, {
+        toValue: pos === 0 ? 1 : 0, delay: still ? 0 : 200, duration: still ? 0 : 550, easing: EASE_OUT, useNativeDriver: true,
+      })] : []),
+    ]);
+    motion.start();
+    return () => motion.stop();
+  }, [p, fade, fill, pos, slots, still]);
   // A new card is dealt in from the right (web's quizHubDeal).
   const deal = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    if (still) { deal.setValue(1); return; }
     Animated.timing(deal, { toValue: 1, duration: 600, delay: pos === 0 ? 70 : pos === 1 ? 140 : 0, easing: EASE_OUT, useNativeDriver: true }).start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deal]);
@@ -171,7 +183,7 @@ function DeckItem({ pos, slots, stage, xUnit = stage.w, children }: {
     >
       <Animated.View
         style={[styles.item, {
-          opacity: at(slots.opacity),
+          opacity: fade.interpolate({ inputRange: POS, outputRange: slots.opacity }),
           transform: [
             { translateX: at(slots.x.map((v) => v * xUnit)) },
             { translateY: at(slots.y.map((v) => v * stage.h)) },
@@ -180,7 +192,7 @@ function DeckItem({ pos, slots, stage, xUnit = stage.w, children }: {
           ],
         }]}
       >
-        {children(p)}
+        {children(fade, fill)}
       </Animated.View>
     </Animated.View>
   );
@@ -223,8 +235,8 @@ const CLOTH_SHADE = [0, 0.18, 0.04, 0.12, 0.03, 0];
 const CLOTH_STEPS = [0, 1, 2, 3, 4, 5];
 // CSS ease-in-out, which the kit's keyframes use for each step
 const EASE_IN_OUT = Easing.bezier(0.42, 0, 0.58, 1);
-function WavingFlag({ code, src, maxW, maxH, radius, waveKey, onAspect }: {
-  code: string; src: number; maxW: number; maxH: number; radius: number; waveKey: number; onAspect?: (aspect: number) => void;
+function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
+  code: string; src: number; maxW: number; maxH: number; radius: number; waveKey: number;
 }) {
   const [aspect, setAspect] = useState(1.5);
   const [waving, setWaving] = useState(false);
@@ -254,9 +266,6 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey, onAspect }: {
       setWaving(false);
     };
   }, [waveKey, still, strips]);
-  useEffect(() => {
-    onAspect?.(aspect);
-  }, [aspect, onAspect]);
   const uri = flagSrc(code, src);
   const stripW = width / CLOTH_STRIPS;
   return (
@@ -311,7 +320,7 @@ const HALO_SCALE = 1.9;
 function FlagHalo({ id, code, front, stage }: { id: number; code: string; front: boolean; stage: Stage }) {
   const o = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(o, { toValue: front ? 0.24 : 0, duration: 1100, easing: EASE_OUT, useNativeDriver: true }).start();
+    Animated.timing(o, { toValue: front ? 0.24 : 0, duration: 1100, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: true }).start();
   }, [o, front]);
   const w = stage.w * 0.5;
   const h = stage.h * 0.5;
@@ -364,7 +373,7 @@ function Drift({ phase, on, children }: { phase: number; on: boolean; children: 
   const t = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (still || !on) return undefined;
-    const half = (to: number) => Animated.timing(t, { toValue: to, duration: 3250, easing: Easing.inOut(Easing.sin), useNativeDriver: true });
+    const half = (to: number) => Animated.timing(t, { toValue: to, duration: 3250, easing: EASE_IN_OUT, useNativeDriver: true });
     const loop = Animated.loop(Animated.sequence([half(1), half(0)]));
     const start = setTimeout(() => loop.start(), phase * 2100);
     return () => {
@@ -424,12 +433,9 @@ function FlagsHand({ mode, region, on, stage, compact, onFront }: PreviewProps &
   useEffect(() => {
     if (front) onFront(front);
   }, [front, onFront]);
-  // The front card's own width, as WavingFlag sizes it, holds the spread.
-  const [frontAspect, setFrontAspect] = useState(1.5);
   const f = compact ? FLAG_BOX_COMPACT : FLAG_BOX;
   const box = { w: stage.w * f.w, h: stage.h * f.h };
-  const frontW = Math.min(box.w, box.h * frontAspect);
-  const spread = Math.min((compact ? FLAG_SPREAD_COMPACT : FLAG_SPREAD) * stage.w, FLAG_HOLD * frontW);
+  const spread = Math.min((compact ? FLAG_SPREAD_COMPACT : FLAG_SPREAD) * stage.w, 0.62 * stage.h);
   return (
     <>
       {deck.items.map((it) => (
@@ -444,7 +450,6 @@ function FlagsHand({ mode, region, on, stage, compact, onFront }: PreviewProps &
                   maxH={box.h}
                   radius={8}
                   waveKey={it.pos === 0 ? it.key : 0}
-                  onAspect={it.pos === 0 ? setFrontAspect : undefined}
                 />
                 <Animated.View style={[styles.shade, { opacity: p.interpolate({ inputRange: POS, outputRange: [0.4, 0.4, 0, 0.4, 0.4] }) }]} />
               </View>
@@ -477,10 +482,10 @@ function OutlineDeck({ list, shapes, on, stage }: { list: string[]; shapes: Reco
     <>
       {deck.items.map((it) => (
         <DeckItem key={it.key} pos={it.pos} slots={SHAPE_SLOTS} stage={stage}>
-          {(p) => (
+          {(_, fill) => (
             <View>
-              <Outline code={it.value} shapes={shapes} {...box} fill="none" stroke="rgba(255, 255, 255, 0.6)" />
-              <Animated.View style={[styles.filled, { opacity: p.interpolate({ inputRange: POS, outputRange: [0, 0, 1, 0, 0] }) }]}>
+              <Outline code={it.value} shapes={shapes} {...box} fill="none" stroke="rgba(255, 255, 255, 0.85)" />
+              <Animated.View style={[styles.filled, { opacity: fill }]}>
                 <Outline code={it.value} shapes={shapes} {...box} fill={colors.white} stroke={colors.white} />
               </Animated.View>
             </View>
@@ -571,7 +576,7 @@ const VIEWS: Record<string, HubView> = {
   text: { Preview: byRegion(TextPreview), Tile: GlyphTile },
 };
 const POOL_VIEWS: Record<string, HubView> = {
-  capitals: { Preview: byRegion(CapitalsPreview), Tile: GlyphTile },
+  capitals: { Preview: byRegion(CapitalsPreview), Tile: ({ size, color }) => <Ionicons name="location-sharp" size={size * 0.78} color={color} /> },
   board: { Preview: byRegion(StatesPreview), Tile: StateTile },
 };
 function hubView(mode: string): HubView {
@@ -615,17 +620,17 @@ const styles = StyleSheet.create({
   halo: { position: 'absolute', transform: [{ scale: HALO_SCALE }] },
   filled: {
     ...StyleSheet.absoluteFillObject,
-    shadowColor: '#4ade80',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.35,
-    shadowRadius: 13,
+    shadowColor: colors.black,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.55,
+    shadowRadius: 22,
   },
   place: { alignItems: 'center' },
   placeFlag: {
     shadowColor: colors.black,
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.55,
-    shadowRadius: 9,
+    shadowRadius: 18,
   },
   placeName: {
     color: colors.white,

@@ -13,7 +13,6 @@ export default function TabLayout() {
     <Tabs
       key={language}
       detachInactiveScreens={false}
-      lazy={false}
       screenOptions={{
         headerShown: false,
         tabBarStyle: { display: 'none' },

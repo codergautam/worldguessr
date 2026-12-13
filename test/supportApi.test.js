@@ -179,9 +179,9 @@ describe('support key', () => {
     expect((await call('lookupAccount', { username: 'a' }, { key: 'nope' })).status).toBe(401);
     expect((await call('lookupAccount', { username: 'a' }, { method: 'GET' })).status).toBe(405);
   });
-  it('is never accepted for approvals', async () => {
-    addUser(1, { username: 'mod', staff: false });
-    expect((await call('decide', { secret: KEY, requestId: ID(1), decision: 'approve' })).status).toBe(403);
+  it('is required for approvals', async () => {
+    expect((await call('decide', { requestId: ID(1), decision: 'approve' }, { key: null })).status).toBe(401);
+    expect((await call('pending', {}, { key: 'nope' })).status).toBe(401);
   });
 });
 
@@ -299,6 +299,34 @@ describe('email change', () => {
     expect(db.users[0].email).toBe('victim@gmail.com');
   });
 
+  it('can reach the current address: code goes there, the right code applies it with no staff step', async () => {
+    addUser(1, { username: 'DiCE_unknown', email: 'old@gmail.com' });
+    const start = await call('emailChangeStart', { accountId: ID(1), newEmail: 'new@gmail.com', rawHeaders: signed('new@gmail.com'), canReachCurrentEmail: true });
+    expect(start.body).toMatchObject({ status: 'code_sent', codeSentTo: 'o***@gmail.com' });
+    expect(codeIn('new@gmail.com')).toBeUndefined();
+    const mail = db.sentMail.find((m) => m.to === 'old@gmail.com');
+    expect(mail.text).toContain('new@gmail.com');
+    const code = codeIn('old@gmail.com');
+    const confirm = await call('emailChangeConfirm', { requestId: start.body.requestId, code });
+    expect(confirm.body).toMatchObject({ status: 'applied', newEmail: 'new@gmail.com' });
+    expect(db.users[0].email).toBe('new@gmail.com');
+    expect(db.users[0].secret).toBe('secret-1'); // owner proven: not signed out
+    expect(db.requests[0]).toMatchObject({ status: 'applied', mode: 'self', previousEmail: 'old@gmail.com' });
+    expect(db.sentMail.filter((m) => /changed/.test(m.subject)).map((m) => m.to).sort()).toEqual(['new@gmail.com', 'old@gmail.com']);
+    // The used code cannot apply anything twice.
+    expect((await call('emailChangeConfirm', { requestId: start.body.requestId, code })).status).toBe(409);
+  });
+
+  it('a stranger claiming the current address is reachable gets nothing: the code goes to the owner', async () => {
+    addUser(1, { username: 'victim', email: 'victim@gmail.com' });
+    const start = await call('emailChangeStart', { accountId: ID(1), newEmail: 'thief@evil.test', rawHeaders: signed('thief@evil.test'), canReachCurrentEmail: true });
+    expect(start.body.status).toBe('code_sent');
+    expect(db.sentMail.map((m) => m.to)).toEqual(['victim@gmail.com']);
+    const guess = codeIn('victim@gmail.com') === '123456' ? '654321' : '123456';
+    expect((await call('emailChangeConfirm', { requestId: start.body.requestId, code: guess })).body.error).toBe('wrongCode');
+    expect(db.users[0].email).toBe('victim@gmail.com');
+  });
+
   it('signed by the NEW address: no code, straight to staff, then applied', async () => {
     addUser(1, { username: 'ZeusBolt', email: 'kid@school.org' });
     addUser(2, { username: 'mod', staff: true });
@@ -306,13 +334,13 @@ describe('email change', () => {
     expect(start.body).toMatchObject({ status: 'awaiting_approval', codeSentTo: null });
     expect(db.sentMail).toHaveLength(0);
 
-    const pending = await call('pending', { secret: 'secret-2' }, { key: null });
+    const pending = await call('pending', {});
     expect(pending.body.requests).toHaveLength(1);
-    const decided = await call('decide', { secret: 'secret-2', requestId: start.body.requestId, decision: 'approve' }, { key: null });
+    const decided = await call('decide', { requestId: start.body.requestId, decision: 'approve' });
     expect(decided.body.status).toBe('applied');
     expect(db.users[0].email).toBe('kid@gmail.com');
     // A second click finds nothing left to approve.
-    const twice = await call('decide', { secret: 'secret-2', requestId: start.body.requestId, decision: 'approve' }, { key: null });
+    const twice = await call('decide', { requestId: start.body.requestId, decision: 'approve' });
     expect(twice.status).toBe(409);
   });
 
@@ -321,7 +349,7 @@ describe('email change', () => {
     addUser(2, { username: 'mod', staff: true });
     const start = await call('emailChangeStart', { accountId: ID(1), newEmail: 'thief@gmail.com', rawHeaders: signed('thief@gmail.com') });
     db.users[0].email = 'a2@gmail.com'; // the owner moved it meanwhile
-    const decided = await call('decide', { secret: 'secret-2', requestId: start.body.requestId, decision: 'approve' }, { key: null });
+    const decided = await call('decide', { requestId: start.body.requestId, decision: 'approve' });
     expect(decided.body.error).toBe('accountChanged');
     expect(db.users[0].email).toBe('a2@gmail.com');
   });
@@ -367,7 +395,7 @@ describe('linkLogin', () => {
     expect(db.requests[0]).toMatchObject({ mode: 'self', requesterVerified: true });
     expect(db.users[0].appleId).toBeUndefined();
 
-    const decided = await call('decide', { secret: 'secret-3', requestId: start.body.requestId, decision: 'approve' }, { key: null });
+    const decided = await call('decide', { requestId: start.body.requestId, decision: 'approve' });
     expect(decided.body).toMatchObject({ status: 'applied', sourceLeftWithoutLogin: true });
     expect(db.users[0].appleId).toBe('apple-sub-1');
     expect(db.users[1].appleId).toBeUndefined();

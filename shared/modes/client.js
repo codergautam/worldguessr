@@ -81,9 +81,7 @@ export const regionKey = (region) => (region === 'all' ? 'allCountries' : `conti
 export const regionsOf = (id) => quizOf(id)?.regions || REGIONS;
 export const defaultRegion = (id) => regionsOf(id)[0];
 export const isRegionOf = (id, region) => regionsOf(id).includes(region);
-// A list longer than eight is one row to swipe on a phone's sheet (web and
-// the app), as on a phone on its side: wrapped, the twelve countries of
-// States would take four rows from the preview.
+// Long country lists use the phone sheet’s country picker.
 export const manyRegions = (id) => regionsOf(id).length > 8;
 // The hub remembers one region for the continent modes together, and one for
 // each mode that has its own list (a country is not a region of Capitals).
@@ -91,6 +89,11 @@ export const regionStoreKey = (id) => (quizOf(id)?.regions ? `wg_quiz_region_${i
 // A region's name: a continent's string, or a country's name from the host
 // (web and the app each have their own nameFromCode).
 export const regionLabel = (id, region, { t, countryName }) => (quizOf(id)?.regions ? countryName(region) : t(regionKey(region)));
+// A race with its own boards (States) has no island setting.
+export function islandOption(id, region) {
+  const q = quizOf(id);
+  return !!q?.race && !q.regions && region === 'all';
+}
 // What Play starts from the hub's choices. Island nations is a choice on the
 // world board only: a continent is played in full, islands and all, and a
 // mode with its own regions has no such choice.

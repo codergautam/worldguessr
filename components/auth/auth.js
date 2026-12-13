@@ -1,6 +1,6 @@
 import { inIframe } from "../utils/inIframe";
 import { fetchWithFallback } from "../utils/retryFetch";
-import { useState, useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { claimGuestProgressIfAny, resetClaimGuestProgressState } from "../../utils/claimGuestProgress";
 
 // secret: userDb.secret, username: userDb.username, email: userDb.email, staff: userDb.staff, canMakeClues: userDb.canMakeClues
@@ -97,36 +97,30 @@ export function signIn() {
 
 }
 
+function subscribeSession(listener) {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+}
+
+const getSession = () => session;
+const getServerSession = () => false;
+
 export function useSession() {
-  // sessionState is only used to trigger re-renders when session changes
-  const [, setSessionState] = useState(session);
+  const current = useSyncExternalStore(subscribeSession, getSession, getServerSession);
+  const crazyGuest = typeof window !== "undefined" &&
+    window.location.hostname.includes("crazygames") &&
+    window.verifyPayload && JSON.parse(window.verifyPayload).secret === "not_logged_in";
 
-  // Subscribe to session changes
+  // Pages can set cConfig after mount. Resolve only after React commits,
+  // since even a guest or cached session notifies the other subscribers.
   useEffect(() => {
-    const listener = (newSession) => {
-      setSessionState(newSession);
-    };
-    sessionListeners.add(listener);
-    return () => sessionListeners.delete(listener);
-  }, []);
+    if (!crazyGuest && current === false) resolveSession();
+  });
 
-  if(typeof window === "undefined") {
-    return {
-      data: false
-    }
-  }
+  return { data: crazyGuest ? null : current };
+}
 
-  // check if crazygames
-  if(window.location.hostname.includes("crazygames")) {
-
-    if(window.verifyPayload && JSON.parse(window.verifyPayload).secret === "not_logged_in") {
-      // not loading
-      return {
-        data: null
-      }
-    }
-  }
-
+function resolveSession() {
   if(session === false && !window.fetchingSession && (window.cConfig?.authUrl || window.cConfig?.apiUrl)) {
     let secret = null;
     try {
@@ -226,11 +220,6 @@ export function useSession() {
       session = null;
       notifySessionChange();
     }
-  }
-
-
-  return {
-    data: session
   }
 }
 

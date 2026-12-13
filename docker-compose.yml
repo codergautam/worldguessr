@@ -2,6 +2,13 @@ services:
   mongo:
     image: mongo:7
     container_name: worldguessr-mongo
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     ports:
       # This machine only: the dev database has no password, and a bare
       # "27017:27017" is reachable from the whole network (Docker bypasses ufw).

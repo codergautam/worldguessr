@@ -72,8 +72,9 @@ describe('restoreCountryStreak', () => {
 
   it('stores the streak, clears the login cache and logs it', async () => {
     const r = await restore({ username: 'jennifer', streak: 675 });
-    expect(r).toEqual({ status: 200, body: { success: true, username: 'Jennifer', streak: 675 } });
+    expect(r).toEqual({ status: 200, body: { success: true, username: 'Jennifer', streak: 675, mode: 'classic' } });
     expect(db.users[0].countryStreakRestore).toBe(675);
+    expect(db.users[0].countryStreakRestoreMode).toBe('classic');
     expect(db.cleared).toContain('userAuth_sec-1');
     expect(db.actions[0]).toMatchObject({ tool: 'restoreCountryStreak', accountId: 'u1', actor: 'manual' });
   });
@@ -84,21 +85,34 @@ describe('restoreCountryStreak', () => {
     }
     expect((await restore({ username: { $ne: null }, streak: 5 })).status).toBe(400);
     expect((await restore({ username: 'nobody', streak: 5 })).status).toBe(404);
+    expect((await restore({ username: 'Jennifer', streak: 5, mode: 'duels' })).status).toBe(400);
+    expect((await restore({ username: 'Jennifer', streak: 5, mode: { $ne: null } })).status).toBe(400);
     expect(db.users[0].countryStreakRestore).toBeNull();
   });
 });
 
 describe('claimCountryStreak', () => {
+  it('hands back the mode it was restored for', async () => {
+    await restore({ username: 'Jennifer', streak: 40, mode: 'continent' });
+    expect((await claim('sec-1')).body).toEqual({ streak: 40, mode: 'continent' });
+  });
+
+  it('reads a value saved before modes existed as classic', async () => {
+    db.users[0].countryStreakRestore = 12;
+    expect((await claim('sec-1')).body).toEqual({ streak: 12, mode: 'classic' });
+  });
+
   it('hands the streak out once, then nothing', async () => {
     await restore({ username: 'Jennifer', streak: 675 });
-    expect((await claim('sec-1')).body).toEqual({ streak: 675 });
+    expect((await claim('sec-1')).body).toEqual({ streak: 675, mode: 'classic' });
     expect(db.users[0].countryStreakRestore).toBeNull();
-    expect((await claim('sec-1')).body).toEqual({ streak: null });
+    expect(db.users[0].countryStreakRestoreMode).toBeNull();
+    expect((await claim('sec-1')).body).toEqual({ streak: null, mode: null });
   });
 
   it('gives nothing to a wrong or malformed token', async () => {
     await restore({ username: 'Jennifer', streak: 675 });
-    expect((await claim('sec-2')).body).toEqual({ streak: null });
+    expect((await claim('sec-2')).body).toEqual({ streak: null, mode: null });
     expect((await claim({ $ne: null })).status).toBe(400);
     expect(db.users[0].countryStreakRestore).toBe(675);
   });
@@ -112,7 +126,7 @@ describe('claimCountryStreak', () => {
 });
 
 describe('mod dashboard restore (takeAction)', () => {
-  const act = (body) => run('../api/mod/takeAction.js', { action: 'restore_country_streak', targetUserId: 'u1', reason: 'Black screen ended it', ...body });
+  const act = (body) => run('../api/mod/takeAction.js', { action: 'restore_country_streak', targetUserId: 'u1', reason: 'Black screen ended it', streakMode: 'countryGuessr', ...body });
 
   it('lets staff restore, logs it, and the player can claim it once', async () => {
     const r = await act({ secret: 'mod-sec', streak: 675 });
@@ -123,16 +137,18 @@ describe('mod dashboard restore (takeAction)', () => {
       actionType: 'restore_country_streak',
       targetUser: { accountId: 'u1', username: 'Jennifer' },
       moderator: { accountId: 'm1', username: 'Mod' },
-      notes: 'Country streak set to 675',
+      notes: 'Country Guessr streak set to 675',
     });
-    expect((await claim('sec-1')).body).toEqual({ streak: 675 });
-    expect((await claim('sec-1')).body).toEqual({ streak: null });
+    expect((await claim('sec-1')).body).toEqual({ streak: 675, mode: 'countryGuessr' });
+    expect((await claim('sec-1')).body).toEqual({ streak: null, mode: null });
   });
 
   it('refuses non-staff and bad streaks', async () => {
     expect((await act({ secret: 'p-sec', streak: 675 })).status).toBe(403);
     expect((await act({ secret: 'mod-sec', streak: 0 })).status).toBe(400);
     expect((await act({ secret: 'mod-sec', streak: '675' })).status).toBe(400);
+    expect((await act({ secret: 'mod-sec', streak: 675, streakMode: undefined })).status).toBe(400);
+    expect((await act({ secret: 'mod-sec', streak: 675, streakMode: 'duels' })).status).toBe(400);
     expect(db.users[0].countryStreakRestore).toBeNull();
     expect(db.modLogs).toHaveLength(0);
   });

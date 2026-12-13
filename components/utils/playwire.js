@@ -12,8 +12,6 @@ const SCRIPT_ID = "ramp-script";
 // declared explicitly through bannerAdPlaywire.js. Passive mode is also what
 // keeps the dashboard-side video player off the page: auto units (video
 // included) only spawn from spaNewPage(), which this codebase never calls.
-// Pageviews ride the first spaAds call instead (shouldCountPageView below),
-// so skipping spaNewPage costs no reporting.
 function ensureRampStub() {
   window.ramp = window.ramp || {};
   window.ramp.que = window.ramp.que || [];
@@ -50,12 +48,15 @@ export function preloadRampScript() {
   document.head.appendChild(link);
 }
 
-// Idempotent script injection. Only ever called from headContent.js's
-// first-interaction gate — NEVER eagerly (July perf overhaul: the ad stack
-// and everything it drags in stays off the initial load).
+// Idempotent script injection. Only ever called from utils/adArm.js, after
+// headContent.js's first-interaction gate has opened and an ad slot exists —
+// NEVER eagerly (July perf overhaul: the ad stack and everything it drags in
+// stays off the initial load).
 export function loadRampScript() {
   if (document.getElementById(SCRIPT_ID)) return;
   ensureRampStub();
+  // Slot declarations may already be queued ahead of RAMP startup.
+  startAdRevenueTracking();
   const script = document.createElement("script");
   script.id = SCRIPT_ID;
   script.src = `https://cdn.intergient.com/${RAMP_PUB_ID}/${RAMP_WEB_ID}/ramp.js`;
@@ -64,9 +65,6 @@ export function loadRampScript() {
 
   // First eviction pass as soon as RAMP boots — see sweepVideoUnits.
   sweepVideoUnits();
-  // Revenue estimate listeners (GPT slotRenderEnded + Prebid bidWon) as soon
-  // as RAMP boots. They only listen; see utils/adRevenue.js.
-  rampQue(startAdRevenueTracking);
 }
 
 // Active unit ids whose name matches. MUST be called inside a rampQue
@@ -117,17 +115,4 @@ export function sweepVideoUnits() {
       if (videoUnits.length) window.ramp.destroyUnits(videoUnits);
     } catch (e) {}
   });
-}
-
-// Pageviews are registered by the ad slots themselves (bannerAdPlaywire.js),
-// but only ONCE per session: slot mounts happen on every screen hop, SP
-// round-over remount, and size-flipping resize — counting each would inflate
-// pageviews ~2x+ and tank reported RPM. The first spaAds call of the session
-// carries countPageView: true; every later one passes false (the layout
-// re-declare itself is unaffected).
-let pageViewCounted = false;
-export function shouldCountPageView() {
-  if (pageViewCounted) return false;
-  pageViewCounted = true;
-  return true;
 }

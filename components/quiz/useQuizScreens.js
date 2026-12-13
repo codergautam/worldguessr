@@ -14,6 +14,7 @@ import { isQuizMode, QUIZ_PARTIES } from '../../shared/modes/catalog.js';
 import { QUIZ_EXIT_MS } from '@mapfinder/quiz-kit/core';
 import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey } from '../modes/quizClient';
 import { defaultRegion, isRegionOf } from '../../shared/modes/client.js';
+import { raceCardMotion } from './raceCardMotion';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 import { QuizIntro, LandingIntro } from './QuizAbout';
 import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingKey } from '../../shared/modes/landings.js';
@@ -276,7 +277,7 @@ export function useQuizScreens({
             <div className={`quizzesDim${dimOut ? ' quizzesDim--out' : ''}`} aria-hidden="true" />
           )}
           {stageMode && (
-            <div className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}`}>
+            <div ref={quizOf(stageMode)?.race ? raceCardMotion : undefined} className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}`}>
               {solo ? (
                 <SoloRound
                   standby={!!solo.landing && !introDone}

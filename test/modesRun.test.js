@@ -4,7 +4,7 @@ import { getMode } from '../shared/modes/catalog.js';
 import { bestId, bestBoards, bestIds, hubBoard, isBetter, runBody } from '../shared/modes/run.js';
 import { readBest, saveBest } from '../components/quiz/runStore.js';
 import {
-  fmtBest, regionKey, HUB_ORDER, QUIZ_IDS, regionsOf, defaultRegion, isRegionOf, regionStoreKey, regionLabel, playChoice, hubAskKeys,
+  fmtBest, regionKey, HUB_ORDER, QUIZ_IDS, regionsOf, defaultRegion, isRegionOf, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys,
 } from '../shared/modes/client.js';
 import en from '../public/locales/en/common.json';
 import { REGIONS } from '../shared/modes/catalog.js';
@@ -65,6 +65,14 @@ describe('a quiz run (shared by web and mobile)', () => {
     expect(regionLabel('states', 'DE', host)).toBe('n:DE');
     expect(regionLabel('countries', 'Europe', host)).toBe('t:continentEurope');
     expect(regionLabel('countries', 'all', host)).toBe('t:allCountries');
+  });
+
+  it('only offers island nations on the Countries world board', () => {
+    for (const id of QUIZ_IDS) {
+      for (const region of regionsOf(id)) {
+        expect(islandOption(id, region), id + region).toBe(id === 'countries' && region === 'all');
+      }
+    }
   });
 
   it('starts what the hub picked', () => {

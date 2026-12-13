@@ -91,7 +91,7 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                     {!(screen === 'daily' && (dailyPhase === 'game' || dailyPhase === 'submitting')) &&
                         <div style={{ display: 'contents', visibility: (gameOptionsModalShown || accountModalOpen || selectCountryModalShown || partyModalShown) ? 'hidden' : 'visible' }}>
                         <button className={`gameBtn navBtn backBtn ${menuStyleBack ? 'g2_blue_button' : 'g2_red_button'} desktop`} onClick={backBtnPressed}>{menuStyleBack ? text("menu") : text("back")}</button>
-                        <button className={`gameBtn navBtn backBtn ${menuStyleBack ? 'g2_blue_button' : 'g2_red_button'} mobile`} onClick={backBtnPressed}><FaArrowLeft /></button>
+                        <button className={`gameBtn navBtn backBtn ${menuStyleBack ? 'g2_blue_button' : 'g2_red_button'} mobile`} onClick={backBtnPressed} aria-label={menuStyleBack ? text("menu") : text("back")}><FaArrowLeft /></button>
                         </div>
                     }
                 </div>
@@ -122,7 +122,7 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                 <WsIcon
                     connected={multiplayerState?.connected}
                     connecting={multiplayerState?.connecting}
-                    shown={screen !== 'onboarding'}
+                    shown={!!multiplayerState && screen !== 'onboarding'}
                     onClick={!multiplayerState?.connected ? onConnectionError : undefined}
                 />
 

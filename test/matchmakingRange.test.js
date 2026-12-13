@@ -58,10 +58,10 @@ function harness() {
 afterEach(clearLeagueConfig);
 
 describe('production ranked search range', () => {
-  it.each([false, true])('keeps the correct floors at one minute, two minutes and ten minutes with strict=%s', (strict) => {
+  it.each([false, true])('keeps the correct floors at 30 seconds, two minutes and ten minutes with strict=%s', (strict) => {
     const { range } = harness();
-    expect(Number.isFinite(range(HIGH_RATING, 59_999, strict)[1])).toBe(true);
-    expect(range(HIGH_RATING, 60_000, strict)).toEqual([1000, '∞']);
+    expect(Number.isFinite(range(HIGH_RATING, 29_999, strict)[1])).toBe(true);
+    expect(range(HIGH_RATING, 30_000, strict)).toEqual([1000, '∞']);
     expect(range(HIGH_RATING, 119_999, strict)).toEqual([1000, '∞']);
     for (const waited of [120_000, 600_000]) {
       // Check the payload after JSON serialization, as both clients receive it.
@@ -79,7 +79,7 @@ describe('production ranked search range', () => {
       { name: 'Legend', min: 1900, max: Infinity },
     ])).toBe(true);
     const { range } = harness();
-    expect(range(HIGH_RATING, 60_000, strict)).toEqual([1100, '∞']);
+    expect(range(HIGH_RATING, 30_000, strict)).toEqual([1100, '∞']);
     for (const waited of [120_000, 600_000]) {
       expect(range(HIGH_RATING, waited, strict)).toEqual([strict ? 1100 : 900, '∞']);
     }
@@ -90,14 +90,14 @@ describe('production ranked search range', () => {
     const send = vi.fn();
     const queue = {
       duel: true, guest: false, rating: HIGH_RATING, strict,
-      queueTime: JOINED_AT, window: windowFor(59_999),
+      queueTime: JOINED_AT, window: windowFor(29_999),
     };
     h.env.players.set('waiting', { send });
     h.env.playersInQueue.set('waiting', queue);
-    h.tick(59_999);
+    h.tick(29_999);
     expect(send).not.toHaveBeenCalled();
-    h.tick(60_000);
-    expect(send).toHaveBeenLastCalledWith({ type: 'publicDuelRange', range: [1000, '∞'] });
+    h.tick(30_000);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'publicDuelRange', range: [1000, '∞'] });
     h.tick(119_999);
     send.mockClear();
     h.tick(120_000);
@@ -113,6 +113,8 @@ describe('production ranked search range', () => {
 
   it('keeps Trekker searches finite and gradual through the widening thresholds', () => {
     const { range } = harness();
+    expect(range(700, 29_999, false)).toEqual([550, 850]);
+    expect(range(700, 30_000, false)).toEqual([500, 900]);
     expect(range(700, 59_999, false)).toEqual([450, 950]);
     expect(range(700, 60_000, false)).toEqual([400, 1000]);
     expect(range(700, 119_999, false)).toEqual([300, 1100]);

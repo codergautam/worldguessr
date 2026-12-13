@@ -22,7 +22,7 @@
 // as ONE `ad_revenue_estimate` event. Not `ad_impression`: GA4 only processes
 // that for app streams or linked AdSense / Ad Manager accounts.
 //
-// Started only from loadRampScript() (utils/playwire.js), inside rampQue, so
+// Started only from loadRampScript() (utils/playwire.js) before RAMP loads, so
 // it is a no-op on every build that never loads RAMP. It only LISTENS: no
 // slot, refresh, passive-mode or pageview call, and every vendor touch is in
 // a try/catch so ad code can never break the game.
@@ -200,48 +200,72 @@ export function startAdRevenueTracking() {
     }, true);
     window.addEventListener('pagehide', () => flush(true), true);
 
-    const lastRenderAt = new Map(); // slot element id -> time of its previous render
-    whenReady(() => window.googletag && window.googletag.cmd, () => {
-      window.googletag.cmd.push(() => {
-        try {
-          window.googletag.pubads().addEventListener('slotRenderEnded', (event) => {
-            try {
-              if (!event || !event.slot) return;
-              const id = event.slot.getSlotElementId();
-              let path = null;
-              try { path = event.slot.getAdUnitPath(); } catch (e) { /* id only */ }
-              const codes = path && path !== id ? [id, path] : [id];
-              const t = Date.now();
-              // Unfilled: not an impression, but its auction is spent.
-              if (event.isEmpty) { lastRenderAt.set(id, t); return; }
-              let floorCpm = 0;
+    // Prebid can appear and announce a win between polls. Check at GPT
+    // startup and render too, without registering duplicate listeners.
+    let prebidQueued = false;
+    const listenForWins = () => {
+      if (prebidQueued) return;
+      try {
+        const pb = window.__pwpbjs__;
+        if (!pb?.que) return;
+        pb.que.push(() => {
+          try {
+            pb.onEvent('bidWon', (bid) => {
               try {
-                const since = lastRenderAt.get(id) || 0;
-                for (const code of codes) {
-                  floorCpm = latestAuctionCpm(bidsForUnit(window.__pwpbjs__, code), t, since);
-                  if (floorCpm > 0) break;
-                }
-              } catch (e) { /* no bids */ }
-              lastRenderAt.set(id, t);
-              tracker.render(codes, floorCpm);
-              arm();
-            } catch (e) { /* analytics only */ }
-          });
-        } catch (e) { /* analytics only */ }
-      });
-    });
+                const cpm = usdCpm(bid);
+                if (bid?.adUnitCode && cpm > 0) tracker.bidWon(bid.adUnitCode, cpm);
+              } catch (e) { /* analytics only */ }
+            });
+          } catch (e) { /* analytics only */ }
+        });
+        prebidQueued = true;
+      } catch (e) { /* analytics only */ }
+    };
+    whenReady(() => prebidQueued || window.__pwpbjs__?.que, listenForWins);
 
-    whenReady(() => window.__pwpbjs__ && window.__pwpbjs__.que, () => {
-      window.__pwpbjs__.que.push(() => {
-        try {
-          window.__pwpbjs__.onEvent('bidWon', (bid) => {
-            try {
-              const cpm = usdCpm(bid);
-              if (bid && bid.adUnitCode && cpm > 0) tracker.bidWon(bid.adUnitCode, cpm);
-            } catch (e) { /* analytics only */ }
-          });
-        } catch (e) { /* analytics only */ }
-      });
+    // Each remount gets a new element ID but can reuse the same Prebid path.
+    const lastRenderAt = new Map();
+    const onRender = (event) => {
+      try {
+        if (!event?.slot) return;
+        listenForWins();
+        const id = event.slot.getSlotElementId();
+        let path = null;
+        try { path = event.slot.getAdUnitPath(); } catch (e) { /* id only */ }
+        const codes = path && path !== id ? [id, path] : [id];
+        const t = Date.now();
+        let floorCpm = 0;
+        for (const code of codes) {
+          const since = lastRenderAt.get(code) || 0;
+          // An empty slot or a match on the other code also spends this auction.
+          lastRenderAt.set(code, t);
+          if (event.isEmpty || floorCpm > 0) continue;
+          try {
+            floorCpm = latestAuctionCpm(bidsForUnit(window.__pwpbjs__, code), t, since);
+          } catch (e) { /* no bids for this code */ }
+        }
+        if (event.isEmpty) return;
+        tracker.render(codes, floorCpm);
+        arm();
+      } catch (e) { /* analytics only */ }
+    };
+
+    // GPT drains its command queue before the first request. Keep any commands
+    // already queued by the host, and also handle a vendor replacing the stub.
+    const gpt = window.googletag ||= {};
+    const commands = gpt.cmd ||= [];
+    let listening = false;
+    const listen = () => {
+      if (listening) return;
+      listenForWins();
+      try {
+        window.googletag.pubads().addEventListener('slotRenderEnded', onRender);
+        listening = true;
+      } catch (e) { /* analytics only */ }
+    };
+    commands.push(listen);
+    whenReady(() => listening || (window.googletag?.cmd && window.googletag.cmd !== commands), () => {
+      if (!listening) window.googletag.cmd.push(listen);
     });
   } catch (e) { /* analytics only: never break RAMP's queue */ }
 }

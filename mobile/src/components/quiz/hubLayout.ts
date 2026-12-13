@@ -67,6 +67,7 @@ export type HubLayout = {
   colGap: number;
   padH: number;
   title: number;
+  railTop: number;
   railGap: number;
   /** Row height: a minimum on the sheet, the fitted height in two columns. */
   row: number;
@@ -81,8 +82,6 @@ export type HubLayout = {
   tipScale: number;
   tipDeg: number;
   nudge: number;
-  /** Phone rows: the prompt under the name and the chevron. */
-  rowSub: boolean;
   /** The record ("Best" and the number) beside a row's name. */
   rowRecord: boolean;
   /** The shown row hands its record to the panel (two columns). */
@@ -95,6 +94,7 @@ export type HubLayout = {
   bleedB: number;
   sheetW: number;
   sheetH: number;
+  sheetBottom: number;
   sheetPadL: number;
   sheetPadR: number;
   headH: number;
@@ -168,6 +168,7 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
     // Web's phone sizes: phones, short phones (max-height 700) and the large
     // phones and unfolded ones (600 to 699 wide).
     const big = width >= 600;
+    const compact = width < 400;
     const short = height <= 700;
     const padH = big ? 40 : 16;
     const sheetH = Math.max(0, short ? height - insets.top - 56 : Math.min(height - insets.top - 64, 680));
@@ -185,20 +186,19 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
       colGap: 0,
       padH,
       title: big ? 72 : short ? 44 : 56,
-      railGap: 10,
-      row: big ? 100 : short ? 84 : 104,
+      railTop: Math.min(130, Math.max(10, Math.round(height * 0.2) - 100)),
+      railGap: 12,
+      row: Math.min(104, Math.max(82, Math.round(height * 0.12))),
       tile: big ? 60 : short ? 54 : 62,
       name: big ? 30 : short ? 23 : 24,
       nameFont: 'Lexend-SemiBold',
-      rowPadL: 12,
-      rowPadR: 10,
-      rowGap: 14,
+      rowPadL: compact ? 0 : 12,
+      rowPadR: compact ? 0 : 10,
+      rowGap: compact ? 8 : 14,
       rowRadius: 16,
-      // the plate marks the row: no nudge (web: the narrow rules)
-      tipScale: 1.05,
-      tipDeg: -3,
+      tipScale: 1,
+      tipDeg: 0,
       nudge: 0,
-      rowSub: true,
       rowRecord: true,
       rowRecordAway: false,
       recordSize: 15,
@@ -207,6 +207,7 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
       bleedB: 0,
       sheetW,
       sheetH,
+      sheetBottom: (short ? 24 : 32) + insets.bottom,
       sheetPadL: SHEET_PAD + Math.max(0, insets.left - sheetSide),
       sheetPadR: SHEET_PAD + Math.max(0, insets.right - sheetSide),
       headH: short ? 36 : 40,
@@ -224,15 +225,15 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
       bestScore: 21,
       bestMax: true,
       // small phones: the regions still fit two rows (web: max-width 375px)
-      region: width <= 375 ? 14 : 15,
+      region: width <= 340 ? 13 : width <= 375 ? 14 : 15,
       regionH,
-      regionPad: 9,
+      regionPad: width <= 340 ? 6 : 9,
       // only the outer rows can use it: wrapped rows touch
       regionSlop: Math.ceil((TOUCH_MIN - regionH) / 2),
       regionsWrap: true,
       playPad: short ? 12 : 16,
       playText: short ? 21 : 24,
-      playRadius: 16,
+      playRadius: 18,
       actionsGap,
       optionH,
       ...optionTouch(optionH, actionsGap),
@@ -272,10 +273,8 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
   const headsH = heads * (GROUP_HEAD_H + ROW_GAP) + Math.max(0, heads - 1) * GROUP_HEAD_NEXT;
   const fit = (availH - 2 * RAIL_PAD_V - titleH - railGap - headsH - Math.max(0, rows - 1) * ROW_GAP) / Math.max(1, rows);
   const row = Math.floor(clamp(ROW_MIN, fit, ROW_MAX));
-  // web: max(18px, min(40px, 2.4vw, row * 0.42, (100cqi - 200px) / 5.6)); the
-  // rail is under 400 wide, so its narrow rule applies
-  const name = Math.max(18, Math.min(40, width * 0.024, row * 0.42, (railW - 200) / 5.6));
   const tile = Math.round(row * (landscape ? 0.56 : 0.46));
+  const name = Math.max(18, Math.min(36, railW * 0.1, row * 0.42, (railW - tile * 1.34 - 50) / 6.6));
   const regionH = landscape ? 34 : 40;
   const optionH = landscape ? 30 : shortWide ? 36 : 40;
   const actionsGap = landscape ? 2 : 4;
@@ -290,6 +289,7 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
     colGap,
     padH: 0,
     title,
+    railTop: 0,
     railGap,
     row,
     tile,
@@ -302,7 +302,6 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
     tipScale: 1.08,
     tipDeg: -4,
     nudge: 6,
-    rowSub: false,
     // web: no record in the rows of a phone on its side, nor in a slim rail
     // (@container (max-width: 280px)); the panel shows it
     rowRecord: !landscape && railW > 280,
@@ -315,6 +314,7 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
     bleedB: Math.max(0, Math.min(PANEL_BLEED, padBottom - insets.bottom)),
     sheetW,
     sheetH: 0,
+    sheetBottom: 0,
     sheetPadL: SHEET_PAD,
     sheetPadR: SHEET_PAD,
     headH: 0,

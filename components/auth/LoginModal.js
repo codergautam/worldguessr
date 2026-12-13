@@ -62,8 +62,19 @@ function GoogleMark() {
 // every desktop keep the cursor in the field.
 // `onNeverShowAgain`: set ONLY by a repeat periodic home prompt; renders the
 // quiet "Don't show this again" opt-out under the email form (step 1).
-export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, googleBusy = false, onApple = null, appleBusy = false, title, subtitle, unprompted = false, onNeverShowAgain = null }) {
+export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, googleBusy = false, onApple = null, appleBusy = false, title, subtitle, unprompted = false, onNeverShowAgain = null, underOverlay = false }) {
   const { t: text } = useTranslation('common');
+  // Opened over the welcome screen, whose backdrop is already dimming the
+  // page. Ours stays clear until that one is gone and then appears at full
+  // strength with no fade (coveredEntry, latched for this open: releasing it
+  // would restart the fade-in). Crossfading the two let the page lighten for
+  // a few frames in the middle.
+  const [coveredEntry, setCoveredEntry] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setCoveredEntry(underOverlay);
+  }
   // Primary pointer is a finger (phones/tablets); sampled once, it never changes mid-session.
   const [coarsePointer] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
   const focusEmail = !(unprompted && coarsePointer);
@@ -485,7 +496,7 @@ export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, 
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} borderless disableBackdropClose={!canDismiss}>
+    <Modal isOpen={open} onClose={onClose} borderless disableBackdropClose={!canDismiss} coveredEntry={coveredEntry} backdropHidden={underOverlay} backdropBlur={coveredEntry && !underOverlay}>
       <div className="wgLogin">
         {/* The username step is the lock-in: no close at all there. Back is the
             only way out (it returns to the email step, which has the X). The

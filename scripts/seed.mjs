@@ -2,13 +2,17 @@
 // Seed the local MongoDB with enough data for a dev to play singleplayer.
 // Usage:  node scripts/seed.mjs
 //
-// Requires: local MongoDB running (docker compose up -d).
+// Requires: local MongoDB running (docker compose up -d --wait mongo).
 // Safe to run multiple times -- upserts only.
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import { leaguesV2 } from '../components/utils/leagues.js';
 
-const MONGO = process.env.MONGODB || 'mongodb://127.0.0.1:27017/worldguessr';
+const MONGO = 'mongodb://127.0.0.1:27017/worldguessr';
+if (process.env.MONGODB && process.env.MONGODB !== MONGO) {
+  throw new Error('Local seed requires MONGODB=' + MONGO);
+}
 
 async function seed() {
   await mongoose.connect(MONGO);
@@ -27,22 +31,12 @@ async function seed() {
     }
   }
 
-  // Seed a RatingConfig so ranked play doesn't crash on missing config.
-  const rc = db.collection('ratingconfigs');
-  const existing = await rc.findOne({});
-  if (!existing) {
-    await rc.insertOne({
-      scale: 340,
-      baselineRating: 670,
-      kBase: 40,
-      kFloor: 10,
-      kDecayGames: 50,
-      placementGames: 5,
-      placementDamage: 1000,
-      createdAt: new Date(),
-    });
-    console.log('  Seeded RatingConfig');
-  }
+  // Preserve any local changes to league thresholds on subsequent runs.
+  await db.collection('ratingconfigs').updateOne(
+    { key: 'leagues' },
+    { $setOnInsert: { tiers: Object.values(leaguesV2), updatedAt: new Date() } },
+    { upsert: true }
+  );
 
   console.log('Done. You can run `pnpm dev` now.');
   await mongoose.disconnect();

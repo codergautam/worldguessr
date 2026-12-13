@@ -76,12 +76,20 @@ async function applyEmailChange(request) {
   const oldSecret = request.mode === 'recovery' ? rotateSecret(user) : user.secret;
   await user.save();
   bust(user, oldSecret);
-  if (request.mode === 'recovery' && previous) {
+  const name = user.username || 'your account';
+  if (request.mode === 'self') {
+    // The owner proved the current address: both addresses get a notice.
+    const notice = (to, lines) => sendSupportMail({ to, subject: 'Your WorldGuessr account email was changed', text: [...lines, '', 'The WorldGuessr Support Team'].join('\n') });
+    await Promise.all([
+      notice(request.newEmail, [`The account "${name}" now uses this email address. Sign in with it from now on.`]),
+      previous && notice(previous, [`At your request, the account "${name}" was moved to ${maskEmail(request.newEmail)}.`, 'If you did not ask for this, reply to this email right away.']),
+    ]);
+  } else if (previous) {
     await sendSupportMail({
       to: previous,
       subject: 'Your WorldGuessr account email was changed',
       text: [
-        `WorldGuessr support moved the account "${user.username || 'your account'}" to ${maskEmail(request.newEmail)}, after checking the request.`,
+        `WorldGuessr support moved the account "${name}" to ${maskEmail(request.newEmail)}, after checking the request.`,
         '',
         'If you did not ask for this, reply to this email right away.',
         '',

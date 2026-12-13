@@ -42,6 +42,7 @@ import getPlatform from '@/components/utils/getPlatform';
 import { attachUiClickSounds } from '@/components/utils/audio';
 import { installExternalLinkGuard } from '@/components/utils/externalLinks';
 import { MultiplayerProvider } from '@/components/multiplayer/MultiplayerProvider';
+import { MapLaunchProvider } from '@/components/MapLaunch';
 import PlaygamaBootstrap from '@/components/PlaygamaBootstrap';
 
 import '@smastrom/react-rating/style.css'
@@ -258,6 +259,7 @@ function App({ Component, pageProps }) {
 
   const game = (
     <MultiplayerProvider>
+      <MapLaunchProvider>
       { process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID  ? (
       <GoogleOAuthProvider clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID}>
       <Component {...pageProps} />
@@ -265,6 +267,7 @@ function App({ Component, pageProps }) {
       ) : (
         <Component {...pageProps} />
       )}
+      </MapLaunchProvider>
     </MultiplayerProvider>
   );
   return process.env.NEXT_PUBLIC_6X === 'true'

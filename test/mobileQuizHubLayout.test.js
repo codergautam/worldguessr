@@ -40,7 +40,7 @@ const DEVICES = [
 // words (wrapped by an average glyph width), Play, its second line, the gaps
 // and the padding. What is left of the frame is the most the stage can get.
 const WORDS = ['World', 'Africa', 'Asia', 'Europe', 'North America', 'South America', 'Oceania'];
-function stageRoom(L, insets, fontScale) {
+function stageRoom(L, fontScale) {
   const s = Math.min(fontScale, TEXT_MAX);
   const lines = (chars, em, size) => Math.max(1, Math.ceil((chars * em * size * s) / L.panelW));
   const ask = lines(18, 0.42, L.ask) * L.ask * 1.06 * s;
@@ -61,7 +61,7 @@ function stageRoom(L, insets, fontScale) {
   const regions = L.regionsTop + regionRows * L.regionH;
   const play = 2 * L.playPad + L.playText * 1.2 * s + 3;
   const slot = L.actionsGap + L.optionH;
-  const pad = L.kind === 'sheet' ? 18 + insets.bottom : PANEL_BLEED;
+  const pad = L.kind === 'sheet' ? L.sheetBottom : PANEL_BLEED;
   const content = 3 * L.gap + ask + lede + best + regions + play + slot + pad;
   // the sheet's head: padding 8, the grab 5 (less 2), the gap, the head row
   const frame = L.kind === 'sheet' ? L.sheetH - (8 + 5 - 2 + 2 * L.gap + Math.max(L.headH, 40)) : L.panelH + L.bleedB;
@@ -162,7 +162,7 @@ describe('the quiz hub layout', () => {
   it.each(DEVICES)('leaves the preview its room on %ix%i', (w, h) => {
     // the smallest phone is an SE: a status bar and no home indicator
     const insets = w === 320 ? SE : insetsFor(w, h);
-    const room = stageRoom(hubLayout({ width: w, height: h, insets, rows: 3 }), insets, 1);
+    const room = stageRoom(hubLayout({ width: w, height: h, insets, rows: 3 }), 1);
     // about 60 or more; the smallest phone on its side keeps a small hand
     // (one row of region words) and the smallest phone upright just fits
     expect(room).toBeGreaterThanOrEqual(w === 568 ? 20 : w === 320 ? 0 : 60);
@@ -174,25 +174,30 @@ describe('the quiz hub layout', () => {
       const L = hubLayout({ width: w, height: h, insets, rows: 3, fontScale: 1.3 });
       // the preview is (almost) gone: it has no minimum, and what does not
       // fit scrolls (568x320 by about 30px), so Play is still reached
-      expect(stageRoom(L, insets, 1.3)).toBeLessThan(20);
+      expect(stageRoom(L, 1.3)).toBeLessThan(20);
       expect(L.stageMin).toBe(0);
     }
   });
 
-  it('keeps the approved phone sizes', () => {
-    const L = hubLayout({ width: 375, height: 812, insets: PHONE_UP, rows: 3 });
+  it('sizes the four phone rows to the window height', () => {
+    const L = hubLayout({ width: 375, height: 812, insets: PHONE_UP, rows: 4 });
     expect(L).toMatchObject({
-      padH: 16, title: 56, row: 104, tile: 62, name: 24, gap: 12, lede: 16, region: 14,
+      padH: 16, title: 56, railGap: 12, row: 97, tile: 62, name: 24, gap: 12, lede: 16, region: 14,
       playPad: 16, playText: 24, sheetH: 680, headH: 40, stageMin: 120, regionH: 40, optionH: 40,
-      rowSub: true, rowRecord: true, rowRecordAway: false,
+      rowRecord: true, rowRecordAway: false,
       aboutGap: 8, ledeTop: -6, regionsTop: 0, regionsWrap: true, bestMax: true, previewCompact: false,
-      rowRadius: 16, tipScale: 1.05, tipDeg: -3, nudge: 0, nameFont: 'Lexend-SemiBold',
+      rowRadius: 16, tipScale: 1, tipDeg: 0, nudge: 0, nameFont: 'Lexend-SemiBold',
     });
     expect(L.ask).toBeCloseTo(33);
-    const S = hubLayout({ width: 320, height: 568, insets: { ...PHONE_UP, top: 20, bottom: 0 }, rows: 3 });
-    expect(S).toMatchObject({ title: 44, row: 84, tile: 54, name: 23, gap: 10, ask: 28, lede: 15, playPad: 12, playText: 21, sheetH: 492, headH: 36, stageMin: 0 });
-    const big = hubLayout({ width: 600, height: 960, insets: TABLET, rows: 3 });
-    expect(big).toMatchObject({ padH: 40, title: 72, row: 100, tile: 60, name: 30 });
+    const S = hubLayout({ width: 320, height: 568, insets: { ...PHONE_UP, top: 20, bottom: 0 }, rows: 4 });
+    expect(S).toMatchObject({ title: 44, row: 82, tile: 54, name: 23, gap: 10, ask: 28, lede: 15, playPad: 12, playText: 21, sheetH: 492, headH: 36, stageMin: 0 });
+    const big = hubLayout({ width: 600, height: 960, insets: TABLET, rows: 4 });
+    expect(big).toMatchObject({ padH: 40, title: 72, row: 104, tile: 60, name: 30 });
+    expect([S.sheetBottom, L.sheetBottom, big.sheetBottom]).toEqual([24, 32 + PHONE_UP.bottom, 32 + TABLET.bottom]);
+    expect([S.railTop, L.railTop, big.railTop]).toEqual([14, 62, 92]);
+    for (const layout of [S, L, big]) {
+      expect(4 * layout.row + layout.title + layout.railGap + layout.railTop + 24).toBeLessThanOrEqual(layout.availH);
+    }
     // a large phone's list has room for the maximum beside a record (web: over 400 wide)
     expect(big.railW).toBeGreaterThan(400);
     expect(L.railW).toBeLessThanOrEqual(400);

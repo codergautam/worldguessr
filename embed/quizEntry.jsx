@@ -41,6 +41,7 @@ import geistLatinExt from '../public/fonts/geist-latin-ext.woff2';
 import { useTranslation } from '@/components/useTranslations';
 import nameFromCode from '@/components/utils/nameFromCode';
 import { cityIntel } from '@/components/quiz/cityIntel';
+import { raceCardMotion } from '@/components/quiz/raceCardMotion';
 import { translatedHost } from '@/components/quiz/translatedHost';
 // Facts and capital names in the player's language (web loads them from
 // /modes/facts/<lang>.json); parsed only for the run's language.
@@ -251,7 +252,7 @@ function Run({ run }) {
   // tablets. A board (Languages) shows at once, as on web.
   const board = quizOf(run.mode)?.input === 'choice';
   return (
-    <div className={`wg-quiz-stage${board ? ' wg-quiz-stage--instant' : ''}`}>
+    <div ref={quizOf(run.mode)?.race ? raceCardMotion : undefined} className={`wg-quiz-stage${board ? ' wg-quiz-stage--instant' : ''}`}>
       <Screen
         {...host}
         mode={run.mode}

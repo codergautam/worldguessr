@@ -154,10 +154,9 @@ describe("every selectable quiz mode is wired", () => {
     expect(ids.length).toBeGreaterThan(0);
     for (const id of ids) {
       // Heading / Intro: the landing text (components/quiz/QuizAbout.js).
-      // Tagline: the hub's one line under the question (QuizzesPage.js). A
-      // mode with its own regions has none (the owner, Dec 9): its region's
-      // line (quiz<Id>Ask<Region>, test/modesRun.test.js) says it all.
-      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", ...(MODES[id].regions ? [] : ["Tagline"])];
+      // The phone list needs a summary. Setup taglines are optional.
+      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Summary"];
+      if (!MODES[id].regions && !MODES[id].race) parts.push("Tagline");
       for (const part of parts) {
         expect(en[quizKey(id, part)], `${id}: ${quizKey(id, part)}`).toBeTruthy();
       }

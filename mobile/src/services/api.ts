@@ -429,9 +429,9 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ secret }) },
     ),
 
-  // One-time claim of a staff-restored country streak. null when there is none.
+  // One-time claim of a staff-restored streak and its mode. null when there is none.
   claimCountryStreak: async (secret: string) =>
-    fetchApi<{ streak: number | null }>(
+    fetchApi<{ streak: number | null; mode: 'classic' | 'countryGuessr' | 'continent' | null }>(
       '/api/claimCountryStreak',
       { method: 'POST', body: JSON.stringify({ token: secret }) },
     ),

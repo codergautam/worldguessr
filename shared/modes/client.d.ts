@@ -28,5 +28,6 @@ export declare const regionLabel: (
   region: string,
   host: { t: (key: string) => string; countryName: (code: string) => string },
 ) => string;
+export declare function islandOption(id: string, region: string): boolean;
 export declare function playChoice(id: string, region: string, islands: boolean): { region: string; islands: boolean };
 export declare function hubAskKeys(id: string, region: string): string[];

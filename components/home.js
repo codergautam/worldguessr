@@ -14,6 +14,7 @@ import BlinkCountdown from "@/components/blink/BlinkCountdown";
 import { isBlinkTimer, blinkCovers, timerForMode } from "@/shared/game/blink";
 import usePlaygamaPause from "@/components/usePlaygamaPause";
 import BannerText from "@/components/bannerText";
+import { MapLaunch } from "@/components/MapLaunch";
 import shuffle from "@/utils/shuffle";
 // findLatLongRandom is dynamically imported when needed to avoid loading Google Maps API on page load
 import Link from "next/link";
@@ -126,7 +127,7 @@ import StreetView from "./streetview/streetView";
 const CustomStreetView = dynamic(() => import("./streetview/customStreetView"), { ssr: false });
 // import getTimeString, { getMaintenanceDate } from "./maintenanceTime";
 // import MaintenanceBanner from "./MaintenanceBanner";
-import PlaywireAd from "./bannerAdPlaywire";
+import BannerAd from "./bannerAd";
 import useAdFree from "@/lib/adFree";
 import GameDistributionBanner from "./bannerAdGameDistribution";
 import PlaygamaBanner from "./bannerAdPlaygama";
@@ -269,7 +270,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     }, []);
     const [screen, setScreen] = useState(initialScreen === "daily" ? "daily" : "home");
     const [loading, setLoading] = useState(false);
-    const [mapSwitchMaskShown, setMapSwitchMaskShown] = useState(false);
+    // Client navigation from /map knows the selection before the first effect opens it.
+    const [mapSwitchMaskShown, setMapSwitchMaskShown] = useState(() => !!router.query.map && !router.query.crazygames);
     const [mapSwitchSawLoading, setMapSwitchSawLoading] = useState(false);
     // game state
     // null, not the {0,0} sentinel, as the INITIAL value: the home sweeper
@@ -2166,13 +2168,14 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     useEffect(() => {
         // Remove map parameter from URL if present, without causing hydration issues
         if (window.location.search.includes("map=") && !isCrazyGamesHost()) {
-            setTimeout(() => {
+            const cleanup = setTimeout(() => {
                 const params = new URLSearchParams(window.location.search);
                 params.delete("map");
                 const newSearch = params.toString();
                 const newUrl = window.location.pathname + (newSearch ? '?' + newSearch : '');
-                window.history.replaceState({}, '', newUrl);
+                window.history.replaceState({ ...window.history.state, url: newUrl, as: newUrl }, '', newUrl);
             }, 1000); // Delay to ensure the component has mounted
+            return () => clearTimeout(cleanup);
         }
     }, [])
 
@@ -2459,9 +2462,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             page_location: window.location.origin + (screen === "home" ? "/" : `/${screen.toLowerCase()}`),
             page_title: `WorldGuessr - ${screen}`,
         });
-        // Playwire pageviews are NOT registered here: each ad slot mount
-        // declares its layout via spaAds({countPageView: true}), so the
-        // slot lifecycle IS the pageview signal (bannerAdPlaywire.js).
     }, [screen]);
 
     // game_start = a round is actually in front of the player. Every mode
@@ -2978,12 +2978,22 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // doesn't tear down and re-open the connection — which previously caused the
     // server to kick the older connection with a "userAlreadyConnected" error.
 
+    // Last gameplay state reported to the portal SDKs. They expect one start per
+    // round and one stop when it ends; this effect re-runs on every round-state
+    // change, so without it a start fired again on each guess.
+    const portalGameplayRef = useRef(null);
+
     useEffect(() => {
         if (process.env.NEXT_PUBLIC_6X !== "true" && (inCrazyGames || window.poki)) {
-            // Determine if actual gameplay is happening
-            const isInGameplay = ((screen === "singleplayer" || screen === "countryGuesser") && singlePlayerRound && !singlePlayerRound.done) ||
-                (screen === "onboarding" && onboarding && !onboarding.completed) ||
+            // Determine if actual gameplay is happening. The answer screen
+            // between rounds is a break, not gameplay.
+            const isInGameplay = ((screen === "singleplayer" || screen === "countryGuesser") && singlePlayerRound && !singlePlayerRound.done && !showAnswer) ||
+                (screen === "onboarding" && onboarding && !onboarding.completed && !showAnswer) ||
+                (screen === "daily" && dailyPhase === "game") ||
                 (multiplayerState?.inGame && multiplayerState?.gameData?.state === "guess");
+
+            if (portalGameplayRef.current === isInGameplay) return;
+            portalGameplayRef.current = isInGameplay;
 
             if (isInGameplay) {
                 try {
@@ -3001,7 +3011,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 } catch (e) { }
             }
         }
-    }, [screen, inCrazyGames, singlePlayerRound, onboarding, multiplayerState?.inGame, multiplayerState?.gameData?.state])
+    }, [screen, inCrazyGames, singlePlayerRound, onboarding, showAnswer, dailyPhase, multiplayerState?.inGame, multiplayerState?.gameData?.state])
 
     useEffect(() => {
         // Wait for verified (not just connected) to ensure verify message was received by server
@@ -4029,12 +4039,17 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         ws.send(JSON.stringify({ type: 'inviteFriend', friendId: id }))
     }
 
-    // A country streak staff restored on the account (lost to a bug). The
-    // server hands it out once (api/claimCountryStreak); it then replaces the
-    // streak stored on this device.
+    // A streak staff restored on the account (lost to a bug). The server
+    // hands it out once (api/claimCountryStreak) with its mode; it then
+    // replaces that streak stored on this device. GameUI reads the Country
+    // Guessr and continent streaks from storage when a game opens, so this
+    // waits for the home screen, where no game is mounted.
     const pendingStreakRestore = session?.token?.countryStreakRestore;
+    const streakClaimSentRef = useRef(false);
     useEffect(() => {
-        if (pendingStreakRestore == null || !session?.token?.secret) return;
+        if (pendingStreakRestore == null || !session?.token?.secret || screen !== "home") return;
+        if (streakClaimSentRef.current) return;
+        streakClaimSentRef.current = true;
         fetch(clientConfig().apiUrl + "/api/claimCountryStreak", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -4043,11 +4058,14 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             .then((res) => res.json())
             .then((data) => {
                 if (!Number.isInteger(data?.streak)) return;
-                try { gameStorage.setItem("countryStreak", data.streak); } catch (e) { }
-                setCountryStreak(data.streak);
+                const key = { classic: "countryStreak", countryGuessr: "countryGuessrStreak", continent: "continentGuessrStreak" }[data.mode || "classic"];
+                if (!key) return;
+                try { gameStorage.setItem(key, data.streak); } catch (e) { }
+                if (key === "countryStreak") setCountryStreak(data.streak);
+                if (key === "countryGuessrStreak") setCgStreak(data.streak);
             })
             .catch(() => { });
-    }, [pendingStreakRestore, session?.token?.secret]);
+    }, [pendingStreakRestore, session?.token?.secret, screen]);
 
     useEffect(() => {
         try {
@@ -4361,6 +4379,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
 
         setOnboardingCompleted(true)
+        if (mapSwitchMaskShown && !multiplayerState?.inGame) {
+            cancelInFlightLocationLoad();
+            setMapSwitchMaskShown(false);
+            setMapSwitchSawLoading(false);
+        }
         setLatLong(null)
         setShowAnswer(false)
         setPinPoint(null)
@@ -5660,6 +5683,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 button inside it (null when the build has no client id). */}
             <LoginModal
                 open={loginModalOpen}
+                underOverlay={welcomeOverlayShown && screen === "onboarding"}
                 // Locked-mode upsells (openLoginUpsell) swap the headline and
                 // pitch for the mode's copy; a plain sign-in keeps the defaults.
                 title={linkGoogleModal ? text(linkGoogleModal === '2v2' ? 'signInToPlay2v2' : 'signInToPlayRanked') : undefined}
@@ -5716,8 +5740,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 or it snapped back. */}
             <ToastContainer pauseOnFocusLoss={false} draggablePercent={25} />
 
-            {welcomeOverlayShown && screen === "onboarding" && (
+            {/* Rendered before the new-visitor decision too (inactive), so it is
+                in the exported HTML and paints on the first frame: see `active`
+                in welcomeOverlay.js. One mount carries through to the live
+                overlay. */}
+            {((welcomeOverlayShown && screen === "onboarding") || (onboardingCompleted !== true && screen === "home")) && (
                 <WelcomeOverlay
+                    active={welcomeOverlayShown && screen === "onboarding"}
                     onModeSelected={selectOnboardingMode}
                     // Login pressed while this overlay is still up.
                     //
@@ -5954,7 +5983,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     background cover above still hides the unloaded pano. */}
                 <BlinkCountdown blink={blink} hasGuess={!!pinPoint} mapOpen={miniMapShown} />
                 {/* Not under Country Guesser's title screen: its still stands in for the loading street. */}
-                <BannerText text={`${text("loading")}...`} shown={(loading || newUserBooting) && !(welcomeOverlayShown && screen === "onboarding") && cgIntro === 'gone'} showCompass={true} />
+                {mapSwitchMaskShown && router.query.map
+                    ? <MapLaunch label={`${text("loading")}...`} />
+                    : <BannerText text={`${text("loading")}...`} shown={(loading || newUserBooting) && !(welcomeOverlayShown && screen === "onboarding") && cgIntro === 'gone'} showCompass={true} />}
 
 
 
@@ -6145,7 +6176,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     the unit on the next spaAds declare). */}
                 {!adFree && screen === 'home' && onboardingCompleted === true && !inCrazyGames && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION &&
                     <div className="home_ad">
-                        <PlaywireAd
+                        <BannerAd
                             selectorId="pw-home-ad"
                             showAdvertisementText={false} screenH={height} types={height < 510 ? HOME_AD_TYPES_SHORT : HOME_AD_TYPES_TALL} screenW={width} vertThresh={width < 600 ? 0.28 : 0.5} />
                     </div>
@@ -6156,7 +6187,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     GameUI deliberately owns Playwire only for non-multiplayer. */}
                 {!adFree && multiplayerPlaywireAdShown && !inCrazyGames && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION && !process.env.NEXT_PUBLIC_SCHOOLGUESSR &&
                     <div className={`topAdFixed ${multiplayerTimerShownForAd ? 'moreDown' : ''}`}>
-                        <PlaywireAd
+                        <BannerAd
                             selectorId="pw-game-ad"
                             showAdvertisementText={false} screenH={height} types={MULTIPLAYER_AD_TYPES_LEADERBOARD} screenW={Math.max(400, width - 450)} vertThresh={0.3} />
                     </div>
@@ -6857,24 +6888,14 @@ blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSin
 document.addEventListener(
   'wheel',
   function touchHandler(e) {
-    if (e.ctrlKey) {
-      e.preventDefault();
-    }
+    if (!e.ctrlKey) return;
+    // Let a trackpad pinch restore an already magnified page.
+    if (e.deltaY > 0 && window.visualViewport?.scale > 1) return;
+    e.preventDefault();
   },
   { passive: false }
 );
             window.gameOpen = Date.now();
-
-            setTimeout(() => {
-                if (window.PokiSDK) {
-                    window.PokiSDK.init().then(() => {
-                        window.poki = true;
-                        window.PokiSDK.gameLoadingFinished();
-                    }).catch(() => {
-                        // Poki init failed — load the game anyway.
-                    });
-                }
-            }, 1000);
 
 
   	window.aiptag = window.aiptag || {cmd: []};

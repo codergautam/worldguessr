@@ -12,7 +12,8 @@ import { verifySender } from '../../serverUtils/support/verifySender.js';
  * Dependencies are passed in (mailbox, Claude client, support API) so the
  * decisions can be tested without a real inbox.
  */
-export const MODEL = 'claude-opus-5-5';
+// Claude Opus 5.5 on Amazon Bedrock (the Mantle client in index.mjs).
+export const MODEL = 'anthropic.claude-opus-5-5';
 const MAX_TOOL_ROUNDS = 10;
 const MAX_FAILURES = 3;
 // After this many agent replies in one thread, a person takes the next email.
@@ -102,8 +103,6 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
       const response = await claude.beta.messages.create({
         model: MODEL,
         max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
         output_config: { effort: 'medium' },
         system: systemBlocks,
         tools: TOOLS,
@@ -194,11 +193,9 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
 
     if (!decision) {
       await answerOwner('Start your reply with APPROVE or REJECT.');
-    } else if (!config.staffSecret) {
-      await answerOwner('SUPPORT_STAFF_SECRET is not set, so I cannot apply decisions. The request is still pending.');
     } else if (!config.dryRun) {
       const st = await api('requestStatus', { requestId });
-      const result = await api('decide', { secret: config.staffSecret, requestId, decision });
+      const result = await api('decide', { requestId, decision, decidedBy: config.owner });
       await answerOwner(result.success ? `Done: request ${requestId} is ${result.status}.` : `Could not ${decision}: ${result.error || result.httpStatus}.`);
       const player = header(ask, 'x-wg-player-address');
       if (result.success && player) {
@@ -207,7 +204,7 @@ export function makeAgent({ mail, claude, api, config, system, styleSamples = []
           ? 'Hi,\n\nWe could not confirm this change, so your account stays as it was. If you think this is a mistake, reply to this email.'
           : st.kind === 'linkLogin'
             ? `Hi,\n\nDone: Sign in with Apple now opens your account. ${signOut}`
-            : `Hi,\n\nDone: your account now uses ${st.newEmail || 'the new address'}. Sign in with that address from now on. ${signOut}`;
+            : `Hi,\n\nDone: your account now uses ${result.newEmail || 'the new address'}. Sign in with that address from now on. ${signOut}`;
         await mail.send({
           to: player,
           subject: reSubject(header(ask, 'x-wg-player-subject') || ''),

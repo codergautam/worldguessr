@@ -1,17 +1,16 @@
 import User from '../../models/User.js';
 import SupportRequest from '../../models/SupportRequest.js';
-import { requireStaff, maskEmail } from '../../serverUtils/support/auth.js';
+import { requireSupportKey, maskEmail } from '../../serverUtils/support/auth.js';
 
 /**
- * POST /api/support/pending  (body.secret: a STAFF session secret, not the agent key)
+ * POST /api/support/pending  (header x-support-key)
  *
  * The support requests waiting for a human: confirmed recovery-mode email
  * changes and every login move, oldest first, with the agent's note and the
  * usernames involved.
  */
 export default async function handler(req, res) {
-  const staff = await requireStaff(req, res);
-  if (!staff) return;
+  if (!requireSupportKey(req, res)) return;
 
   // Older requests can only be rejected (decide.js), so they would only crowd the queue.
   const requests = await SupportRequest.find({ status: 'awaiting_approval', createdAt: { $gte: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000) } })
