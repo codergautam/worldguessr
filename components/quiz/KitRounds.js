@@ -12,7 +12,7 @@ import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useTranslation } from '@/components/useTranslations';
 import { asset } from '@/lib/basePath';
-import { flagSrc, isFindMode } from '../modes/quizClient';
+import { countriesUrlFor, flagSrc, isFindMode } from '@/shared/modes/client';
 import nameFromCode from '../utils/nameFromCode';
 import { getSfxVolume } from '../utils/audio';
 import { HIDE_ACCOUNT_UI } from '../utils/accountUi';
@@ -52,7 +52,7 @@ function loadFacts(lang) {
 }
 
 // What every round screen gets from WG.
-function useHost(session) {
+function useHost(session, mode) {
   const { t: text, lang } = useTranslation('common');
   const volume = getSfxVolume();
   // Facts and capital names in the player's language: the file arrives after
@@ -72,7 +72,7 @@ function useHost(session) {
     volume,
     countryName: (code) => nameFromCode(code, lang),
     flagUrl: flagSrc,
-    countriesUrl: asset('/modes/countries.json'),
+    countriesUrl: countriesUrlFor(mode, asset('/modes/countries.json')),
     shapesUrl: asset('/modes/shapes.json'),
     // A board mode's file for its region (States: one country's states).
     boardUrl: (region) => asset(`/modes/states/${region.toLowerCase()}.json`),
@@ -84,7 +84,7 @@ function useHost(session) {
     // A race has no round points to store (its record is the local best time).
     postRun: ({ spec, region, history }) => { if (!spec?.race) postRun({ session, spec, region, history }); },
     ...translated,
-  }), [text, lang, session, volume, translated]);
+  }), [text, lang, session, mode, volume, translated]);
 }
 
 // A singleplayer run. `onPlayAgainSp(then)` is the ad between games: the
@@ -92,7 +92,7 @@ function useHost(session) {
 // require play to pause). `standby`: a landing page's intro is
 // over the screen, so the planet only turns and the run waits for its Play.
 export function SoloRound({ mode, region, islands, session, leaving, standby = false, onExit, onPlayAgainSp }) {
-  const host = useHost(session);
+  const host = useHost(session, mode);
   const Run = isFindMode(mode) ? QuizFind : QuizGame;
   // Play Again during the ad: one ad per press, and no restart once the
   // player has left the run (Back under the ad, the exit fade).

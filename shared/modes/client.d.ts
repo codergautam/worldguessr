@@ -2,6 +2,7 @@ import type { ModeSpec, QuizRound } from '@mapfinder/quiz-kit/core';
 
 export declare function quizOf(id: string | null | undefined): ModeSpec | null;
 export declare function isFindMode(id: string | null | undefined): boolean;
+export declare function countriesUrlFor(id: string | undefined, url: string): string | undefined;
 export declare const QUIZ_IDS: string[];
 export declare function quizKey(id: string, part?: string): string;
 export declare const MODE_LABEL_KEYS: Record<string, string>;

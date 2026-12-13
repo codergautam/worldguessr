@@ -49,7 +49,7 @@ import factsDe from 'text:public/modes/facts/de.json';
 import factsEs from 'text:public/modes/facts/es.json';
 import factsFr from 'text:public/modes/facts/fr.json';
 import factsRu from 'text:public/modes/facts/ru.json';
-import { defaultRegion, flagSrc, isFindMode, quizOf } from '@/shared/modes/client';
+import { countriesUrlFor, defaultRegion, flagSrc, isFindMode, quizOf } from '@/shared/modes/client';
 import { bestId, isBetter, runBody } from '@/shared/modes/run';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@/shared/embed/protocol';
 
@@ -226,7 +226,7 @@ function Run({ run }) {
     volume: typeof run.volume === 'number' ? run.volume : 1,
     countryName: (code) => nameFromCode(code, lang),
     flagUrl: flagSrc,
-    countriesUrl: COUNTRIES_URL,
+    countriesUrl: countriesUrlFor(run.mode, COUNTRIES_URL),
     shapesUrl: SHAPES_URL,
     boardUrl,
     workerUrl: WORKER_URL,
@@ -244,7 +244,7 @@ function Run({ run }) {
       if (!spec?.race && history.length) postOut({ type: OUTBOUND.QUIZ_RUN, body: runBody({ spec, region, history }) });
     },
     ...translatedHost({ lang, data: factsFor(lang), load: () => Promise.resolve(factsFor(lang)), cityIntel }),
-  }), [t, lang, run.volume]);
+  }), [t, lang, run.mode, run.volume]);
 
   const Screen = isFindMode(run.mode) ? QuizFind : QuizGame;
   // Web's solo round stage (useQuizScreens), so web's rules for it apply here

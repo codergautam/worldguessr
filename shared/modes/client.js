@@ -17,6 +17,12 @@ export function isFindMode(id) {
   return !!spec && spec.input === 'map' && spec.target === 'country';
 }
 
+// A regional board supplies its own outlines. Passing the world file too
+// would draw the surrounding countries as a second border layer.
+export function countriesUrlFor(id, url) {
+  return quizOf(id)?.pool === 'board' ? undefined : url;
+}
+
 // Selectable quiz modes, in menu order.
 export const QUIZ_IDS = Object.values(MODES)
   .filter((m) => m.id !== 'classic' && m.enabled)
