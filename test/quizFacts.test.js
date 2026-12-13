@@ -11,9 +11,17 @@ const dist = path.resolve('node_modules/@mapfinder/quiz-kit/dist');
 const chunk = (prefix) => import(`file:///${path.join(dist, fs.readdirSync(dist).find((f) => f.startsWith(prefix))).replace(/\\/g, '/')}`).then((m) => m.default);
 const capitalKey = (code) => `${CAPITALS[code][0]}|${CAPITALS[code][1]}`.toLowerCase();
 
-describe('translated quiz facts', async () => {
+describe('quiz facts', async () => {
   const countryFacts = await chunk('countryFacts-');
   const capitalFacts = await chunk('capitalFacts-');
+  it('keeps English capital cards short and distinct across cities', () => {
+    const facts = Object.keys(CAPITALS).flatMap((code) => capitalFacts[capitalKey(code)]);
+    expect(facts).toHaveLength(693);
+    expect(facts.filter((s) => !s.trim() || s.length > 140 || /[–—]/.test(s))).toEqual([]);
+    const normalized = facts.map((s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+    expect(new Set(normalized).size).toBe(facts.length);
+  });
+
   for (const lang of LANGS) {
     it(`${lang}: has every capital name and fact list, at the English counts`, () => {
       const file = JSON.parse(fs.readFileSync(new URL(`../public/modes/facts/${lang}.json`, import.meta.url), 'utf8'));
