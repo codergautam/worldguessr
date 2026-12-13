@@ -31,8 +31,7 @@
    mapfinder theme). Two WG adjustments: the top card keeps clear of our
    wider top-left chrome (wordmark + Back), and where MapFinder is sky blue
    WG is green (owner, Nov 5): the target name and its underline, the bars,
-   primary buttons and focus rings. The "Found it!" pill keeps MapFinder's sky
-   so it reads apart from the emerald "First try!" pill. Pins, the rose
+   primary buttons and focus rings. Pins, the rose
    answer beacon, gold and the verdict colours stay MapFinder's. */
 .mf-quiz {
     --mf-corner-w: 11.5rem;
@@ -145,6 +144,15 @@
         top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + var(--mf-band, 56px) - 4px);
     }
 }
+/* Align the question with the timer when both corners fit beside it.
+   Leave room for the wordmark and a translated Back button on either side. */
+@media (min-width: 1000px) and (min-height: 500.02px) {
+    .wg-quiz-stage .mf-quiz--find .mf-card.mf-find,
+    .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
+        max-width: calc(100% - 480px);
+    }
+}
 /* The Hint pill. The kit hangs it half over the card's bottom edge, where
    it covered the end of a long fact. It sits just under the card instead,
    centred under the question (the card's words are centred too) and close
@@ -158,17 +166,12 @@
     width: fit-content;
     margin-inline: auto;
 }
-.mf-quiz.mf-quiz--find .mf-find .mf-praise {
-    top: calc(100% + 52px);
+/* Keep wrong-answer guidance, but skip praise and streak pop-ups. */
+.mf-quiz .mf-praise:not(.mf-praise--note) {
+    display: none;
 }
-/* Leaving (Back), a praise pill ("First try!") is never shown again. The
-   kit's leaving fade (mfFadeOut) has only an end state, so on a pill whose
-   own animation had already faded it out it started from fully visible: a
-   green pill flashed under the Hint on every Back after a find. The pill
-   holds hidden instead; one still on screen goes with the card. */
-.mf-quiz.mf-quiz--leaving .mf-praise {
-    animation: none;
-    opacity: 0;
+.mf-quiz.mf-quiz--find .mf-find .mf-praise--note {
+    top: calc(100% + 52px);
 }
 /* "Did you know?" is never cut off. The kit clamps the fact to two lines
    (and, in the race, fixes its slot at two lines). More than half of the
