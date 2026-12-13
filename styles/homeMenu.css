@@ -224,12 +224,3 @@
         padding-right: 0;
     }
 }
-
-@media (prefers-reduced-motion: reduce) {
-    .home__mode {
-        transition: none;
-    }
-    .home__mode:hover {
-        transform: none;
-    }
-}

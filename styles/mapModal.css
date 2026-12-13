@@ -675,10 +675,8 @@
   color: white;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .map-tile {
-    animation: tileFadeIn var(--map-animation-duration) cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
+.map-tile {
+  animation: tileFadeIn var(--map-animation-duration) cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 @keyframes tileFadeIn {
@@ -1523,18 +1521,6 @@
   }
 }
 
-/* Respect reduced-motion: kill the image fade and the hover lift. */
-@media (prefers-reduced-motion: reduce) {
-  .map-tile-image img {
-    transition: none;
-    opacity: 1;
-  }
-  .map-tile,
-  .map-tile:hover {
-    transition: none;
-    transform: none;
-  }
-}
 
 /* Hide map modal sidebar on short screens */
 @media (max-height: 600px) {

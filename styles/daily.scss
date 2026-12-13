@@ -454,22 +454,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .daily-flame-core {
-    transform: scale(1) !important;
-    transition: opacity 0.5s ease !important;
-  }
-  .daily-flame-glow {
-    transform: scale(1.5) !important;
-    transition: opacity 0.5s ease !important;
-  }
-  .daily-flame-icon {
-    animation: none !important;
-  }
-  .daily-flame-ember {
-    display: none !important;
-  }
-}
 
 /* Personal records card — unique to results, replaces redundant top10 */
 .daily-records-card {
@@ -1167,13 +1151,6 @@
   color: #fff;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .daily-actions > .daily-share-btn { animation: none; }
-  .daily-share-btn__shine { display: none; }
-  .daily-actions > .daily-share-btn:hover {
-    transform: none;
-  }
-}
 .daily-next-countdown {
   margin-top: 10px;
   text-align: center;
@@ -1320,10 +1297,6 @@
   to { opacity: 1; backdrop-filter: blur(14px) saturate(120%); -webkit-backdrop-filter: blur(14px) saturate(120%); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .daily-submitting__spinner { animation-duration: 2s; }
-  .daily-submitting { animation: none; }
-}
 .daily-game-shell {
   display: contents;
 }
@@ -1845,22 +1818,6 @@
   font-size: 0.95rem;
 }
 
-/* Reduced motion */
-@media (prefers-reduced-motion: reduce) {
-  .daily-page-backdrop--opening,
-  .daily-landing--opening .daily-landing-hero,
-  .daily-landing--opening .daily-landing-section,
-  .daily-streak-pill,
-  .daily-streak-pill.pulsing,
-  .daily-streak-pill.at-risk,
-  .daily-personal-best-ribbon,
-  .daily-header-stars svg,
-  .daily-confirm-card,
-  .daily-confirm-icon,
-  .daily-results-card {
-    animation: none !important;
-  }
-}
 
 /* Reveal meta card (scheduled meta days, docs/daily-metas.md). Mounted by
    gameUI inside .endCards beside #endBanner. Chrome = the .timer HUD recipe
@@ -2143,14 +2100,4 @@
   .daily-meta-card__text { font-size: 0.85rem; padding: 8px 14px 2px; }
   .daily-meta-card__gotit { padding: 6px 14px 4px; }
   .daily-meta-card__gotit button { padding: 8px; font-size: 0.9rem; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .daily-meta-card,
-  .daily-meta-card__text,
-  .daily-meta-card__body,
-  .daily-meta-card__pano.ready {
-    transition: none;
-    animation: none;
-  }
 }

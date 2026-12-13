@@ -23,7 +23,7 @@ export function PurchaseCardCelebration({ trigger }: { trigger: number }) {
     progress.value = withTiming(1, {
       duration: CARD_CELEBRATION_MS,
       easing: Easing.out(Easing.cubic),
-      reduceMotion: ReduceMotion.System,
+      reduceMotion: ReduceMotion.Never,
     });
     return () => cancelAnimation(progress);
   }, [progress, trigger]);

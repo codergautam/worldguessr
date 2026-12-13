@@ -5,7 +5,6 @@ import Animated, {
   Easing,
   ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
@@ -71,16 +70,10 @@ import {
  *  pointerEvents="none" on the stack: it is decoration under a name that is
  *  often inside a pressable row, and it must never swallow the touch.
  *
- *  REDUCED MOTION IS A FALLBACK, NOT A REMOVAL. With the OS setting on, an
- *  animated sku falls back to the static halo below rather than to nothing — the
- *  same treatment `prefers-reduced-motion` gets in styles/nameGlow.css. A user
- *  who asked for less motion did not ask to lose the item they bought. Same for
- *  `motion="static"`, which the maps tile wall and in-game chat use for their
- *  paint budget. Shop previews use `motion="always"` because demonstrating the
- *  animated product is the purpose of that surface.
+ *  Chat and the maps grid use static halos to limit paint work.
  * ======================================================================== */
 
-export type GlowMotion = 'system' | 'always' | 'static';
+export type GlowMotion = 'always' | 'static';
 
 interface NameGlowHaloProps {
   /** The name. Must be byte-identical to the <Text> this sits under. */
@@ -89,7 +82,7 @@ interface NameGlowHaloProps {
   sku: string | null | undefined;
   /** Light surface (white card / map tooltip) selects the light colours. */
   onLight?: boolean;
-  /** Motion policy: system preference, forced preview, or static paint budget. */
+  /** Motion policy: animated or static. */
   motion?: GlowMotion;
   /**
    * Static-halo blur radius in px, on the DARK surface. The default suits
@@ -197,21 +190,16 @@ const GlowLayerText = memo(function GlowLayerText({
 });
 
 function NameGlowHalo({
-  name, sku, onLight = false, motion = 'system', radius = 8, textStyle, numberOfLines,
+  name, sku, onLight = false, motion = 'always', radius = 8, textStyle, numberOfLines,
 }: NameGlowHaloProps) {
   const color = resolveGlowColor(sku, onLight);
   const anim = motion === 'static' ? null : getGlowAnim(sku, onLight);
-  const reduceMotion = useReducedMotion();
   const phase = useSharedValue(0);
-  const running = !!anim && (motion === 'always' || !reduceMotion);
 
   useEffect(() => {
-    if (!anim || !running) return undefined;
+    if (!anim) return undefined;
     // Seed from 0 so a name that mounts mid-round starts its lap where the table
     // says it should, then run forever, linearly, without reversing.
-    // ReduceMotion.Never because THIS component owns that decision (above) —
-    // left on the default the modifier would snap the clock to 1 and leave a
-    // single frozen frame instead of the static halo the fallback draws.
     phase.value = 0;
     phase.value = withRepeat(
       withTiming(1, { duration: anim.durationMs, easing: Easing.linear, reduceMotion: ReduceMotion.Never }),
@@ -224,13 +212,13 @@ function NameGlowHalo({
     // a shared value still being driven is a UI-thread callback with nothing to
     // paint.
     return () => cancelAnimation(phase);
-  }, [anim, running, phase]);
+  }, [anim, phase]);
 
   if (!color) return null;
 
   return (
     <View style={styles.haloRoot} pointerEvents="none">
-      {running && anim ? (
+      {anim ? (
         anim.layers.map((layer, i) => (
           <GlowLayerText
             key={i}

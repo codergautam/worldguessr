@@ -1259,23 +1259,6 @@ html.site-bg-swap .modal-backdrop.modal-backdrop--shopFullscreen>.modal.shopFull
     color: #f8a7ad;
 }
 
-/* The landing pop is WAAPI (see EmoteWheel.js) and checks this itself; these
-   are the transitions it cannot see. */
-@media (prefers-reduced-motion: reduce) {
-
-    .shop__cell,
-    .shop__cellGlyph,
-    .shop__cellX {
-        transition: none;
-    }
-
-    /* The scale goes; the red plate and the cross do NOT. They are the warning
-       that this click removes something, and a warning is not decoration. */
-    .shop__cell:hover:not(:disabled),
-    .shop__cell:focus-visible:not(:disabled) {
-        transform: none;
-    }
-}
 
 /* ONE GRID. ONE RULE. The only thing a category changes is HOW WIDE ITS CARDS
    WANT TO BE, and that is now one number per shelf instead of a second layout
@@ -1700,34 +1683,6 @@ html.site-bg-swap .modal-backdrop.modal-backdrop--shopFullscreen>.modal.shopFull
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-
-    /* The gold frame still says a purchase landed; only the motion goes. The
-       counter already snaps itself (see useSpendCounter). */
-    .shopCard--won,
-    .shopCard--won::after,
-    .shopWallet__spend {
-        animation: none;
-    }
-
-    /* With no sweep to play, the overlay would sit there as a static band. */
-    .shopCard--won::after {
-        display: none;
-    }
-
-    /* Confetti is motion and nothing else — frozen mid-air it is just 16 specks
-       stuck to a card. It goes entirely rather than being stilled. */
-    .shopCard__confetti {
-        display: none;
-    }
-
-    /* The red frame and the strip still carry the refusal; only the shake and
-       the slide go. */
-    .shopCard--nope,
-    .shopCard__fail {
-        animation: none;
-    }
-}
 
 /* THE GOLD "FEATURED" FRAME IS GONE, with the band it framed. It was a
    `:has(.shopPrevSlot--glowAnimated)` promotion — deeper shadow, gold border —
@@ -2774,26 +2729,5 @@ html.site-bg-swap .modal-backdrop.modal-backdrop--shopFullscreen>.modal.shopFull
 
     .shopSection__title {
         font-size: 1.5rem;
-    }
-}
-
-/* Reduced motion keeps every state change immediate, including the background
-   dissolve. Jumping to a section also drops to an instant scroll in ShopView. */
-@media (prefers-reduced-motion: reduce) {
-
-    .modal-backdrop .modal.shopFullscreen,
-    .modal-backdrop .modal.shopFullscreen.closing {
-        animation: none;
-    }
-
-    html.site-bg-swap .modal-backdrop.modal-backdrop--shopFullscreen>.modal.shopFullscreen::before {
-        animation: none;
-    }
-
-    .shopCard,
-    .shopCard:hover,
-    .wallet__chip:hover {
-        transform: none;
-        transition: none;
     }
 }

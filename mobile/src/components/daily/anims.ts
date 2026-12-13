@@ -33,17 +33,13 @@ export function withDelay(delayMs: number, animation: number): number {
   return (rnWithDelay as any)(delayMs, animation, RM);
 }
 
-// IMPORTANT: looping / idle animations (pulses, shimmer, shine) are the ONLY
-// users of withRepeat, and they intentionally DO respect the OS reduce-motion
-// setting (default System) — forcing them on made the UI far busier than web.
-// Only the one-shot entrances above (timing/spring/delay/sequence) always play.
 export function withRepeat(
   animation: number,
   numberOfReps = 2,
   reverse = false,
   callback?: AnimationCallback,
 ): number {
-  return (rnWithRepeat as any)(animation, numberOfReps, reverse, callback);
+  return (rnWithRepeat as any)(animation, numberOfReps, reverse, callback, RM);
 }
 
 export function withSequence(...animations: number[]): number {

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useReducedMotion } from 'react-native-reanimated';
 
 const DURATION_MS = 650;
 const PAINT_INTERVAL_MS = 1000 / 30;
@@ -22,18 +21,11 @@ export default function useCountUp(
   target: number | null | undefined,
   active = true,
 ): number {
-  const reduceMotion = useReducedMotion();
   const destination = normalizeTarget(target);
-  const [value, setValue] = useState(() => (reduceMotion ? destination : 0));
+  const [value, setValue] = useState(0);
   const valueRef = useRef(value);
 
   useEffect(() => {
-    if (reduceMotion) {
-      valueRef.current = destination;
-      setValue(destination);
-      return undefined;
-    }
-
     if (!active) {
       valueRef.current = 0;
       setValue(0);
@@ -69,7 +61,7 @@ export default function useCountUp(
     return () => {
       if (frameId !== null) cancelAnimationFrame(frameId);
     };
-  }, [active, destination, reduceMotion]);
+  }, [active, destination]);
 
   return value;
 }

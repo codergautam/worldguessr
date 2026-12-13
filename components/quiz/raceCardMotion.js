@@ -1,7 +1,7 @@
 // The kit replaces the target and fact inside the same card. Measure the
 // natural lines, not the animated card, so a wrap moves the Hint with it.
 export function raceCardMotion(stage) {
-  if (!stage || !window.ResizeObserver || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!stage || !window.ResizeObserver) return;
   let heading;
   let fact;
   let previous;

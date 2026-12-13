@@ -70,9 +70,6 @@
 @keyframes wgQuizStageIn {
     from { opacity: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-    .wg-quiz-stage { animation: none; }
-}
 
 /* The dim never fades in with the board: the hub brings it up on its way out
    (quizHubDim) and the board holds it, so the bright page does not show in
@@ -188,20 +185,31 @@
 .mf-quiz--race .mf-find .mf-find__fact {
     flex: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-    .mf-quiz--race .mf-find .mf-find__target,
-    .mf-quiz--race .mf-find .mf-find__inlineflag,
-    .mf-quiz--race .mf-find .mf-find__factin {
-        animation: quizWordIn 230ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .mf-quiz--race .mf-find .mf-find__factin {
-        display: block;
-    }
-    .mf-quiz--race .mf-find .mf-find__inlineflag {
-        transition: none;
-    }
+.mf-quiz--race .mf-find .mf-find__target,
+.mf-quiz--race .mf-find .mf-find__inlineflag {
+    animation: quizTargetPop 340ms backwards;
 }
-@keyframes quizWordIn {
+.mf-quiz--race .mf-find .mf-find__inlineflag {
+    transition: none;
+}
+.mf-quiz--race .mf-find .mf-find__factin {
+    display: block;
+    animation: quizFactIn 230ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes quizTargetPop {
+    from {
+        translate: 0 6px;
+        scale: 0.92;
+        animation-timing-function: cubic-bezier(0.18, 0.68, 0.32, 1);
+    }
+    48% {
+        translate: 0 -1.5px;
+        scale: 1.03;
+        animation-timing-function: ease-in-out;
+    }
+    to { translate: 0 0; scale: 1; }
+}
+@keyframes quizFactIn {
     from { translate: 0 5px; }
     to { translate: 0 0; }
 }
@@ -349,11 +357,9 @@
 }
 /* A wrong pick's arrow comes in once and then holds still. The kit also
    rocks it back and forth for as long as it shows (mfArrowGo); the owner
-   does not want that. (Under reduced motion the kit's own rule stops both.) */
-@media (prefers-reduced-motion: no-preference) {
-    .mf-label .mf-label__arrow svg {
-        animation: mfArrowIn 0.3s var(--mf-ease-out) backwards;
-    }
+   does not want that. */
+.mf-label .mf-label__arrow svg {
+    animation: mfArrowIn 0.3s var(--mf-ease-out) backwards;
 }
 /* Board motion. The kit cross-fades every slot of the card on every round
    (sentence, question, all four answers): three fades at once. Here one
@@ -361,22 +367,20 @@
    question (the same words every round) and the answers change in place.
    A pick: the right key gives a small nod. Nothing moves sideways (the
    card scrolls, so a sideways move shows a scrollbar). */
-@media (prefers-reduced-motion: no-preference) {
-    .mf-quiz--board .mf-panel__stim .mf-swap__out,
-    .mf-quiz--board .mf-panel__text .mf-swap__out,
-    .mf-quiz--board .mf-panel__action .mf-swap__out {
-        display: none;
-    }
-    .mf-quiz--board .mf-panel__stim .mf-swap__in > * {
-        animation: mfRise 0.22s var(--mf-ease-out) backwards;
-    }
-    .mf-quiz--board .mf-panel__text .mf-swap__in > *,
-    .mf-quiz--board .mf-panel__action .mf-swap__in > * {
-        animation: none;
-    }
-    .mf-quiz--board .mf-choice.mf-choice--correct {
-        animation: wgKeyHit 0.3s var(--mf-ease-out);
-    }
+.mf-quiz--board .mf-panel__stim .mf-swap__out,
+.mf-quiz--board .mf-panel__text .mf-swap__out,
+.mf-quiz--board .mf-panel__action .mf-swap__out {
+    display: none;
+}
+.mf-quiz--board .mf-panel__stim .mf-swap__in > * {
+    animation: mfRise 0.22s var(--mf-ease-out) backwards;
+}
+.mf-quiz--board .mf-panel__text .mf-swap__in > *,
+.mf-quiz--board .mf-panel__action .mf-swap__in > * {
+    animation: none;
+}
+.mf-quiz--board .mf-choice.mf-choice--correct {
+    animation: wgKeyHit 0.3s var(--mf-ease-out);
 }
 @keyframes wgKeyHit {
     40% { transform: scale(1.04); }
@@ -986,12 +990,6 @@
 .quizzesDim--out {
     animation: quizHubFadeIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards, quizHubFadeOut 0.3s cubic-bezier(0.55, 0, 1, 0.45) 0.1s forwards;
 }
-@media (prefers-reduced-motion: reduce) {
-    .quizzesDim {
-        animation-duration: 0.01ms !important;
-        animation-delay: 0s !important;
-    }
-}
 .quizzesPage__show {
     position: relative;
     box-sizing: border-box;
@@ -1104,9 +1102,6 @@
 @keyframes quizFlagDrift {
     0%, 100% { transform: translateY(0) rotate(0deg); }
     50% { transform: translateY(-5px) rotate(0.7deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-    .quizzesPage__drift { animation: none; }
 }
 .quizzesPage__flag {
     display: block;
@@ -1471,10 +1466,6 @@
 /* the best line fades in when it comes back (World picked again) */
 .quizzesPage__best--swap {
     animation: quizHubFadeIn 0.35s var(--qh-ease-out) backwards;
-}
-@media (prefers-reduced-motion: reduce) {
-    .quizzesPage .quizzesPage__second > .quizzesPage__party,
-    .quizzesPage__best--swap { transition: none; animation: none; }
 }
 .quizzesPage__regions {
     min-height: 0;
@@ -2290,14 +2281,6 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .quizzesPage *,
-    .quizzesPage__wash {
-        animation-duration: 0.01ms !important;
-        animation-delay: 0s !important;
-        transition-duration: 0.01ms !important;
-    }
-}
 
 /* ---------- Landing text (components/quiz/QuizAbout.js) ----------
    For a visitor who arrived on a quiz URL from a search or a link. On
@@ -2564,14 +2547,6 @@
         width: auto;
     }
 }
-@media (prefers-reduced-motion: reduce) {
-    .quizLanding__wash,
-    .quizLanding__title,
-    .quizLanding__text,
-    .quizLanding__play {
-        animation: none;
-    }
-}
 /* The region words' box is as tall as their rows (QuizzesPage sets its
    height). It eases when another mode shows a list with more or fewer rows
    (the continents, the countries of States), and the rows still to come stay
@@ -2589,17 +2564,11 @@
 .quizzesPage__ask--swap {
     animation: quizHubFadeIn 0.22s ease 0.1s backwards;
 }
-@media (prefers-reduced-motion: reduce) {
-    .quizzesPage__ask--swap { animation: none; }
-}
 /* the box clips its words, so the keyboard's focus ring is drawn inside the
    word (as on Party, above) */
 .quizzesPage .quizzesPage__chip:focus-visible {
     outline: 2px solid white;
     outline-offset: -2px;
-}
-@media (prefers-reduced-motion: reduce) {
-    .quizzesPage__chips { transition: none; }
 }
 .quizzesPage .quizzesPage__country,
 .quizzesPage__choices button {

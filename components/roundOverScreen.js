@@ -74,16 +74,6 @@ const ELO_COUNT_DELAY_MS = 250;
  * so the two platforms cannot drift into showing different breakdowns for the
  * same game. */
 
-const prefersReducedMotion = () => {
-  try {
-    return typeof window !== 'undefined'
-      && typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch (e) {
-    return false;
-  }
-};
-
 // Component to handle map events and store map reference
 const MapEvents = ({ mapRef, onMapReady, history, onUserInteraction }) => {
   const map = useMap();
@@ -314,7 +304,7 @@ const GameSummary = ({
     const delta = newElo - oldElo;
     // ±0 change (a v2 draw between evenly matched players transfers nothing):
     // there is nothing to count, so don't fake a count.
-    if (delta === 0 || prefersReducedMotion()) {
+    if (delta === 0) {
       write(newElo);
       setEloCounting(false);
       return;

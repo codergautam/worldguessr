@@ -50,13 +50,12 @@ function previewPool(mode, stimulus, region) {
   return codes;
 }
 
-// While `on`: calls `step` after `lead` ms, then every `ms`. Never under
-// reduced motion.
+// While `on`: calls `step` after `lead` ms, then every `ms`.
 function useCycle(on, ms, lead, step) {
   const stepRef = useRef(step);
   stepRef.current = step;
   useEffect(() => {
-    if (!on || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
+    if (!on) return undefined;
     let id = setTimeout(function tick() {
       stepRef.current();
       id = setTimeout(tick, ms);

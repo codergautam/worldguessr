@@ -272,16 +272,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (prefers-reduced-motion: reduce) {
-
-  .stamps-earned__mark {
-    animation: none;
-  }
-
-  .stamps-earned__lines {
-    transition: none;
-  }
-}
 
 .duel-header .time-elapsed {
   display: flex;

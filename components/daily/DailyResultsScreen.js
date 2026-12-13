@@ -149,9 +149,7 @@ function useAnimatedNumber(target, durationMs = 1200) {
     clearTimeout(settleRef.current);
     startRef.current = null;
     fromRef.current = display;
-    const reduce = typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const dur = reduce ? 200 : durationMs;
+    const dur = durationMs;
     setAnimating(true);
 
     function step(t) {

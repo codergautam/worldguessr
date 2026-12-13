@@ -1,3 +1,4 @@
+import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Stack, usePathname, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -185,6 +186,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={styles.container} onLayout={handleRootLayout}>
+      <ReducedMotionConfig mode={ReduceMotion.Never} />
       {/* THE BACKDROP BEHIND EVERY ROUTE TRANSITION. On Android,
           react-native-screens detaches the outgoing screen in the same
           fragment transaction that adds the incoming one, so a 'fade' route

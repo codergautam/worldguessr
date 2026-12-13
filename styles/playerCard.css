@@ -134,11 +134,6 @@
     transition: opacity 0.3s ease-in-out;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .hudCorner {
-        transition: none;
-    }
-}
 
 .hudCorner>* {
     pointer-events: auto;

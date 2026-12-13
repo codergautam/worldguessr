@@ -37,7 +37,6 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -103,7 +102,6 @@ export default function StampsEarnedDisplay({
   const paid = total > 0;
   const merged: StampLine[] = useMemo(() => mergeStampLines(lines), [lines]);
   const hasBreakdown = paid && merged.length > 0;
-  const reduceMotion = useReducedMotion();
 
   // Count up from zero. 33ms (30Hz), not per-frame, and committed only when a
   // digit actually changes — same rule as EloChangeDisplay: every tick is a
@@ -147,10 +145,6 @@ export default function StampsEarnedDisplay({
       markEnter.value = 0;
       return;
     }
-    if (reduceMotion) {
-      markEnter.value = 1;
-      return;
-    }
     markEnter.value = 0;
     markEnter.value = withTiming(1, {
       duration: 500,
@@ -159,7 +153,7 @@ export default function StampsEarnedDisplay({
     return () => {
       cancelAnimation(markEnter);
     };
-  }, [markEnter, paid, reduceMotion]);
+  }, [markEnter, paid]);
 
   const markEnterStyle = useAnimatedStyle(() => ({
     opacity: 0.2 + markEnter.value * 0.8,
@@ -178,15 +172,11 @@ export default function StampsEarnedDisplay({
   const anchorRef = useRef<View>(null);
   const reveal = useSharedValue(0);
   useEffect(() => {
-    if (reduceMotion) {
-      reveal.value = open ? 1 : 0;
-      return;
-    }
     reveal.value = withTiming(open ? 1 : 0, { duration: 160, easing: Easing.out(Easing.cubic) });
     return () => {
       cancelAnimation(reveal);
     };
-  }, [open, reduceMotion, reveal]);
+  }, [open, reveal]);
   // Opacity and a tiny compositor translation only. The modal tooltip never
   // participates in Yoga's height calculation.
   const revealStyle = useAnimatedStyle(() => ({

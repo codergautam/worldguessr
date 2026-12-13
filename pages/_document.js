@@ -183,12 +183,6 @@ export default function Document({ pathname }) {
               from { opacity: 0; }
               to { opacity: 1; }
             }
-            /* Reduce means reduce: the new picture simply appears. The commit
-               on the other side of the timer is unchanged and still invisible,
-               because it is the same URL either way. */
-            @media (prefers-reduced-motion: reduce) {
-              html.site-bg-swap body::before { animation: none; }
-            }
             /* Matches .welcome-modal-backdrop.visible so the hand-off to the
                mounted overlay is invisible. */
             html.wg-welcome-pending body::after {

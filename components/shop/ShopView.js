@@ -61,10 +61,7 @@ const BUY_REJECT_KEYFRAMES = [
 
 /** Immediate refusal feedback without creating a purchase request. */
 function shakeUnaffordableButton(button) {
-  if (
-    typeof button?.animate !== 'function'
-    || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  ) return;
+  if (typeof button?.animate !== 'function') return;
 
   button.animate(BUY_REJECT_KEYFRAMES, {
     duration: 280,
@@ -309,15 +306,7 @@ function useSpendCounter(stamps, lang) {
       if (t < 1) raf = requestAnimationFrame(step);
     };
 
-    let reduced = false;
-    try {
-      reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    } catch (e) { /* assume motion is fine */ }
-    if (reduced) {
-      el.textContent = fmt(to, lang);
-    } else {
-      raf = requestAnimationFrame(step);
-    }
+    raf = requestAnimationFrame(step);
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
@@ -526,10 +515,6 @@ const ShopRail = memo(function ShopRail({
   const jumpTo = useCallback((type) => {
     const el = sectionEls.current.get(type);
     if (!el || typeof el.scrollIntoView !== 'function') return;
-    let smooth = true;
-    try {
-      smooth = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    } catch (e) { /* assume motion is fine */ }
 
     // Paint the highlight now, and hold it. Any previous jump is over the moment
     // a second chip is pressed.
@@ -568,7 +553,7 @@ const ShopRail = memo(function ShopRail({
     // scrollIntoView walks every scrollable ancestor, so it finds .modal-content
     // on its own — no hard-coded container reference to go stale. The landing
     // offset is .shopSection's scroll-margin-top, which clears this bar.
-    el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start', inline: 'nearest' });
+    el.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' });
   }, [sectionEls, endJump]);
 
   let balance = '0';

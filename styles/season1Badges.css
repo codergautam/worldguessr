@@ -92,14 +92,6 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-
-    /* The JS already snaps the number under reduced motion; kill the flourish
-       too rather than leaving a scale pop with no count behind it. */
-    .elo-value--counting {
-        animation: none;
-    }
-}
 
 
 /* ═══ 2. LEAGUE TIER STRIP (components/eloView.js) ═════════════════════════ */
@@ -419,11 +411,6 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     color: rgba(255, 255, 255, 0.5);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .s1-ogCard {
-        transition: none;
-    }
-}
 
 @media (max-width: 480px) {
     .s1-badges {

@@ -256,10 +256,6 @@
     to { transform: rotate(360deg); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .hof-spinner { animation-duration: 3s; }
-    .hof-btn:hover:not(:disabled) { transform: none; }
-}
 
 /* --------------------------------------------------------------------------
  *  PODIUM

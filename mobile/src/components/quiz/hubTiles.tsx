@@ -7,7 +7,6 @@
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import Svg, { Defs, FeColorMatrix, FeGaussianBlur, Filter, G, Image as SvgImage, Mask, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -96,15 +95,14 @@ function conveyorStep<T>(s: Conveyor<T>): Conveyor<T> {
 }
 function useConveyor<T>(list: T[], on: boolean, period: number, lead = LEAD): Conveyor<T> {
   const [state, step] = useReducer(conveyorStep<T>, list, conveyorInit<T>);
-  const still = useReducedMotion();
   useEffect(() => {
-    if (!on || still) return undefined;
+    if (!on) return undefined;
     let id = setTimeout(function tick() {
       step();
       id = setTimeout(tick, period);
     }, lead);
     return () => clearTimeout(id);
-  }, [on, still, period, lead]);
+  }, [on, period, lead]);
   return state;
 }
 
@@ -146,25 +144,23 @@ type Stage = { w: number; h: number };
 function DeckItem({ pos, slots, stage, xUnit = stage.w, children }: {
   pos: number; slots: Slots; stage: Stage; xUnit?: number; children: (fade: Animated.Value, fill: Animated.Value) => ReactNode;
 }) {
-  const still = useReducedMotion();
   const p = useRef(new Animated.Value(pos)).current;
   const fade = useRef(new Animated.Value(pos)).current;
   const fill = useRef(new Animated.Value(pos === 0 ? 1 : 0)).current;
   useEffect(() => {
     const motion = Animated.parallel([
-      Animated.timing(p, { toValue: pos, duration: still ? 0 : 750, easing: EASE_CARD, useNativeDriver: true }),
-      Animated.timing(fade, { toValue: pos, duration: still ? 0 : 550, easing: EASE_OUT, useNativeDriver: true }),
+      Animated.timing(p, { toValue: pos, duration: 750, easing: EASE_CARD, useNativeDriver: true }),
+      Animated.timing(fade, { toValue: pos, duration: 550, easing: EASE_OUT, useNativeDriver: true }),
       ...(slots === SHAPE_SLOTS ? [Animated.timing(fill, {
-        toValue: pos === 0 ? 1 : 0, delay: still ? 0 : 200, duration: still ? 0 : 550, easing: EASE_OUT, useNativeDriver: true,
+        toValue: pos === 0 ? 1 : 0, delay: 200, duration: 550, easing: EASE_OUT, useNativeDriver: true,
       })] : []),
     ]);
     motion.start();
     return () => motion.stop();
-  }, [p, fade, fill, pos, slots, still]);
+  }, [p, fade, fill, pos, slots]);
   // A new card is dealt in from the right (web's quizHubDeal).
   const deal = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (still) { deal.setValue(1); return; }
     Animated.timing(deal, { toValue: 1, duration: 600, delay: pos === 0 ? 70 : pos === 1 ? 140 : 0, easing: EASE_OUT, useNativeDriver: true }).start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deal]);
@@ -240,14 +236,13 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
 }) {
   const [aspect, setAspect] = useState(1.5);
   const [waving, setWaving] = useState(false);
-  const still = useReducedMotion();
   const width = Math.min(maxW, maxH * aspect);
   const height = width / aspect;
   // One value per strip runs through the five steps (0 to 5); its swing and
   // its shade are read from it, so both stay in step.
   const strips = useRef(Array.from({ length: CLOTH_STRIPS }, () => new Animated.Value(0))).current;
   useEffect(() => {
-    if (!waveKey || still) return undefined;
+    if (!waveKey) return undefined;
     setWaving(true);
     const run = Animated.stagger(CLOTH_STAGGER_MS, strips.map((v) => {
       v.setValue(0);
@@ -265,7 +260,7 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
       strips.forEach((v) => v.setValue(0));
       setWaving(false);
     };
-  }, [waveKey, still, strips]);
+  }, [waveKey, strips]);
   const uri = flagSrc(code, src);
   const stripW = width / CLOTH_STRIPS;
   return (
@@ -278,7 +273,7 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
           if (e.source.width && e.source.height) setAspect(e.source.width / e.source.height);
         }}
       />
-      {!still && waving && strips.map((v, i) => (
+      {waving && strips.map((v, i) => (
         <Animated.View
           key={i}
           style={{
@@ -369,10 +364,9 @@ function FlagHalo({ id, code, front, stage }: { id: number; code: string; front:
 
 /** A slow drift, each card a little out of step with its neighbours. It runs only while its preview moves. */
 function Drift({ phase, on, children }: { phase: number; on: boolean; children: ReactNode }) {
-  const still = useReducedMotion();
   const t = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (still || !on) return undefined;
+    if (!on) return undefined;
     const half = (to: number) => Animated.timing(t, { toValue: to, duration: 3250, easing: EASE_IN_OUT, useNativeDriver: true });
     const loop = Animated.loop(Animated.sequence([half(1), half(0)]));
     const start = setTimeout(() => loop.start(), phase * 2100);
@@ -381,7 +375,7 @@ function Drift({ phase, on, children }: { phase: number; on: boolean; children: 
       loop.stop();
       t.setValue(0);
     };
-  }, [t, still, on, phase]);
+  }, [t, on, phase]);
   return (
     <Animated.View style={{ transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, -5] }) }, { rotate: t.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '0.7deg'] }) }] }}>
       {children}

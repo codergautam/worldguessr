@@ -118,15 +118,3 @@
   .qrStage { padding-top: 12px; }
   .qrDigits { display: none; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .qrFrame::before,
-  .qrPlate,
-  .qrLarge,
-  .qrScan,
-  .qrBrackets,
-  .qrBrackets span,
-  .qrDigits {
-    animation: none;
-  }
-}

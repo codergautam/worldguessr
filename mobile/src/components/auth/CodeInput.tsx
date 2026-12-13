@@ -48,8 +48,6 @@ const BAD_SOFT = 'rgba(248, 113, 113, 0.12)';
 function Caret() {
   const opacity = useSharedValue(1);
   useEffect(() => {
-    // A looping idle animation: the raw withRepeat honours the OS Reduce
-    // Motion setting on purpose (see daily/anims.ts).
     opacity.value = withRepeat(rnWithTiming(0, { duration: 500 }), -1, true);
   }, [opacity]);
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));

@@ -16,8 +16,7 @@ import { cachedNameGlowProps } from '@/components/utils/usernameWithFlag';
  * — this page was the one the owner was literally looking at). It ran static
  * on a hundred-repaints-a-frame argument that priced a hundred ANIMATED-GLOW
  * OWNERS on one screen; the real bill is the handful of rows whose player
- * equipped an animated sku, and offscreen rows do not paint. Reduced-motion
- * users get the static stack from the CSS side. Same flip as the Hall of
+ * equipped an animated sku, and offscreen rows do not paint. Same flip as the Hall of
  * Fame, the daily modal, chat, friends and history — the community-maps tile
  * wall is the one list that stays static (see usernameWithFlag.js).
  *

@@ -44,7 +44,7 @@ interface PlayerNameProps {
    * with no re-measure.
    */
   glow?: string | null;
-  /** How animated glow SKUs behave on this surface. Defaults to system. */
+  /** How animated glow SKUs behave on this surface. Defaults to animated. */
   glowMotion?: GlowMotion;
   /**
    * Static-halo blur radius in px. The default suits in-game name sizes
@@ -91,7 +91,7 @@ export default function PlayerName({
   glow,
   glowRadius = 8,
   onLight = false,
-  glowMotion = 'system',
+  glowMotion = 'always',
   children,
 }: PlayerNameProps) {
   // The sku resolving to a colour is the whole test: every tier, static and

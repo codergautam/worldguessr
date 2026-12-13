@@ -105,7 +105,7 @@ export default function GetReadyOverlay({
         {showMatchup && (
           <View style={[styles.matchup, stacked && styles.matchupStacked]}>
             <PlayerColumn players={mySidePlayers} myId={myId} side="left" stacked={stacked} />
-            <Reanimated.View entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}>
+            <Reanimated.View entering={FadeIn.duration(200).reduceMotion(ReduceMotion.Never)}>
               <VsBadge />
             </Reanimated.View>
             <PlayerColumn players={enemySidePlayers} myId={myId} side="right" stacked={stacked} />
@@ -129,7 +129,7 @@ function VsBadge() {
     pulse.value = withRepeat(withTiming(1, {
       duration: 2000,
       easing: Easing.inOut(Easing.quad),
-      reduceMotion: ReduceMotion.System,
+      reduceMotion: ReduceMotion.Never,
     }), -1, true);
     return () => cancelAnimation(pulse);
   }, [pulse]);
@@ -162,7 +162,7 @@ function PlayerColumn({ players, myId, side, stacked }: {
   return (
     <Reanimated.View
       style={[styles.player, !stacked && styles.playerWide]}
-      entering={Entering.duration(600).delay(side === 'left' ? 200 : 400).reduceMotion(ReduceMotion.System)}
+      entering={Entering.duration(600).delay(side === 'left' ? 200 : 400).reduceMotion(ReduceMotion.Never)}
     >
       {players.map((p) => {
         const league = typeof p.elo === 'number' ? resolveLeague(p.elo, p.league) : null;
@@ -197,7 +197,7 @@ function PlayerColumn({ players, myId, side, stacked }: {
 
 function Countdown({ seconds }: { seconds: number }) {
   return (
-    <Reanimated.View style={styles.countdown} entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}>
+    <Reanimated.View style={styles.countdown} entering={FadeIn.duration(200).reduceMotion(ReduceMotion.Never)}>
       <Text style={styles.countdownText}>{Math.ceil(seconds)}</Text>
     </Reanimated.View>
   );

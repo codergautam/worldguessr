@@ -4,7 +4,6 @@ import Animated, {
   Easing,
   ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withSequence,
@@ -33,21 +32,18 @@ const PROMPT_IN_EASING = Easing.bezier(0.22, 1, 0.36, 1);
 const PROMPT_IN_MS = 450;
 const PROMPT_IN_DELAY_MS = 80;
 const PROMPT_OUT_MS = 260;
-const RM = ReduceMotion.System;
+const RM = ReduceMotion.Never;
 
 // One countdown digit, remounted per step (keyed by count) like web's keyed
 // <span>. Ports @keyframes blinkDigitPop over BLINK_COUNTDOWN_STEP_MS:
 //   0% { opacity 0, scale 1.6 } 30% { 1, 1 } 80% { 1, 1 } 100% { 0, 0.9 }
 // CSS applies the timing function per keyframe segment, so each leg eases on
 // its own. Ends at opacity 0 (web's `both` fill) so the step boundary never
-// flashes the old digit back in. Reduced motion: static, like web's
-// `animation: none`.
+// flashes the old digit back in.
 function BlinkDigit({ count, size }: { count: number; size: number }) {
-  const reduced = useReducedMotion();
-  const opacity = useSharedValue(reduced ? 1 : 0);
-  const scale = useSharedValue(reduced ? 1 : 1.6);
+  const opacity = useSharedValue(0);
+  const scale = useSharedValue(1.6);
   useEffect(() => {
-    if (reduced) return;
     const step = BLINK_COUNTDOWN_STEP_MS;
     const inMs = step * 0.3;
     const holdMs = step * 0.5;
@@ -82,15 +78,14 @@ function BlinkDigit({ count, size }: { count: number; size: number }) {
 // blinkPromptOut (260ms ease-in): to { opacity 0, translateY(-6px) scale(0.98) }.
 // progress runs 0 -> 1 in and 1 -> 2 out; the host unmounts it after the out.
 function BlinkPrompt({ size, shown }: { size: number; shown: boolean }) {
-  const reduced = useReducedMotion();
-  const progress = useSharedValue(reduced ? 1 : 0);
+  const progress = useSharedValue(0);
   useEffect(() => {
     if (shown) {
-      progress.value = reduced ? 1 : withDelay(PROMPT_IN_DELAY_MS, withTiming(1, { duration: PROMPT_IN_MS, easing: PROMPT_IN_EASING }));
+      progress.value = withDelay(PROMPT_IN_DELAY_MS, withTiming(1, { duration: PROMPT_IN_MS, easing: PROMPT_IN_EASING }));
     } else {
-      progress.value = reduced ? 2 : withTiming(2, { duration: PROMPT_OUT_MS, easing: EASE_IN });
+      progress.value = withTiming(2, { duration: PROMPT_OUT_MS, easing: EASE_IN });
     }
-  }, [shown, reduced, progress]);
+  }, [shown, progress]);
   const style = useAnimatedStyle(() => {
     const p = progress.value;
     if (p <= 1) {

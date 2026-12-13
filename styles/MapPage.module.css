@@ -171,11 +171,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .flagHalo {
-    transition: none;
-  }
-}
 
 /* A country map's banner is no box: the flag sits on the page's dimmed
    photo. (A Street View banner keeps its box: overflow hidden is what crops

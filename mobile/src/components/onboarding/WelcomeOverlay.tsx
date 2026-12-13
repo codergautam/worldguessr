@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   Platform,
@@ -38,7 +37,6 @@ const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [reduceMotion, setReduceMotion] = useState(false);
   // The backdrop is dark from the first frame (it covers the loading pano);
   // only the exit fades it.
   const exit = useRef(new Animated.Value(1)).current;
@@ -51,10 +49,6 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
   ).current;
   // One exit per overlay: a second tap during the fade must not commit twice.
   const dismissedRef = useRef(false);
-
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (!visible) return;
@@ -116,9 +110,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
   const itemStyle = (i: number) => ({
     opacity: items[i],
-    transform: reduceMotion
-      ? []
-      : [{ translateY: rises[i].interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
+    transform: [{ translateY: rises[i].interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
   });
 
   return (
@@ -146,9 +138,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
             styles.content,
             {
               opacity: content,
-              transform: reduceMotion
-                ? []
-                : [{ scale: content.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
+              transform: [{ scale: content.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
             },
           ]}
         >

@@ -4,11 +4,6 @@ import { useTranslation } from '@/components/useTranslations';
 import sendEvent from '@/components/utils/sendEvent';
 import triggerConfetti from '@/components/utils/triggerConfetti';
 
-function prefersReducedMotion() {
-  if (typeof window === 'undefined' || !window.matchMedia) return false;
-  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
-}
-
 function ActionCard({ icon, title, desc, onClick, accent }) {
   return (
     <button className={`ob-complete__card ob-complete__card--${accent}`} onClick={onClick}>
@@ -51,17 +46,12 @@ export default function OnboardingComplete({
   useEffect(() => {
     if (confettiFiredRef.current) return;
     confettiFiredRef.current = true;
-    if (prefersReducedMotion()) return;
     try { triggerConfetti(); } catch (e) {}
   }, []);
 
   // Animated score count-up
   useEffect(() => {
     const target = Number(points) || 0;
-    if (prefersReducedMotion()) {
-      setAnimatedPoints(target);
-      return;
-    }
     const duration = 900;
     const startTime = performance.now();
     let raf;

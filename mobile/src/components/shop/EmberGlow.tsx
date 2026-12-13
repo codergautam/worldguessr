@@ -39,9 +39,6 @@ import Animated, {
  *  Same period as web's keyframes (2400ms) so the two clients breathe together
  *  if you ever look at them side by side.
  *
- *  REDUCED MOTION: the burn STAYS, the movement goes. ReduceMotion.System hands
- *  that decision to the OS setting, and the resting opacity is the bright end of
- *  the cycle rather than the dim one — a still ember should look lit.
  * ======================================================================== */
 
 const PERIOD = 1200;
@@ -51,13 +48,13 @@ export default function EmberGlow({ size }: { size: number }) {
 
   useEffect(() => {
     pulse.value = withRepeat(
-      withTiming(1, { duration: PERIOD, easing: Easing.inOut(Easing.quad), reduceMotion: ReduceMotion.System }),
+      withTiming(1, { duration: PERIOD, easing: Easing.inOut(Easing.quad), reduceMotion: ReduceMotion.Never }),
       // -1 = forever, true = reverse, so it breathes rather than restarting with
       // a jump every cycle.
       -1,
       true,
       undefined,
-      ReduceMotion.System,
+      ReduceMotion.Never,
     );
   }, [pulse]);
 

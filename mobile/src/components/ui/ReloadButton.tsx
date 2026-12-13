@@ -8,8 +8,7 @@
  *
  * The actual pano reload is owned by StreetViewWebView (`ref.reload()`); this
  * component is purely the animated control: press-scale feedback, a one-shot
- * icon spin on tap, and fade enter/exit — all of which collapse to instant,
- * non-jarring behaviour when the OS "Reduce Motion" setting is on.
+ * icon spin on tap, and fade enter/exit.
  */
 
 import { StyleSheet, ViewStyle, StyleProp } from 'react-native';
@@ -21,7 +20,6 @@ import Animated, {
   FadeInLeft,
   FadeOutLeft,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -44,7 +42,6 @@ interface ReloadButtonProps {
 }
 
 export default function ReloadButton({ onPress, style, disabled }: ReloadButtonProps) {
-  const reduceMotion = useReducedMotion();
   const spin = useSharedValue(0);
 
   const iconStyle = useAnimatedStyle(() => ({
@@ -53,23 +50,19 @@ export default function ReloadButton({ onPress, style, disabled }: ReloadButtonP
 
   const handlePress = () => {
     haptics.light();
-    // Decorative spin — honour Reduce Motion by simply not animating it.
-    if (!reduceMotion) {
-      spin.value = withTiming(spin.value + 360, {
-        duration: 500,
-        easing: Easing.out(Easing.cubic),
-      });
-    }
+    spin.value = withTiming(spin.value + 360, {
+      duration: 500,
+      easing: Easing.out(Easing.cubic),
+    });
     onPress();
   };
 
   return (
     <Animated.View
       // Slide + fade so the between-rounds hide/re-enter glides from the left
-      // rather than popping. Reduce Motion → no layout animation (instant, never
-      // jarring).
-      entering={reduceMotion ? undefined : FadeInLeft.duration(260).easing(Easing.out(Easing.cubic))}
-      exiting={reduceMotion ? undefined : FadeOutLeft.duration(200).easing(Easing.in(Easing.cubic))}
+      // rather than popping.
+      entering={FadeInLeft.duration(260).easing(Easing.out(Easing.cubic))}
+      exiting={FadeOutLeft.duration(200).easing(Easing.in(Easing.cubic))}
       style={style}
     >
       <Pressable

@@ -502,20 +502,3 @@
   .wgLogin__code { gap: 8px; }
   .wgLogin__digit { height: 58px; font-size: 24px; border-radius: 12px; }
 }
-
-/* Reduced motion means cuts and fades, never slides, pops or shakes. */
-@media (prefers-reduced-motion: reduce) {
-  .wgLogin__stack { transition: none; }
-  .wgLogin__errorSlot--in, .wgLogin__errorSlot--out { animation-duration: 0.01s; }
-  .wgLogin .wgLogin__btn--busy,
-  .wgLogin .wgLogin__btn--busy:disabled { animation: none; }
-  .wgLogin .wgLogin__dots > i { animation-name: wgDotFade; }
-  .wgLogin__step { animation-name: wgLoginFadeIn; }
-  .wgLogin__step--out { animation-name: wgLoginFadeOut; }
-  .wgLogin__digit--filled,
-  .wgLogin .wgLogin__avail--ok,
-  .wgLogin__code--shake { animation: none; }
-  .wgLogin__digit--active::after { animation: none; }
-  .wgLogin .wgLogin__btn:active:not(:disabled),
-  .wgLogin .wgLogin__btn--quiet:active:not(:disabled) { transform: none; }
-}

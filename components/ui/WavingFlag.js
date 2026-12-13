@@ -4,7 +4,7 @@
 // page) on the same markup as the kit's ClothFlag, so the hub, the map page
 // and a round wave the same way. It plays once each time `wave` changes to
 // a new non-zero value. On top of it the cloth ripples where the mouse (or a
-// finger) moves across it. Under reduced motion it is the plain picture.
+// finger) moves across it.
 // Used by the quiz hub's carousel and the map page's banner; it takes only
 // the kit's styles, so a page that shows a flag does not load the kit.
 
@@ -27,14 +27,13 @@ export default function WavingFlag({ src, className = '', alt = '', wave = 0 }) 
   const imgRef = useRef(null);
   const stripsRef = useRef(null);
   const [size, setSize] = useState(null);
-  const [still] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   // the cloth: each strip's offset and speed, the smoothed pointer (px after
   // tx) and how much of the bulge shows (on after want)
   const sim = useRef({ y: [], v: [], raf: 0, t: 0, px: 0, tx: 0, on: 0, want: 0 });
 
   useLayoutEffect(() => {
     const img = imgRef.current;
-    if (!img || still) return undefined;
+    if (!img) return undefined;
     const measure = () => {
       if (!img.complete || !img.naturalWidth || !img.offsetWidth) return;
       const next = { w: img.offsetWidth, h: img.offsetHeight };
@@ -48,7 +47,7 @@ export default function WavingFlag({ src, className = '', alt = '', wave = 0 }) 
       img.removeEventListener('load', measure);
       ro.disconnect();
     };
-  }, [src, still]);
+  }, [src]);
 
   // Narrow strips, so the mouse's curve is smooth (the kit cuts at most 24).
   const n = size ? Math.max(12, Math.min(40, Math.round(size.w / 11))) : 0;

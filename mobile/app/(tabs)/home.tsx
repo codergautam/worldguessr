@@ -21,7 +21,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Reanimated, {
   Easing as ReanimatedEasing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -112,24 +111,16 @@ function useInitialHomeRevealReady(authLoading: boolean) {
   return ready;
 }
 
-function useNavEntrance(reduceMotion: boolean, ready: boolean) {
-  const initiallyVisible = reduceMotion && ready;
-  const slide = useRef(new Animated.Value(initiallyVisible ? 0 : NAV_SLIDE_FROM)).current;
-  const opacity = useRef(new Animated.Value(initiallyVisible ? 1 : 0)).current;
-  const [complete, setComplete] = useState(initiallyVisible);
+function useNavEntrance(ready: boolean) {
+  const slide = useRef(new Animated.Value(NAV_SLIDE_FROM)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  const [complete, setComplete] = useState(false);
 
   useEffect(() => {
     if (!ready) {
       slide.setValue(NAV_SLIDE_FROM);
       opacity.setValue(0);
       setComplete(false);
-      return undefined;
-    }
-
-    if (reduceMotion) {
-      slide.setValue(0);
-      opacity.setValue(1);
-      setComplete(true);
       return undefined;
     }
 
@@ -153,7 +144,7 @@ function useNavEntrance(reduceMotion: boolean, ready: boolean) {
       if (finished) setComplete(true);
     });
     return () => entrance.stop();
-  }, [ready, reduceMotion, slide, opacity]);
+  }, [ready, slide, opacity]);
 
   return {
     style: { transform: [{ translateX: slide }], opacity },
@@ -385,7 +376,6 @@ let modPopupDismissedNameChange = false;
 export default function HomeScreen() {
   const router = useRouter();
   const rootNavRef = useNavigationContainerRef();
-  const reduceMotion = useReducedMotion();
   const singleplayerDefaultModeRef = useRef<Promise<string | null> | null>(null);
   const singleplayerOpeningRef = useRef(false);
   const { user, isAuthenticated, isLoading: authLoading, secret } = useAuthStore();
@@ -452,21 +442,13 @@ export default function HomeScreen() {
   // reuses only its opacity — a top-right element sliding in from the LEFT
   // would read wrong, and web's account corner doesn't slide either.
   const initialHomeRevealReady = useInitialHomeRevealReady(authLoading);
-  const { style: navEntrance, complete: navEntranceComplete } = useNavEntrance(
-    reduceMotion,
-    initialHomeRevealReady,
-  );
+  const { style: navEntrance, complete: navEntranceComplete } = useNavEntrance(initialHomeRevealReady);
 
   // The backdrop settles from a gentle zoom while the native splash dissolves
   // over it, so app-open reads as one continuous reveal instead of a hard cut.
   // Runs once per mount = once per app open (home stays mounted thereafter).
-  const bgScale = useRef(new Animated.Value(reduceMotion ? 1 : 1.05)).current;
+  const bgScale = useRef(new Animated.Value(1.05)).current;
   useEffect(() => {
-    if (reduceMotion) {
-      bgScale.setValue(1);
-      return undefined;
-    }
-
     const settle = Animated.timing(bgScale, {
       toValue: 1,
       duration: 1400,
@@ -478,7 +460,7 @@ export default function HomeScreen() {
     });
     settle.start();
     return () => settle.stop();
-  }, [bgScale, reduceMotion]);
+  }, [bgScale]);
 
   // Warm the Daily Challenge cache once the session resolves, so opening
   // /daily has no layout shift (mirrors web's home-rendered DailyMenuItem).
@@ -954,7 +936,7 @@ export default function HomeScreen() {
     // Session restoration is launch state, not a user-triggered login. Resolve
     // its geometry synchronously before paint so an already-authenticated home
     // only performs the shared left entrance animation.
-    if (reduceMotion || restoringInitialAuthRef.current) {
+    if (restoringInitialAuthRef.current) {
       authProgress.value = target;
       if (!authLoading) restoringInitialAuthRef.current = false;
       return;
@@ -964,7 +946,7 @@ export default function HomeScreen() {
       duration: AUTH_LAYOUT_TRANSITION_MS,
       easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
     });
-  }, [authLoading, authProgress, loggedIn, reduceMotion]);
+  }, [authLoading, authProgress, loggedIn]);
   const compactAccountSpacerStyle = useAnimatedStyle(() => ({
     height: authProgress.value * compactProfileReservationHeight,
   }), [compactProfileReservationHeight]);

@@ -7,11 +7,11 @@
  *
  * Wears the HUD's 44×44 / radius-12 silhouette so it sits flush with the back
  * and reload buttons, but reads as an info pill (neutral dark glass) rather than
- * an action button. Fades in on mount, collapsing to instant under Reduce Motion.
+ * an action button. Fades in on mount.
  */
 
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors } from '../../shared';
 import { fontSizes } from '../../styles/theme';
@@ -21,11 +21,10 @@ interface PlayerCountBadgeProps {
 }
 
 export default function PlayerCountBadge({ count }: PlayerCountBadgeProps) {
-  const reduceMotion = useReducedMotion();
 
   return (
     <Animated.View
-      entering={reduceMotion ? undefined : FadeIn.duration(280)}
+      entering={FadeIn.duration(280)}
       style={styles.pill}
       accessibilityRole="text"
       accessibilityLabel={`${count} players in match`}

@@ -22,7 +22,6 @@ import Animated, {
   Easing,
   FadeIn,
   FadeInDown,
-  useReducedMotion,
 } from 'react-native-reanimated';
 import { colors, t } from '../shared';
 import { borderRadius, fontSizes, spacing } from '../styles/theme';
@@ -94,14 +93,11 @@ interface FallbackProps {
 }
 
 function ErrorFallback({ onReset, onGoHome }: FallbackProps) {
-  // A crash screen must never feel jittery — gate every entrance on Reduce Motion
-  // (→ undefined entering = instant), exactly like ReloadButton/ToastProvider.
-  const reduceMotion = useReducedMotion();
 
   return (
     <Animated.View
       style={styles.overlay}
-      entering={reduceMotion ? undefined : FadeIn.duration(240)}
+      entering={FadeIn.duration(240)}
     >
       <ImageBackground
         source={STREET2}
@@ -114,9 +110,7 @@ function ErrorFallback({ onReset, onGoHome }: FallbackProps) {
         <Animated.View
           style={styles.card}
           entering={
-            reduceMotion
-              ? undefined
-              : FadeInDown.duration(280).easing(Easing.out(Easing.cubic))
+            FadeInDown.duration(280).easing(Easing.out(Easing.cubic))
           }
         >
           <WgWordmark />

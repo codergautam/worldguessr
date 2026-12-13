@@ -500,19 +500,3 @@
 .wgQueue--exiting .wgQueue__cellValue--arrive {
   animation: none;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .wgQueue__ring { animation: none; opacity: 0.2; }
-  .wgQueue__cell { animation: none; }
-  /* The wrapper is unconditionally animation:none (split so veil and stage
-     can time independently); the entrance fades live on those two, so they
-     are what this media rule has to kill. Arriving values just appear. */
-  .wgQueue__stage,
-  .wgQueue__veil,
-  .wgQueue__cellValue--arrive { animation: none; }
-  /* Reduced motion means cuts, not fades: no ghost at all. display:none
-     rather than animation:none — a ghost whose fade is killed would sit at
-     full opacity for its whole 320ms and then pop, which is worse than the
-     plain cut it replaces. */
-  .wgQueue--exiting { display: none; }
-}

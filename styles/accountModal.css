@@ -491,12 +491,3 @@
 .account-modal-p-container {
     height: auto !important;
 }
-
-@media (prefers-reduced-motion: reduce) {
-    .account-profile-action,
-    .account-profile-action:hover,
-    .account-profile-action:active {
-        transition: none;
-        transform: none;
-    }
-}

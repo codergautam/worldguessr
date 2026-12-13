@@ -199,12 +199,3 @@ canvas.streetview.sv-nav-enabled.sv-nav-moving {
     transform: translateY(calc(100% + 16px));
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .china-landing {
-    transition: none;
-  }
-  .china-page--entering #miniMapArea.shown {
-    animation: none;
-  }
-}

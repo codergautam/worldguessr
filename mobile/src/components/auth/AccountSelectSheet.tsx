@@ -13,7 +13,6 @@ import {
   View,
 } from 'react-native';
 import Reanimated, {
-  FadeIn,
   FadeInDown,
   FadeInLeft,
   FadeInRight,
@@ -26,7 +25,6 @@ import Reanimated, {
   useAnimatedStyle,
   useSharedValue,
   ZoomIn,
-  useReducedMotion,
   withDelay as rnWithDelay,
   withRepeat,
   withSequence as rnWithSequence,
@@ -111,9 +109,7 @@ function GoogleMark() {
   );
 }
 
-// Sending state: three bouncing dots in the button's ink. A loop, so the raw
-// reanimated primitives are used on purpose (they honour the OS Reduce Motion
-// setting; see daily/anims.ts).
+// Sending state: three bouncing dots in the button's ink.
 function BusyDot({ color, delay }: { color: string; delay: number }) {
   const y = useSharedValue(0);
   useEffect(() => {
@@ -150,7 +146,6 @@ function BusyDots({ color }: { color: string }) {
 export default function AccountSelectSheet({ visible, onClose, title, subtitle }: AccountSelectSheetProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const reduceMotion = useReducedMotion();
   const { signIn: googleSignIn, isReady: googleReady } = useGoogleSignIn();
   const loginWithApple = useAuthStore((s) => s.loginWithApple);
   const loginWithEmailCode = useAuthStore((s) => s.loginWithEmailCode);
@@ -568,13 +563,9 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
     bodyH.value = withTiming(target, { duration: 240, easing: Easing.out(Easing.cubic) });
   };
 
-  // Step hand-off: slide in the direction of travel; Reduce Motion crossfades.
-  const entering = reduceMotion
-    ? FadeIn.duration(150)
-    : (dir === 1 ? FadeInRight : FadeInLeft).duration(240).reduceMotion(NO_RM);
-  const exiting = reduceMotion
-    ? FadeOut.duration(120)
-    : (dir === 1 ? FadeOutLeft : FadeOutRight).duration(140).reduceMotion(NO_RM);
+  // Step hand-off: slide in the direction of travel.
+  const entering = (dir === 1 ? FadeInRight : FadeInLeft).duration(240).reduceMotion(NO_RM);
+  const exiting = (dir === 1 ? FadeOutLeft : FadeOutRight).duration(140).reduceMotion(NO_RM);
 
   const primaryStyle = (disabled: boolean) => ({ pressed }: { pressed: boolean }) => [
     styles.primaryButton,

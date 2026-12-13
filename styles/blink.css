@@ -71,9 +71,3 @@
   from { opacity: 1; transform: none; }
   to { opacity: 0; transform: translateY(-6px) scale(0.98); }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .blink-center__digit,
-  .blink-center__prompt { animation: none; }
-  .blink-center__prompt--out { animation: blinkPromptOut 1ms both; }
-}

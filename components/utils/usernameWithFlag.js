@@ -172,8 +172,7 @@ export function nameGlowShadow(sku, surface = GLOW_DARK) {
  * actually looks and mouse-out settles smoothly instead of freezing a bloom.
  * Nobody on web passes `animated: false` any more;
  * the mobile chat and tile mirrors pass it because touch has no hover to
- * wake with, and resting is the design. Reduced-motion users get the static
- * stack from the CSS side regardless.
+ * wake with, and resting is the design.
  */
 export function nameGlowProps(sku, surface = GLOW_DARK, { animated = true, ownBox = false } = {}) {
   const shadow = nameGlowShadow(sku, surface);

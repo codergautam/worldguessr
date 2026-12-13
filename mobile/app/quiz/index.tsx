@@ -13,7 +13,6 @@ import {
   Animated, BackHandler, Easing, Modal, PanResponder, ScrollView, StyleSheet, Text, View, useWindowDimensions,
   type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle,
 } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -80,19 +79,18 @@ function Slide({ shown, from = -28, to = -36, enter, exit, style, children, ...r
   shown: boolean; from?: number; to?: number; enter: Move; exit: Move; style?: StyleProp<ViewStyle>;
 }) {
   const v = useRef(new Animated.Value(0)).current;
-  const still = useReducedMotion();
   const move = shown ? enter : exit;
   useEffect(() => {
     const anim = Animated.timing(v, {
       toValue: shown ? 1 : 0,
-      duration: still ? 0 : move.ms,
-      delay: still ? 0 : move.delay,
+      duration: move.ms,
+      delay: move.delay,
       easing: shown ? EASE_OUT : EASE_IN,
       useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
-  }, [v, shown, still, move.ms, move.delay]);
+  }, [v, shown, move.ms, move.delay]);
   return (
     <Animated.View
       {...rest}
@@ -109,7 +107,6 @@ function Slide({ shown, from = -28, to = -36, enter, exit, style, children, ...r
  */
 function PanelCard({ phase, launch, style, children }: { phase: Phase; launch: Animated.Value; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
   const v = useRef(new Animated.Value(0)).current;
-  const still = useReducedMotion();
   const shown = phase === 'in';
   useEffect(() => {
     // The launch has its own swell; after it the card waits out of sight, so
@@ -119,11 +116,11 @@ function PanelCard({ phase, launch, style, children }: { phase: Phase; launch: A
       return () => clearTimeout(id);
     }
     const anim = Animated.timing(v, shown
-      ? { toValue: 1, duration: still ? 0 : 750, delay: still ? 0 : 180, easing: EASE_CARD, useNativeDriver: true }
-      : { toValue: 0, duration: still ? 0 : 300, easing: EASE_IN, useNativeDriver: true });
+      ? { toValue: 1, duration: 750, delay: 180, easing: EASE_CARD, useNativeDriver: true }
+      : { toValue: 0, duration: 300, easing: EASE_IN, useNativeDriver: true });
     anim.start();
     return () => anim.stop();
-  }, [v, phase, shown, still]);
+  }, [v, phase, shown]);
   return (
     <Animated.View
       style={[style, {
@@ -247,10 +244,9 @@ const SHADOW_ROOM = 12;
 function EaseHeight({ style, children }: { style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
   const h = useRef(new Animated.Value(0)).current;
   const [measured, setMeasured] = useState(false);
-  const still = useReducedMotion();
   const onLayout = (e: LayoutChangeEvent) => {
     const to = e.nativeEvent.layout.height;
-    if (!measured || still) {
+    if (!measured) {
       h.setValue(to);
       setMeasured(true);
       return;
@@ -274,10 +270,9 @@ function FadeIn({ ms = 350, delay = 0, rise = 0, style, children }: {
   ms?: number; delay?: number; rise?: number; style?: StyleProp<ViewStyle>; children: React.ReactNode;
 }) {
   const v = useRef(new Animated.Value(0)).current;
-  const still = useReducedMotion();
   useEffect(() => {
-    Animated.timing(v, { toValue: 1, duration: still ? 0 : ms, delay: still ? 0 : delay, easing: EASE_OUT, useNativeDriver: true }).start();
-  }, [v, still, ms, delay]);
+    Animated.timing(v, { toValue: 1, duration: ms, delay: delay, easing: EASE_OUT, useNativeDriver: true }).start();
+  }, [v, ms, delay]);
   return (
     <Animated.View style={[style, { opacity: v }, rise ? { transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] }) }] } : null]}>
       {children}
@@ -308,7 +303,6 @@ export default function QuizHubScreen() {
   // The hub stays mounted under a run (freezeOnBlur is off): its previews
   // stop while it is not the focused screen.
   const [focused, setFocused] = useState(true);
-  const still = useReducedMotion();
   const launch = useRef(new Animated.Value(0)).current;
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const launchingRef = useRef(false);
@@ -342,12 +336,12 @@ export default function QuizHubScreen() {
   const islandsSlot = useRef(new Animated.Value(islandsShown ? 1 : 0)).current;
   useEffect(() => {
     // a region change and a mode change beside the rail both ease it
-    Animated.timing(islandsOn, { toValue: islandOpacity, duration: still ? 0 : 250, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: true }).start();
-  }, [islandOpacity, islandsOn, still]);
+    Animated.timing(islandsOn, { toValue: islandOpacity, duration: 250, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: true }).start();
+  }, [islandOpacity, islandsOn]);
   useEffect(() => {
     // layout values (height, margin): not for the native driver
-    Animated.timing(islandsSlot, { toValue: islandsShown ? 1 : 0, duration: still ? 0 : FOLD_MS, easing: EASE_OUT, useNativeDriver: false }).start();
-  }, [islandsShown, islandsSlot, still]);
+    Animated.timing(islandsSlot, { toValue: islandsShown ? 1 : 0, duration: FOLD_MS, easing: EASE_OUT, useNativeDriver: false }).start();
+  }, [islandsShown, islandsSlot]);
 
   // The marked row's plate follows an equipped background (web: --qh-plate).
   const tones = useMemo(() => {
@@ -383,8 +377,8 @@ export default function QuizHubScreen() {
     const word = regionAt.current[regionRef.current];
     if (!word) return;
     const at = word.paired ? { ...word, x: word.x + lastPair.current.x, y: word.y + lastPair.current.y } : word;
-    regionsRowRef.current?.scrollTo({ x: Math.max(0, at.x - (regionsRowW.current - at.w) / 2), animated: !jump && !still });
-    if (jump || still) {
+    regionsRowRef.current?.scrollTo({ x: Math.max(0, at.x - (regionsRowW.current - at.w) / 2), animated: !jump });
+    if (jump) {
       rule.x.setValue(at.x);
       rule.y.setValue(at.y + at.h);
       rule.w.setValue(at.w);
@@ -397,7 +391,7 @@ export default function QuizHubScreen() {
       Animated.timing(rule.y, { toValue: at.y + at.h, duration: 500, easing: EASE_SPRING, useNativeDriver: false }),
       Animated.timing(rule.w, { toValue: at.w, duration: 350, easing: EASE_OUT, useNativeDriver: false }),
     ]).start();
-  }, [rule, still]);
+  }, [rule]);
   useEffect(() => placeRule(false), [region, placeRule]);
 
   // Back from a run: the page plays its entrance again, the sheet is shut and
@@ -447,9 +441,9 @@ export default function QuizHubScreen() {
   // Only opening or closing slides the sheet; a new window size needs nothing.
   useEffect(() => {
     Animated.timing(sheetP, open
-      ? { toValue: 0, duration: still ? 0 : 500, easing: EASE_CARD, useNativeDriver: true }
-      : { toValue: 1, duration: still ? 0 : 380, easing: EASE_AWAY, useNativeDriver: true }).start();
-  }, [open, sheetP, still]);
+      ? { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }
+      : { toValue: 1, duration: 380, easing: EASE_AWAY, useNativeDriver: true }).start();
+  }, [open, sheetP]);
   // Whether the panel's content fits its frame. Then it does not scroll and
   // a swipe down anywhere on the sheet closes it; otherwise only the head
   // takes that swipe, so it never fights the scroll.
@@ -488,13 +482,9 @@ export default function QuizHubScreen() {
       return;
     }
     if (phase !== 'in') return;
-    if (still) {
-      router.back();
-      return;
-    }
     setPhase('leaving');
     exitTimer.current = setTimeout(() => router.back(), EXIT_MS);
-  }, [open, phase, still, closeSheet, router]);
+  }, [open, phase, closeSheet, router]);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       back();
@@ -503,7 +493,7 @@ export default function QuizHubScreen() {
     return () => sub.remove();
   }, [back]);
   const pan = useMemo(() => {
-    const settle = () => Animated.timing(sheetP, { toValue: 0, duration: still ? 0 : 500, easing: EASE_CARD, useNativeDriver: true }).start();
+    const settle = () => Animated.timing(sheetP, { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }).start();
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
       // a drag that has begun stays the sheet's
@@ -515,7 +505,7 @@ export default function QuizHubScreen() {
       },
       onPanResponderTerminate: settle,
     });
-  }, [sheetP, closeSheet, still]);
+  }, [sheetP, closeSheet]);
 
   const [bestPre, bestPost] = t('quizBest', { score: '\u0001' }).split('\u0001');
   // The word alone, for the line above a row's number (web: .quizzesPage__metaLabel).
@@ -561,10 +551,6 @@ export default function QuizHubScreen() {
       pathname: '/quiz/[mode]' as any,
       params: { mode, region: choice.region, islands: choice.islands ? '1' : '0' },
     });
-    if (still) {
-      go();
-      return;
-    }
     // The launch: the rail leaves and the sheet swells into the round. The
     // page is put back when the screen has focus again.
     setPhase('launch');

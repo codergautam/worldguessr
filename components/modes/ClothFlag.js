@@ -3,9 +3,9 @@
 // real one. Transform/opacity only, and finite: one pass when the flag
 // arrives (`delay`), another whenever `waveKey` changes. The <img> stays in
 // the layout to size the box (contain fit in any frame); the strips are laid
-// over its exact rect. A plain image under reduced motion.
+// over its exact rect.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 // `onAspect(width / height)` reports the flag's own shape once it is known,
@@ -13,13 +13,8 @@ import { flushSync } from 'react-dom';
 export default function ClothFlag({ src, alt, className = '', waveKey = 0, delay = 0, onAspect }) {
   const imgRef = useRef(null);
   const [rect, setRect] = useState(null); // { x, y, w, h } of the image inside its box
-  const [motion, setMotion] = useState(true);
   const onAspectRef = useRef(onAspect);
   onAspectRef.current = onAspect;
-
-  useEffect(() => {
-    setMotion(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-  }, []);
 
   useLayoutEffect(() => {
     const img = imgRef.current;
@@ -41,7 +36,7 @@ export default function ClothFlag({ src, alt, className = '', waveKey = 0, delay
     return () => { img.removeEventListener('load', measure); ro.disconnect(); };
   }, [src]);
 
-  const cloth = motion && rect && rect.w > 0;
+  const cloth = rect && rect.w > 0;
   const n = cloth ? Math.max(10, Math.min(24, Math.round(rect.w / 18))) : 0;
   const stripW = cloth ? rect.w / n : 0;
 

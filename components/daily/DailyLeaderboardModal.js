@@ -24,8 +24,7 @@ function ProfileNameLink({ username, className, nameGlow = null }) {
   // leaderboard"). This ran static on the paint-cost argument, which priced
   // the wrong thing: only rows whose player EQUIPPED an animated sku animate,
   // and that is a handful per hundred, not a hundred. Cached props so the
-  // rows share objects; reduced-motion users get the static stack from the
-  // CSS side. Dark modal → dark variant.
+  // rows share objects. Dark modal → dark variant.
   const glow = cachedNameGlowProps(nameGlow);
   const label = glow
     ? <span className={glow.className} style={glow.style}>{username}</span>

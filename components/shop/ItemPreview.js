@@ -56,9 +56,7 @@ import { STOCK_PIN_KEY } from './markerPins';
  *  dot that sat in every animated stage's corner. It was a badge restating what
  *  the stage already demonstrates by MOVING, which is the same sin as the
  *  per-item blurb this shop already buried: chrome describing the thing it is
- *  stuck to. The movement is the label. (Reduced-motion users lose the word,
- *  and that is the honest trade: a badge that outlives its product was selling
- *  something the surface it was on no longer showed.)
+ *  stuck to. The movement is the label.
  *
  *  The shadow recipe itself is NEVER reimplemented here. nameGlowProps() from
  *  components/utils/usernameWithFlag.js is the single source for it, and the
