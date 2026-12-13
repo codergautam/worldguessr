@@ -13,7 +13,7 @@ import { useRef, useState } from 'react';
 import { IoClose, IoPlay } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
 import { QUIZ_IDS, QUIZ_PATHS, quizKey } from '../modes/quizClient';
-import { QUIZ_LANDINGS, landingPath, landingKey } from '../../shared/modes/landings.js';
+import { QUIZ_LANDINGS, landingForBoard, landingPath, landingKey } from '../../shared/modes/landings.js';
 
 // The hub's questions: quizzesFaq<n>Q / quizzesFaq<n>A.
 const FAQ = [1, 2, 3, 4];
@@ -84,6 +84,21 @@ function QuizInstructions({ mode, page }) {
           )}
           <p>{text(quizKey(mode, 'Scoring'))}</p>
           {page && <p className="quizInstructions__tip">{text(landingKey(page, 'Tip'))}</p>}
+          <nav aria-labelledby="quizRelatedTitle">
+            <h3 id="quizRelatedTitle">{text('moreQuizzes')}</h3>
+            <ul className="quizAbout__more">
+              {QUIZ_IDS.filter((id) => id !== mode).map((id) => {
+                const related = page && landingForBoard(id, page.region);
+                return (
+                  <li key={id}>
+                    <a href={related ? landingPath(related) : QUIZ_PATHS[id]}>
+                      {text(related ? landingKey(related, 'Heading') : quizKey(id, 'Heading'))}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
         </div>
       </dialog>
     </>

@@ -2529,8 +2529,17 @@
     border-top: 1px solid #ffffff24;
     padding-top: 16px;
 }
-.quizInstructions p:last-child {
-    margin-bottom: 0;
+.quizInstructions h3 {
+    margin: 0;
+    font-size: 16px;
+}
+.quizInstructions .quizAbout__more {
+    margin-top: 4px;
+}
+.quizInstructions .quizAbout__more a {
+    display: block;
+    padding: 5px 0;
+    line-height: 1.5;
 }
 /* Country Guesser: a still of the first street covers the live game (and
    its loading cover) until Play, so only a light shade is needed. */
