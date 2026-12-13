@@ -179,39 +179,37 @@
         height: auto;
     }
 }
-/* The race changes its words together. Keep them readable throughout the
-   change and let the card resize without squeezing either line. */
-.mf-quiz--race .mf-find .mf-find__heading,
-.mf-quiz--race .mf-find .mf-find__fact {
-    flex: none;
+/* Start unfurling while the pole finishes rising on a correct tap. */
+.mf-quiz .mf-pole--hit .mf-pole__stick {
+    animation-duration: 220ms;
 }
-.mf-quiz--race .mf-find .mf-find__target,
-.mf-quiz--race .mf-find .mf-find__inlineflag {
-    animation: quizTargetPop 340ms backwards;
+.mf-quiz .mf-pole--hit .mf-pole__flag {
+    animation-delay: 120ms, 720ms;
 }
-.mf-quiz--race .mf-find .mf-find__inlineflag {
-    transition: none;
+.mf-quiz .mf-pole--hit .mf-pole__dust {
+    animation-delay: 180ms;
 }
-.mf-quiz--race .mf-find .mf-find__factin {
-    display: block;
-    animation: quizFactIn 230ms cubic-bezier(0.22, 1, 0.36, 1);
+/* Keep the card steady. Only the tails of the two fades overlap, so
+   the old fact is nearly gone when the new one starts to appear. */
+.mf-race-prompt {
+    overflow: clip;
 }
-@keyframes quizTargetPop {
-    from {
-        translate: 0 6px;
-        scale: 0.92;
-        animation-timing-function: cubic-bezier(0.18, 0.68, 0.32, 1);
-    }
-    48% {
-        translate: 0 -1.5px;
-        scale: 1.03;
-        animation-timing-function: ease-in-out;
-    }
-    to { translate: 0 0; scale: 1; }
+.mf-race-prompt .mf-swap__in > *,
+.mf-race-prompt .mf-find__target,
+.mf-race-prompt .mf-find__factin {
+    animation: none;
 }
-@keyframes quizFactIn {
-    from { translate: 0 5px; }
-    to { translate: 0 0; }
+.mf-race-prompt .mf-swap__out {
+    animation: quizPromptOut 110ms ease-in both;
+}
+.mf-race-prompt .mf-swap__out + .mf-swap__in {
+    animation: quizPromptIn 220ms cubic-bezier(0.22, 0.7, 0.32, 1) 85ms both;
+}
+@keyframes quizPromptOut {
+    to { opacity: 0; transform: translateX(-10px); }
+}
+@keyframes quizPromptIn {
+    from { opacity: 0; transform: translateX(14px); }
 }
 /* The flag beside the country's name: the kit's is under one letter high,
    which is too small to read on a phone. */
