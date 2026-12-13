@@ -1,14 +1,16 @@
 // What a visitor who lands straight on a quiz URL (from a search, a link)
 // reads, and what a crawler finds in the server's HTML: on /quizzes a section
-// under the hub (QuizAbout), on /quizzes/countries, /quizzes/shapes ... the quiz's name, one
-// line and Play in the hub's own style, over the turning globe (QuizIntro). Neither shows when the player came from the
+// under the hub (QuizAbout), on /quizzes/countries, /quizzes/shapes ... the quiz's name, a short
+// description and Play in the hub's own style, over the turning globe (QuizIntro). Neither shows when the player came from the
 // home menu or the hub. No browser APIs: both render on the server.
 //
 // The words are strings by the quizKey convention, so a new mode only adds
 // its text (test/modesCatalog.test.js): quiz<Id>Heading (the page's h1) and
 // quiz<Id>Intro (what the quiz is, in a line or two).
 
-import { IoPlay } from 'react-icons/io5';
+import { asset } from '@/lib/basePath';
+import { useRef, useState } from 'react';
+import { IoClose, IoPlay } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
 import { QUIZ_IDS, QUIZ_PATHS, quizKey } from '../modes/quizClient';
 import { QUIZ_LANDINGS, landingPath, landingKey } from '../../shared/modes/landings.js';
@@ -33,15 +35,14 @@ export function QuizAbout() {
           <article key={id} className="quizAbout__mode">
             <h3><a href={QUIZ_PATHS[id]}>{text(quizKey(id, 'Heading'))}</a></h3>
             <p>{text(quizKey(id, 'Intro'))}</p>
+            <ul className="quizAbout__more">
+              {QUIZ_LANDINGS.filter((l) => l.mode === id).map((l) => (
+                <li key={l.slug}><a href={landingPath(l)}>{text(landingKey(l, 'Heading'))}</a></li>
+              ))}
+            </ul>
           </article>
         ))}
       </div>
-      {/* Each quiz on one region has its own page. */}
-      <ul className="quizAbout__more">
-        {QUIZ_LANDINGS.map((l) => (
-          <li key={l.slug}><a href={landingPath(l)}>{text(landingKey(l, 'Heading'))}</a></li>
-        ))}
-      </ul>
       <dl className="quizAbout__faq">
         {faq.map(({ q, a }) => (
           <div key={q}>
@@ -57,14 +58,43 @@ export function QuizAbout() {
 
 export function QuizIntro({ mode, onPlay, leaving = false }) {
   const { t: text } = useTranslation('common');
-  return <LandingIntro heading={text(quizKey(mode, 'Heading'))} intro={text(quizKey(mode, 'Intro'))} onPlay={onPlay} leaving={leaving} />;
+  return <LandingIntro mode={mode} heading={text(quizKey(mode, 'Heading'))} intro={text(quizKey(mode, 'Intro'))} onPlay={onPlay} leaving={leaving} />;
+}
+
+function QuizInstructions({ mode, page }) {
+  const { t: text } = useTranslation('common');
+  const dialog = useRef(null);
+  const [showExample, setShowExample] = useState(false);
+  const example = page || QUIZ_LANDINGS.find((l) => l.mode === mode);
+  return (
+    <>
+      <button className="quizInstructionsLink" type="button" aria-haspopup="dialog" onClick={() => { setShowExample(true); dialog.current.showModal(); }}>
+        {text('howToPlay')}
+      </button>
+      <dialog ref={dialog} className="quizInstructions" aria-labelledby="quizInstructionsTitle"
+        onClick={(e) => { if (e.target === e.currentTarget) dialog.current.close(); }}>
+        <div>
+          <button type="button" aria-label={text('close')} onClick={() => dialog.current.close()}><IoClose /></button>
+          <h2 id="quizInstructionsTitle">{text('howToPlay')}</h2>
+          <p>{text(quizKey(mode, 'HowTo'))}</p>
+          {showExample && example && (
+            <svg className="quizInstructions__example" viewBox="0 0 360 126" role="img" aria-label={text(landingKey(example, 'Tip'))}>
+              <use href={asset('/modes/quiz-examples.svg') + '#' + example.key} />
+            </svg>
+          )}
+          <p>{text(quizKey(mode, 'Scoring'))}</p>
+          {page && <p className="quizInstructions__tip">{text(landingKey(page, 'Tip'))}</p>}
+        </div>
+      </dialog>
+    </>
+  );
 }
 
 // The title screen itself: a name, one line and Play over whatever game is
 // behind it. Also the Country Guesser page's (components/home.js).
 // `poster`: a still of the game's first view ({ src, srcSet }) covering the
 // live game; `posterOut` fades it into the live view once that has loaded.
-export function LandingIntro({ heading, intro, onPlay, leaving = false, poster = null, posterOut = false }) {
+export function LandingIntro({ page, mode = page?.mode, heading, intro, onPlay, leaving = false, poster = null, posterOut = false }) {
   const { t: text } = useTranslation('common');
   const cls = `quizLanding${poster ? ' quizLanding--poster' : ''}${leaving ? ' quizLanding--leaving' : ''}`;
   return (
@@ -78,6 +108,7 @@ export function LandingIntro({ heading, intro, onPlay, leaving = false, poster =
           {text('quizPlay')}
           <IoPlay aria-hidden="true" />
         </button>
+        {mode && <QuizInstructions mode={mode} page={page} />}
       </div>
     </div>
   );

@@ -13,8 +13,8 @@ import { QUIZ_COUNTRIES, QUIZ_COUNTRY_BY_CODE } from '../shared/modes/data/count
 import { QUIZ_LANGUAGES } from '../shared/modes/data/languages.js';
 import { poolSize } from '../shared/modes/rounds.js';
 import { quizKey, groupKey } from '../components/modes/quizClient.js';
-import { QUIZ_LANDINGS, landingKey } from '../shared/modes/landings.js';
-import { regionsOf } from '../shared/modes/client.js';
+import { QUIZ_LANDINGS, landingKey, landingForBoard, landingFromPath, landingPath } from '../shared/modes/landings.js';
+import { QUIZ_IDS, regionsOf } from '../shared/modes/client.js';
 
 // The globe's polygons (scripts/modes/buildGlobeCountries.mjs): what the
 // player clicks and what both sides score against.
@@ -128,9 +128,25 @@ describe('language pool', () => {
 // this is the checklist that keeps the convention from rotting.
 describe("every region page is wired", () => {
   const en = JSON.parse(fs.readFileSync(new URL("../public/locales/en/common.json", import.meta.url), "utf8"));
+  it("gives each playable region one shareable page", () => {
+    for (const mode of QUIZ_IDS.filter((id) => MODES[id].supportsRegion)) {
+      for (const region of regionsOf(mode)) {
+        const page = landingForBoard(mode, region);
+        if (region === "all") {
+          expect(page).toBeUndefined();
+          continue;
+        }
+        expect(page, mode + " " + region).toBeDefined();
+        expect(landingFromPath(landingPath(page))).toBe(page);
+      }
+    }
+  });
   it("has a selectable mode, a real region and its strings", () => {
     const slugs = new Set();
+    const boards = new Set();
+    const examples = fs.readFileSync(new URL("../public/modes/quiz-examples.svg", import.meta.url), "utf8");
     for (const l of QUIZ_LANDINGS) {
+      expect(examples).toContain('<symbol id="' + l.key + '"');
       expect(isSelectableMode(l.mode), l.slug).toBe(true);
       // a continent, or one of the mode's own regions (States: a country)
       expect(MODES[l.mode].supportsRegion && regionsOf(l.mode).includes(l.region), l.slug).toBe(true);
@@ -140,7 +156,10 @@ describe("every region page is wired", () => {
       expect(MODES[l.slug], l.slug).toBeUndefined();
       expect(slugs.has(l.slug), l.slug).toBe(false);
       slugs.add(l.slug);
-      for (const part of ["Heading", "Intro", "TabTitle", "DescMeta"]) {
+      const board = l.mode + "/" + l.region;
+      expect(boards.has(board), board).toBe(false);
+      boards.add(board);
+      for (const part of ["Heading", "Intro", "TabTitle", "DescMeta", "AboutP1", "AboutP2", "Tip"]) {
         expect(en[landingKey(l, part)], landingKey(l, part)).toBeTruthy();
       }
     }
@@ -155,7 +174,7 @@ describe("every selectable quiz mode is wired", () => {
     for (const id of ids) {
       // Heading / Intro: the landing text (components/quiz/QuizAbout.js).
       // The phone list needs a summary. Setup taglines are optional.
-      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Summary"];
+      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Summary", "HowTo", "Scoring"];
       if (!MODES[id].regions && !MODES[id].race) parts.push("Tagline");
       for (const part of parts) {
         expect(en[quizKey(id, part)], `${id}: ${quizKey(id, part)}`).toBeTruthy();

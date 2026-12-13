@@ -13,11 +13,11 @@ import { useTranslation } from '@/components/useTranslations';
 import { isQuizMode, QUIZ_PARTIES } from '../../shared/modes/catalog.js';
 import { QUIZ_EXIT_MS } from '@mapfinder/quiz-kit/core';
 import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey } from '../modes/quizClient';
-import { defaultRegion, isRegionOf } from '../../shared/modes/client.js';
+import { playChoice } from '../../shared/modes/client.js';
 import { raceCardMotion } from './raceCardMotion';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 import { QuizIntro, LandingIntro } from './QuizAbout';
-import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingKey } from '../../shared/modes/landings.js';
+import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingForBoard, landingKey } from '../../shared/modes/landings.js';
 
 // The round screens (kit + globe) load client-side; until then the screen is
 // already the kit's starfield, so the first frame is space, not a blank. A
@@ -55,10 +55,6 @@ const HUB = 'quizzes';
 const RUN = 'quiz';
 const isHubPath = (p) => /^\/quizzes\/?$/.test(p || '');
 const isQuizPath = (p) => isHubPath(p) || !!quizModeFromPath(p) || !!landingFromPath(p);
-// A region page plays its continent in full, island nations included; a mode
-// with regions of its own (States) has no such choice.
-const landingIslands = (page) => !quizOf(page.mode)?.regions;
-
 // Inputs from home: the screen state, whether URLs may be rewritten, and the
 // few app services a quiz needs (ads between games, starting a party, the
 // party's own Back, session/options for saving and the end screen).
@@ -73,7 +69,7 @@ export function useQuizScreens({
   // A region page (shared/modes/landings.js) is its mode with the region set.
   const landingPage = landingOf(initialScreen);
   const landingMode = QUIZ_IDS.includes(initialScreen) ? initialScreen : QUIZ_IDS.includes(landingPage?.mode) ? landingPage.mode : null;
-  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, region: landingPage?.region || defaultRegion(landingMode), islands: !!landingPage && landingIslands(landingPage), landing: true } : null));
+  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, ...playChoice(landingMode, landingPage?.region), landing: true } : null));
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
   // /quizzes the same way: the hub is in the server's HTML (its heading, the
@@ -97,8 +93,6 @@ export function useQuizScreens({
   const exitTimerRef = useRef(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
-  const runRef = useRef(run);
-  runRef.current = run;
   // Counts changes of screen or run, so a callback that arrives late (after
   // an ad) can tell the player has gone somewhere else meanwhile.
   const visitRef = useRef(0);
@@ -151,9 +145,13 @@ export function useQuizScreens({
   }
   function openRun(mode, { region, islands = false, fromLanding = false } = {}) {
     if (!quizOf(mode)) return;
-    if (!fromLanding) pushUrl(QUIZ_PATHS[mode], { wgQuiz: mode });
+    const choice = playChoice(mode, region, islands);
+    if (!fromLanding) {
+      const page = landingForBoard(mode, choice.region);
+      pushUrl(page ? landingPath(page) : QUIZ_PATHS[mode], { wgQuiz: mode, islands: choice.islands });
+    }
     lastModeRef.current = mode;
-    setRun({ mode, region: region ?? defaultRegion(mode), islands });
+    setRun({ mode, ...choice });
     setScreen(RUN);
   }
 
@@ -168,7 +166,7 @@ export function useQuizScreens({
       bootRef.current = false;
       lastModeRef.current = landingMode;
       setScreen(RUN);
-    } else if (landingMode) openRun(landingMode, { fromLanding: true });
+    } else if (landingMode) openRun(landingMode, { region: landingPage?.region, fromLanding: true });
   }, [initialScreen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Leaving the quiz screens drops their URL (entering pushes its own).
@@ -213,12 +211,10 @@ export function useQuizScreens({
       }
       if (isHubPath(path)) { openHub({ fromLanding: true }); return true; }
       const page = landingFromPath(path);
-      if (page) { openRun(page.mode, { region: page.region, islands: landingIslands(page), fromLanding: true }); return true; }
+      if (page) { openRun(page.mode, { region: page.region, fromLanding: true }); return true; }
       const mode = quizModeFromPath(path);
       if (mode) {
-        // the run's region only where it is one of this mode's (a continent is not a States region)
-        const r = runRef.current?.region;
-        openRun(mode, { region: isRegionOf(mode, r) ? r : undefined, islands: runRef.current?.islands, fromLanding: true });
+        openRun(mode, { islands: window.history.state?.islands, fromLanding: true });
         return true;
       }
       if (owns(screenRef.current)) { setRun(null); setScreen('home'); return true; }
@@ -234,7 +230,7 @@ export function useQuizScreens({
     },
     // The About panel (components/aboutPanel.js) for our landing pages: the
     // page's heading, two plain paragraphs (<key>AboutP1 / P2) and links to
-    // the other quiz pages, so a crawler reaches them all from any one. Null
+    // other boards in this mode or region. Null
     // on the hub, which has its own section (QuizAbout).
     about(initial) {
       const page = landingOf(initial);
@@ -244,7 +240,9 @@ export function useQuizScreens({
       // (/quizzes itself is in the panel's own links.)
       const links = [
         ...QUIZ_IDS.map((id) => ({ href: QUIZ_PATHS[id], label: quizKey(id, 'Heading') })),
-        ...QUIZ_LANDINGS.map((l) => ({ href: landingPath(l), label: landingKey(l, 'Heading') })),
+        ...QUIZ_LANDINGS
+          .filter((l) => l.mode === (page?.mode || initial) || l.region === page?.region)
+          .map((l) => ({ href: landingPath(l), label: landingKey(l, 'Heading') })),
       ].filter((l) => l.href !== here);
       return { h1: `${base}Heading`, paragraphs: [`${base}AboutP1`, `${base}AboutP2`], faq: [], links };
     },
@@ -292,7 +290,7 @@ export function useQuizScreens({
                 />
               ) : <SpaceFallback mode={stageMode} />}
               {solo?.landing && !introLeft && (landingPage
-                ? <LandingIntro heading={text(landingKey(landingPage, 'Heading'))} intro={text(landingKey(landingPage, 'Intro'))} leaving={introDone} onPlay={playFromIntro} />
+                ? <LandingIntro page={landingPage} heading={text(landingKey(landingPage, 'Heading'))} intro={text(landingKey(landingPage, 'Intro'))} leaving={introDone} onPlay={playFromIntro} />
                 : <QuizIntro mode={solo.mode} leaving={introDone} onPlay={playFromIntro} />)}
             </div>
           )}

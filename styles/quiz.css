@@ -2339,25 +2339,19 @@
     font-size: 15px;
 }
 .quizAbout__more {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-    margin: 0 0 36px;
+    margin: 16px 0 0;
     padding: 0;
     list-style: none;
+    line-height: 1.9;
+    font-size: 14px;
 }
 .quizAbout__more a {
-    display: inline-block;
-    padding: 8px 14px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.12);
     color: white;
-    font-size: 15px;
-    text-decoration: none;
+    text-underline-offset: 3px;
+    text-decoration-color: rgba(255, 255, 255, 0.35);
 }
 .quizAbout__more a:hover {
-    background: rgba(255, 255, 255, 0.16);
+    text-decoration-color: white;
 }
 .quizAbout__faq {
     display: grid;
@@ -2397,8 +2391,8 @@
     left: 0;
     right: 0;
     bottom: 0;
-    height: 46%;
-    background: linear-gradient(to top, rgba(2, 4, 10, 0.88) 0%, rgba(2, 4, 10, 0.55) 45%, rgba(2, 4, 10, 0) 100%);
+    height: clamp(430px, 65%, 620px);
+    background: linear-gradient(to top, rgba(2, 4, 10, 0.88), rgba(2, 4, 10, 0.62) 58%, transparent);
     animation: quizHubFadeIn 0.6s ease-out backwards;
 }
 .quizLanding__body {
@@ -2421,10 +2415,10 @@
 }
 .quizLanding__text {
     margin: 0 auto 24px;
-    max-width: 48ch;
+    max-width: 58ch;
     font-size: clamp(16px, 1.3vw, 19px);
     line-height: 1.45;
-    color: rgba(255, 255, 255, 0.82);
+    color: rgba(255, 255, 255, 0.94);
     text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
     text-wrap: balance;
     animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards;
@@ -2462,6 +2456,81 @@
 .quizLanding__play:active {
     transform: scale(0.97);
     transition-duration: 0.08s;
+}
+.quizInstructionsLink {
+    animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.26s backwards;
+    display: block;
+    margin: 6px auto 0;
+    padding: 10px;
+    background: none;
+    border: none;
+    font: inherit;
+    font-size: 15px;
+    color: white;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
+}
+.quizInstructions {
+    box-sizing: border-box;
+    width: min(440px, 94vw);
+    max-height: 88dvh;
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 20px;
+    color: white;
+    background: #131825;
+    text-align: left;
+    overscroll-behavior: contain;
+}
+.quizInstructions[open] {
+    animation: quizHubRise 240ms ease-out backwards;
+}
+.quizInstructions::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+}
+.quizInstructions > div {
+    padding: 22px;
+}
+.quizInstructions button {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    float: right;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 50%;
+    background: #2b3140;
+    color: white;
+    font-size: 21px;
+    cursor: pointer;
+}
+.quizInstructions h2 {
+    margin: 0 44px 10px 0;
+    font-size: 21px;
+}
+.quizInstructions p {
+    margin: 0 0 16px;
+    color: #d1d5df;
+    font-size: 15px;
+    line-height: 1.5;
+}
+.quizInstructions__example {
+    display: block;
+    width: 100%;
+    margin-bottom: 16px;
+    border-radius: 12px;
+}
+.quizInstructions__tip {
+    border-top: 1px solid #ffffff24;
+    padding-top: 16px;
+}
+.quizInstructions p:last-child {
+    margin-bottom: 0;
 }
 /* Country Guesser: a still of the first street covers the live game (and
    its loading cover) until Play, so only a light shade is needed. */
