@@ -510,16 +510,17 @@ function buildBoard(cc, cfg, ne, stats) {
   const discKm = Math.min(35, Math.max(6, Math.round(Math.sqrt(frameKm2) * 0.012)));
 
   const starters = new Set(cfg.starters);
+  const finishers = new Set(cfg.finishers);
   for (const s of cfg.starters) if (!features.some((f) => f.u.code === s)) throw new Error(`${cc}: starter ${s} is not a unit`);
   for (const f of features) f.tiny = f.km2 < frameKm2 * TINY_SHARE;
-  const ranked = features.filter((f) => !starters.has(f.u.code) && !f.tiny)
+  const ranked = features.filter((f) => !starters.has(f.u.code) && !finishers.has(f.u.code) && !f.tiny)
     .sort((a, b) => b.km2 - a.km2 || (a.u.code < b.u.code ? -1 : 1));
   ranked.forEach((f, i) => { f.rank = 1 + Math.floor((i * 4) / ranked.length); });
   for (const f of features) {
     if (starters.has(f.u.code)) {
       f.rank = 0;
       if (f.tiny) stats.tinyStarters.push(f.u.code);
-    } else if (f.tiny) f.rank = 7;
+    } else if (f.tiny || finishers.has(f.u.code)) f.rank = 7;
   }
 
   features.sort((a, b) => (a.u.code < b.u.code ? -1 : 1));
@@ -535,11 +536,11 @@ function buildBoard(cc, cfg, ne, stats) {
     })),
   };
 
-  // Hub previews: the starters in the config's order, then the largest units
+  // Hub previews: the starters and finishers, then the largest units
   // that are not tiny. A board with too few of those (Australia has seven)
   // fills up with its largest tiny ones.
   const byCode = new Map(features.map((f) => [f.u.code, f]));
-  const picks = [...cfg.starters];
+  const picks = [...cfg.starters, ...finishers];
   const bySize = [...features].sort((a, b) => b.km2 - a.km2);
   for (const f of [...bySize.filter((q) => !q.tiny), ...bySize.filter((q) => q.tiny)]) {
     if (picks.length >= SHAPES_PER_BOARD) break;

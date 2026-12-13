@@ -4,7 +4,7 @@
 // line where a click hits nothing.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { buildCountryIndex, pointInCountry } from '@mapfinder/quiz-kit/core';
+import { boardRounds, buildCountryIndex, pointInCountry } from '@mapfinder/quiz-kit/core';
 import { dropSpikes } from '../scripts/modes/spikes.mjs';
 import { BOARD_ORDER, BOARDS } from '../scripts/modes/statesBoards.mjs';
 import { getMode } from '../shared/modes/catalog.js';
@@ -47,6 +47,14 @@ const boards = Object.fromEntries(BOARD_ORDER.filter((cc) => fs.existsSync(new U
   .map((cc) => [cc, read(`${cc.toLowerCase()}.json`)]));
 
 describe('States boards', () => {
+  it('keeps Alaska and Hawaii in the final five even with the earliest possible shuffle', () => {
+    const items = boards.US.features.map((f) => f.properties);
+    const late = ['US-AK', 'US-HI'];
+    let i = 0;
+    const rounds = boardRounds(items, { rng: () => late.includes(items[i++].code) ? 0 : 0.999 });
+    expect(rounds.slice(-5).map((r) => r.country)).toEqual(expect.arrayContaining(late));
+  });
+
   it('has a file for every board', () => {
     expect(Object.keys(boards)).toEqual(BOARD_ORDER);
   });
@@ -125,7 +133,7 @@ describe('States boards', () => {
         for (const f of board.features) {
           const { code, rank, tiny } = f.properties;
           expect(rank === 0, code).toBe(starters.has(code));
-          if (tiny) expect(rank, code).toBe(7);
+          if (tiny || cfg.finishers?.includes(code)) expect(rank, code).toBe(7);
           else if (!starters.has(code)) expect([1, 2, 3, 4]).toContain(rank);
           expect(tiny === undefined || tiny === true).toBe(true);
         }

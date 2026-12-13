@@ -26,7 +26,8 @@ export const BOARDS = {
     keep: (p) => p.type_en === 'State',
     // The lower 48 fill the first view; Alaska and Hawaii are a turn away.
     frame: [[-125, 24], [-66.5, 49.5]],
-    starters: ['US-TX', 'US-CA', 'US-FL', 'US-NY', 'US-AK', 'US-HI'],
+    starters: ['US-TX', 'US-CA', 'US-FL', 'US-NY'],
+    finishers: ['US-AK', 'US-HI'],
     tolerance: 0.012,
   },
   CA: {
