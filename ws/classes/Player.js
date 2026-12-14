@@ -241,6 +241,25 @@ export default class Player {
     return this.finishLogin({}, valid, this.strictMatchmakingRevision ?? 0, game);
   }
 
+  verifyGuest() {
+    // guest mode
+    this.username = 'Guest #' + make6DigitCode().toString().substring(0, 4);
+    this.verified = true;
+    this.send({
+      type: 'verify',
+      partyQuizVersion: serverQuizVersion,
+      partyLoginSupported: true,
+      guestName: this.username,
+      rejoinCode: this.rejoinCode
+    });
+    this.send({
+      type: 'cnt',
+      c: getActivePlayerCount()
+    })
+    // A new session has no game (see handleReconnect's dead-game branch).
+    this.send({ type: 'gameShutdown' });
+  }
+
   // onSkipRejoin(player, game): the caller's leave rules (the ranked dodge
   // penalty) for a client that leaves its game through this verify.
   async verify(json, onSkipRejoin) {
@@ -291,8 +310,14 @@ export default class Player {
       const compatibleQuiz = () => {
         const game = games.get(dcPlayer.gameId);
         if (!isQuizMode(game?.mode) || this.partyQuizVersion === PARTY_QUIZ_VERSION) return true;
-        this.send({ type: 'verify', partyQuizVersion: serverQuizVersion });
+        // Leave the original seat intact. A guest can start fresh, but a
+        // signed-in client must not become a second owner of the account.
+        if (!accountId) this.verifyGuest();
         this.send({ type: 'gameJoinError', error: QUIZ_GATE_SENTENCE });
+        if (accountId) {
+          this.send({ type: 'error', message: 'uac' });
+          reconnectWs.close();
+        }
         return false;
       };
       if (!compatibleQuiz()) return;
@@ -497,23 +522,7 @@ export default class Player {
               }
             }
 
-          // guest mode
-          this.username = 'Guest #' + make6DigitCode().toString().substring(0, 4);
-          this.verified = true;
-
-          this.send({
-            type: 'verify',
-            partyQuizVersion: serverQuizVersion,
-            partyLoginSupported: true,
-            guestName: this.username,
-            rejoinCode: this.rejoinCode
-          });
-          this.send({
-            type: 'cnt',
-            c: getActivePlayerCount()
-          })
-          // A new session has no game (see handleReconnect's dead-game branch).
-          this.send({ type: 'gameShutdown' });
+          this.verifyGuest();
         }
 
         } else {

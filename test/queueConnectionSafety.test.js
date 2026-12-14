@@ -185,6 +185,28 @@ describe('web party options confirmation', () => {
 });
 
 describe('queue socket ownership', () => {
+  it('applies the same ranked exit check only after accepting a valid destination', () => {
+    const h = harness();
+    const player = h.addPlayer('ranked');
+    player.gameId = 'duel';
+    const duel = { id: 'duel', players: { ranked: {} }, removePlayer: vi.fn() };
+    h.env.games.set('duel', duel);
+    const target = { locked: true, addPlayer: vi.fn() };
+    h.env.partyRequestId = json => json.requestId;
+    h.env.joinGameByCode = (_, full, invalid, success) => success(target);
+    h.env.recordDodgeIfApplicable = vi.fn();
+    const accept = () => h.message(player.ws, new TextEncoder().encode(JSON.stringify({
+      type: 'acceptInvite', code: '123456', requestId: 'invite', fromGameId: 'duel',
+    })), false);
+    accept();
+    expect(h.env.recordDodgeIfApplicable).not.toHaveBeenCalled();
+    expect(duel.removePlayer).not.toHaveBeenCalled();
+    target.locked = false;
+    accept();
+    expect(target.addPlayer).toHaveBeenCalledOnce();
+    expect(h.env.recordDodgeIfApplicable).toHaveBeenCalledExactlyOnceWith(player, duel, 'leaveGame');
+  });
+
   it('rejects an incompatible account reconnect before touching a live quiz seat', async () => {
     const h = harness();
     const original = h.addPlayer('returning', '1.2.3.4', 'account');
@@ -200,6 +222,8 @@ describe('queue socket ownership', () => {
     expect(liveSocket.close).not.toHaveBeenCalled();
     expect(h.env.User.findById).not.toHaveBeenCalled();
     expect(incoming.send).toHaveBeenCalledWith({ type: 'gameJoinError', error: QUIZ_GATE_SENTENCE });
+    expect(incoming.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'verify' }));
+    expect(incoming.send).toHaveBeenCalledWith({ type: 'error', message: 'uac' });
   });
 
   it('ignores a stale close while preserving the live queue and connection', () => {
@@ -407,5 +431,100 @@ describe('queue spam isolation', () => {
     h.upgrade(res, req, {});
     expect(res.writeStatus).toHaveBeenCalledTimes(blocked ? 1 : 0);
     expect(res.upgrade).toHaveBeenCalledTimes(blocked ? 0 : 1);
+  });
+});
+
+describe('web invite cancellation', () => {
+  const home = readNodes('../components/home.js');
+  const fn = name => home.text(home.nodes.find(n => n.type === 'FunctionDeclaration' && n.id.name === name));
+  const branch = name => home.text(home.nodes.find(n => n.type === 'IfStatement'
+    && home.text(n.test) === `data.type === "${name}"`).consequent);
+  function client() {
+    const sent = [];
+    const state = { connected: true, verified: true, joinOptions: {} };
+    const env = {
+      multiplayerState: state, initialMultiplayerState: { joinOptions: {} }, modeScreens: [], screen: 'multiplayer', leavePrompt: null, showPublicDuelEndScreen: false,
+      window: {}, ws: { send: raw => sent.push(JSON.parse(raw)) }, partyQuizVersion: 2,
+      sendMessage: msg => { sent.push(msg); return true; }, sendEvent: vi.fn(),
+      lastJoinCodeRef: {}, partyCreateRef: {}, pendingPartyJoinRef: {}, cancelledRoomRef: {},
+      mapSwitchMaskShown: false, loading: false, multiplayerError: false, clearLocation: vi.fn(),
+      setMultiplayerState: update => Object.assign(state, update(state)),
+      setScreen: value => { env.screen = value; },
+    };
+    for (const setter of ['setOnboardingCompleted', 'setLatLong', 'setShowAnswer', 'setPinPoint', 'setPartyModalShown', 'setGameOptions']) env[setter] = vi.fn();
+    const action = runInNewContext(`(${fn('handleMultiplayerAction')})`, env);
+    const cancel = home.nodes.find(n => n.type === 'VariableDeclarator' && n.id.name === 'cancelLobbyEntry');
+    env.cancelLobbyEntry = runInNewContext(`(${home.text(cancel.init.arguments[0])})`, env);
+    const historyExit = home.nodes.find(n => n.type === 'CallExpression' && n.callee.name === 'useLayoutEffect'
+      && home.text(n).includes('cancelLobbyEntry()'));
+    const exit = runInNewContext(`(${home.text(historyExit.arguments[0])})`, env);
+    const back = runInNewContext(`(${fn('backBtnPressed')})`, env);
+    // Only run the reply gates, up to the normal lobby and error handlers.
+    const gate = (name, stop) => {
+      const body = branch(name);
+      expect(body).toContain(stop);
+      return runInNewContext(`(data => ${body.slice(0, body.indexOf(stop))} return true; })`, env);
+    };
+    return { env, sent, back, exit, join: code => action('joinPrivateGame', code),
+      game: gate('game', 'const pendingEdit ='), error: gate('gameJoinError', "if (data.error === 'Link your Google") };
+  }
+
+  it('cancels a pending join after browser Back without leaving a live room', () => {
+    const c = client();
+    c.join(391272);
+    c.env.screen = 'quizzes';
+    c.exit();
+    expect(c.sent.map(m => m.type)).toEqual(['joinPrivateGame', 'leaveGame']);
+    expect(c.game({ requestId: c.sent[0].requestId, gameId: 'late', myId: 'me' })).toBeFalsy();
+    c.join(391272);
+    c.env.multiplayerState.inGame = true;
+    c.env.screen = 'quizzes';
+    c.exit();
+    expect(c.sent).toHaveLength(3);
+  });
+
+  it('allows a retry after a failed send or rejection and suppresses duplicate clicks', () => {
+    const c = client();
+    const send = c.env.sendMessage;
+    c.env.setConnectionErrorModalShown = vi.fn();
+    c.env.sendMessage = () => false;
+    c.join(391272);
+    expect(c.env.setConnectionErrorModalShown).toHaveBeenCalledWith(true);
+    c.env.sendMessage = send;
+    c.join(391272);
+    c.join(391272);
+    expect(c.sent).toHaveLength(1);
+    expect(c.error({ requestId: c.sent[0].requestId })).toBe(true);
+    c.join(123456);
+    expect(c.sent[1].gameCode).toBe(123456);
+    expect(c.game({ requestId: c.sent[1].requestId, gameId: 'other', myId: 'guest' })).toBe(true);
+  });
+
+  it('leaves on Back, ignores late success, roster and error, and can rejoin the same room', () => {
+    const c = client();
+    c.join(391272);
+    c.back();
+    expect(c.env.screen).toBe('home');
+    expect(c.sent.map(m => m.type)).toEqual(['joinPrivateGame', 'leaveGame']);
+    const reply = { requestId: c.sent[0].requestId, gameId: 'room', myId: 'guest', code: 391272 };
+    expect(c.game(reply)).toBeFalsy();
+    expect(c.game({ gameId: 'room' })).toBeFalsy();
+    c.join(391272);
+    expect(c.error(reply)).toBeFalsy();
+    expect(c.game({ ...reply, requestId: c.sent[2].requestId })).toBe(true);
+    expect(c.game({ gameId: 'room' })).toBe(true);
+  });
+});
+
+describe('invite link verification', () => {
+  const provider = readNodes('../components/multiplayer/MultiplayerProvider.js');
+  const functions = provider.nodes.filter(n => n.type === 'FunctionDeclaration'
+    && ['partyLinkCode', 'sendVerify'].includes(n.id.name)).map(provider.text).join('\n');
+  it.each(['', '?party=', '?party=abc', '?party=000000', '?party=1234567', '?party=391272'])('checks %s before abandoning a seat', search => {
+    const payload = runInNewContext(functions + '\nlet result; sendVerify({readyState:1,send:raw=>result=JSON.parse(raw)});result', {
+      window: { location: { search } }, URLSearchParams, isCrazyGamesHost: () => false,
+      getPlatform: () => 'web', gameStorage: { getItem: () => null },
+    });
+    expect(!!payload.skipRejoin).toBe(search === '?party=391272');
   });
 });

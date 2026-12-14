@@ -2049,7 +2049,10 @@ app.ws('/wg', {
           // leave current game if in
           if (player.gameId) {
             const curGame = games.get(player.gameId);
-            curGame?.removePlayer(player, !!requestId);
+            if (curGame) {
+              recordDodgeIfApplicable(player, curGame, 'leaveGame');
+              curGame.removePlayer(player, !!requestId);
+            }
           }
 
           // add player to game

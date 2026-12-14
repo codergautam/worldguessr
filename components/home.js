@@ -29,7 +29,7 @@ import usePartyLogin from "@/components/auth/usePartyLogin";
 import { signInEvent } from "@/components/auth/signInEvent";
 import { attributionQuery } from "@/components/utils/attribution";
 import trackVisibleTime from "@/components/utils/visibleTime";
-import { useMultiplayer, initialMultiplayerState } from "@/components/multiplayer/MultiplayerProvider";
+import { useMultiplayer, initialMultiplayerState, partyLinkCode } from "@/components/multiplayer/MultiplayerProvider";
 import { getPlatform } from "@/components/utils/getPlatform";
 import { HIDE_ACCOUNT_UI, neutralGateKey } from "@/components/utils/accountUi";
 import { duckAudio, setMusicAllowed, setMusicPlaylist, playSfx, preloadSfx, refreshVolumesFromStorage } from "@/components/utils/audio";
@@ -2047,7 +2047,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // /daily, we don't write "done" to storage so the tutorial still
             // appears next time the user lands on home without a party link.
             const hasPartyParam = typeof window !== 'undefined'
-              && new URLSearchParams(window.location.search).has('party');
+              && !!partyLinkCode(window.location.search);
             // Direct /daily entry skips the classic-mode tutorial — first-time
             // users came here for the daily challenge, not for an onboarding
             // street-view round. We don't write "done" to localStorage so
@@ -2416,6 +2416,24 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // when the rejoin lands in the same round.
     const pendingGuessRef = useRef(null);
     const partyCreateRef = useRef(null);
+    const pendingPartyJoinRef = useRef(null);
+    const cancelLobbyEntry = useCallback(() => {
+        pendingPartyJoinRef.current = null;
+        // A direct invite has no lobbyIntent. Send leave after join on
+        // the same socket, even if the seat reply has not arrived yet.
+        if (!sendMessage({ type: 'leaveGame' })) leaveHeldGame();
+        setMultiplayerState(prev => ({
+            ...prev, lobbyIntent: null, joinOptions: initialMultiplayerState.joinOptions,
+            createOptions: initialMultiplayerState.createOptions,
+        }));
+    }, [sendMessage, leaveHeldGame, setMultiplayerState]);
+    // History navigation can leave the join screen without pressing our Back button.
+    useLayoutEffect(() => {
+        if (screen !== 'multiplayer' && pendingPartyJoinRef.current && !multiplayerState.inGame) {
+            cancelLobbyEntry();
+        }
+    }, [screen, multiplayerState.inGame, cancelLobbyEntry]);
+
     const cancelledRoomRef = useRef(null);
     const pendingOptionsRef = useRef(null);
     // Fresh handle for long-lived closures: an invite toast lives ~10s, and
@@ -2900,11 +2918,16 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         if (action === "joinPrivateGame") {
 
             if (args[0]) {
+                if (pendingPartyJoinRef.current) return;
+                const requestId = `join-${window.crypto?.randomUUID?.() ?? Math.random()}`;
+                if (!sendMessage({ type: "joinPrivateGame", gameCode: args[0], requestId })) {
+                    setConnectionErrorModalShown(true);
+                    return;
+                }
+                pendingPartyJoinRef.current = requestId;
                 setScreen("multiplayer")
 
-                // Synchronous stamp BEFORE the send: the gate-error handlers
-                // read this ref — a state stamp races the server's reply on
-                // deep links (boot-storm renders commit after the rejection).
+                // Gate errors can arrive before the join screen commits.
                 lastJoinCodeRef.current = args[0];
                 setMultiplayerState((prev) => ({
                     ...prev,
@@ -2916,8 +2939,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         progress: true
                     }
                 }));
-                // join Party
-                ws.send(JSON.stringify({ type: "joinPrivateGame", gameCode: args[0] }))
                 sendEvent("multiplayer_join_private_game", { gameCode: args[0] })
 
             } else {
@@ -3192,9 +3213,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // Enter multiplayer in the same batch that unlocks the home menu. Keep
     // the URL intact until verify so the socket skips any previous seat.
     useEffect(() => {
-        const code = new URLSearchParams(window.location.search).get("party");
-        if (!/^[1-9]\d{5}$/.test(code) || isCrazyGamesHost()) return;
-        setPendingPartyLink(Number(code));
+        const code = partyLinkCode(window.location.search);
+        if (!code || isCrazyGamesHost()) return;
+        setPendingPartyLink(code);
         setScreen("multiplayer");
     }, []);
 
@@ -3378,18 +3399,31 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 if (screenRef.current === "multiplayer") setScreen("home");
 
             } else if (data.type === "game") {
-                if (data.requestId && data.requestId !== partyCreateRef.current) {
+                if (data.requestId?.startsWith('join-')) {
+                    if (data.requestId !== pendingPartyJoinRef.current) {
+                        // The seat reply precedes the untagged roster broadcast.
+                        cancelledRoomRef.current = data.gameId;
+                        return;
+                    }
+                    pendingPartyJoinRef.current = null;
+                    cancelledRoomRef.current = null;
+                } else if (data.requestId && data.requestId !== partyCreateRef.current) {
                     cancelledRoomRef.current = data.gameId;
                     sendMessage({ type: 'cancelPrivateGameCreate', requestId: data.requestId });
                     return;
                 }
-                if (data.gameId && cancelledRoomRef.current === data.gameId) return;
+                if (data.gameId && cancelledRoomRef.current === data.gameId) {
+                    if (data.myId == null) return;
+                    cancelledRoomRef.current = null;
+                }
+                // Legacy servers return untagged seat replies.
+                if (data.myId != null && !data.requestId) pendingPartyJoinRef.current = null;
                 // Resync returns a full seat snapshot. Roster broadcasts lack myId.
                 const pendingEdit = pendingOptionsRef.current;
                 if (pendingEdit?.recovering && pendingEdit.gameId === data.gameId && data.myId != null) {
                     finishPartyEdit(pendingEdit);
                 }
-                if (data.requestId) partyCreateRef.current = null;
+                if (data.requestId === partyCreateRef.current) partyCreateRef.current = null;
                 if (data.host === false || data.state !== 'waiting') setPartyModalShown(false);
                 // A guess made during a drop goes out now, if this is the
                 // same round and it is still open.
@@ -3915,6 +3949,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     }
                 }
             } else if (data.type === "gameJoinError") {
+                if (data.requestId?.startsWith('join-') && data.requestId !== pendingPartyJoinRef.current) return;
+                pendingPartyJoinRef.current = null;
                 if (data.error === 'Link your Google account to play 2v2' && !HIDE_ACCOUNT_UI) {
                     // ws joinPrivateGame's guest gate on 2v2 staging lobbies.
                     // A guest opening a friend's 2v2 invite is a conversion
@@ -4135,6 +4171,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // A drop that keeps the game on screen (the provider's hold) is not a
         // teardown; "rejoinFailed" does this work if the hold gives up.
         if (prevWsForCloseRef.current && !ws && !multiplayerState?.inGame) {
+            pendingPartyJoinRef.current = null;
             if (window.screen !== "home" && window.screen !== "singleplayer" && window.screen !== "onboarding" && window.screen !== "countryGuesser" && window.screen !== "daily") {
                 setMultiplayerError(true);
                 setLoading(false);
@@ -4612,21 +4649,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         } else if (partyCreateRef.current) {
             cancelPartyCreate();
             return;
-        } else if (multiplayerState?.lobbyIntent && multiplayerState?.connected) {
-            // Covers the join screen AND a pending create shell. If the server
-            // already created the lobby but its `game` message hasn't landed
-            // yet, leaveGame prevents a ghost lobby (harmless no-op otherwise).
-            try { ws.send(JSON.stringify({ type: 'leaveGame' })) } catch (e) { }
-
-            setMultiplayerState((prev) => {
-                return {
-                    ...initialMultiplayerState,
-                    connected: true,
-                    playerCount: prev.playerCount,
-                    guestName: prev.guestName
-
-                }
-            })
+        } else if (pendingPartyJoinRef.current || (multiplayerState?.lobbyIntent && multiplayerState?.connected)) {
+            cancelLobbyEntry();
             const previousMode = modeScreens.find(m => m.owns(multiplayerState.joinOptions?.returnTo));
             if (previousMode && !skipUrlSync) window.history.back();
             else if (previousMode) previousMode.openHub();

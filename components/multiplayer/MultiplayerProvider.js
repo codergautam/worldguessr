@@ -63,6 +63,11 @@ const NOOP_CTX = {
   leaveHeldGame: () => {},
 };
 
+export function partyLinkCode(search) {
+  const code = new URLSearchParams(search).get("party");
+  return /^[1-9]\d{5}$/.test(code) ? Number(code) : null;
+}
+
 // skipRejoin: the player left the game while the socket was down, so the
 // server must drop the seat, not replay the game.
 function sendVerify(ws, skipRejoin, partyLoginResume) {
@@ -93,7 +98,7 @@ function sendVerify(ws, skipRejoin, partyLoginResume) {
     window.verified = true;
   }
 
-  const hasPartyLink = new URLSearchParams(window.location.search).has("party");
+  const hasPartyLink = !!partyLinkCode(window.location.search);
   try {
     ws.send(
       JSON.stringify({

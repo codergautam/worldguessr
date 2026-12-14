@@ -224,6 +224,10 @@ async function raceParties(a, b, old, restart) {
   old.close();
   await old.connect(a.rejoinCode);
   await rejected;
+  assert.notEqual(old.rejoinCode, a.rejoinCode);
+  const responsive = old.message('gameJoinError', frame => frame.error === 'Invalid game code');
+  old.send({ type: 'joinPrivateGame', gameCode: '000000' });
+  await responsive;
   assert.equal(a.game.gameId, gameId);
   old.close();
   old.rejoinCode = undefined;
