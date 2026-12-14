@@ -9,7 +9,7 @@ import PartyModal from "./partyModal";
 // connection banners → queue banners → one shared dim container hosting the
 // join-code card / PartyLobby card.
 // In-round UI (leaderboard, round-over) is mounted from gameUI, not here.
-export default function MultiplayerHome({ ws, setWs, multiplayerError, multiplayerState, setMultiplayerState, session, handleAction, partyModalShown, setPartyModalShown, selectCountryModalShown, setSelectCountryModalShown, inCrazyGames, openFriends }) {
+export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplayerError, multiplayerState, setMultiplayerState, session, handleAction, partyModalShown, setPartyModalShown, selectCountryModalShown, setSelectCountryModalShown, inCrazyGames, openFriends }) {
 
     const { t: text } = useTranslation("common");
 
@@ -152,7 +152,7 @@ export default function MultiplayerHome({ ws, setWs, multiplayerError, multiplay
         || multiplayerState?.lobbyIntent
         || multiplayerState?.gameQueued
         || multiplayerState?.nextGameQueued;
-    const joinInFlight = !!multiplayerState?.joinOptions?.progress;
+    const joinInFlight = pendingPartyLink || !!multiplayerState?.joinOptions?.progress;
     const isHandshaking = !multiplayerState?.connected
         || multiplayerState?.connecting
         || !multiplayerState?.verified;
@@ -160,7 +160,7 @@ export default function MultiplayerHome({ ws, setWs, multiplayerError, multiplay
     if (!inActiveSession) {
         if (isHandshaking || joinInFlight) {
             return (
-                <div className="multiplayerHome">
+                <div className="multiplayerHome multiplayerHome--connecting">
                     <BannerText position={"auto"} text={`${text("connecting")}...`} shown={true} hideCompass={true} />
                 </div>
             )

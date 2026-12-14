@@ -4233,6 +4233,11 @@ canvas.streetview.dragging {
     //animation: fadeIn 1s ease-in-out forwards;
 }
 
+// Quick invite joins go directly to the lobby without a flash of text.
+.multiplayerHome--connecting .banner-text {
+    animation: dimFadeIn .2s ease-out .25s backwards;
+}
+
 .multiplayerHome.inGame {
     pointer-events: none;
 }

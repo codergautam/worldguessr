@@ -955,6 +955,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // back button only during the actual round, not on landing/results.
     const [dailyPhase, setDailyPhase] = useState(null);
     const [onboardingCompleted, setOnboardingCompleted] = useState(null);
+    const [pendingPartyLink, setPendingPartyLink] = useState(null);
     const [otherOptions, setOtherOptions] = useState([]); // for country guesser
     const [showCountryButtons, setShowCountryButtons] = useState(true);
     const [countryGuesserCorrect, setCountryGuesserCorrect] = useState(false);
@@ -3077,20 +3078,27 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
     }, [multiplayerState?.verified, inCrazyGames])
 
+    // Enter multiplayer in the same batch that unlocks the home menu. Keep
+    // the URL intact until verify so the socket skips any previous seat.
+    useEffect(() => {
+        const code = new URLSearchParams(window.location.search).get("party");
+        if (!/^[1-9]\d{5}$/.test(code) || isCrazyGamesHost()) return;
+        setPendingPartyLink(Number(code));
+        setScreen("multiplayer");
+    }, []);
+
     // Handle ?party= URL param to auto-join a party
     useEffect(() => {
-        if (!multiplayerState?.verified || inCrazyGames) return;
-        const params = new URLSearchParams(window.location.search);
-        const partyCode = params.get("party");
-        if (!partyCode) return;
-
-        // Clean up the URL
-        params.delete("party");
-        const newSearch = params.toString();
-        window.history.replaceState({}, '', window.location.pathname + (newSearch ? '?' + newSearch : ''));
-
-        const code = parseInt(partyCode);
-        if (isNaN(code)) return;
+        if (!pendingPartyLink) return;
+        const cancelled = screen !== "multiplayer" || inCrazyGames;
+        if (!cancelled && !multiplayerState?.verified) return;
+        const url = new URL(window.location.href);
+        url.searchParams.delete("party");
+        window.history.replaceState(window.history.state, '', url);
+        const code = pendingPartyLink;
+        setPendingPartyLink(null);
+        // Back during the handshake cancels the invite.
+        if (cancelled) return;
 
         // Skip if already in this exact party
         if (multiplayerState?.inGame && multiplayerState?.gameData?.code === code) return;
@@ -3102,7 +3110,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
         // Server already skipped rejoin due to skipRejoin flag, so player is free to join
         handleMultiplayerAction("joinPrivateGame", code);
-    }, [multiplayerState?.verified])
+    }, [pendingPartyLink, screen, inCrazyGames, multiplayerState?.verified, multiplayerState?.inGame, multiplayerState?.gameData?.code, handleMultiplayerAction])
 
     useEffect(() => {
         if (multiplayerState?.inGame && multiplayerState?.gameData?.state === "end") {
@@ -6213,7 +6221,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 {inSixX && screen === 'home' && onboardingCompleted === true && (
                     <PlaygamaBanner position="bottom" />
                 )}
-                <span id="g2_playerCount" className={`bigSpan onlineText desktop ${screen !== 'home' ? 'notHome' : ''} ${(screen === 'singleplayer' || screen === 'onboarding' || screen === 'countryGuesser' || screen === 'daily' || screen === 'quiz' || screen === 'quizzes' || (screen === 'home' && onboardingCompleted !== true) || (multiplayerState?.inGame && !['waitingForPlayers', 'findingGame', 'findingOpponent'].includes(multiplayerState?.gameData?.state)) || !multiplayerState?.connected || !multiplayerState?.playerCount) ? 'hide' : ''}`}>
+                <span id="g2_playerCount" className={`bigSpan onlineText desktop ${screen !== 'home' ? 'notHome' : ''} ${(screen === 'singleplayer' || screen === 'onboarding' || screen === 'countryGuesser' || screen === 'daily' || screen === 'quiz' || screen === 'quizzes' || (screen === 'home' && onboardingCompleted !== true) || (screen === 'multiplayer' && (pendingPartyLink || multiplayerState?.joinOptions?.progress)) || (multiplayerState?.inGame && !['waitingForPlayers', 'findingGame', 'findingOpponent'].includes(multiplayerState?.gameData?.state)) || !multiplayerState?.connected || !multiplayerState?.playerCount) ? 'hide' : ''}`}>
                     {maintenance ? text("maintenanceMode") : text("onlineCnt", { cnt: multiplayerState?.playerCount || 0 })}
                 </span>
 
@@ -6821,6 +6829,7 @@ blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSin
 
                 {screen === "multiplayer" && <div className="home__multiplayer">
                     <MultiplayerHome
+                        pendingPartyLink={!!pendingPartyLink}
                         partyModalShown={partyModalShown}
                         setPartyModalShown={setPartyModalShown}
                         multiplayerError={multiplayerError}
