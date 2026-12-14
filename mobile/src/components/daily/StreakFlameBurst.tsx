@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
   },
   number: {
     color: '#fff',
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 96,
     lineHeight: 100,
     fontVariant: ['tabular-nums'],

@@ -9,9 +9,7 @@
    Browsers group faces by descriptors BEFORE unicode-range segmentation; a
    mismatched shadow face wins style matching, covers no Latin, and dumps
    Latin text to the system font instead of the real family.
-   Jockey One is font-display: block, not swap: the welcome heading is in the
-   first frame, and Arial standing in for a condensed display face is a
-   visible flash. Headings wait for the font (3s cap) instead. */
+   The wordmark waits for Jockey One to avoid flashing a wider fallback. */
 @font-face {
     font-family: 'Lexend';
     font-style: normal;
@@ -9459,9 +9457,9 @@ html.wg-welcome-pending .welcome-modal-backdrop--prepaint,
 
 
 .welcome-modal__title {
-    font-family: "Jockey One", "Jockey One Fallback", sans-serif;
-    font-weight: 400;
-    font-size: clamp(2.6rem, 7vw, 5rem);
+    font-family: "Lexend", "Lexend Fallback", sans-serif;
+    font-weight: 600;
+    font-size: clamp(2rem, 5.5vw, 4rem);
     line-height: 1.05;
     color: white;
     margin: 0 0 12px;

@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   titleRecords: {
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 21,
     color: '#ffd700',
     textAlign: 'center',

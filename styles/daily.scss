@@ -177,7 +177,8 @@
   font-weight: 500;
 }
 .daily-header-score {
-  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+  font-family: "Lexend", "Lexend Fallback", sans-serif;
+  font-weight: 600;
   font-size: clamp(2.6rem, 8vw, 4.2rem);
   color: #4CAF50;
   text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
@@ -303,7 +304,8 @@
 }
 
 .daily-stat-title {
-  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+  font-family: "Lexend", "Lexend Fallback", sans-serif;
+  font-weight: 600;
   font-size: 1.4rem;
   color: #ffd700;
   margin-bottom: 12px;
@@ -399,7 +401,8 @@
 }
 
 .daily-flame-number {
-  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+  font-family: "Lexend", "Lexend Fallback", sans-serif;
+  font-weight: 600;
   font-size: clamp(4.5rem, 12vw, 6.5rem);
   line-height: 1;
   color: #fff;
@@ -572,7 +575,8 @@
   margin-bottom: 4px;
 }
 .daily-round-badge-score {
-  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+  font-family: "Lexend", "Lexend Fallback", sans-serif;
+  font-weight: 600;
   font-size: 1.8rem;
   color: var(--badge-color, #4CAF50);
   line-height: 1;
@@ -798,8 +802,8 @@
   text-decoration: underline;
 }
 .daily-leaderboard-row .score {
-  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
-  font-weight: 400;
+  font-family: "Lexend", "Lexend Fallback", sans-serif;
+  font-weight: 600;
   font-size: 1.3rem;
   color: #4CAF50;
   font-variant-numeric: tabular-nums;
@@ -1306,7 +1310,8 @@
   padding: 40px 20px 20px;
 }
 .daily-landing-title {
-  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+  font-family: "Lexend", "Lexend Fallback", sans-serif;
+  font-weight: 600;
   font-size: clamp(2.4rem, 7vw, 4.6rem);
   line-height: 1.05;
   margin-bottom: 24px;
@@ -1659,7 +1664,8 @@
   }
 }
 .daily-confirm-card h3 {
-  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+  font-family: "Lexend", "Lexend Fallback", sans-serif;
+  font-weight: 600;
   font-size: 1.5rem;
   margin-bottom: 8px;
 }

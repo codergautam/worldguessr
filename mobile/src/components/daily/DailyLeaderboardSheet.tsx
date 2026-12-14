@@ -313,7 +313,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   score: {
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 19,
     color: dailyColors.green,
     fontVariant: ['tabular-nums'],

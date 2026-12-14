@@ -479,7 +479,7 @@ const styles = StyleSheet.create({
   },
   headerScore: {
     color: dailyColors.green,
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 56,
     lineHeight: 60,
     marginTop: 4,
@@ -491,7 +491,7 @@ const styles = StyleSheet.create({
   },
   headerScoreMax: {
     color: 'rgba(255,255,255,0.4)',
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 22,
   },
   quip: {

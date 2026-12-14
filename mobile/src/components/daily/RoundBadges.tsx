@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
   },
   score: {
     color: '#fff',
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 22,
     marginTop: 2,
   },

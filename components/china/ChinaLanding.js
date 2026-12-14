@@ -12,7 +12,7 @@ export default function ChinaLanding({ leaving, onPlay }) {
   return (
     <div className={`china-landing${leaving ? ' is-leaving' : ''}`} role="dialog" aria-label={text('chinaGuessr')}>
       <div className="china-landing__card">
-        <h1 className="home__title wg_font china-landing__title">
+        <h1 className="home__title china-landing__title">
           {text('chinaGuessr')}
           <CountryFlag countryCode="CN" size={0.62} marginRight="0" style={{ marginLeft: '0.35em' }} />
         </h1>

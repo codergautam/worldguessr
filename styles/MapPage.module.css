@@ -1,7 +1,7 @@
 /* /map/<slug>: the landing page for a map, and the first screen most Google
    visitors see. Full-bleed and dark: the site background (body::before) sits
    under a neutral black overlay, a full-width Street View banner leads, then
-   the game's own pieces: Jockey One title (.welcome-modal__title), HUD chips
+   the game's own pieces: Lexend title (.welcome-modal__title), HUD chips
    (.timer), the home CTA green (.welcome-modal__mode-btn--recommended) and the
    maps browser's section titles (.map-section-title). */
 
@@ -222,9 +222,9 @@
 
 .title {
   margin: 0;
-  font-family: "Jockey One", "Jockey One Fallback", sans-serif;
-  font-weight: 400;
-  font-size: clamp(2.5rem, 5.5vw, 4.5rem);
+  font-family: "Lexend", "Lexend Fallback", sans-serif;
+  font-weight: 600;
+  font-size: clamp(2rem, 4.5vw, 3.75rem);
   line-height: 1.02;
   text-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
   overflow-wrap: anywhere;
