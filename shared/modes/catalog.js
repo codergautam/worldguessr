@@ -39,7 +39,4 @@ export function isSelectableMode(id) {
   return !!s && s.enabled;
 }
 
-// Quiz parties are switched off for now (singleplayer first). True brings back
-// the Party button on the quiz hub, the Game row in the party options and the
-// server accepting a quiz mode for a party.
-export const QUIZ_PARTIES = false;
+export const QUIZ_PARTIES = true;
