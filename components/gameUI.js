@@ -2012,7 +2012,12 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
           && mpOver120 && (
           <button
             className="timer__force-end"
-            onClick={() => { try { ws.send(JSON.stringify({ type: 'forceEndRound' })); } catch (e) {} }}
+            onClick={() => {
+              const { gameId, runId, curRound, state } = multiplayerState.gameData;
+              try {
+                ws.send(JSON.stringify({ type: 'forceEndRound', gameId, runId, round: curRound, expectedPhase: state }));
+              } catch (e) {}
+            }}
           >{text("endRound")}</button>
         )}
       </span>
@@ -2051,7 +2056,9 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
 
         {multiplayerState && multiplayerState.inGame && !multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === 'getready' && multiplayerState?.gameData?.curRound === 1 && (
           <BannerText text={
-            text("gameStartingIn", {t:Math.ceil(getreadyCountdown)})
+            text("gameStartingIn", {
+              t: Math.max(1, Math.ceil((multiplayerState.gameData.nextEvtTime - Date.now() - timeOffset) / 1000)),
+            })
           } shown={true} />
         )}
 

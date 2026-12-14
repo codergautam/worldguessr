@@ -108,12 +108,14 @@ function sendVerify(ws, skipRejoin) {
         teamSupport: true,
         // Same gate for the quiz modes (flags / shapes / languages).
         quizModes: true,
+        partyQuizVersion: 2,
       })
     );
   } catch (e) {}
 }
 
 export function MultiplayerProvider({ children }) {
+  const [partyQuizVersion, setPartyQuizVersion] = useState(0);
   const [ws, setWs] = useState(null);
   const [multiplayerState, setMultiplayerState] = useState(initialMultiplayerState);
   // Lazy-connect gate: provider lives in _app.js (so the connection survives
@@ -195,6 +197,7 @@ export function MultiplayerProvider({ children }) {
       } catch (e) {}
     }
     setWs(null);
+    setPartyQuizVersion(0);
     wsRef.current = null;
     const st = stateRef.current;
     const canHold = typeof window !== "undefined" && !window.dontReconnect && !window.isPageClosing;
@@ -206,9 +209,9 @@ export function MultiplayerProvider({ children }) {
       maxRetries: prev.maxRetries,
       currentRetry: prev.currentRetry,
     });
-    // Street View games only: a quiz round locks an answer on one click, and
-    // a click with no socket would be lost.
-    if (!canHold || !(holdRef.current || (st.inGame && st.gameData && usesPanorama(st.gameData.mode)))) {
+    // Held quizzes block input until the server replays the room.
+    const canResume = st.inGame && st.gameData && (usesPanorama(st.gameData.mode) || st.gameData.runId || st.gameData.state === 'waiting');
+    if (!canHold || !(holdRef.current || canResume)) {
       clearHold();
       setMultiplayerState(reset);
       return;
@@ -422,7 +425,7 @@ export function MultiplayerProvider({ children }) {
         // on while we were away) goes through the fresh-rejoin path.
         const was = stateRef.current.gameData;
         const loc = (gd) => gd?.locations?.[data.curRound - 1];
-        if (hold.held && (!was || was.state !== data.state || was.curRound !== data.curRound || was.code !== data.code
+        if (hold.held && (!was || was.state !== data.state || was.curRound !== data.curRound || was.code !== data.code || was.mode !== data.mode || was.runId !== data.runId
           || loc(was)?.lat !== loc(data)?.lat || loc(was)?.long !== loc(data)?.long)) {
           data.rejoinFresh = true;
         } else if (hold.held) {
@@ -436,6 +439,7 @@ export function MultiplayerProvider({ children }) {
       }
 
       if (data.type === "verify") {
+        setPartyQuizVersion(data.partyQuizVersion ?? 0);
         skipRejoinRef.current = false;
         setMultiplayerState((prev) => ({
           ...prev,
@@ -515,6 +519,7 @@ export function MultiplayerProvider({ children }) {
   // provider render and defeats any memo boundary that reads the context.
   const value = useMemo(() => ({
     ws,
+    partyQuizVersion,
     setWs,
     multiplayerState,
     setMultiplayerState,
@@ -524,7 +529,7 @@ export function MultiplayerProvider({ children }) {
     rejoinPending,
     socketOpen,
     leaveHeldGame,
-  }), [ws, setWs, multiplayerState, setMultiplayerState, subscribeMessages, sendMessage, ensureConnected, rejoinPending, socketOpen, leaveHeldGame]);
+  }), [ws, partyQuizVersion, setWs, multiplayerState, setMultiplayerState, subscribeMessages, sendMessage, ensureConnected, rejoinPending, socketOpen, leaveHeldGame]);
 
   return <MultiplayerCtx.Provider value={value}>{children}</MultiplayerCtx.Provider>;
 }

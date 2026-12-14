@@ -1714,6 +1714,18 @@ body:has(.g2_keep_wash.g2_slide_out) :is(.home__footer, .community_banner, .hudC
     z-index: 10020 !important;
 }
 
+/* A full-width notification on return to the lobby covers Back on phones. */
+@media (max-width: 480px) {
+    .multiplayerToasts.Toastify__toast-container--top-right {
+        left: auto;
+        right: max(8px, env(safe-area-inset-right));
+        top: max(6px, env(safe-area-inset-top));
+        width: calc(100% - 120px);
+    }
+
+    .multiplayerToasts .Toastify__toast { border-radius: 12px; }
+}
+
 .onboardingJoinPartyBtn {
     height: 42px;
     min-width: 138px;
@@ -2016,6 +2028,24 @@ body:has(.g2_keep_wash.g2_slide_out) :is(.home__footer, .community_banner, .hudC
 
 .backBtn.g2_red_button:hover {
     transform: none;
+}
+
+.duelControls {
+    position: fixed;
+    left: max(8px, env(safe-area-inset-left));
+    z-index: 1120;
+    display: flex;
+    gap: 8px;
+}
+
+.duelControls .backBtn {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border-radius: 50%;
 }
 
 .reloadBtn {
@@ -4585,44 +4615,6 @@ canvas.streetview.dragging {
     &:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
-// Settings as labeled chips — readable at a glance, no cryptic separators.
-// Pure display for everyone; hosts edit via the pencil → Edit Options modal.
-// Four chips (Mode/Map/Rounds/Timer) in a fixed 2×2 grid: equal cells, long
-// values ellipsize inside them, nothing ever clips at the card edge.
-.party-lobby__chips {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-}
-
-.party-lobby__chip {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.party-lobby__chip-label {
-    color: rgba(255, 255, 255, 0.55);
-    font-size: 0.65rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-}
-
-.party-lobby__chip-value {
-    color: #fff;
-    font-size: 0.95rem;
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 // A SCROLLPORT MEASURES PADDING, NOT MARGINS. Every player row carries
 // `.wg-glow-room` (34px padding / -34px margin, styles/nameGlow.css) to keep an
 // equipped halo out of the row's own clip. The negative margin gives the LAYOUT
@@ -4765,44 +4757,6 @@ $glow-clip-relief: 34px;
     .party-lobby__header { gap: 0; }
     .party-lobby__title { font-size: 1.05rem; }
     .party-lobby__join-link { font-size: 0.7rem; }
-}
-
-.party-lobby__seg {
-    display: inline-flex;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 10px;
-    overflow: hidden;
-}
-
-// Full-width variant: equal halves, self-centering — the main mode picker
-// and the scoring picker both use this.
-.party-lobby__seg--block {
-    display: flex;
-    width: 100%;
-}
-
-.party-lobby__seg-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.7);
-    border: none;
-    padding: 10px 14px;
-    font-size: 0.9rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-
-    .party-lobby__seg--block & { flex: 1; }
-    & + & { border-left: 1px solid rgba(255, 255, 255, 0.15); }
-    &:hover { color: #fff; }
-}
-
-.party-lobby__seg-btn--active {
-    background: var(--primary);
-    color: #fff;
 }
 
 // One-line plain-language explanation under each control.
@@ -5233,6 +5187,37 @@ $glow-clip-relief: 34px;
     .party-lobby__code { letter-spacing: 4px; }
     .party-lobby__roster { max-height: 34svh; }
     .party-lobby__teams { max-height: 34svh; }
+}
+
+// Let a small party scroll with its card. In a longer roster the glow
+// padding must stay inside the scrollport, clear of Shuffle and Start.
+.party-lobby--party .party-lobby__section {
+    &:not(.party-lobby__section--large) {
+        .party-lobby__teams, .party-lobby__roster { max-height: none; }
+    }
+    &--large {
+        .party-lobby__teams, .party-lobby__roster { margin-block: -8px; }
+    }
+}
+
+@media (max-width: 768px), (max-height: 760px) {
+    .join-party-container:has(.party-lobby--party) {
+        padding-block: 54px 84px;
+        padding-inline: 12px;
+    }
+    .join-party-card.party-lobby--party {
+        max-height: 100%;
+        overflow-y: auto;
+        padding: 16px;
+        gap: 12px;
+    }
+    .party-lobby--party .party-lobby__code-row { gap: 8px; }
+}
+
+@media (min-width: 520px) and (max-height: 520px), (min-width: 820px) and (max-height: 760px) {
+    .join-party-container:has(.party-lobby--party) {
+        padding: 54px 80px 12px;
+    }
 }
 
 @keyframes slideInUp {
@@ -8204,6 +8189,16 @@ div[style*="background-color: white; font-weight: 500; font-family: Roboto, sans
 // on prod — cancel it for the placeholder only so dev matches prod.
 .topAdFixed .playwire-ad-slot.pw-debug {
   margin-top: 0;
+}
+
+// Leave room for the centered leaderboard beside Back, reload and a
+// three-digit player count. Keep the full navbar when the slot is empty.
+@media screen and (max-width: 1520px) {
+    body:has(.topAdFixed > .playwire-ad-slot) .navbar:has(#playerCnt) {
+        .nonHome .desktop { display: none; }
+        .nonHome .mobile { display: block; }
+        #playerCnt { font-size: 1.125em; }
+    }
 }
 
 @media screen and (max-width: 700px) {

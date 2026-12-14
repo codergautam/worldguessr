@@ -19,10 +19,6 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
         npz: false
     });
 
-    useEffect(() => {
-        setMultiplayerState((prev) => ({ ...prev, createOptions: { ...prev.createOptions, ...gameOptions } }));
-    }, [gameOptions]);
-
     // ── QUEUE DERIVATIONS + EXIT MACHINERY ──────────────────────────────────
     // ABOVE the early returns below, and it must stay there: this block holds
     // hooks, and a component that early-returns before some of its hooks

@@ -4,6 +4,7 @@ import AccountBtn from "./accountBtn";
 import { FaPencil } from "react-icons/fa6";
 import { useTranslation } from '@/components/useTranslations'
 import { asset } from '@/lib/basePath';
+import { usesPanorama } from "@/shared/modes/catalog.js";
 import WsIcon from "../wsIcon";
 import SoundModal from "../soundModal";
 import { subscribeVolumes, getMusicVolume, getSfxVolume } from "../utils/audio";
@@ -35,7 +36,8 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
     // street view to reload.
     const chinaLandingUp = useChinaLandingUp();
     const menuStyleBack = screen === 'onboarding' || chinaLandingUp;
-    const reloadBtnContext = !chinaLandingUp && (((multiplayerState?.inGame) || screen === 'singleplayer' || screen === 'countryGuesser' || (screen === 'daily' && dailyPhase === 'game'))) && !(multiplayerState?.inGame && multiplayerState?.gameData?.state === "waiting") && !(multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === "getready");
+    const panorama = usesPanorama(multiplayerState?.gameData?.mode);
+    const reloadBtnContext = !chinaLandingUp && panorama && (((multiplayerState?.inGame) || screen === 'singleplayer' || screen === 'countryGuesser' || (screen === 'daily' && dailyPhase === 'game'))) && !(multiplayerState?.inGame && multiplayerState?.gameData?.state === "waiting") && !(multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === "getready");
     const reloadBtnDisabled = loading || ((screen === 'singleplayer' || screen === 'countryGuesser') && !spRoundUp);
 
     const [showAccBtn, setShowAccBtn] = useState(true);
@@ -78,7 +80,7 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
 
     return (
         <>
-            <div className={`navbar ${shown ? "" : "hidden"} ${screen == "home" ? "": "navbarColor"} ${screen === "onboarding" ? "onboarding" : ""}`}>
+            <div inert={!shown || undefined} className={`navbar ${shown ? "" : "hidden"} ${screen == "home" ? "": "navbarColor"} ${screen === "onboarding" ? "onboarding" : ""}`}>
                 <div className={`nonHome ${screen === 'home' ? '' : 'shown'}`}>
                     {!mapModalOpen && <h1 className="navbar__title desktop" onClick={onNavbarPress}>WorldGuessr</h1>}
                     {!mapModalOpen && <h1 className="navbar__title mobile" onClick={onNavbarPress}>WG</h1>}
@@ -127,7 +129,7 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                 />
 
 
-                {screen === 'multiplayer' && multiplayerState?.inGame && multiplayerState?.gameData?.players.length > 0 && (
+                {screen === 'multiplayer' && multiplayerState?.inGame && (inPartyLobby || panorama) && multiplayerState?.gameData?.players.length > 0 && (
                     <span id="playerCnt" className="bigSpan" style={{ visibility: (gameOptionsModalShown || accountModalOpen || selectCountryModalShown || partyModalShown) ? 'hidden' : 'visible' }}>
                         &nbsp; <FaUser /> {multiplayerState.gameData.players.length}
                     </span>

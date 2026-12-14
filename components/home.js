@@ -1,7 +1,7 @@
 import HeadContent from "@/components/headContent";
 import AboutPanel from "@/components/aboutPanel";
 import { ABOUT_HOME, ABOUT_DAILY, ABOUT_COUNTRY_GUESSER } from "@/lib/aboutContent";
-import { FaDiscord, FaBook, FaMapMarkedAlt } from "react-icons/fa";
+import { FaArrowLeft, FaDiscord, FaBook, FaMapMarkedAlt } from "react-icons/fa";
 import { FaGear, FaRankingStar, FaYoutube } from "react-icons/fa6";
 import { publishSession, useSession } from "@/components/auth/auth";
 import { fetchWithFallback } from "@/components/utils/retryFetch";
@@ -11,6 +11,7 @@ import Navbar from "@/components/ui/navbar";
 import GameUI from "@/components/gameUI";
 import useBlinkPhase from "@/components/blink/useBlinkPhase";
 import BlinkCountdown from "@/components/blink/BlinkCountdown";
+import { leaveConfirmation, partyEntryWarning } from "@/shared/game/leaveConfirmation";
 import { isBlinkTimer, blinkCovers, timerForMode } from "@/shared/game/blink";
 import usePlaygamaPause from "@/components/usePlaygamaPause";
 import BannerText from "@/components/bannerText";
@@ -114,6 +115,7 @@ import { isOfficialMapSlug, orderByFreshness } from "@/shared/locations/repeatGu
 // (components/quiz/useQuizScreens.js is the shape). Home asks each unit the
 // same questions and never reaches inside; usesPanorama says which modes
 // need the pano at all.
+import { applyRaceFrame, partyExtrasApplied } from "@/shared/modes/party.js";
 import { usesPanorama } from "@/shared/modes/catalog.js";
 import { useQuizScreens } from "./quiz/useQuizScreens";
 import { LandingIntro } from "./quiz/QuizAbout";
@@ -144,8 +146,8 @@ const MULTIPLAYER_AD_TYPES_LEADERBOARD = [[728, 90]];
 // Stable identity for absent history (see gameUI.js EMPTY_ARRAY).
 const EMPTY_ARRAY = [];
 
-const DUEL_RELOAD_DEFAULT_TOP = 90;
-const DUEL_RELOAD_CLEARANCE = 6;
+const DUEL_CONTROLS_DEFAULT_TOP = 90;
+const DUEL_CONTROLS_CLEARANCE = 6;
 const ROUND_OVER_FADE_MS = 500;
 // How long to wait after a multiplayer reveal starts before navigating the pano
 // to the next round's preload target. Must outlast BOTH things that would let
@@ -343,12 +345,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const [aboutOpen, setAboutOpen] = useState(false)
     const [mapModal, setMapModal] = useState(false)
     const [friendsModal, setFriendsModal] = useState(false)
-    // In-duel reload button normally sits at (10, 90) under the left HP bar.
+    // In-duel Back and Reload sit under the left HP bar.
     // A team duel stacks two name rows in the centered pill, and a long
-    // teammate name can widen it far enough left to swallow the button —
+    // teammate name can widen it far enough left to cover the controls —
     // measure the real pill rect and drop below it only on actual overlap.
-    const [duelReloadBtnTop, setDuelReloadBtnTop] = useState(DUEL_RELOAD_DEFAULT_TOP)
-    const duelReloadBtnRef = useRef(null)
+    const [duelControlsTop, setDuelControlsTop] = useState(DUEL_CONTROLS_DEFAULT_TOP)
+    const duelControlsRef = useRef(null)
     const [pendingNameChangeModal, setPendingNameChangeModal] = useState(false)
     const [dismissedNameChangeBanner, setDismissedNameChangeBanner] = useState(false)
     const [dismissedBanBanner, setDismissedBanBanner] = useState(false)
@@ -807,7 +809,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             publishSession(data);
                             setSession({ token: data })
                             // verify the ws
-                            window.verifyPayload = JSON.stringify({ type: "verify", secret: data.secret, username: data.username, platform: getPlatform(), teamSupport: true, quizModes: true });
+                            window.verifyPayload = JSON.stringify({ type: "verify", secret: data.secret, username: data.username, platform: getPlatform(), teamSupport: true, quizModes: true, partyQuizVersion: 2 });
 
                             setWs((prev) => {
                                 if (prev) prev.send(window.verifyPayload)
@@ -839,7 +841,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 window.verifyPayload = JSON.stringify({
                     type: "verify", secret: "not_logged_in", username: "not_logged_in",
-                    rejoinCode: rc, platform: getPlatform(), teamSupport: true, quizModes: true
+                    rejoinCode: rc, platform: getPlatform(), teamSupport: true, quizModes: true, partyQuizVersion: 2
                 });
                 setWs((prev) => {
                     if (prev) prev.send(window.verifyPayload)
@@ -1114,14 +1116,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // survives closing so the message doesn't blank mid fade-out animation.
     const [leaveConfirm, setLeaveConfirm] = useState(null);
     const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-
-    // Friend-invite accept confirmation: accepting while in a live game
-    // forfeits it server-side (acceptInvite → removePlayer), which can cost
-    // ELO or count as an instant loss. Same payload-survives-close pattern
-    // as leaveConfirm above.
-    const [inviteConfirm, setInviteConfirm] = useState(null);
-    const [inviteConfirmOpen, setInviteConfirmOpen] = useState(false);
-
 
     // Build-time platform flags, same pattern as inPoki below: NEXT_PUBLIC_*
     // is inlined by Next at compile time, identical in the server and client
@@ -2384,10 +2378,24 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
     // multiplayer stuff — connection lives in MultiplayerProvider (mounted in
     // _app.js) so it survives Next.js route changes and can't be opened twice.
-    const { ws, setWs, multiplayerState, setMultiplayerState, subscribeMessages, ensureConnected, sendMessage, rejoinPending, socketOpen, leaveHeldGame } = useMultiplayer();
+    const { ws, setWs, partyQuizVersion, multiplayerState, setMultiplayerState, subscribeMessages, ensureConnected, sendMessage, rejoinPending, socketOpen, leaveHeldGame } = useMultiplayer();
+    const activeGame = multiplayerState?.inGame ? multiplayerState.gameData : null;
+    const leavePrompt = leaveConfirmation(activeGame);
+    // A party can reset, change hosts or start a new game while the prompt is open.
+    const currentWarning = leaveConfirm?.invite
+        ? partyEntryWarning(activeGame, leaveConfirm.invite.code) : leavePrompt?.messageKey;
+    const leaveStillApplies = !!currentWarning && leaveConfirm?.messageKey === currentWarning
+        && leaveConfirm.gameId === activeGame.gameId && leaveConfirm.runId === activeGame.runId;
+    useEffect(() => {
+        if (!leaveStillApplies) setLeaveConfirmOpen(false);
+    }, [leaveStillApplies]);
+
     // A guess made while the socket was down: { code, place }. It goes out
     // when the rejoin lands in the same round.
     const pendingGuessRef = useRef(null);
+    const partyCreateRef = useRef(null);
+    const cancelledRoomRef = useRef(null);
+    const pendingOptionsRef = useRef(null);
     // Fresh handle for long-lived closures: an invite toast lives ~10s, and
     // its accept handler must judge "am I in a live game?" against the state
     // at CLICK time, not at toast creation (a match can start in between).
@@ -2402,14 +2410,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         screen, setScreen, initialScreen, skipUrlSync,
         inGame: !!multiplayerState?.inGame,
         session, options,
-        partyEnabled: !!multiplayerState?.connected && !maintenance, // same gate as Create Game
+        partyEnabled: !!multiplayerState?.connected && partyQuizVersion >= 2 && !maintenance,
         midgameAd: (then) => crazyMidgame(then),
-        startParty: (mode, region) => {
-            // The party modal opens on create and seeds its Game picker from
-            // createOptions, so the host lands on this mode and only presses Save.
-            setMultiplayerState((prev) => ({ ...prev, createOptions: { ...prev.createOptions, mode, region } }));
-            handleMultiplayerAction("createLobby");
-        },
+        startParty: (config) => handleMultiplayerAction("createLobby", "party", config),
+        joinParty: () => handleMultiplayerAction("joinPrivateGame"),
     });
     const modeScreens = [quizScreens];
     modeScreensRef.current = modeScreens;
@@ -2578,21 +2582,21 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         .map((p) => `${p.id}:${p.username}:${p.countryCode}:${p.elo}:${p.team ?? ''}:${p.disconnected ? 1 : 0}`)
         .join('|');
 
-    // Collision probe for the in-duel reload button (see duelReloadBtnTop).
+    const duelControlsShown = !!activeGame?.duel && activeGame.state !== 'end';
     // The left HP bar slides into place after this effect first commits, so an
     // immediate rect read sees its off-screen transform and misses the settled
     // username tile. Re-measure when that entrance finishes and whenever the
     // tile's actual dimensions change; no username length or viewport guess.
     useEffect(() => {
-        if (!(multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === "guess")) {
-            setDuelReloadBtnTop((top) => top === DUEL_RELOAD_DEFAULT_TOP ? top : DUEL_RELOAD_DEFAULT_TOP);
+        if (!duelControlsShown) {
+            setDuelControlsTop((top) => top === DUEL_CONTROLS_DEFAULT_TOP ? top : DUEL_CONTROLS_DEFAULT_TOP);
             return;
         }
 
         const leftBar = document.querySelector(".hb-left");
         const pill = leftBar?.querySelector(".player-name-wrapper");
-        const button = duelReloadBtnRef.current;
-        if (!leftBar || !pill || !button) return;
+        const controls = duelControlsRef.current;
+        if (!leftBar || !pill || !controls) return;
 
         let frameId = null;
         const measure = () => {
@@ -2600,12 +2604,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             frameId = requestAnimationFrame(() => {
                 frameId = null;
                 const r = pill.getBoundingClientRect();
-                const b = button.getBoundingClientRect();
+                const b = controls.getBoundingClientRect();
                 const crossesButtonColumn = r.right > b.left && r.left < b.right;
                 const nextTop = crossesButtonColumn
-                    ? Math.max(DUEL_RELOAD_DEFAULT_TOP, Math.ceil(r.bottom) + DUEL_RELOAD_CLEARANCE)
-                    : DUEL_RELOAD_DEFAULT_TOP;
-                setDuelReloadBtnTop((top) => top === nextTop ? top : nextTop);
+                    ? Math.max(DUEL_CONTROLS_DEFAULT_TOP, Math.ceil(r.bottom) + DUEL_CONTROLS_CLEARANCE)
+                    : DUEL_CONTROLS_DEFAULT_TOP;
+                setDuelControlsTop((top) => top === nextTop ? top : nextTop);
             });
         };
 
@@ -2617,7 +2621,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
         const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
         observer?.observe(pill);
-        observer?.observe(button);
+        observer?.observe(controls);
         measure();
 
         return () => {
@@ -2626,7 +2630,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             observer?.disconnect();
             if (frameId !== null) cancelAnimationFrame(frameId);
         };
-    }, [multiplayerState?.gameData?.state, multiplayerState?.gameData?.duel, duelPillSignature, width]);
+    }, [activeGame?.state, duelControlsShown, duelPillSignature, width]);
 
     useEffect(() => {
         if (!session?.token?.secret) return;
@@ -2698,6 +2702,60 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             toast(text("queueJoinFailed") || "Couldn't join the queue. Please try again.", { type: 'error', theme: "dark" });
         }, WS_QUEUE_CONFIRM_TIMEOUT_MS);
     }
+
+    // Board acceptance lets us send the separate team and guest commands.
+    // Keep Start and Edit locked until the lobby reflects both changes.
+    const finishPartyEdit = useCallback((pending, accepted) => {
+        if (!pending || pending !== pendingOptionsRef.current) return;
+        const { gameId, team, allowGuests } = pending;
+        const room = multiplayerStateRef.current.gameData;
+        if (accepted && room?.host && room.gameId === gameId && room.state === 'waiting') {
+            if (pending.recovering || pending.acceptedRevision !== undefined) return;
+            if (team) {
+                sendMessage({ type: 'setTeamConfig', ...team, gameId, configRevision: accepted.configRevision });
+                sendEvent("multiplayer_set_team_config");
+            }
+            if (allowGuests !== undefined) sendMessage({ type: 'setPartySecurity', gameId, allowGuests });
+            if (accepted.configRevision !== undefined && (team || allowGuests !== undefined)) {
+                pending.acceptedRevision = accepted.configRevision;
+                return;
+            }
+        }
+        pendingOptionsRef.current = null;
+        clearTimeout(pending.timer);
+        setMultiplayerState(prev => ({ ...prev, partySaving: false }));
+    }, [sendMessage, setMultiplayerState]);
+
+    useEffect(() => {
+        const pending = pendingOptionsRef.current;
+        if (!pending) return;
+        const room = multiplayerState.gameData;
+        if (multiplayerState.connected && room?.host && room.gameId === pending.gameId && room.state === 'waiting') {
+            if (!partyExtrasApplied(room, pending.acceptedRevision, pending)) return;
+        }
+        finishPartyEdit(pending);
+    }, [multiplayerState.connected, multiplayerState.gameData, finishPartyEdit]);
+
+    useEffect(() => () => clearTimeout(pendingOptionsRef.current?.timer), []);
+
+    const cancelPartyCreate = useCallback(() => {
+        const requestId = partyCreateRef.current;
+        if (!requestId) return;
+        partyCreateRef.current = null;
+        sendMessage({ type: 'cancelPrivateGameCreate', requestId });
+        setMultiplayerState(prev => ({
+            ...prev, lobbyIntent: null,
+            createOptions: { ...prev.createOptions, progress: false },
+        }));
+        quizScreens.openHub();
+    }, [sendMessage, setMultiplayerState, quizScreens]);
+
+    useEffect(() => {
+        if (!multiplayerState.connected && partyCreateRef.current) {
+            cancelPartyCreate();
+            toast.error(text("createLobbyFailed"));
+        }
+    }, [multiplayerState.connected, cancelPartyCreate, text]);
 
     // ── Create-lobby confirmation watchdog ────────────────────────────────────
     // The party / 2v2 create shell renders instantly with every control
@@ -2854,6 +2912,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         ...initialMultiplayerState,
                         connected: true,
                         lobbyIntent: 'join',
+                        joinOptions: { ...initialMultiplayerState.joinOptions, returnTo: screen },
                         playerCount: prev.playerCount,
                         guestName: prev.guestName
                     }
@@ -2867,7 +2926,20 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // lobby (mode:'2v2' → server caps it at 2 and skips game options).
             // The lobby card renders its pending shell immediately; options
             // live behind the lobby's Edit button (no modal ambush on create).
+            if (partyCreateRef.current || multiplayerState.inGame) return false;
             const intent = args[0] === "2v2" ? "2v2" : "party";
+            const partyOptions = args[1];
+            const requestId = partyOptions ? (window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`) : null;
+            partyCreateRef.current = requestId;
+            if (!sendMessage({
+                type: "createPrivateGame",
+                ...(intent === "2v2" ? { mode: "2v2" } : {}),
+                ...(requestId ? { requestId, partyOptions } : {}),
+            })) {
+                partyCreateRef.current = null;
+                setConnectionErrorModalShown(true);
+                return false;
+            }
             setScreen("multiplayer")
             setMultiplayerState((prev) => ({
                 ...prev,
@@ -2875,14 +2947,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 joinOptions: { ...initialMultiplayerState.joinOptions },
                 createOptions: { ...prev.createOptions, progress: true },
             }));
-            ws.send(JSON.stringify({
-                type: "createPrivateGame",
-                ...(intent === "2v2" ? { mode: "2v2" } : {}),
-            }));
-            // Parties open the options modal right away so hosts pick their
-            // settings first (2v2 staging has no options to edit).
-            if (intent === "party") setPartyModalShown(true)
+            if (intent === "party" && !partyOptions) setPartyModalShown(true)
             sendEvent(intent === "2v2" ? "multiplayer_create_2v2_lobby" : "multiplayer_create_private_game")
+            return true;
         }
 
         if (action === "setPrivateGameOptions" && multiplayerState?.inGame && multiplayerState?.gameData?.host && multiplayerState?.gameData?.state === "waiting") {
@@ -2892,13 +2959,19 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             }
 
             // Use the passed options directly to avoid stale state issues
+            if (pendingOptionsRef.current) return false;
             const options = args[0] || multiplayerState.createOptions;
+            const { gameId, configRevision } = multiplayerState.gameData;
             // Every option the party modal commits MUST be enumerated here.
             // The server treats a missing field as "this client predates the
             // option" and keeps the current value, so forgetting one makes
             // its toggle silently dead on web.
-            ws.send(JSON.stringify({
+            const sent = sendMessage({
                 type: "setPrivateGameOptions",
+                gameId,
+                configRevision: options.configRevision ?? configRevision,
+                lengthChoice: options.lengthChoice,
+                islands: options.islands,
                 rounds: options.rounds,
                 timePerRound: options.timePerRound,
                 nm: options.nm,
@@ -2910,11 +2983,32 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 disableChat: options.disableChat,
                 mode: options.mode,
                 region: options.region
-            }));
+            });
+            if (!sent) return false;
+            const pending = { gameId, ...args[1] };
+            pendingOptionsRef.current = pending;
+            if (partyQuizVersion >= 2 && configRevision !== undefined) {
+                setMultiplayerState(prev => ({ ...prev, partySaving: true }));
+                pending.timer = setTimeout(() => {
+                    if (pendingOptionsRef.current !== pending) return;
+                    if (sendMessage({ type: 'partyOptionsResync', gameId })) {
+                        pending.recovering = true;
+                        pending.timer = setTimeout(() => finishPartyEdit(pending), WS_QUEUE_CONFIRM_TIMEOUT_MS);
+                    } else {
+                        finishPartyEdit(pending);
+                    }
+                    toast.error(text('quizSettingsChanged'));
+                }, WS_QUEUE_CONFIRM_TIMEOUT_MS);
+            } else {
+                finishPartyEdit(pending, {});
+            }
+            return true;
         }
 
         if (action === 'startGameHost' && multiplayerState?.inGame && multiplayerState?.gameData?.host && multiplayerState?.gameData?.state === "waiting") {
-            ws.send(JSON.stringify({ type: "startGameHost" }))
+            if (pendingOptionsRef.current) return;
+            const { gameId, configRevision } = multiplayerState.gameData;
+            ws.send(JSON.stringify({ type: "startGameHost", gameId, configRevision }))
             sendEvent("multiplayer_start_game_host")
         }
 
@@ -2941,11 +3035,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // ---- Intra-party team mode ----
         // Client gates MIRROR the server's (host/waiting/allowTeamPick); the
         // server re-validates everything and its broadcast is authoritative.
-        if (action === "setTeamConfig" && multiplayerState?.inGame && multiplayerState?.gameData?.host && multiplayerState?.gameData?.state === "waiting") {
-            ws.send(JSON.stringify({ type: "setTeamConfig", ...args[0] }))
-            sendEvent("multiplayer_set_team_config")
-        }
-
         if (action === "shuffleTeams" && multiplayerState?.inGame && multiplayerState?.gameData?.host && multiplayerState?.gameData?.state === "waiting" && multiplayerState?.gameData?.teamGame) {
             ws.send(JSON.stringify({ type: "shuffleTeams" }))
             sendEvent("multiplayer_shuffle_teams")
@@ -3167,6 +3256,32 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // connection lifecycle (so onmessage/onclose/onerror live there too)
         // and forwards every parsed message to subscribers like this one.
         const unsubscribe = subscribeMessages((data) => {
+            if (data.type === 'gameCreateError' || data.type === 'gameCreateCancelled') {
+                if (data.requestId && data.requestId === partyCreateRef.current) {
+                    cancelPartyCreate();
+                    toast.error(text("createLobbyFailed"));
+                }
+                return;
+            }
+            if (data.type === 'partyOptionsAccepted') {
+                const pending = pendingOptionsRef.current;
+                if (pending?.gameId === data.gameId) finishPartyEdit(pending, data);
+                return;
+            }
+            if (data.type === 'partyOptionsRejected') {
+                if (!data.state?.gameId || data.state.gameId !== multiplayerStateRef.current.gameData?.gameId) return;
+                finishPartyEdit(pendingOptionsRef.current);
+                toast.error(data.state.partyQuizBlocked ? text("quizNeedsUpdate") : text("quizSettingsChanged"));
+                setPartyModalShown(false);
+                data = data.state;
+            }
+            if (data.type === 'raceSnapshot' || data.type === 'raceProgress' || data.type === 'raceFinish') {
+                setMultiplayerState(prev => {
+                    const gameData = applyRaceFrame(prev.gameData, data);
+                    return gameData === prev.gameData ? prev : { ...prev, gameData };
+                });
+                return;
+            }
 
             if (data.type === "restartQueued") {
                 setMaintenance(data.value ? true : false)
@@ -3241,11 +3356,24 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 if (screenRef.current === "multiplayer") setScreen("home");
 
             } else if (data.type === "game") {
+                if (data.requestId && data.requestId !== partyCreateRef.current) {
+                    cancelledRoomRef.current = data.gameId;
+                    sendMessage({ type: 'cancelPrivateGameCreate', requestId: data.requestId });
+                    return;
+                }
+                if (data.gameId && cancelledRoomRef.current === data.gameId) return;
+                // Resync returns a full seat snapshot. Roster broadcasts lack myId.
+                const pendingEdit = pendingOptionsRef.current;
+                if (pendingEdit?.recovering && pendingEdit.gameId === data.gameId && data.myId != null) {
+                    finishPartyEdit(pendingEdit);
+                }
+                if (data.requestId) partyCreateRef.current = null;
+                if (data.host === false || data.state !== 'waiting') setPartyModalShown(false);
                 // A guess made during a drop goes out now, if this is the
                 // same round and it is still open.
                 const waiting = pendingGuessRef.current;
                 pendingGuessRef.current = null;
-                if (!data.rejoinFresh && data.state === "guess") {
+                if (!data.rejoinFresh && data.state === "guess" && usesPanorama(data.mode ?? multiplayerStateRef.current.gameData?.mode)) {
                     const lock = waiting && data.code === waiting.code && data.curRound === waiting.place.round ? waiting.place : null;
                     // The server never got a pin placed during the drop, and it
                     // scores the last pin it was sent before the lock (Game.js
@@ -3319,7 +3447,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 }
 
                 setMultiplayerState((prev) => {
-                    const prevGd = data.rejoinFresh ? null : prev.gameData;
+                    const newRoom = data.gameId && data.gameId !== prev.gameData?.gameId;
+                    const prevGd = data.rejoinFresh || newRoom ? null : prev.gameData;
+                    const newBoard = prevGd && (data.mode && prevGd.mode !== data.mode ||
+                        data.state === 'waiting' && prevGd.state !== 'waiting');
                     setGameOptions((prev) => ({
                         ...prev,
                         nm: data.nm,
@@ -3396,10 +3527,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     }
 
                     // Rejoin — restore latLong and pinPoint from game state
-                    if (!prevGd && data.state === "getready" && data.locations && data.curRound > 1) {
+                    if (!noPano && !prevGd && data.state === "getready" && data.locations && data.curRound > 1) {
                         setLatLong(data.locations[data.curRound - 2])
                     }
-                    if ((!prevGd || needsRejoinGuessLocation) && data.players) {
+                    if (!noPano && (!prevGd || needsRejoinGuessLocation) && data.players) {
                         const me = data.players.find(p => p.id === data.myId);
                         if (me?.guess) {
                             import('leaflet').then(L => {
@@ -3420,7 +3551,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         inGame: true,
                         gameData: {
                             ...prevGd,
+                            ...(newBoard ? { locations: [], roundHistory: [], finalPlayers: null, race: null, roundPoints: null, duelEnd: null } : {}),
                             ...data,
+                            ...(data.race && { race: !data.afterDrop && prevGd?.race?.runId === data.runId && prevGd.race.seq > data.race.seq
+                                ? prevGd.race
+                                : { ...data.race, snapshotVersion: (prevGd?.race?.snapshotVersion ?? 0) + Number(!!data.afterDrop) } }),
                             type: undefined,
                             rejoinFresh: undefined,
                             afterDrop: undefined
@@ -3913,21 +4048,21 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 const { code, invitedByName, invitedById } = data;
 
                 const toAccept = (closeToast) => {
-                    // Accepting yanks you out of the current game server-side
-                    // (forfeit): mid-match that can cost ELO or insta-lose, so
-                    // route through the confirm modal instead of sending.
-                    // Read through the ref — this closure can outlive several
-                    // state changes while the toast sits on screen.
+                    // The player can change rooms while the invite is visible.
                     const mp = multiplayerStateRef.current;
-                    const liveGame = mp?.inGame && mp?.gameData && !["waiting", "end"].includes(mp.gameData.state);
-                    if (liveGame) {
-                        setInviteConfirm({ code, invitedById, from: invitedByName });
-                        setInviteConfirmOpen(true);
-                        closeToast();
-                        return;
+                    const game = mp?.inGame ? mp.gameData : null;
+                    const messageKey = partyEntryWarning(game, code);
+                    const invite = { type: 'acceptInvite', code, invitedById };
+                    if (messageKey) {
+                        setLeaveConfirm({
+                            gameId: game.gameId, runId: game.runId, messageKey,
+                            confirmKey: 'join', invite, from: invitedByName,
+                        });
+                        setLeaveConfirmOpen(true);
+                    } else {
+                        sendMessage(invite);
                     }
-                    ws.send(JSON.stringify({ type: 'acceptInvite', code, invitedById }))
-                    closeToast()
+                    closeToast();
                 }
                 const toDecline = (closeToast) => {
                     closeToast()
@@ -4328,69 +4463,18 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             return;
         }
 
-        // Confirm gate runs before any teardown so cancelling leaves the game
-        // untouched (window.confirm used to run after the pin/location resets,
-        // wiping them even on cancel).
-        if (!skipConfirm) {
-            const gd = multiplayerState?.gameData;
-
-            // Warning for ranked duels in progress - prevent accidental forfeits
-            const isRankedDuel = multiplayerState?.inGame &&
-                gd?.duel && !gd?.public && gd?.state !== "end";
-
-            // public === false, not !public: real payloads always carry the
-            // boolean, but hollow rejoin roster broadcasts omit it — undefined
-            // must never read as "private party" (a latched ranked-duel ghost
-            // got the "leave party" confirm, July 23).
-            const isPrivateParty = multiplayerState?.inGame &&
-                !!gd && !gd.duel && gd.public === false;
-            const liveRound = !["waiting", "end"].includes(gd?.state);
-            // Round-1 countdown = server's own preGame definition (teamDuel
-            // routes these leaves to a penalty-free cancel): nothing played
-            // yet, so host back is a silent cancel-start, no confirm. Bounded
-            // by curRound <= 1 — the post-final ghost getready (curRound =
-            // rounds+1) must KEEP the confirm, it guards the results screen.
-            const preGameCountdown = gd?.state === "getready" && (gd?.curRound ?? 0) <= 1;
-
-            // Host backing out mid-game ends the match for everyone
-            // (resetGame → lobby) — team and classic FFA parties alike.
-            const isHostEndMatch = isPrivateParty && gd.host && liveRound && !preGameCountdown;
-
-            // Host backing out of a waiting party lobby disbands it for everyone
-            // (server host-leave rule; 2v2 staging lobbies pass the crown to a
-            // teammate instead). Only worth a confirm with other players inside.
-            const isPartyDisband = isPrivateParty && gd.host &&
-                gd.state === "waiting" &&
-                !gd.is2v2Lobby &&
-                (gd.players?.length ?? 0) > 1;
-
-            // Members: leaving a party is permanent (rejoining needs the code),
-            // so confirm in every state — lobby, live rounds and especially the
-            // results screen. Mid-round team mode gets the team-abandon wording.
-            // 2v2 staging lobbies are exempt: they're disposable by design
-            // (entering a friend's code already hops out of one silently).
-            const isPartyMemberLeave = isPrivateParty && !gd.host && !gd.is2v2Lobby;
-
-            if (isRankedDuel || isHostEndMatch || isPartyDisband || isPartyMemberLeave) {
-                setLeaveConfirm({
-                    messageKey: isRankedDuel ? "forfeitWarning"
-                        : isPartyDisband ? "disbandPartyWarning"
-                        : isHostEndMatch ? "endMatchWarning"
-                        : gd.teamGame && liveRound ? "leaveTeamGameWarning"
-                        : "leavePartyWarning",
-                    confirmKey: isRankedDuel ? "forfeit"
-                        : isPartyDisband ? "disbandParty"
-                        : isHostEndMatch ? "endMatch"
-                        : gd.teamGame && liveRound ? "leaveMatch"
-                        : "leaveParty",
-                    // navbar wires this straight to onClick, so the first arg
-                    // can be a click event — coerce before stashing
-                    queueNextGame: queueNextGame === true,
-                    nextGameType,
-                });
-                setLeaveConfirmOpen(true);
-                return;
-            }
+        // Ask before clearing the pin or tearing down the panorama.
+        if (!skipConfirm && leavePrompt) {
+            setLeaveConfirm({
+                ...leavePrompt,
+                gameId: activeGame.gameId,
+                runId: activeGame.runId,
+                // The navbar passes a click event as the first argument.
+                queueNextGame: queueNextGame === true,
+                nextGameType,
+            });
+            setLeaveConfirmOpen(true);
+            return;
         }
 
         setOnboardingCompleted(true)
@@ -4500,8 +4584,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     crazyMidgame()
                 }
             } else {
-                ws.send(JSON.stringify({ type: "resetGame" }))
+                const { gameId, runId, state } = multiplayerState.gameData;
+                ws.send(JSON.stringify({ type: "resetGame", gameId, runId, expectedPhase: state }))
             }
+        } else if (partyCreateRef.current) {
+            cancelPartyCreate();
+            return;
         } else if (multiplayerState?.lobbyIntent && multiplayerState?.connected) {
             // Covers the join screen AND a pending create shell. If the server
             // already created the lobby but its `game` message hasn't landed
@@ -4517,7 +4605,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 }
             })
-            setScreen("home")
+            const previousMode = modeScreens.find(m => m.owns(multiplayerState.joinOptions?.returnTo));
+            if (previousMode && !skipUrlSync) window.history.back();
+            else if (previousMode) previousMode.openHub();
+            else setScreen("home")
 
         } else if (multiplayerState?.gameQueued) {
             clearQueueConfirmWatchdog();
@@ -5185,7 +5276,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // too: its wallet handoff closes the profile while the shop (z 9999)
     // covers the slot. A match landing closes both in the same `game`
     // handler, so the slot remounts then.
-    const multiplayerPlaywireAdShown = (hudCornerOnQueue || multiplayerMatchedDuelWaiting || multiplayerGameUiShown) && !accountModalOpen && !shopModalOpen;
+    // Mode-owned screens use the top center for the quiz prompt.
+    const multiplayerPlaywireAdShown = !partyModeScreen && (hudCornerOnQueue || multiplayerMatchedDuelWaiting || multiplayerGameUiShown) && !accountModalOpen && !shopModalOpen;
     const multiplayerTimerShownForAd = multiplayerGameUiShown && !(
         multiplayerShowAnswer ||
         (multiplayerGameState === 'getready' && multiplayerState?.gameData?.curRound === 1) ||
@@ -5753,7 +5845,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 travels this % of the toast's width (default 80). Mobile toasts
                 are full-width, so the default meant dragging ~80% of the screen
                 or it snapped back. */}
-            <ToastContainer pauseOnFocusLoss={false} draggablePercent={25} />
+            <ToastContainer className={activeGame ? "multiplayerToasts" : undefined} pauseOnFocusLoss={false} draggablePercent={25} />
 
             {/* Rendered before the new-visitor decision too (inactive), so it is
                 in the exported HTML and paints on the first frame: see `active`
@@ -6048,7 +6140,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     // user's first paint is screen "home" while the A/B
                     // variant resolves — without this the home-mode navbar
                     // (login button) flashes before onboarding takes over.
-                    shown={(!multiplayerState?.gameData?.duel || (multiplayerState?.gameData?.team2v2 && multiplayerState?.gameData?.state === 'end'))
+                    shown={!duelControlsShown && (!showPublicDuelEndScreen || isTeam2v2EndScreen)
                         && !(screen === "home" && onboardingCompleted !== true)}
                     // && !mapModalClosing: the flag stays up through the maps
                     // modal's 400ms exit animation, which kept the navbar's
@@ -6225,22 +6317,18 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     {maintenance ? text("maintenanceMode") : text("onlineCnt", { cnt: multiplayerState?.playerCount || 0 })}
                 </span>
 
-                {/* reload button for public game. duelReloadBtnTop is 90 unless
-                    the collision probe found the HP-bar name pill actually
-                    covering it (long teammate names in team duels).
-                    NOTE (July 24 flicker audit): the per-round remount here is
-                    fine — .navbar .navBtn's hudEnter can't reach this button
-                    (it renders outside the navbar) and no other rule animates
-                    it, so appearing at "guess" is already instant. Verified;
-                    don't "fix" this again. */}
-                {multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === "guess" && (
-                    <div className="gameBtnContainer" style={{ position: 'fixed', top: `${duelReloadBtnTop}px`, left: width > 830 ? '10px' : '7px', zIndex: 1000000 }}>
-
-                        <button ref={duelReloadBtnRef} className="gameBtn navBtn backBtn reloadBtn" onClick={() => reloadBtnPressed()}><img src={asset("/return.png")} alt="reload" height={13} style={{ filter: 'invert(1)', transform: 'scale(1.5)' }} /></button>
+                {duelControlsShown && (
+                    <div ref={duelControlsRef} className="duelControls" style={{ top: duelControlsTop }}>
+                        <button className="gameBtn navBtn backBtn g2_red_button" aria-label={text('back')} title={text('back')} onClick={() => backBtnPressed()}>
+                            <FaArrowLeft />
+                        </button>
+                        {multiplayerGameState === 'guess' && (
+                            <button className="gameBtn navBtn backBtn reloadBtn" aria-label={text('resetStreetView')} title={text('resetStreetView')} onClick={() => reloadBtnPressed()}>
+                                <img src={asset("/return.png")} alt="" height={13} style={{ filter: 'invert(1)', transform: 'scale(1.5)' }} />
+                            </button>
+                        )}
                     </div>
                 )}
-
-
 
                 {/* THE TOP-RIGHT CORNER — one flex column (styles/playerCard.css).
                     It used to be five separately-fixed elements (username pill,
@@ -6666,41 +6754,20 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 <Modal
                     isOpen={leaveConfirmOpen}
                     onClose={() => setLeaveConfirmOpen(false)}
-                    title={text("areYouSure")}
+                    title={leaveConfirm?.invite ? text("youGotInvite", { from: leaveConfirm.from }) : text("areYouSure")}
                     actions={
                         <>
                             <button onClick={() => setLeaveConfirmOpen(false)}>{text("cancel")}</button>
                             <button onClick={() => {
                                 setLeaveConfirmOpen(false);
-                                backBtnPressed(leaveConfirm?.queueNextGame, leaveConfirm?.nextGameType, true);
+                                if (!leaveConfirmOpen || !leaveStillApplies) return;
+                                if (leaveConfirm.invite) sendMessage(leaveConfirm.invite);
+                                else backBtnPressed(leaveConfirm.queueNextGame, leaveConfirm.nextGameType, true);
                             }}>{leaveConfirm ? text(leaveConfirm.confirmKey) : ""}</button>
                         </>
                     }
                 >
                     <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{leaveConfirm ? text(leaveConfirm.messageKey) : ""}</p>
-                </Modal>
-
-                {/* Friend-invite accept while in a live game — same design as
-                    the leave confirm above. Confirming sends the acceptInvite
-                    the toast would have sent; the server then pulls us out of
-                    the current game (forfeit) and into the friend's party. */}
-                <Modal
-                    isOpen={inviteConfirmOpen}
-                    onClose={() => setInviteConfirmOpen(false)}
-                    title={text("areYouSure")}
-                    actions={
-                        <>
-                            <button onClick={() => setInviteConfirmOpen(false)}>{text("cancel")}</button>
-                            <button onClick={() => {
-                                setInviteConfirmOpen(false);
-                                try {
-                                    ws?.send(JSON.stringify({ type: 'acceptInvite', code: inviteConfirm?.code, invitedById: inviteConfirm?.invitedById }));
-                                } catch (e) {}
-                            }}>{text("join")}</button>
-                        </>
-                    }
-                >
-                    <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{inviteConfirm ? text("acceptInviteWarning", { from: inviteConfirm.from }) : ""}</p>
                 </Modal>
 
                 {connectionErrorModalShown && <AlertModal
@@ -6846,7 +6913,7 @@ blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSin
                     />
                 </div>}
 
-                {multiplayerGameUiShown && partyModeScreen && partyModeScreen.renderParty({ multiplayerState, ws, timeOffset, backBtnPressed })}
+                {multiplayerGameUiShown && partyModeScreen && partyModeScreen.renderParty({ multiplayerState, ws, timeOffset, backBtnPressed, blocked: !multiplayerState.connected || rejoinPending() })}
                 {multiplayerGameUiShown && !partyModeScreen && (
                     <GameUI
                         inCoolMathGames={inCoolMathGames}

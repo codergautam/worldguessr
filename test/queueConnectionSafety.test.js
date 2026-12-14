@@ -3,10 +3,14 @@ import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { createHeartbeat } from '../ws/heartbeat.js';
+import { isQuizMode } from '../shared/modes/catalog.js';
+import { partyExtrasApplied } from '../shared/modes/party.js';
+import { PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE } from '../ws/partyOptions.js';
 
 const require = createRequire(import.meta.url);
 const eslintRequire = createRequire(require.resolve('eslint'));
-const { parse } = createRequire(eslintRequire.resolve('espree'))('acorn');
+const espreeRequire = createRequire(eslintRequire.resolve('espree'));
+const Parser = espreeRequire('acorn').Parser.extend(espreeRequire('acorn-jsx')());
 
 // Run the actual callbacks without importing ws.js, which starts the server,
 // timers and database connections. Only external services are replaced.
@@ -21,7 +25,7 @@ function readNodes(file) {
       else if (value?.type) visit(value);
     }
   }
-  visit(parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
+  visit(Parser.parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
   return { nodes, text: (node) => source.slice(node.start, node.end) };
 }
 
@@ -41,6 +45,7 @@ function harness() {
     getStrictFloor: () => 1000, rangeForRatingV2: () => [1450, 1550],
     windowFor: () => 50, pushQueueEta: vi.fn(), log: vi.fn(),
     getActivePlayerCount: () => 1, getLeague: () => ({ name: 'Nomad' }),
+    isQuizMode, PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE, serverQuizVersion: PARTY_QUIZ_VERSION,
     currentDate: () => '', uuidv4: () => 'upgraded', json: {}, setCorsHeaders: vi.fn(),
     User: { updateOne: () => Promise.resolve() },
   };
@@ -97,7 +102,106 @@ function harness() {
   return { env, close, message, upgrade, addPlayer, send, resetRateWindow, reconnect, banIp };
 }
 
+describe('web party options confirmation', () => {
+  const home = readNodes('../components/home.js');
+  const finish = home.nodes.find(n => n.type === 'VariableDeclarator' && n.id.name === 'finishPartyEdit').init.arguments[0];
+  const onRoom = home.nodes.find(n => n.type === 'CallExpression' && n.callee.name === 'useEffect'
+    && home.text(n).includes('finishPartyEdit(pending)')).arguments[0];
+  const onTimeout = home.nodes.find(n => n.type === 'CallExpression' && n.callee.name === 'setTimeout'
+    && home.text(n).includes('partyOptionsResync')).arguments[0];
+  const team = { enabled: true, scoring: 'average', allowTeamPick: true };
+
+  function save(changes) {
+    const room = { gameId: 'room', host: true, state: 'waiting', configRevision: 2, teamGame: false, allowGuests: true };
+    const multiplayerState = { connected: true, gameData: room, partySaving: true };
+    const pending = { gameId: room.gameId, timer: 1, ...changes };
+    const env = {
+      partyExtrasApplied, multiplayerState, multiplayerStateRef: { current: multiplayerState }, pendingOptionsRef: { current: pending },
+      setMultiplayerState: update => Object.assign(multiplayerState, update(multiplayerState)),
+      sendMessage: vi.fn(() => true), sendEvent: vi.fn(), clearTimeout: vi.fn(),
+    };
+    env.finishPartyEdit = runInNewContext(`(${home.text(finish)})`, env);
+    const render = runInNewContext(`(${home.text(onRoom)})`, env);
+    return { ...env, room, pending, render, accept: () => env.finishPartyEdit(pending, { configRevision: 2 }) };
+  }
+
+  it('keeps Start and Edit locked until the team revision and guest setting both arrive', () => {
+    const h = save({ team, allowGuests: false });
+    h.accept();
+    expect(h.sendMessage.mock.calls).toEqual([
+      [{ type: 'setTeamConfig', ...team, gameId: 'room', configRevision: 2 }],
+      [{ type: 'setPartySecurity', gameId: 'room', allowGuests: false }],
+    ]);
+    h.render();
+    expect(h.multiplayerState.partySaving).toBe(true);
+    Object.assign(h.room, { configRevision: 3, teamGame: true, teamScoring: 'average', allowTeamPick: true });
+    h.render();
+    expect(h.pendingOptionsRef.current).toBe(h.pending);
+    h.room.allowGuests = false;
+    h.render();
+    expect(h.pendingOptionsRef.current).toBeNull();
+    expect(h.multiplayerState.partySaving).toBe(false);
+    expect(h.clearTimeout).toHaveBeenCalledWith(h.pending.timer);
+  });
+
+  it('confirms guest-only changes without waiting for a new revision', () => {
+    const h = save({ allowGuests: false });
+    h.accept();
+    expect(h.multiplayerState.partySaving).toBe(true);
+    h.room.allowGuests = false;
+    h.render();
+    expect(h.multiplayerState.partySaving).toBe(false);
+  });
+
+  it('keeps Start locked after a lost team update while the replacement snapshot is in flight', () => {
+    const h = save({ team });
+    const setTimeout = vi.fn();
+    const timeout = runInNewContext(`(${home.text(onTimeout)})`, {
+      ...h, gameId: h.room.gameId, setTimeout, WS_QUEUE_CONFIRM_TIMEOUT_MS: 8000, toast: { error: vi.fn() }, text: key => key,
+    });
+    h.accept();
+    timeout();
+    expect(h.sendMessage).toHaveBeenLastCalledWith({ type: 'partyOptionsResync', gameId: 'room' });
+    h.render();
+    expect(h.multiplayerState.partySaving).toBe(true);
+    setTimeout.mock.calls[0][0]();
+    expect(h.multiplayerState.partySaving).toBe(false);
+  });
+
+  it('unlocks on a plain board acknowledgement, rejection or host loss', () => {
+    const plain = save({});
+    plain.accept();
+    expect(plain.pendingOptionsRef.current).toBeNull();
+    const rejected = save({ team });
+    rejected.finishPartyEdit(rejected.pending);
+    expect(rejected.sendMessage).not.toHaveBeenCalled();
+    expect(rejected.pendingOptionsRef.current).toBeNull();
+    const moved = save({ team });
+    moved.accept();
+    moved.room.host = false;
+    moved.render();
+    expect(moved.pendingOptionsRef.current).toBeNull();
+  });
+});
+
 describe('queue socket ownership', () => {
+  it('rejects an incompatible account reconnect before touching a live quiz seat', async () => {
+    const h = harness();
+    const original = h.addPlayer('returning', '1.2.3.4', 'account');
+    original.gameId = 'quiz';
+    h.env.games.set('quiz', { mode: 'countries', players: { returning: { host: true } } });
+    const incoming = h.addPlayer('temp');
+    const liveSocket = original.ws;
+    h.env.User.findById = vi.fn();
+
+    await h.reconnect(incoming);
+
+    expect(original.ws).toBe(liveSocket);
+    expect(liveSocket.close).not.toHaveBeenCalled();
+    expect(h.env.User.findById).not.toHaveBeenCalled();
+    expect(incoming.send).toHaveBeenCalledWith({ type: 'gameJoinError', error: QUIZ_GATE_SENTENCE });
+  });
+
   it('ignores a stale close while preserving the live queue and connection', () => {
     const h = harness();
     const p = h.addPlayer('returning');

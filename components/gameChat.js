@@ -28,6 +28,13 @@ function GameChat({ ws, subscribeMessages, enabled, live, canSend, myId, teamCap
   // Reset to the game type's default whenever the type changes (party toggled
   // to team mode, staging lobby → 2v2 match): 2v2 defaults team, else all.
   useEffect(() => {
+    // Never carry a private team draft into the room-wide channel.
+    if (!teamCapable && teamChannel) {
+      setDraft('');
+      setTyping({});
+    }
+  }, [teamCapable, teamChannel]);
+  useEffect(() => {
     setTeamChannel(!!(teamCapable && defaultTeamChannel));
   }, [teamCapable, defaultTeamChannel]);
   const [typing, setTyping] = useState({});
