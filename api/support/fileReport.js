@@ -49,9 +49,12 @@ export default async function handler(req, res) {
   const targetId = String(target._id);
   if (reporterId === targetId) return res.status(400).json({ error: 'Cannot report yourself' });
 
+  const recentGame = { createdAt: { $gte: new Date(Date.now() - WINDOW_MS) } };
   const games = await Game.find({
     gameType: { $in: REPORTABLE },
-    createdAt: { $gte: new Date(Date.now() - WINDOW_MS) },
+    ...(reason === 'inappropriate_username'
+      ? { $or: [recentGame, { players: { $elemMatch: { accountId: targetId, username: target.username } } }] }
+      : recentGame),
     'players.accountId': { $all: [reporterId, targetId] },
   }).sort({ createdAt: -1 }).limit(2).select('gameId gameType players.accountId players.team').lean();
   if (!games.length) return res.status(404).json({ error: 'noSharedGame' });

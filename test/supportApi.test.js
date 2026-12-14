@@ -90,7 +90,15 @@ vi.mock('../models/Game.js', () => ({
       const want = f['players.accountId'];
       const ids = want?.$all || [want];
       let n = Infinity;
-      const rows = () => db.games.filter((g) => ids.every((id) => g.players.some((p) => p.accountId === id))).slice(0, n);
+      const rows = () => db.games.filter((g) => {
+        if (!ids.every((id) => g.players.some((p) => p.accountId === id))) return false;
+        const matches = (filter) => {
+          if (filter.createdAt) return (g.createdAt || new Date()) >= filter.createdAt.$gte;
+          const target = filter.players?.$elemMatch;
+          return !target || g.players.some((p) => p.accountId === target.accountId && p.username === target.username);
+        };
+        return f.$or ? f.$or.some(matches) : matches(f);
+      }).slice(0, n);
       const cursor = () => {
         const it = rows()[Symbol.iterator]();
         return { [Symbol.asyncIterator]: () => ({ next: async () => it.next() }), close: async () => {} };
@@ -453,6 +461,20 @@ describe('fileReport', () => {
     expect(db.reports).toHaveLength(0);
     const name = await call('fileReport', { ...body, reason: 'inappropriate_username' });
     expect(name).toMatchObject({ status: 200, body: { gameId: 'g2' } });
+  });
+  it('accepts an older shared match only for a username still used by the same player', async () => {
+    addUser(1, { username: 'reporter', email: 'r@gmail.com' });
+    addUser(2, { username: 'target' });
+    const game = { gameId: 'old', gameType: 'ranked_duel', createdAt: new Date(0),
+      players: [{ accountId: ID(1), username: 'target' }, { accountId: ID(2), username: 'different' }] };
+    db.games.push(game);
+    const report = (reason) => call('fileReport', { accountId: ID(1), rawHeaders: signed('r@gmail.com'), reportedUsername: 'target', reason, description: 'review' });
+    expect((await report('inappropriate_username')).body.error).toBe('noSharedGame');
+    game.players[1].username = 'target';
+    for (const reason of ['cheating', 'other']) expect((await report(reason)).body.error).toBe('noSharedGame');
+    expect(db.reports).toHaveLength(0);
+    expect(await report('inappropriate_username')).toMatchObject({ status: 200, body: { gameId: 'old' } });
+    expect(db.reports[0]).toMatchObject({ reason: 'inappropriate_username' });
   });
   it('files against the latest shared game', async () => {
     addUser(1, { username: 'reporter', email: 'r@gmail.com' });
