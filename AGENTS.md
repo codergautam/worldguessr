@@ -256,7 +256,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 - Fade the solo quiz globe in without spinning and start its pan as soon as the hub fade and map load finish. Use HUB_LAUNCH_MS for the handoff and pause the globe fade while the hub exits so a black cover cannot hide most of it. Verify one camera move whether the map or the question arrives first, and no snap back after a drag.
 - Explain the World quiz’s small nations choice with measured map data and actual quiz outlines. Distinguish the handpicked roster from the area tiers. Refer to the checkbox as “this setting” in the closing instruction.
 - Keep the web and mobile party editors in sync. Outside taps leave the draft open, and X saves through the same handler as Save. Use a globe for Countries and keep flags in the carousel.
-- Keep two-finger trackpad scrolling on the quiz globe at 35% of MapLibre’s default rate. Tune pinch zoom separately and check scrolling again immediately after a pinch.
+- Keep two-finger trackpad scrolling on the quiz globe at 35% of MapLibre’s default rate. Tune pinch zoom separately. On Leaflet, keep light pinches slower and continuous. Check for pauses and jumps throughout the glide, not just the landing level. Compare scrolling in both directions during an unfinished pinch glide with a fresh scroll from the same visible zoom. Neither the pinch target nor its velocity should carry over.
 
 - Animate optional Edit Options rows where they appear. When changing games, resize the settings and picker together. Check that Communication moves without jumping or reversing, including at the viewport height limit.
 
