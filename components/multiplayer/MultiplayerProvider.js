@@ -65,7 +65,7 @@ const NOOP_CTX = {
 
 // skipRejoin: the player left the game while the socket was down, so the
 // server must drop the seat, not replay the game.
-function sendVerify(ws, skipRejoin) {
+function sendVerify(ws, skipRejoin, partyLoginResume) {
   if (typeof window === "undefined" || !ws || ws.readyState !== 1) return;
   const inCrazyGames = isCrazyGamesHost();
 
@@ -89,7 +89,7 @@ function sendVerify(ws, skipRejoin) {
     if (s) secret = s;
   } catch (e) {}
 
-  if (secret !== "not_logged_in") {
+  if (secret !== "not_logged_in" && !partyLoginResume) {
     window.verified = true;
   }
 
@@ -98,10 +98,11 @@ function sendVerify(ws, skipRejoin) {
     ws.send(
       JSON.stringify({
         type: "verify",
-        secret,
+        secret: partyLoginResume ? "not_logged_in" : secret,
+        partyLoginResume: partyLoginResume || undefined,
         tz,
         rejoinCode: gameStorage.getItem("rejoinCode"),
-        skipRejoin: skipRejoin || hasPartyLink || undefined,
+        skipRejoin: skipRejoin || (!partyLoginResume && hasPartyLink) || undefined,
         platform: getPlatform(),
         // This bundle can render team parties / 2v2 duels; the server locks
         // team surfaces to clients that announce this (rollout gate).
@@ -115,6 +116,8 @@ function sendVerify(ws, skipRejoin) {
 }
 
 export function MultiplayerProvider({ children }) {
+  const [partyLoginSupported, setPartyLoginSupported] = useState(false);
+  const pendingPartyLogin = useRef(null);
   const [partyQuizVersion, setPartyQuizVersion] = useState(0);
   const [ws, setWs] = useState(null);
   const [multiplayerState, setMultiplayerState] = useState(initialMultiplayerState);
@@ -198,6 +201,7 @@ export function MultiplayerProvider({ children }) {
     }
     setWs(null);
     setPartyQuizVersion(0);
+    setPartyLoginSupported(false);
     wsRef.current = null;
     const st = stateRef.current;
     const canHold = typeof window !== "undefined" && !window.dontReconnect && !window.isPageClosing;
@@ -354,7 +358,7 @@ export function MultiplayerProvider({ children }) {
             error: false,
           }));
 
-          sendVerify(newWs, skipRejoinRef.current);
+          sendVerify(newWs, skipRejoinRef.current, pendingPartyLogin.current);
         } else {
           console.error("WebSocket connection failed after all retries");
           setMultiplayerState((prev) => ({
@@ -439,6 +443,7 @@ export function MultiplayerProvider({ children }) {
       }
 
       if (data.type === "verify") {
+        setPartyLoginSupported(data.partyLoginSupported === true);
         setPartyQuizVersion(data.partyQuizVersion ?? 0);
         skipRejoinRef.current = false;
         setMultiplayerState((prev) => ({
@@ -520,6 +525,8 @@ export function MultiplayerProvider({ children }) {
   const value = useMemo(() => ({
     ws,
     partyQuizVersion,
+    partyLoginSupported,
+    pendingPartyLogin,
     setWs,
     multiplayerState,
     setMultiplayerState,
@@ -529,7 +536,7 @@ export function MultiplayerProvider({ children }) {
     rejoinPending,
     socketOpen,
     leaveHeldGame,
-  }), [ws, partyQuizVersion, setWs, multiplayerState, setMultiplayerState, subscribeMessages, sendMessage, ensureConnected, rejoinPending, socketOpen, leaveHeldGame]);
+  }), [ws, partyQuizVersion, partyLoginSupported, setWs, multiplayerState, setMultiplayerState, subscribeMessages, sendMessage, ensureConnected, rejoinPending, socketOpen, leaveHeldGame]);
 
   return <MultiplayerCtx.Provider value={value}>{children}</MultiplayerCtx.Provider>;
 }

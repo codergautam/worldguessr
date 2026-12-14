@@ -10,7 +10,7 @@ import { getFirstTouch } from './utils/attribution';
 /**
  * The first username after a Google / Apple sign-in. (The email + code flow
  * collects its name BEFORE the account exists, so it never shows this.)
- * Forced: no close, no backdrop or Escape dismissal, and the page reloads once
+ * Outside a guest party this is mandatory and the page reloads once
  * the name is saved (api/setName.js). Rendered by home.js whenever the session
  * has a secret and no username.
  *
@@ -35,7 +35,7 @@ const SHELL = {
 };
 
 // method: how this session signed in ('google' | 'apple'), when home.js saw it.
-export default function SetUsernameModal({ shown, session, method = null }) {
+export default function SetUsernameModal({ shown, session, method = null, onSaved, onCancel }) {
   const { t: text } = useTranslation('common');
   const [username, setUsername] = useState('');
   const [avail, setAvail] = useState('idle'); // idle | checking | ok | taken | invalid | unknown (no verdict; may continue)
@@ -80,6 +80,13 @@ export default function SetUsernameModal({ shown, session, method = null }) {
       // after 1s at most (gtag blocked or slow), so the reload cannot cut it.
       let ev = firstUsernameSignUpEvent(r, method);
       if (ev && !claimSignUpOnce(session.token.accountId)) ev = null;
+      if (onSaved) {
+        window.settingName = false;
+        if (ev) sendEvent(ev.name, { ...ev.params, source: 'party_lobby' });
+        if (r.data?.pendingReview) onCancel();
+        else onSaved(username);
+        return;
+      }
       if (ev) sendEvent(ev.name, { ...ev.params, event_callback: leave, event_timeout: 1000 });
       setTimeout(leave, ev ? 1000 : 200);
       return;
@@ -97,13 +104,15 @@ export default function SetUsernameModal({ shown, session, method = null }) {
       styles={SHELL}
       open={shown}
       center
-      onClose={() => {}}
+      onClose={onCancel || (() => {})}
       closeOnOverlayClick={false}
-      closeOnEsc={false}
+      closeOnEsc={!!onCancel}
       showCloseIcon={false}
       animationDuration={200}
     >
-      <div className="wgLogin wgLogin--card wgLogin--noClose">
+      <div className={`wgLogin wgLogin--card${onCancel ? '' : ' wgLogin--noClose'}`}>
+        {onCancel && <button type="button" className="wgLogin__close" onClick={onCancel}
+          aria-label={text('closeSignInOptions')}><FaTimes /></button>}
         <div className="wgLogin__head">
           <h2 className="wgLogin__title">{text('welcomeToWorldguessr')}</h2>
           <p className="wgLogin__lede">{text('enterUsername')}</p>

@@ -971,6 +971,11 @@ export default class Game {
   }
 
 
+  isEditableParty() {
+    return !this.public && !this.duel && !this.is2v2Lobby && this.state === 'waiting'
+      && !Object.keys(this.players).some(id => players.get(id)?.inQueue || playersInQueue.has(id));
+  }
+
   partyQuizBlocked() {
     return Object.keys(this.players).some(id => players.get(id)?.partyQuizVersion !== PARTY_QUIZ_VERSION);
   }

@@ -2,7 +2,7 @@ import validateSecret from "../../serverUtils/validateSecret.js";
 import make6DigitCode from "../../serverUtils/make6DigitCode.js";
 import isValidTimezone from "../../serverUtils/isValidTimezone.js";
 import moment from "moment";
-import { disconnectedPlayers, games, players } from "../../serverUtils/states.js";
+import { disconnectedPlayers, games, players, playersInQueue } from "../../serverUtils/states.js";
 import User from "../../models/User.js";
 import { getLeague } from "../../components/utils/leagues.js";
 import { setElo } from "../../api/eloRank.js";
@@ -112,6 +112,7 @@ export default class Player {
       disconnected: this.disconnected,
       disconnectTime: this.disconnectTime,
       rejoinCode: this.rejoinCode,
+      partyLoginRequest: this.partyLoginRequest,
       elo: this.elo,
       league: this.league,
       banned: this.banned,
@@ -191,9 +192,63 @@ export default class Player {
       league: getLeague(newElo)
         });
   }
+  async partyLogin({ gameId, requestId, secret }) {
+    const reply = (error) => this.send({ type: 'partyLogin', gameId, requestId, ok: !error, error });
+    const game = games.get(gameId);
+    const seat = game?.players[this.id];
+    const ws = this.ws;
+    const gameCount = game?.gameCount;
+    const ownsSeat = () => this.verified && this.gameId === gameId && games.get(gameId) === game
+      && seat && game.players[this.id] === seat;
+    const committed = () => this.partyLoginRequest?.requestId === requestId && this.partyLoginRequest?.gameId === gameId;
+    if (!ownsSeat() || (!committed() && !game.isEditableParty())) return reply('unavailable');
+    if (!secret || secret === 'not_logged_in') return reply('invalid');
+
+    let valid;
+    try {
+      valid = await validateSecret(secret, User);
+    } catch {
+      if (this.ws === ws && players.get(this.id) === this) reply('retry');
+      return;
+    }
+    if (this.ws !== ws || this.disconnected || players.get(this.id) !== this) return;
+    if (!ownsSeat()) return reply('unavailable');
+    if (!valid) return reply('invalid');
+    const accountId = valid._id.toString();
+    if (this.accountId) {
+      if (this.accountId !== accountId || !committed()) return reply('conflict');
+      reply();
+      this.send({ type: 'verify', partyQuizVersion: serverQuizVersion });
+      game.sendStateUpdate();
+      return;
+    }
+    if (game.gameCount !== gameCount || !game.isEditableParty()) return reply('unavailable');
+    const expired = valid.banType === 'temporary' && valid.banExpiresAt && new Date() >= new Date(valid.banExpiresAt);
+    if (!valid.username || valid.pendingNameChange || (valid.banned && !expired)) return reply('restricted');
+
+    // Adopting another session would abandon this seat. Only retire an idle
+    // disconnected player with no queue, game or pending disconnect penalty.
+    const previous = players.get(disconnectedPlayers.get(accountId));
+    for (const p of players.values()) {
+      if (p.accountId !== accountId) continue;
+      if (p !== previous || !p.disconnected || p.ws || p.gameId || p.pendingDodge
+          || p.inQueue || playersInQueue.has(p.id)) return reply('conflict');
+    }
+    if (previous?.accountId === accountId) players.delete(previous.id);
+    disconnectedPlayers.delete(accountId);
+    disconnectedPlayers.delete(this.rejoinCode);
+    this.partyLoginRequest = { gameId, requestId };
+    return this.finishLogin({}, valid, this.strictMatchmakingRevision ?? 0, game);
+  }
+
   // onSkipRejoin(player, game): the caller's leave rules (the ranked dodge
   // penalty) for a client that leaves its game through this verify.
   async verify(json, onSkipRejoin) {
+    const ws = this.ws;
+    const partySeat = () => {
+      const game = games.get(this.gameId);
+      return game && !game.public && !game.duel && !game.is2v2Lobby && game.players[this.id];
+    };
     // Track client platform (max 20 chars, default "empty")
     if (typeof json.platform === 'string' && json.platform.length <= 20) {
       this.platform = json.platform;
@@ -208,7 +263,7 @@ export default class Player {
     }
     if (json.partyQuizVersion === PARTY_QUIZ_VERSION) this.partyQuizVersion = PARTY_QUIZ_VERSION;
 
-    const handleReconnect = async (dcPlayerId, rejoinCode, accountId = null) => {
+    const handleReconnect = async (dcPlayerId, rejoinCode, accountId = null, resume = null) => {
       const dcPlayer = players.get(dcPlayerId);
       if(dcPlayer && this.ws) {
       const reconnectWs = this.ws;
@@ -219,6 +274,12 @@ export default class Player {
       // to this attempt; a late result must not replace a newer live owner.
       const canReconnect = () => {
         if (this.ws !== reconnectWs || players.get(this.id) !== this) return false;
+        const current = games.get(this.gameId);
+        if (current && !current.public && !current.duel && !current.is2v2Lobby && current.players[this.id]) return false;
+        if (resume && (this.verified || dcPlayer.gameId !== resume.gameId || dcPlayer.partyLoginRequest !== resume)) {
+          if (!this.verified) reconnectWs.close();
+          return false;
+        }
         const sameSession = dcPlayer.ws === previousWs || (!dcPlayer.ws && dcPlayer.disconnected);
         if (players.get(dcPlayerId) !== dcPlayer || !sameSession || (dcPlayer.socketRevision ?? 0) !== socketRevision) {
           this.send({ type: 'error', message: 'uac' });
@@ -334,11 +395,12 @@ export default class Player {
 
       const game = games.get(dcPlayer.gameId);
 
+      if (resume) dcPlayer.send({ type: 'partyLogin', ...resume, ok: true });
       dcPlayer.send({
         type: 'verify',
         partyQuizVersion: serverQuizVersion,
         rejoinGameId: !json.skipRejoin && game?.players[dcPlayer.id] ? game.id : undefined,
-        ...(dcPlayer.accountId ? {} : { rejoinCode: dcPlayer.rejoinCode, guestName: dcPlayer.username }),
+        ...(dcPlayer.accountId ? {} : { partyLoginSupported: true, rejoinCode: dcPlayer.rejoinCode, guestName: dcPlayer.username }),
       });
       dcPlayer.send({
         type: 'cnt',
@@ -397,7 +459,7 @@ export default class Player {
             if(typeof json.rejoinCode === 'string' && json.rejoinCode.includes('-')) {
               // Only accept UUID format rejoinCodes (contain dashes), reject MongoDB ObjectIds
               const dcPlayerId = disconnectedPlayers.get(json.rejoinCode);
-              if(dcPlayerId) {
+              if(dcPlayerId && !players.get(dcPlayerId)?.accountId) {
                 await handleReconnect(dcPlayerId, json.rejoinCode);
                 return;
               }
@@ -409,6 +471,26 @@ export default class Player {
               // guest and strand them (e.g. dumped out of a 2v2 lobby to home).
               for (const p of players.values()) {
                 if (p.id !== this.id && p.rejoinCode === json.rejoinCode) {
+                  // A guest code alone never grants access to an upgraded account.
+                  if (p.accountId) {
+                    const resume = p.partyLoginRequest;
+                    if (!resume || resume.gameId !== json.partyLoginResume?.gameId
+                        || resume.requestId !== json.partyLoginResume?.requestId || p.gameId !== resume.gameId) continue;
+                    const revision = p.socketRevision;
+                    let valid;
+                    try {
+                      valid = await validateSecret(json.partyLoginResume.secret, User);
+                    } catch {
+                      // Retry on a fresh socket without discarding the committed seat.
+                      if (this.ws === ws && !this.verified && players.get(this.id) === this) ws.close();
+                      return;
+                    }
+                    if (this.ws !== ws || this.verified || players.get(this.id) !== this) return;
+                    if (valid?._id.toString() !== p.accountId || players.get(p.id) !== p
+                        || p.socketRevision !== revision || p.gameId !== resume.gameId) break;
+                    await handleReconnect(p.id, p.accountId, p.accountId, resume);
+                    return;
+                  }
                   await handleReconnect(p.id, json.rejoinCode);
                   return;
                 }
@@ -422,6 +504,7 @@ export default class Player {
           this.send({
             type: 'verify',
             partyQuizVersion: serverQuizVersion,
+            partyLoginSupported: true,
             guestName: this.username,
             rejoinCode: this.rejoinCode
           });
@@ -435,6 +518,7 @@ export default class Player {
 
         } else {
 
+        if (!this.accountId && partySeat()) return;
         let valid;
         const preferenceRevision = this.strictMatchmakingRevision ?? 0;
         if(json.secret) {
@@ -442,7 +526,8 @@ export default class Player {
         // The socket closed while the lookup ran (an unverified player is
         // deleted on close). A late result must not go on to kick the
         // account's newer, live socket below.
-        if (players.get(this.id) !== this) return;
+        if (players.get(this.id) !== this || this.ws !== ws || this.disconnected) return;
+        if (partySeat() && (!this.accountId || this.accountId !== valid?._id.toString())) return;
         }
         if (valid) {
 
@@ -470,156 +555,7 @@ export default class Player {
                 return;
               }
             }
-            this.verified = true;
-            this.username = valid.username;
-            this.accountId = valid._id.toString();
-            this.countryCode = valid.countryCode;
-            this.elo = valid.elo;
-            // Queue joins can arrive immediately after the verify ack, while
-            // the last-login write and friend hydration below are still pending.
-            // Preserve any preference save completed during this authentication read.
-            if ((this.strictMatchmakingRevision ?? 0) === preferenceRevision) {
-              this.strictMatchmaking = valid.strictMatchmaking ?? this.strictMatchmaking ?? true;
-            }
-            // serverUtils/validateSecret.js does a bare findOne with NO
-            // .select(), so the whole doc is already here — these are free.
-            this.ratedGames = valid.ratedGames ?? 0;
-            this.nameGlow = valid.cosmetics?.equipped?.nameGlow ?? null;
-            this.markerSkin = valid.cosmetics?.equipped?.markerSkin ?? null;
-            this.ownedCosmetics = valid.cosmetics?.owned ?? [];
-
-            // Check ban status - handle temp bans that may have expired
-            let isBanned = valid.banned;
-            if (valid.banned) {
-              // Handle temp ban expiration
-              if (valid.banType === 'temporary' && valid.banExpiresAt) {
-                if (new Date() >= new Date(valid.banExpiresAt)) {
-                  // Temp ban has expired - clear it (async, don't wait)
-                  isBanned = false;
-                  User.findByIdAndUpdate(valid._id, {
-                    banned: false,
-                    banType: 'none',
-                    banExpiresAt: null
-                  }).catch(err => console.error('Error auto-unbanning user:', err));
-                }
-              }
-              // Handle legacy bans (banned: true but no banType) - migrate to permanent
-              else if (!valid.banType || valid.banType === 'none') {
-                User.findByIdAndUpdate(valid._id, {
-                  banType: 'permanent'
-                }).catch(err => console.error('Error migrating legacy ban:', err));
-              }
-            }
-            this.banned = isBanned;
-
-            // Also block users who need to change their name
-            this.pendingNameChange = valid.pendingNameChange;
-            if (this.pendingNameChange) {
-              this.banned = true; // Treat as banned for gameplay purposes
-            }
-
-            this.league = getLeague(this.elo).name;
-            this.send({
-            type: 'verify',
-            partyQuizVersion: serverQuizVersion,
-          });
-          this.send({
-            type: 'cnt',
-            c: getActivePlayerCount()
-          })
-          // Not on a repeated verify from a socket that is in a game.
-          if (!this.gameId) this.send({ type: 'gameShutdown' });
-
-          // Always update lastLogin on verify (lastSeen too — the disconnect
-          // handler keeps it fresh afterwards, this covers crash-without-close)
-          const updateFields = { lastLogin: Date.now(), lastSeen: Date.now() };
-          
-          if (json.tz && isValidTimezone(json.tz)) {
-            const existingTimeZone = valid.timeZone;
-            let streak = valid.streak;
-
-            const lastLoginUTC = valid.lastLogin;
-            const userTimezoneDay = moment().tz(json.tz).startOf('day');
-            const lastLoginUserTimezone = moment.tz(lastLoginUTC, existingTimeZone).startOf('day');
-
-            if (userTimezoneDay.diff(lastLoginUserTimezone, 'days') === 1) {
-              streak++;
-              // Only CONTINUATIONS (2+) get a toast: a 0→1 bump is a fresh
-              // start, and the "streak started" toast is gone (removed
-              // server-side like streakLost, so old bundles stop showing it
-              // too — pure noise on login).
-              if (streak > 1) {
-                this.send({
-                  type: 'streak',
-                  streak
-                })
-              }
-            } else if(userTimezoneDay.diff(lastLoginUserTimezone, 'days') > 1) {
-              // Streak still resets, but SILENTLY — no message means no
-              // client renders the streakLost toast (removed server-side so
-              // old bundles stop showing it too). Greeting a returning
-              // player with "you lost your streak" was a kick in the teeth.
-              streak = 0;
-            }
-            if(!valid.firstLoginComplete) {
-              // Starts the streak silently — see the no-toast-on-start rule.
-              streak = 1;
-            }
-
-            updateFields.timeZone = json.tz;
-            updateFields.streak = streak;
-            updateFields.firstLoginComplete = true;
-          }
-          
-          await User.updateOne({_id: this.accountId}, updateFields);
-
-          this.friends = valid.friends.map((id)=>({id}));
-          this.sentReq = valid.sentReq.map((id)=>({id}));
-          this.receivedReq = valid.receivedReq.map((id)=>({id}));
-
-          // `nameGlow` on all three lists costs NOTHING here — these loops
-          // already fetch the whole user document, so it is a property read on
-          // data that has been in memory all along. For the FRIENDS list this is
-          // only the seed: sendFriendsData re-resolves it on every push (live
-          // Player for online, the lastSeen lookup for offline), so a friend who
-          // equips mid-session updates without either of you reconnecting.
-          // The two REQUEST lists keep the value latched here, which is right —
-          // they change only when a request is sent or answered, and both of
-          // those re-hydrate this block.
-          const friendsWithNames = [];
-          // player.friends = valid.friends;
-          for(let id of valid.friends) {
-            id = id.toString();
-            const user = await User.findById(id);
-            if(user && user.username) {
-              friendsWithNames.push({name: user.username, id, nameGlow: user.cosmetics?.equipped?.nameGlow ?? null});
-            }
-          }
-          this.friends = friendsWithNames;
-
-          const sentReqWithNames = [];
-          for(let id of valid.sentReq) {
-            id = id.toString();
-            const user = await User.findById(id);
-            if(user && user.username) {
-              sentReqWithNames.push({name: user.username, id, nameGlow: user.cosmetics?.equipped?.nameGlow ?? null});
-            }
-          }
-          this.sentReq = sentReqWithNames;
-
-          const receivedReqWithNames = [];
-          for(let id of valid.receivedReq) {
-            id = id.toString();
-            const user = await User.findById(id);
-            if(user && user.username) {
-              receivedReqWithNames.push({name: user.username, id, nameGlow: user.cosmetics?.equipped?.nameGlow ?? null});
-            }
-          }
-          this.receivedReq = receivedReqWithNames;
-
-          this.allowFriendReq = valid.allowFriendReq;
-          this.hideLastSeen = !!valid.hideLastSeen;
-
+            return this.finishLogin(json, valid, preferenceRevision);
         } else {
           console.log('failed to login');
           this.send({
@@ -632,6 +568,159 @@ export default class Player {
         }
       }
   }
+
+  async finishLogin(json, valid, preferenceRevision, party) {
+    this.verified = true;
+    this.username = valid.username;
+    this.accountId = valid._id.toString();
+    this.countryCode = valid.countryCode;
+    this.elo = valid.elo;
+    // Queue joins can arrive immediately after the verify ack, while
+    // the last-login write and friend hydration below are still pending.
+    // Preserve any preference save completed during this authentication read.
+    if ((this.strictMatchmakingRevision ?? 0) === preferenceRevision) {
+      this.strictMatchmaking = valid.strictMatchmaking ?? this.strictMatchmaking ?? true;
+    }
+    // serverUtils/validateSecret.js does a bare findOne with NO
+    // .select(), so the whole doc is already here — these are free.
+    this.ratedGames = valid.ratedGames ?? 0;
+    this.nameGlow = valid.cosmetics?.equipped?.nameGlow ?? null;
+    this.markerSkin = valid.cosmetics?.equipped?.markerSkin ?? null;
+    this.ownedCosmetics = valid.cosmetics?.owned ?? [];
+
+    // Check ban status - handle temp bans that may have expired
+    let isBanned = valid.banned;
+    if (valid.banned) {
+      // Handle temp ban expiration
+      if (valid.banType === 'temporary' && valid.banExpiresAt) {
+        if (new Date() >= new Date(valid.banExpiresAt)) {
+          // Temp ban has expired - clear it (async, don't wait)
+          isBanned = false;
+          User.findByIdAndUpdate(valid._id, {
+            banned: false,
+            banType: 'none',
+            banExpiresAt: null
+          }).catch(err => console.error('Error auto-unbanning user:', err));
+        }
+      }
+      // Handle legacy bans (banned: true but no banType) - migrate to permanent
+      else if (!valid.banType || valid.banType === 'none') {
+        User.findByIdAndUpdate(valid._id, {
+          banType: 'permanent'
+        }).catch(err => console.error('Error migrating legacy ban:', err));
+      }
+    }
+    this.banned = isBanned;
+
+    // Also block users who need to change their name
+    this.pendingNameChange = valid.pendingNameChange;
+    if (this.pendingNameChange) {
+      this.banned = true; // Treat as banned for gameplay purposes
+    }
+
+    this.league = getLeague(this.elo).name;
+    if (party) {
+      const { accountId, username, countryCode, elo, league, nameGlow, markerSkin } = this;
+      Object.assign(party.players[this.id], { accountId, username, countryCode, elo, league, nameGlow, markerSkin });
+      this.send({ type: 'partyLogin', ...this.partyLoginRequest, ok: true });
+    }
+    this.send({ type: 'verify', partyQuizVersion: serverQuizVersion });
+    if (party) party.sendStateUpdate();
+    this.send({ type: 'cnt', c: getActivePlayerCount() });
+    // Not on a repeated verify from a socket that is in a game.
+    if (!this.gameId) this.send({ type: 'gameShutdown' });
+
+    // Always update lastLogin on verify (lastSeen too — the disconnect
+    // handler keeps it fresh afterwards, this covers crash-without-close)
+    const updateFields = { lastLogin: Date.now(), lastSeen: Date.now() };
+
+    if (json.tz && isValidTimezone(json.tz)) {
+      const existingTimeZone = valid.timeZone;
+      let streak = valid.streak;
+
+      const lastLoginUTC = valid.lastLogin;
+      const userTimezoneDay = moment().tz(json.tz).startOf('day');
+      const lastLoginUserTimezone = moment.tz(lastLoginUTC, existingTimeZone).startOf('day');
+
+      if (userTimezoneDay.diff(lastLoginUserTimezone, 'days') === 1) {
+        streak++;
+        // Only CONTINUATIONS (2+) get a toast: a 0→1 bump is a fresh
+        // start, and the "streak started" toast is gone (removed
+        // server-side like streakLost, so old bundles stop showing it
+        // too — pure noise on login).
+        if (streak > 1) {
+          this.send({
+            type: 'streak',
+            streak
+          })
+        }
+      } else if(userTimezoneDay.diff(lastLoginUserTimezone, 'days') > 1) {
+        // Streak still resets, but SILENTLY — no message means no
+        // client renders the streakLost toast (removed server-side so
+        // old bundles stop showing it too). Greeting a returning
+        // player with "you lost your streak" was a kick in the teeth.
+        streak = 0;
+      }
+      if(!valid.firstLoginComplete) {
+        // Starts the streak silently — see the no-toast-on-start rule.
+        streak = 1;
+      }
+
+      updateFields.timeZone = json.tz;
+      updateFields.streak = streak;
+      updateFields.firstLoginComplete = true;
+    }
+
+    await User.updateOne({_id: this.accountId}, updateFields);
+
+    this.friends = valid.friends.map((id)=>({id}));
+    this.sentReq = valid.sentReq.map((id)=>({id}));
+    this.receivedReq = valid.receivedReq.map((id)=>({id}));
+
+    // `nameGlow` on all three lists costs NOTHING here — these loops
+    // already fetch the whole user document, so it is a property read on
+    // data that has been in memory all along. For the FRIENDS list this is
+    // only the seed: sendFriendsData re-resolves it on every push (live
+    // Player for online, the lastSeen lookup for offline), so a friend who
+    // equips mid-session updates without either of you reconnecting.
+    // The two REQUEST lists keep the value latched here, which is right —
+    // they change only when a request is sent or answered, and both of
+    // those re-hydrate this block.
+    const friendsWithNames = [];
+    // player.friends = valid.friends;
+    for(let id of valid.friends) {
+      id = id.toString();
+      const user = await User.findById(id);
+      if(user && user.username) {
+        friendsWithNames.push({name: user.username, id, nameGlow: user.cosmetics?.equipped?.nameGlow ?? null});
+      }
+    }
+    this.friends = friendsWithNames;
+
+    const sentReqWithNames = [];
+    for(let id of valid.sentReq) {
+      id = id.toString();
+      const user = await User.findById(id);
+      if(user && user.username) {
+        sentReqWithNames.push({name: user.username, id, nameGlow: user.cosmetics?.equipped?.nameGlow ?? null});
+      }
+    }
+    this.sentReq = sentReqWithNames;
+
+    const receivedReqWithNames = [];
+    for(let id of valid.receivedReq) {
+      id = id.toString();
+      const user = await User.findById(id);
+      if(user && user.username) {
+        receivedReqWithNames.push({name: user.username, id, nameGlow: user.cosmetics?.equipped?.nameGlow ?? null});
+      }
+    }
+    this.receivedReq = receivedReqWithNames;
+
+    this.allowFriendReq = valid.allowFriendReq;
+    this.hideLastSeen = !!valid.hideLastSeen;
+  }
+
   send(json, encodedBytes) {
     if(!this.ws) return;
     if(this.disconnected) return;

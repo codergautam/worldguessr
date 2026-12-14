@@ -12,7 +12,7 @@ import { HIDE_ACCOUNT_UI } from "../utils/accountUi";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { useChinaLandingUp } from "../china/landingState"; // ChinaGuessr (temporary)
 
-export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGameDistribution, inGame, openAccountModal, shown, backBtnPressed, reloadBtnPressed, setGameOptionsModalShown, onNavbarPress, onFriendsPress, gameOptions, session, screen, multiplayerState, loading, gameOptionsModalShown, accountModalOpen, selectCountryModalShown, partyModalShown, dailyPhase, mapModalOpen, loginModalOpen, onConnectionError, loginQueued, setLoginQueued, countryGuessrMode, latLong, modeLabel, onModeLabelPress, hideFriends }) {
+export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGameDistribution, inGame, openAccountModal, shown, backBtnPressed, reloadBtnPressed, setGameOptionsModalShown, onNavbarPress, onFriendsPress, onPartyLogin, gameOptions, session, screen, multiplayerState, loading, gameOptionsModalShown, accountModalOpen, selectCountryModalShown, partyModalShown, dailyPhase, mapModalOpen, loginModalOpen, onConnectionError, loginQueued, setLoginQueued, countryGuessrMode, latLong, modeLabel, onModeLabelPress, hideFriends }) {
     const { t: text, lang } = useTranslation("common");
 
     // SP/CG entry: round 1's load only starts from GameUI's post-paint mount
@@ -148,6 +148,9 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                                 ? <FaVolumeMute size={40} className="friendBtnIcon" />
                                 : <FaVolumeUp size={40} className="friendBtnIcon" />}
                         </button>
+                        {onPartyLogin && (
+                            <AccountBtn session={session} onLogin={onPartyLogin} loginQueued={loginQueued} />
+                        )}
                         </div>
                     )}
 

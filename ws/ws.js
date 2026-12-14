@@ -1124,11 +1124,6 @@ function partyRequestId(json) {
     ? json.requestId : undefined;
 }
 
-function isEditableParty(game) {
-  return !game.public && !game.duel && !game.is2v2Lobby && game.state === 'waiting'
-    && !Object.keys(game.players).some(id => players.get(id)?.inQueue || playersInQueue.has(id));
-}
-
 function rejectPartyOptions(player, game, reason, error) {
   player.send({
     type: 'partyOptionsRejected', reason, error,
@@ -1284,6 +1279,11 @@ app.ws('/wg', {
         // Legacy keepalive — old web bundles and the mobile app still send
         // this every 10s. Nothing reads it (liveness uses the timeSync
         // round-trip); swallow it early instead of walking the whole chain.
+        return;
+      }
+      if (json.type === 'partyLogin') {
+        if (!partyRequestId(json) || typeof json.gameId !== 'string') return;
+        player.partyLogin(json).catch(e => console.error('Error signing into party', ws.id, e?.message || e));
         return;
       }
       if (json.type === 'verify') {
@@ -2355,7 +2355,7 @@ app.ws('/wg', {
         const game = games.get(player.gameId);
         const versioned = json.gameId !== undefined || json.configRevision !== undefined;
         const reject = (reason, error) => rejectPartyOptions(player, game, reason, error);
-        if (!game.players[player.id]?.host || !isEditableParty(game)) {
+        if (!game.players[player.id]?.host || !game.isEditableParty()) {
           if (versioned) reject('invalidPartyPhase', 'Only the host can change games in the lobby');
           return;
         }
@@ -2432,7 +2432,7 @@ app.ws('/wg', {
       // of truth and the lobby UI renders only server state.
       if (json.type === 'setTeamConfig' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
-        if (!isEditableParty(game) || game.mode !== DEFAULT_MODE) return;
+        if (!game.isEditableParty() || game.mode !== DEFAULT_MODE) return;
         if (!game.players[player.id]?.host) return;
         if ((json.gameId !== undefined || json.configRevision !== undefined) &&
             (json.gameId !== game.id || json.configRevision !== game.configRevision)) return;
@@ -2624,7 +2624,7 @@ app.ws('/wg', {
 
       if (json.type === 'startGameHost' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
-        if (!game.players[player.id]?.host || !isEditableParty(game)) return;
+        if (!game.players[player.id]?.host || !game.isEditableParty()) return;
         if ((isQuizMode(game.mode) || json.gameId !== undefined || json.configRevision !== undefined)
             && (json.gameId !== game.id || json.configRevision !== game.configRevision
               || (json.expectedPhase !== undefined && json.expectedPhase !== game.state))) {

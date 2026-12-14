@@ -25,6 +25,7 @@ import { useTranslation } from '@/components/useTranslations'
 import useWindowDimensions from "@/components/useWindowDimensions";
 import Script from "next/script";
 import sendEvent from "@/components/utils/sendEvent";
+import usePartyLogin from "@/components/auth/usePartyLogin";
 import { signInEvent } from "@/components/auth/signInEvent";
 import { attributionQuery } from "@/components/utils/attribution";
 import trackVisibleTime from "@/components/utils/visibleTime";
@@ -489,18 +490,26 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // How the account that still needs a name signed in, so SetUsernameModal's
     // sign_up can carry it. null after a reload (the modal then sends none).
     const [signUpMethod, setSignUpMethod] = useState(null);
-    const applySignIn = (data, { method }) => {
+    const publishSignIn = (data) => {
+        publishSession(data);
+        setSession({ token: data });
+        gameStorage.setItem("wg_secret", data.secret);
+    };
+    const googlePartyAttempt = useRef(null);
+    const applySignIn = (data, { method, attempt }) => {
         // GA4 recommended names. sign_up fires ONCE per account, when it is
         // complete: here only for a new email account (created with its
         // name); a Google / Apple account without a name reports `login`
         // and its sign_up comes from SetUsernameModal. Rules and reasons:
         // components/auth/signInEvent.js.
         const ev = signInEvent(method, data);
-        sendEvent(ev.name, ev.params);
+        sendEvent(ev.name, attempt ? { ...ev.params, source: 'party_lobby' } : ev.params);
+        if (attempt) {
+            partyLogin.accept(attempt, data, method);
+            return;
+        }
         if (!data.username) setSignUpMethod(method);
-        publishSession(data);
-        setSession({ token: data });
-        window.localStorage.setItem("wg_secret", data.secret);
+        publishSignIn(data);
     };
 
     let googleLogin = null;
@@ -508,6 +517,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // eslint-disable-next-line react-hooks/rules-of-hooks
         googleLogin = useGoogleLogin({
             onSuccess: tokenResponse => {
+                const attempt = googlePartyAttempt.current;
                 let signedIn = false;
                 fetchWithFallback(
                     clientConfig().authUrl + "/api/googleAuth",
@@ -524,7 +534,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 ).then((res) => res.json()).then((data) => {
                     if (data.secret) {
                         signedIn = true;
-                        applySignIn(data, { method: "google" });
+                        applySignIn(data, { method: "google", attempt });
                     } else if (data.error) {
                         // Explicit server refusal — e.g. a blocklisted perm-banned
                         // identity trying to re-register (403 from googleAuth's
@@ -547,7 +557,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     // in the same render as the session and flash the idle
                     // button for a frame. The flag is unreachable once signed
                     // in, and signOut() reloads the page.
-                    if (!signedIn) setLoginQueued(false);
+                    if (!signedIn || attempt) setLoginQueued(false);
                 })
             },
             onError: error => {
@@ -619,7 +629,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             const data = await res.json();
             if (data.secret) {
                 signedIn = true;
-                applySignIn(data, { method: "apple" });
+                applySignIn(data, { method: "apple", attempt: partyLogin.attempt });
             } else {
                 console.error("[Auth] Apple sign-in refused:", data.error);
                 toast.error(data.error || "Login error, contact support if this persists", { autoClose: 12000 });
@@ -634,7 +644,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         } finally {
             // Same rule as Google: on success the button stays busy through
             // the modal's close (unreachable once signed in; signOut reloads).
-            if (!signedIn) setAppleQueued(false);
+            if (!signedIn || partyLogin.attempt) setAppleQueued(false);
         }
     } : null;
 
@@ -1054,10 +1064,22 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // (no reload), so after linking, the account verify ack on this same
     // socket retries the join — invite link → sign in → friend's lobby.
     const joinAfterLoginRef = useRef(null);
-    // Closing the login modal BY HAND (the ×, backdrop, Escape, the opt-out
-    // link) abandons any pending gated-join retry; the post-login close goes
-    // through the session effect, not here, so a successful sign-in keeps it.
-    const closeLoginModal = () => { setLoginModalOpen(false); joinAfterLoginRef.current = null; };
+    const partyLogin = usePartyLogin({
+        open: () => {
+            joinAfterLoginRef.current = null;
+            openLoginModal();
+            sendEvent('party_login_open');
+        },
+        close: () => setLoginModalOpen(false),
+        publish: publishSignIn,
+        report: key => toast.error(text(key)),
+    });
+    // Dismissing the dialog also cancels any gated join awaiting login.
+    const closeLoginModal = () => {
+        if (partyLogin.attempt) return partyLogin.cancel();
+        setLoginModalOpen(false);
+        joinAfterLoginRef.current = null;
+    };
     // Last code a joinPrivateGame was SENT with — stamped synchronously at the
     // send site. The gate-error handlers must read this, NOT joinOptions
     // .gameCode: on a deep link the state stamp races the server's rejection
@@ -3404,7 +3426,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 setSettingsModal(false);
                 setMapModal(false);
                 setFriendsModal(false);
-                setLoginModalOpen(false);
+                if (!partyLogin.keepsLoginOpen(data)) setLoginModalOpen(false);
                 setShowDiscordModal(false);
                 setSelectCountryModalShown(false);
                 setConnectionErrorModalShown(false);
@@ -5784,12 +5806,18 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 />
             )}
             {session?.token?.secret && !session.token.username && <SetUsernameModal shown={true} session={session} method={signUpMethod} />}
+            {partyLogin.attempt?.naming && (
+                <SetUsernameModal shown session={{ token: partyLogin.attempt.data }} method={partyLogin.attempt.method}
+                    onCancel={partyLogin.attempt.data.username ? undefined : partyLogin.cancel}
+                    onSaved={username => partyLogin.accept(partyLogin.attempt, { ...partyLogin.attempt.data, username }, partyLogin.attempt.method)} />
+            )}
             {/* Email + code login. Stays mounted so ui/Modal can play its exit;
                 it resets itself on every open. Closed by the session effect
                 above once applySignIn publishes the session. Google is a
                 button inside it (null when the build has no client id). */}
             <LoginModal
-                open={loginModalOpen}
+                open={loginModalOpen && !partyLogin.attempt?.naming}
+                pendingPartyLogin={!!partyLogin.attempt?.data?.username}
                 underOverlay={welcomeOverlayShown && screen === "onboarding"}
                 // Locked-mode upsells (openLoginUpsell) swap the headline and
                 // pitch for the mode's copy; a plain sign-in keeps the defaults.
@@ -5800,11 +5828,15 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         : text(linkGoogleModal === '2v2' ? 'linkGoogle2v2Desc' : 'linkGoogleRankedDesc'))
                     : undefined}
                 onClose={closeLoginModal}
-                onSuccess={(data) => applySignIn(data, { method: "email" })}
-                onGoogle={googleLogin ? () => { setLoginQueued(true); googleLogin(); } : null}
-                googleBusy={loginQueued}
+                onSuccess={(data) => applySignIn(data, { method: "email", attempt: partyLogin.attempt })}
+                onGoogle={googleLogin ? () => {
+                    googlePartyAttempt.current = partyLogin.attempt;
+                    setLoginQueued(true);
+                    googleLogin();
+                } : null}
+                googleBusy={loginQueued || partyLogin.attempt?.method === 'google'}
                 onApple={appleLogin}
-                appleBusy={appleQueued}
+                appleBusy={appleQueued || partyLogin.attempt?.method === 'apple'}
                 // Periodic prompt: no tap opened it (see the 7-day effect). A
                 // repeat show adds the permanent opt-out: same key the effect
                 // reads, same close path as ×.
@@ -6116,6 +6148,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     maintenance={maintenance}
                     inCrazyGames={inCrazyGames}
                     loading={loading}
+                    onPartyLogin={session === null && !HIDE_ACCOUNT_UI && !inCrazyGames && !isCrazyGamesHost() ? partyLogin.begin : null}
                     onFriendsPress={() => { setAccountModalOpen(true); setAccountModalPage("list"); }}
                     loginQueued={loginQueued}
                     setLoginQueued={setLoginQueued}

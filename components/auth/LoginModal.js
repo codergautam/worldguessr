@@ -62,7 +62,7 @@ function GoogleMark() {
 // every desktop keep the cursor in the field.
 // `onNeverShowAgain`: set ONLY by a repeat periodic home prompt; renders the
 // quiet "Don't show this again" opt-out under the email form (step 1).
-export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, googleBusy = false, onApple = null, appleBusy = false, title, subtitle, unprompted = false, onNeverShowAgain = null, underOverlay = false }) {
+export default function LoginModal({ open, onClose, onSuccess, pendingPartyLogin = false, onGoogle = null, googleBusy = false, onApple = null, appleBusy = false, title, subtitle, unprompted = false, onNeverShowAgain = null, underOverlay = false }) {
   const { t: text } = useTranslation('common');
   // Opened over the welcome screen, whose backdrop is already dimming the
   // page. Ours stays clear until that one is gone and then appears at full
@@ -497,7 +497,7 @@ export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, 
 
   return (
     <Modal isOpen={open} onClose={onClose} borderless disableBackdropClose={!canDismiss} coveredEntry={coveredEntry} backdropHidden={underOverlay} backdropBlur={coveredEntry && !underOverlay}>
-      <div className="wgLogin">
+      <div className="wgLogin" inert={pendingPartyLogin} aria-busy={pendingPartyLogin || undefined}>
         {/* The username step is the lock-in: no close at all there. Back is the
             only way out (it returns to the email step, which has the X). The
             button fades rather than unmounts so nothing shifts. */}
