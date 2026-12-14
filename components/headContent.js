@@ -69,15 +69,8 @@ export default function HeadContent({ text, inCoolMathGames, inCrazyGames = fals
 // RAMP boots in passive mode (see utils/playwire.js): no auto units, no video
 // player — slots are declared explicitly by bannerAdPlaywire.js only.
 
-      // Load the ad stack on the first real user interaction instead of at
-      // page load (July perf overhaul). New players see no ads during
-      // onboarding anyway, and returning players interact within moments
-      // (mousemove counts), so this costs ~no impressions — but it keeps the
-      // ad stack + everything it drags in (GPT, prebid, id syncs) entirely
-      // off the initial load. Idle-until-interaction visitors never fetch ads
-      // at all. requestIdleCallback keeps the fetch off the triggering
-      // interaction's own critical path (INP). Playwire's stock eager <head>
-      // snippet would regress all of this — never "simplify" back to it.
+      // Desktop waits for interaction even when a tutorial slot is ready.
+      // Schedule startup outside the input handler to protect responsiveness.
       const INTERACTION_EVENTS = ['pointerdown', 'mousemove', 'touchstart', 'keydown', 'wheel'];
       const listenerOpts = { passive: true, capture: true };
       const onFirstInteraction = () => {

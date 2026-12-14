@@ -125,7 +125,7 @@ const MapWidget = dynamic(() => import("../components/Map"), { ssr: false });
 // import RoundOverScreen from "./roundOverScreen";
 const RoundOverScreen = dynamic(() => import("./roundOverScreen"), { ssr: false });
 
-export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapShown, setMiniMapShown, singlePlayerRound, setSinglePlayerRound, showDiscordModal, setShowDiscordModal, inCrazyGames, countryGuesserCorrect, setCountryGuesserCorrect, otherOptions, onboarding, setOnboarding, countryGuesser, options, timeOffset, ws, multiplayerState, backBtnPressed, setMultiplayerState, countryStreak, setCountryStreak, loading, setLoading, session, gameOptionsModalShown, setGameOptionsModalShown, mapModal, latLong, loadLocation, gameOptions, setGameOptions, showAnswer, setShowAnswer, pinPoint, setPinPoint, hintShown, setHintShown, showCountryButtons, setShowCountryButtons, welcomeOverlayShown, countryGuessrMode, dailyMode, dailyMetas, onRoundsComplete, mapSwitchMaskShown, blink }) {
+export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapShown, setMiniMapShown, singlePlayerRound, setSinglePlayerRound, showDiscordModal, setShowDiscordModal, inCrazyGames, countryGuesserCorrect, setCountryGuesserCorrect, otherOptions, onboarding, setOnboarding, countryGuesser, options, timeOffset, ws, multiplayerState, backBtnPressed, setMultiplayerState, countryStreak, setCountryStreak, loading, setLoading, session, gameOptionsModalShown, setGameOptionsModalShown, mapModal, latLong, loadLocation, gameOptions, setGameOptions, showAnswer, setShowAnswer, pinPoint, setPinPoint, hintShown, setHintShown, showCountryButtons, setShowCountryButtons, welcomeOverlayShown, loginModalOpen, countryGuessrMode, dailyMode, dailyMetas, onRoundsComplete, mapSwitchMaskShown, blink }) {
   const { t: text } = useTranslation("common");
   // A running ad-free pass, read straight off the session so a purchase made in
   // the shop modal takes this slot down on the same tick it is charged. See
@@ -1012,6 +1012,33 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // fully painted map — un-gated it slid in mid-tile-fetch, flashing white.
   const [miniMapTilesLoaded, setMiniMapTilesLoaded] = useState(false);
   const onboardingActive = !!(onboarding && !onboarding.completed);
+  // Keep the same slot through answer reveals and subsequent panorama loads.
+  const [bannerWidth, bannerHeight] = AD_TYPES_LEADERBOARD[0];
+  const canShowPlaywire = !multiplayerState && !adFree && !singlePlayerRound?.done
+    && !inCrazyGames && !inCoolMathGames && !inGameDistribution
+    && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X && !process.env.NEXT_PUBLIC_SCHOOLGUESSR;
+  const tutorialSlotEligible = canShowPlaywire && onboardingActive && !welcomeOverlayShown
+    && width >= bannerWidth + 450 && height * 0.3 >= bannerHeight
+    && (onboarding.round > 1 || (!loading && !!latLong?.country));
+  const [tutorialBannerFits, setTutorialBannerFits] = useState(false);
+  useEffect(() => {
+    if (!tutorialSlotEligible) {
+      setTutorialBannerFits(false);
+      return;
+    }
+    // Login removes the controls. Keep an existing slot, but don't start one
+    // until the player has dismissed login and the controls can be measured.
+    if (loginModalOpen) return;
+    const controls = document.querySelector(".onboardingTopRightBtns");
+    if (!controls) return;
+    // The translated Join Party and Login buttons can be wider than the timer.
+    const measure = () => setTutorialBannerFits((width - bannerWidth) / 2 >= controls.offsetWidth + 20);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(controls);
+    return () => observer.disconnect();
+  }, [tutorialSlotEligible, loginModalOpen, width, bannerWidth]);
   const onboardingMapWhileLoading = onboardingActive && miniMapTilesLoaded;
   // Stable identity: this is the only callback prop <MapWidget> takes, and Map
   // is memoized — an inline arrow here would break the memo on every one of
@@ -1380,8 +1407,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     setShowAnswer(true)
     if(showCountryButtons || setShowCountryButtons)setShowCountryButtons(false);
     if(onboarding) {
-      // The tutorial shows no ads; start the ad stack now so it is ready for
-      // the first slot after it.
+      // Warm the next slot if the tutorial leaderboard did not fit.
       adSlotComing();
       // Arm-neutral bounce signal for the onboarding A/B: a submitted guess
       // takes identical intent in both variants (session_engaged is
@@ -1680,16 +1706,13 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     player cannot see is an impression we should not be counting. RAMP reclaims
     the old unit on the next spaAds declare (manual teardown is forbidden, see
     bannerAdPlaywire.js header rules). */}
-{/* !onboarding — no ads during the tutorial (Aug 17 ruling, reversing the
-    Aug 3 show-during-onboarding call); !onboarding?.completed additionally
-    hides it on the tutorial completion screen. */}
 {/* !singlePlayerRound?.done — `done` flips ONCE per game, at the final round
     (see the idempotent completion above), so this gate means "no banner over
     the end-of-game summary", NOT a per-round remount. An Aug 16 perf pass
     briefly removed it on the wrong belief that it churned an ad auction every
     round; it does not — the slot stays mounted across all rounds and answer
     screens and tears down once per game. Keep the gate. */}
-{ !multiplayerState && !adFree && !onboarding && !inCrazyGames && !inCoolMathGames && !inGameDistribution && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X && !singlePlayerRound?.done && !onboarding?.completed && (
+{ canShowPlaywire && (!onboarding || (tutorialSlotEligible && tutorialBannerFits)) && (
     <div className={`topAdFixed ${(multiplayerTimerShown || onboardingTimerShown || singlePlayerRound)?'moreDown':''}`}>
       <BannerAd
         selectorId="pw-game-ad"
