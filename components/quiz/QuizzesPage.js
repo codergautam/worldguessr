@@ -19,7 +19,8 @@ import {
 } from '../../shared/modes/client.js';
 import { bestId, bestBoards, hubBoard } from '../../shared/modes/run.js';
 import nameFromCode from '../utils/nameFromCode';
-import { hubView, SmallNationExamples } from './hubPreviews';
+import { hubView } from './hubPreviews';
+import { SmallNationsDialog, SmallNationsInfo } from './SmallNationsInfo';
 import gameStorage from '../utils/localStorage';
 import { readBest } from './runStore';
 import { QuizAbout } from './QuizAbout';
@@ -75,18 +76,6 @@ function useMatch(query) {
     return () => mq.removeEventListener('change', sync);
   }, [query]);
   return on;
-}
-
-function SmallNationsInfo() {
-  const { t: text, lang } = useTranslation('common');
-  return (
-    <div className="quizzesPage__smallInfo">
-      <p>{text('quizSmallNationsInfo')}</p>
-      <SmallNationExamples lang={lang} />
-      <p>{text('quizSmallNationsShape')}</p>
-      <p>{text('quizSmallNationsChoice')}</p>
-    </div>
-  );
 }
 
 export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
@@ -757,16 +746,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
           </div>}
         </section>
       </div>
-      <dialog ref={smallNationsRef} className="quizzesPage__partyEntry" aria-labelledby="quiz-small-title"
-        onClose={leavePicker} onClick={(e) => { if (e.target === e.currentTarget) smallNationsRef.current.close(); }}>
-        <div>
-          <header>
-            <h2 id="quiz-small-title">{text('quizSmallNationsTitle')}</h2>
-            <button type="button" aria-label={text('close')} onClick={() => smallNationsRef.current.close()}><IoClose /></button>
-          </header>
-          <SmallNationsInfo />
-        </div>
-      </dialog>
+      <SmallNationsDialog dialogRef={smallNationsRef} onClose={leavePicker} />
       <dialog ref={friendsRef} className="quizzesPage__partyEntry quizzesPage__friendsDialog" aria-labelledby="quiz-party-title"
         onClose={leavePicker} onClick={(e) => { if (e.target === e.currentTarget) friendsRef.current.close(); }}>
         <div>

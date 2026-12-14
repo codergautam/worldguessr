@@ -5194,6 +5194,16 @@ $glow-clip-relief: 34px;
     }
 }
 
+.party-lobby--party .party-lobby__action:enabled {
+    background: #208344;
+    border-color: #43aa64;
+    font-weight: 600;
+
+    &:hover {
+        background-color: #24964e;
+    }
+}
+
 .party-lobby__status {
     margin: 0;
     color: rgba(255, 255, 255, 0.6);

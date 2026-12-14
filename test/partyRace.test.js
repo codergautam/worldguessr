@@ -125,13 +125,13 @@ test('restart shifts live clocks, preserves confirmed progress and rejects picks
   assert.equal(acceptPick(replay, 'a', { runId: race.runId, index: 0, choice: 'US' }, startAt), replay);
 });
 
-test('US States samples 20 distinct race targets by default and uses all 50 when requested', () => {
-  const short = prepareQuizOptions(undefined, { mode: 'states', region: 'US' });
+test('US States defaults to all 50 and supports a shorter race', () => {
+  const full = prepareQuizOptions(undefined, { mode: 'states', region: 'US' });
+  const short = prepareQuizOptions(full.preference, { mode: 'states', lengthChoice: 20 });
   assert.equal(short.active.raceCount, 20);
   assert.equal(short.order.length, 20);
   assert.equal(new Set(short.order).size, 20);
 
-  const full = prepareQuizOptions(short.preference, { mode: 'states', lengthChoice: 'all' });
   assert.equal(full.active.raceCount, 50);
   assert.equal(full.order.length, 50);
   assert.equal(new Set(full.order).size, 50);
@@ -145,7 +145,7 @@ test('US States samples 20 distinct race targets by default and uses all 50 when
 test('each States race uses every eligible board code and the full World respects islands', () => {
   const { boardSizes } = getMode('states');
   for (const [region, size] of Object.entries(boardSizes)) {
-    const race = prepareQuizOptions(undefined, { mode: 'states', region, lengthChoice: 'all' });
+    const race = prepareQuizOptions(undefined, { mode: 'states', region, lengthChoice: 'default' });
     assert.equal(race.error, undefined, region);
     assert.equal(race.active.raceCount, size, region);
     assert.equal(new Set(race.order).size, size, region);

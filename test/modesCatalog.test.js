@@ -174,7 +174,7 @@ describe("every selectable quiz mode is wired", () => {
     for (const id of ids) {
       // Heading / Intro: the landing text (components/quiz/QuizAbout.js).
       // The phone list needs a summary. Setup taglines are optional.
-      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Summary", "HowTo", "Scoring"];
+      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Summary", "PartyDescription", "HowTo", "Scoring"];
       if (!MODES[id].regions && !MODES[id].race) parts.push("Tagline");
       for (const part of parts) {
         expect(en[quizKey(id, part)], `${id}: ${quizKey(id, part)}`).toBeTruthy();

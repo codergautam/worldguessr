@@ -39,26 +39,7 @@
 
 .party-map-picker.react-responsive-modal-root { z-index: 2011; }
 .party-map-picker .g2_modal.map-modal-full.react-responsive-modal-modal {
-  background: #0d2013 !important;
-  animation-timing-function: ease-out !important;
-}
-.party-map-picker .map-back-btn { background: #ffffff18; }
-.party-map-picker .map-back-btn:hover { background: #ffffff28; box-shadow: none; }
-@keyframes partyMapCover {
-  from { opacity: 0; }
-  34%, to { opacity: 1; }
-}
-@keyframes partyMapUncover {
-  from, 44% { opacity: 1; }
-  to { opacity: 0; }
-}
-@keyframes partyMapIn {
-  from, 27% { opacity: 0; transform: translateX(24px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes partyMapOut {
-  from { opacity: 1; transform: none; }
-  50%, to { opacity: 0; transform: translateX(20px); }
+  animation-timing-function: ease-in-out !important;
 }
 
 /* Fullscreen map modal — open/close on the actual react-responsive-modal dialog node */

@@ -1,27 +1,45 @@
 import { useMemo, useState } from 'react';
-import { Image, StyleSheet, Switch, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { DEFAULT_MODE, NO_TIMER_SECONDS, usesPanorama } from '@shared/modes/catalog';
+import { DEFAULT_MODE, NO_TIMER_SECONDS } from '@shared/modes/catalog';
 import { islandOption, manyRegions, MODE_LABEL_KEYS, quizOf, regionLabel, regionsOf } from '@shared/modes/client';
-import { resolveQuizOptions, type QuizPreference } from '@shared/modes/party';
-import { partyMapImage } from '@shared/game/partyMapImage';
+import { partyQuizLabels, resolveQuizOptions, type QuizPreference } from '@shared/modes/party';
+import CountryFlag from '../CountryFlag';
+import { partyMapCountry, partyMapImage, partyQuizImage } from '@shared/game/partyMapImage';
 import { ASSET_BASE_URL } from '../../constants/config';
 import { colors, getCurrentLanguage, t } from '../../shared';
 import { nameFromCode } from '../../shared/data/countryHelpers';
 import type { GameData } from '../../store/multiplayerStore';
 import { Pressable } from '../ui/SfxPressable';
-import { HubTile } from '../quiz/hubTiles';
-import { PartyTimerStepper } from '../game/MapSelectorModal';
+import { SmallNationsDialog } from '../quiz/SmallNationsInfo';
+import { PartyTimerStepper, type PartyField } from '../game/MapSelectorModal';
 
-export function PartyGameArtwork({ mode, map, size = 42 }: { mode: string; map?: string; size?: number }) {
-  const panorama = usesPanorama(mode);
-  const [offline, setOffline] = useState(false);
+const quizThumbnails = require.context('../../../../public/modes/party', false, /\.png$/);
+
+function PartyFlag({ countryCode, size }: { countryCode: string; size: number }) {
+  const [ratio, setRatio] = useState(1.5);
+  const width = size * 1.5;
   return (
-    <View style={[styles.artwork, { width: size, height: size }, panorama && map === 'all' && { borderRadius: size / 2 }, !panorama && size >= 40 && styles.artworkPlate]}>
-      {panorama ? (
-        <Image alt="" source={offline ? require('../../../assets/street2.jpg') : { uri: ASSET_BASE_URL + partyMapImage(map) }}
-          onError={() => setOffline(true)} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
-      ) : <HubTile mode={mode} size={size * (size < 40 ? 0.9 : 0.58)} color={colors.white} />}
+    <View style={{ width, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <CountryFlag countryCode={countryCode} size={size}
+        onLoad={({ nativeEvent: { source } }) => setRatio(source.width / source.height)}
+        style={{ width: Math.min(width, size * ratio), height: Math.min(size, width / ratio), borderRadius: 8, resizeMode: 'contain' }} />
+    </View>
+  );
+}
+
+export function PartyGameArtwork({ mode, map, region, size = 42 }: { mode: string; map?: string; region?: string; size?: number }) {
+  const quiz = quizOf(mode);
+  const uri = ASSET_BASE_URL + partyMapImage(map);
+  const [failed, setFailed] = useState<string>();
+  const country = !quiz && partyMapCountry(map);
+  if (country) return <PartyFlag key={country} countryCode={country} size={size} />;
+  const source = quiz ? quizThumbnails(`./${partyQuizImage(quiz.id, region)}`)
+    : failed === uri ? require('../../../assets/street2.jpg') : { uri };
+  return (
+    <View style={[styles.artwork, { width: Math.round(size * 1.3), height: size }]}>
+      <Image alt="" source={source} onError={quiz ? undefined : () => setFailed(uri)}
+        style={{ width: '100%', height: '100%' }} resizeMode="cover" />
     </View>
   );
 }
@@ -43,13 +61,15 @@ export function readQuizDraft(game: GameData, mode: string) {
   return resolveQuizOptions(saved, patch).preference ?? resolveQuizOptions(undefined, { mode }).preference;
 }
 
-export function PartyQuizOptions({ draft, onChange }: { draft: QuizPreference; onChange: (draft: QuizPreference) => void }) {
+export function PartyQuizOptions({ draft, onChange, initialField }: { initialField?: PartyField; draft: QuizPreference; onChange: (draft: QuizPreference) => void }) {
   const { mode } = draft;
   const spec = quizOf(mode);
-  const [regionOpen, setRegionOpen] = useState(false);
+  const [smallInfoOpen, setSmallInfoOpen] = useState(false);
+  const [regionOpen, setRegionOpen] = useState(initialField === 'region');
   const resolved = useMemo(() => resolveQuizOptions(draft, { mode }), [draft, mode]);
   if (!spec || !resolved.active) return null;
   const { active, lengths } = resolved;
+  const labels = partyQuizLabels(t, mode, active.region);
   const count = active.raceCount ?? active.rounds;
   const regionLabelText = t(manyRegions(mode) ? 'country' : 'quizRegion');
   const selectedRegion = partyRegionLabel(mode, draft.region);
@@ -78,30 +98,40 @@ export function PartyQuizOptions({ draft, onChange }: { draft: QuizPreference; o
           ))}</View>}
         </>
       )}
-      {islandOption(mode, draft.region) && <View style={styles.row}>
-        <Text style={styles.text}>{t('quizIslands')}</Text>
-        <Switch accessibilityLabel={t('quizIslands')} value={draft.worldIslands} onValueChange={(worldIslands) => onChange({ ...draft, worldIslands })}
-          trackColor={{ false: 'rgba(255,255,255,0.2)', true: '#4CAF50' }} thumbColor="#fff" />
-      </View>}
       <View style={styles.row}>
-        <Text style={styles.label}>{t(spec.race ? 'quizFindCount' : 'quizQuestions')}</Text>
+        <Text style={styles.label}>{labels.label}</Text>
         <View style={styles.choices}>{lengths.map(({ count: value, choice }) => (
           <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: value === count }}
             style={[styles.choice, value === count && styles.selected]}
             onPress={() => { if (value !== count) onChange({ ...draft, lengthChoice: choice }); }}>
-            <Text style={styles.choiceText}>{choice === 'all' ? t('quizAllCount', { count: value }) : value}</Text>
+            <Text style={styles.choiceText}>{labels.option(value, resolved.eligible)}</Text>
           </Pressable>
         ))}</View>
       </View>
+      {islandOption(mode, draft.region) && (
+        <View style={styles.islands}>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: draft.worldIslands }} style={styles.islands}
+            onPress={() => onChange({ ...draft, worldIslands: !draft.worldIslands })}>
+            <Ionicons name={draft.worldIslands ? 'checkbox' : 'square-outline'} color="#fff" size={16} />
+            <Text style={styles.label}>{t('quizIslands')}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('quizSmallNationsTitle')}
+            style={styles.infoButton} onPress={() => setSmallInfoOpen(true)}>
+            <Ionicons name="information-circle-outline" size={19} color={colors.textSecondary} />
+          </Pressable>
+          {smallInfoOpen && <SmallNationsDialog onClose={() => setSmallInfoOpen(false)} />}
+        </View>
+      )}
       {!spec.race && <PartyTimerStepper seconds={draft.seconds ?? 30} onChange={(seconds) => onChange({ ...draft, seconds })} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  artwork: { borderRadius: 10, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  artworkPlate: { backgroundColor: 'rgba(255,255,255,0.09)' },
-  options: { gap: 2 },
+  artwork: { borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  options: { gap: 4 },
+  islands: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30 },
+  infoButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   row: { minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', justifyContent: 'space-between', gap: 6 },
   regionValue: { flex: 1, textAlign: 'right' },
   regionList: { borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.045)', paddingHorizontal: 10 },

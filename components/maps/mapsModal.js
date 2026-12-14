@@ -19,7 +19,7 @@ const initMakeMap = {
     mapId: "",
 };
 export default function MapsModal({ partyPicker, gameOptions, mapModalClosing, setGameOptions, shown, onClose, onExitComplete, session, text, customChooseMapCallback, chosenMap, showAllCountriesOption, showOptions, showTimerOption, allowBlink, hideCountryGuessrModes }) {
-    const duration = partyPicker ? 300 : MAP_MODAL_ANIM_MS;
+    const duration = partyPicker ? (mapModalClosing ? 130 : 180) : MAP_MODAL_ANIM_MS;
     const [makeMap, setMakeMap] = useState(initMakeMap);
     const [searchTerm, setSearchTerm] = useState("");
     const [searchResults, setSearchResults] = useState([]);
@@ -76,15 +76,15 @@ export default function MapsModal({ partyPicker, gameOptions, mapModalClosing, s
                 root: partyPicker ? "party-map-picker" : undefined,
                 modal: "g2_modal map-modal-full",
                 modalContainer: "map-modal-full-container",
-                modalAnimationIn: partyPicker ? "partyMapIn" : "mapModalShellIn",
-                modalAnimationOut: partyPicker ? "partyMapOut" : "mapModalShellOut",
-                overlayAnimationIn: partyPicker ? "partyMapCover" : "mapModalOverlayIn",
-                overlayAnimationOut: partyPicker ? "partyMapUncover" : "mapModalOverlayOut",
+                modalAnimationIn: partyPicker ? "mapModalOverlayIn" : "mapModalShellIn",
+                modalAnimationOut: partyPicker ? "mapModalOverlayOut" : "mapModalShellOut",
+                overlayAnimationIn: "mapModalOverlayIn",
+                overlayAnimationOut: "mapModalOverlayOut",
             }}
             styles={{
                 modal: styles.modalShell,
                 modalContainer: styles.modalContainer,
-                overlay: partyPicker ? { background: "#0d2013" } : styles.overlayDisable
+                overlay: partyPicker ? { background: "transparent" } : styles.overlayDisable
             }}
             open={shown && !mapModalClosing}
             onClose={onClose}
@@ -104,7 +104,6 @@ export default function MapsModal({ partyPicker, gameOptions, mapModalClosing, s
                         hideCountryGuessrModes={hideCountryGuessrModes}
                         chosenMap={chosenMap}
                         close={onClose}
-                        closeLabel={partyPicker ? text("back") : undefined}
                         session={session}
                         text={text}
                         onMapClick={handleMapClick}

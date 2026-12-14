@@ -12,6 +12,10 @@ export declare function canEndQuizRound(game: {
   mode?: string; host: boolean; public: boolean; state: string; timePerRound: number; nextEvtTime: number;
 }, serverNow: number): boolean;
 
+export declare function partyQuizLabels(
+  t: (key: string, vars?: { count: number }) => string, mode: string, region?: string,
+): { label: string; summary(count: number): string; option(count: number, eligible: number): string | number };
+
 export type LengthChoice = 'default' | 'all' | number;
 export type QuizPreference = { mode: string; region: string; worldIslands: boolean; lengthChoice: LengthChoice; seconds?: number };
 export type PartyQuizOptions = { mode: string; region?: string; islands?: boolean; lengthChoice?: LengthChoice; timePerRound?: number };

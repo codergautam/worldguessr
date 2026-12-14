@@ -11,9 +11,8 @@ import Modal from './ui/Modal';
 import QrCode from './ui/QrCode';
 import styles from '@/styles/partyLobby.module.css';
 import { quizOf, MODE_LABEL_KEYS } from './modes/quizClient';
-import { regionLabel, islandOption } from '../shared/modes/client';
-import CountryFlag from './utils/countryFlag';
-import { partyMapCountry } from '../shared/game/partyMapImage';
+import { partyQuizLabels } from '../shared/modes/party';
+import { regionLabel } from '../shared/modes/client';
 import PartyGameTile from './partyGameTile';
 import nameFromCode from './utils/nameFromCode';
 
@@ -131,7 +130,6 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teamFingerprint]);
 
-  const mapCountry = !quiz && partyMapCountry(gameData?.map);
   const gameRow = useRef(null);
   useEffect(() => {
     const row = gameRow.current;
@@ -231,9 +229,18 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
     : gameData?.npz ? "NPZ" : "";
 
   const heading = quiz ? text(MODE_LABEL_KEYS[quiz.id]) : gameData?.displayLocation || text('allCountries');
-  const length = pending ? '' : quiz?.race
-    ? text('quizPartyRaceTargets', { count: gameData.raceCount })
-    : quiz ? text('quizPartyQuestions', { count: gameData.rounds }) : text('roundsCount', { rounds: gameData.rounds });
+  const length = pending ? '' : quiz
+    ? partyQuizLabels(text, quiz.id, gameData.region).summary(quiz.race ? gameData.raceCount : gameData.rounds)
+    : text('roundsCount', { rounds: gameData.rounds });
+
+  const canEdit = host && !pending && !multiplayerState.partySaving && multiplayerState.connected;
+  const titleField = quiz ? 'game' : 'map';
+  const shortcut = (field, content, tile = false) => canEdit ? (
+    <button type="button" className={styles.shortcut} onClick={() => onEditOptions(field)}
+      aria-label={tile ? heading : undefined} tabIndex={tile ? -1 : undefined}>
+      {content}
+    </button>
+  ) : content;
 
   // One source for the countdown label — it renders in two places (non-host
   // status line, host Find Match button) and must never drift between them.
@@ -337,31 +344,25 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
         {!is2v2 && (
           <div className={styles.gameSize}>
             <div ref={gameRow} className={styles.gameRow}>
-              {mapCountry ? (
-                <span key={`flag-${mapCountry}`} className={styles.gameTile} aria-hidden="true">
-                  <CountryFlag countryCode={mapCountry} marginRight="0"
-                    style={{ width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: '100%', borderRadius: 'var(--map-radius)' }} />
-                </span>
-              ) : <PartyGameTile key={quiz?.id || gameData?.map} quiz={quiz} map={gameData?.map} />}
-              <strong key={`heading-${heading}`} className={styles.gameHeading}>{pending ? '…' : heading}</strong>
+              {shortcut(titleField, <PartyGameTile key={quiz?.id || gameData?.map} quiz={quiz} map={gameData?.map} region={gameData?.region} />, true)}
+              <strong key={`heading-${heading}`} className={styles.gameHeading}>{shortcut(titleField, pending ? '…' : heading)}</strong>
               {host && (
                 <button className="party-lobby__edit-btn" type="button"
-                  disabled={pending || multiplayerState.partySaving || !multiplayerState.connected}
-                  onClick={onEditOptions}
+                  disabled={!canEdit}
+                  onClick={() => onEditOptions()}
                 ><FaPen /> {text("editOptions")}</button>
               )}
               {!pending && (
                 <div className={styles.gameSummary}
-                  key={[quiz?.id, gameData.region, gameData.islands, movement, length, timerLabel, teamGame].join('|')}>
-                  {quiz?.supportsRegion && <span>
+                  key={[quiz?.id, gameData.region, movement, length, timerLabel, teamGame].join('|')}>
+                  {quiz?.supportsRegion && shortcut('region', <span>
                     <FaEarthAmericas aria-hidden="true" />
                     {regionLabel(quiz.id, gameData.region, { t: text, countryName: c => nameFromCode(c, lang) })}
-                  </span>}
-                  {!quiz && movement && <span>{movement}</span>}
-                  <span>{quiz?.race ? <FaLocationCrosshairs aria-hidden="true" /> : <FaLayerGroup aria-hidden="true" />}{length}</span>
-                  {!quiz?.race && <span><FaStopwatch aria-hidden="true" />{timerLabel}</span>}
-                  {quiz && islandOption(quiz.id, gameData.region) && gameData.islands && <span>{text('quizIslands')}</span>}
-                  {teamGame && <span>{text("teamDuel")}</span>}
+                  </span>)}
+                  {!quiz && movement && shortcut('movement', <span>{movement}</span>)}
+                  {shortcut('rounds', <span>{quiz?.race ? <FaLocationCrosshairs aria-hidden="true" /> : <FaLayerGroup aria-hidden="true" />}{length}</span>)}
+                  {!quiz?.race && shortcut('timer', <span><FaStopwatch aria-hidden="true" />{timerLabel}</span>)}
+                  {teamGame && shortcut('format', <span>{text("teamDuel")}</span>)}
                 </div>
               )}
             </div>

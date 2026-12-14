@@ -19,24 +19,36 @@ export function canEndQuizRound(game, serverNow) {
     && game.timePerRound === NO_TIMER_SECONDS * 1000 && game.nextEvtTime > serverNow + 120_000;
 }
 
+// Mixed boards (e.g. Canadian provinces and territories) use "regions".
+const boardUnits = { US: 'States', DE: 'GermanStates', NL: 'Provinces' };
+
+export function partyQuizLabels(t, mode, region) {
+  const spec = quizOf(mode);
+  const unit = spec.pool === 'board' ? boardUnits[region] ?? 'Regions'
+    : spec.target === 'country' ? 'Countries' : 'Capitals';
+  const key = `quizParty${unit}`;
+  return {
+    label: t(mode === 'capitals' ? 'rounds' : key),
+    summary: count => t(`${key}Count`, { count }),
+    option: (count, eligible) => count === eligible ? t(`${key}All`, { count }) : count,
+  };
+}
+
 // The client and server use the same preferences. Convert seconds to ms once.
-function policy(spec) {
-  if (!spec.race) return { initial: 10, presets: [5, 10, 20] };
-  return spec.pool === 'board'
-    ? { initial: 20, presets: [10, 20] }
-    : { initial: 50, presets: [10, 25, 50, 100] };
+function lengthPresets(spec) {
+  if (!spec.race) return [5, 10, 20];
+  return spec.pool === 'board' ? [10, 20] : [10, 25, 50, 100];
 }
 
 export function partyLengths(spec, eligible) {
   if (!Number.isSafeInteger(eligible) || eligible < 1) return [];
-  const { initial, presets } = policy(spec);
+  const presets = lengthPresets(spec);
   const limit = spec.race ? eligible : Math.min(eligible, 20);
   const counts = [...presets.filter(n => n < limit), limit];
   return counts.map(count => ({
     count,
     choice: spec.race && count === eligible ? 'all'
-      : presets.includes(count) ? count
-      : count <= initial ? 'default' : presets.find(n => n >= count),
+      : presets.includes(count) ? count : 'default',
   }));
 }
 
@@ -61,13 +73,13 @@ export function resolveQuizOptions(saved, patch) {
   const lengths = partyLengths(spec, eligible);
   if (!lengths.length) return { error: 'emptyBoard' };
 
-  const { initial, presets } = policy(spec);
+  const initial = mode === 'countries' && region === 'all' ? 100 : lengths.at(-1).count;
   let { lengthChoice = saved?.lengthChoice ?? 'default' } = patch;
   if (!spec.race && lengthChoice === eligible && eligible < 20) {
     lengthChoice = lengths.at(-1).choice;
   }
   if (lengthChoice !== 'default' && !(spec.race && lengthChoice === 'all') &&
-      !presets.includes(lengthChoice)) return { error: 'badLength' };
+      !lengthPresets(spec).includes(lengthChoice)) return { error: 'badLength' };
   const target = lengthChoice === 'default' ? initial
     : lengthChoice === 'all' ? eligible : lengthChoice;
   const count = Math.min(target, eligible);

@@ -1,11 +1,18 @@
+import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { partyMapImage, partyMapCountry, PARTY_STREET_IMAGE } from '../shared/game/partyMapImage.js';
-import { applyRaceFrame, buildRaceOrder, resolveQuizOptions } from '../shared/modes/party.js';
+import { partyMapImage, partyMapCountry, partyMapHint, PARTY_STREET_IMAGE } from '../shared/game/partyMapImage.js';
+import { applyRaceFrame, buildRaceOrder, partyQuizLabels, resolveQuizOptions } from '../shared/modes/party.js';
 import { QUIZ_IDS, regionsOf } from '../shared/modes/client.js';
 import { raceRounds, seededRng } from '../shared/modes/rounds.js';
 
+it('explains where rounds take place for the selected map', () => {
+  expect(partyMapHint('all')).toBe('partyWorldHint');
+  expect(partyMapHint('BR')).toBe('partyCountryHint');
+  expect(partyMapHint('br')).toBe('partyCommunityHint');
+});
+
 it('keeps the street photo for the game and flags only official country maps', () => {
-  expect(partyMapImage('all')).toBe('/initialGlobe.png');
+  expect(partyMapImage('all')).toBe('/world-tile.jpg');
   expect(partyMapImage('custom-world')).toBe(PARTY_STREET_IMAGE);
   expect(partyMapImage()).toBe(PARTY_STREET_IMAGE);
   expect(PARTY_STREET_IMAGE).toBe('/street1.jpg');
@@ -15,13 +22,53 @@ it('keeps the street photo for the game and flags only official country maps', (
   }
 });
 
+it('has a static thumbnail for every party quiz even when the previous map was World', () => {
+  for (const id of QUIZ_IDS) {
+    const path = partyMapImage('all', id);
+    expect(path).toBe(`/modes/party/${id}.png`);
+    expect(statSync(new URL('../public' + path, import.meta.url)).size).toBeGreaterThan(0);
+  }
+});
+
+it('uses a distinct local thumbnail for each States board only', () => {
+  const images = new Set();
+  for (const region of regionsOf('states')) {
+    const path = partyMapImage('all', 'states', region);
+    expect(statSync(new URL('../public' + path, import.meta.url)).size).toBeGreaterThan(0);
+    images.add(path);
+    for (const id of QUIZ_IDS.filter(id => id !== 'states')) {
+      expect(partyMapImage('all', id, region)).toBe(partyMapImage('all', id));
+    }
+  }
+  expect(images.size).toBe(regionsOf('states').length);
+  expect(partyMapImage('all', 'states', 'XX')).toBe(partyMapImage('all', 'states'));
+});
+
 describe('private quiz boards', () => {
-  it('uses short defaults and keeps the timer in seconds until it enters game state', () => {
-    expect(resolveQuizOptions(null, { mode: 'countries' }).active).toMatchObject({ raceCount: 50, islands: false });
-    expect(resolveQuizOptions(null, { mode: 'states' }).active).toMatchObject({ raceCount: 20, region: 'US' });
+  it('names the targets and marks only complete boards as All', () => {
+    const en = JSON.parse(readFileSync(new URL('../public/locales/en/common.json', import.meta.url)));
+    const t = (key, vars) => en[key].replace('{{count}}', vars?.count);
+    for (const [mode, region, unit] of [
+      ['countries', 'all', 'Countries'], ['shapes', 'Oceania', 'Countries'],
+      ['capitals', 'all', 'Capitals'], ['states', 'US', 'States'],
+      ['states', 'DE', 'States'], ['states', 'NL', 'Provinces'], ['states', 'CA', 'Regions'],
+    ]) {
+      const { label, summary, option } = partyQuizLabels(t, mode, region);
+      const { eligible, lengths } = resolveQuizOptions(null, { mode, region });
+      expect(label).toBe(mode === 'capitals' ? 'Rounds' : unit);
+      expect(summary(eligible)).toBe(`${eligible} ${unit.toLowerCase()}`);
+      for (const { count } of lengths) {
+        expect(option(count, eligible)).toBe(count === eligible ? `All (${count})` : count);
+      }
+    }
+  });
+
+  it('uses party defaults and keeps the timer in seconds until it enters game state', () => {
+    expect(resolveQuizOptions(null, { mode: 'countries' }).active).toMatchObject({ raceCount: 100, islands: false });
+    expect(resolveQuizOptions(null, { mode: 'states' }).active).toMatchObject({ raceCount: 50, region: 'US' });
     for (const mode of ['shapes', 'capitals']) {
       const { active, preference } = resolveQuizOptions(null, { mode, timePerRound: 40 });
-      expect(active).toMatchObject({ rounds: 10, timePerRound: 40000 });
+      expect(active).toMatchObject({ rounds: 20, timePerRound: 40000 });
       expect(preference.seconds).toBe(40);
       expect(resolveQuizOptions(preference, { mode }).active).toEqual(active);
     }
@@ -32,7 +79,8 @@ describe('private quiz boards', () => {
       for (const region of regionsOf(mode)) {
         const { active, eligible, lengths } = resolveQuizOptions(null, { mode, region });
         const counts = lengths.map(length => length.count);
-        expect(counts).toContain(active.raceCount ?? active.rounds);
+        const worldCountries = mode === 'countries' && region === 'all';
+        expect(active.raceCount ?? active.rounds).toBe(worldCountries ? 100 : counts.at(-1));
         expect([...new Set(counts)].sort((a, b) => a - b)).toEqual(counts);
         for (const { count, choice } of lengths) {
           const result = resolveQuizOptions(null, { mode, region, lengthChoice: choice });
@@ -42,6 +90,17 @@ describe('private quiz boards', () => {
       }
     }
     expect(resolveQuizOptions(null, { mode: 'states', region: 'AU' }).lengths).toEqual([{ count: 8, choice: 'all' }]);
+  });
+
+  it('limits only the default World Countries race to 100 and keeps explicit choices', () => {
+    const mode = 'countries';
+    const world = resolveQuizOptions(null, { mode, region: 'all', islands: true, lengthChoice: 'default' });
+    expect(world.active.raceCount).toBe(100);
+    const africa = resolveQuizOptions(world.preference, { mode, region: 'Africa' });
+    expect(africa.active.raceCount).toBe(africa.eligible);
+    expect(resolveQuizOptions(africa.preference, { mode, region: 'all' }).active).toEqual(world.active);
+    const shorter = resolveQuizOptions(world.preference, { mode, lengthChoice: 25 });
+    expect(resolveQuizOptions(shorter.preference, { mode }).active.raceCount).toBe(25);
   });
 
   it('restores a longer request after a small pool and preserves the World island choice', () => {

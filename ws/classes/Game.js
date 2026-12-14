@@ -300,6 +300,10 @@ export default class Game {
       is2v2Lobby: json.is2v2Lobby,
     });
     Object.assign(gObj, json);
+    // Older guest hosts could disable guests before the server restarted.
+    if (gObj.allowGuests === false && Object.values(gObj.players).some(p => p.host && !p.accountId)) {
+      gObj.allowGuests = true;
+    }
     // Re-derive renamed fields in case an old snapshot's `team2v2` was just
     // Object.assign'd over the constructor-set values.
     gObj.teamDuel = json.teamDuel ?? json.team2v2 ?? false;

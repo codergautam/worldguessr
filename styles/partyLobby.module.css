@@ -97,6 +97,8 @@
 
 .gameSize {
   flex: none;
+  container-type: inline-size;
+  margin-block: 8px 4px;
   transition: height .26s cubic-bezier(.22, 1, .36, 1);
 }
 @keyframes settingIn {
@@ -107,14 +109,38 @@
 }
 .gameRow {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, max-content);
+  justify-content: center;
   align-items: center;
   gap: 5px 14px;
   text-align: left;
 }
-.gameRow > button {
+.gameRow > :global(.party-lobby__edit-btn) {
   grid-area: 1 / 3 / 3;
   min-height: 42px;
+  margin-left: 12px;
+  max-width: 150px;
+  justify-content: center;
+}
+.shortcut {
+  display: flex;
+  min-width: 0;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-align: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.shortcut:hover, .shortcut:focus-visible {
+  background: #ffffff18;
+}
+.gameRow > .shortcut { grid-area: 1 / 1 / 3; }
+.gameSummary .shortcut, .gameHeading .shortcut {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .gameHeading {
   grid-area: 1 / 2;
@@ -123,7 +149,6 @@
 }
 .gameRow .gameTile {
   grid-area: 1 / 1 / 3;
-  --qh-tile: 50px;
   width: 68px;
   height: 52px;
 }
@@ -133,15 +158,10 @@
   grid-template: 100% / 100%;
   place-items: center;
   flex: none;
-  width: var(--qh-tile);
+  width: calc(var(--qh-tile) * 1.3);
   height: var(--qh-tile);
 }
-.gameTile .globe {
-  width: var(--qh-tile);
-  height: var(--qh-tile);
-  border-radius: 50%;
-}
-.gameTile .street {
+.gameTile .thumbnail {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -161,13 +181,26 @@
 .gameSummary span { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .gameSummary svg { opacity: .72; flex: none; }
 @media (max-width: 640px) {
-  .gameRow { gap: 10px; }
-  .gameRow > button { grid-row: 1; }
-  .gameSummary { grid-column: 1 / span 3; font-size: .85rem; }
+  .gameRow { gap: 4px 10px; }
+  .gameSummary { font-size: .85rem; gap: 4px 12px; }
   .gameHeading { font-size: 1.05rem; }
-  .gameRow .gameTile { grid-row: 1; --qh-tile: 34px; width: 40px; height: 36px; }
+  .gameRow .gameTile { width: 52px; height: 44px; }
+  .gameRow > :global(.party-lobby__edit-btn) { margin-left: 4px; max-width: 124px; }
 }
-@media (max-width: 400px) {
-  .gameSummary { grid-column: 1 / -1; }
-  .gameRow > button { grid-area: 3 / 1 / 4 / -1; justify-content: center; }
+@container (max-width: 460px) {
+  .gameRow { grid-template-columns: auto minmax(0, max-content) auto; gap: 8px 10px; }
+  .gameRow .gameTile { width: 40px; height: 36px; }
+  .gameRow > .shortcut, .gameRow .gameTile { grid-row: 1; }
+  .gameRow > :global(.party-lobby__edit-btn) {
+    grid-row: 1;
+    margin-left: 8px;
+    padding-inline: 8px;
+    max-width: 116px;
+  }
+  .gameSummary {
+    grid-column: 1 / -1;
+    justify-content: center;
+    gap: 4px 16px;
+  }
+  .gameSummary .shortcut { min-height: 32px; align-items: center; }
 }

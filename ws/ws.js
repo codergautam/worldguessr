@@ -2464,7 +2464,7 @@ app.ws('/wg', {
         const wasLocked = !!game.locked;
         const wasAllowGuests = game.allowGuests !== false;
         if (typeof json.locked === 'boolean') game.locked = json.locked;
-        if (typeof json.allowGuests === 'boolean') game.allowGuests = json.allowGuests;
+        if (typeof json.allowGuests === 'boolean') game.allowGuests = !player.accountId || json.allowGuests;
         // Everyone sees the door state change, not just the host.
         if (!!game.locked !== wasLocked) {
           game.sendAllPlayers({
@@ -2691,6 +2691,7 @@ app.ws('/wg', {
         if (Object.keys(game.players).some((pid) => players.get(pid)?.inQueue || playersInQueue.has(pid))) return;
         game.players[player.id].host = false;
         game.players[targetId].host = true;
+        if (!target.accountId) game.allowGuests = true;
         game.configRevision++;
         // A guest heir can't send chat or moderate it — the room flips to
         // emotes-only the moment the crown lands (user ruling). One-way: a

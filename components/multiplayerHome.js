@@ -13,6 +13,7 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
 
     const { t: text } = useTranslation("common");
 
+    const [editField, setEditField] = useState();
     const [gameOptions, setGameOptions] = useState({
         showRoadName: true, // rate limit fix: showRoadName true
         nm: false,
@@ -294,7 +295,11 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
                         <PartyLobby
                             multiplayerState={multiplayerState}
                             handleAction={handleAction}
-                            onEditOptions={() => setPartyModalShown(true)}
+                            onEditOptions={field => {
+                                setEditField(field);
+                                setSelectCountryModalShown(field === 'map');
+                                setPartyModalShown(true);
+                            }}
                             openFriends={openFriends}
                             inCrazyGames={inCrazyGames}
                             session={session}
@@ -303,7 +308,7 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
                 </div>
             )}
 
-            <PartyModal selectCountryModalShown={selectCountryModalShown} setSelectCountryModalShown={setSelectCountryModalShown} ws={ws} setWs={setWs} multiplayerError={multiplayerError} multiplayerState={multiplayerState} setMultiplayerState={setMultiplayerState} session={session} handleAction={handleAction} gameOptions={gameOptions} setGameOptions={setGameOptions} onClose={() => setPartyModalShown(false)} shown={partyModalShown && partyEditContext} />
+            <PartyModal editField={editField} selectCountryModalShown={selectCountryModalShown} setSelectCountryModalShown={setSelectCountryModalShown} ws={ws} setWs={setWs} multiplayerError={multiplayerError} multiplayerState={multiplayerState} setMultiplayerState={setMultiplayerState} session={session} handleAction={handleAction} gameOptions={gameOptions} setGameOptions={setGameOptions} onClose={() => { setEditField(undefined); setPartyModalShown(false); }} shown={partyModalShown && partyEditContext} />
 
         </div>
     )

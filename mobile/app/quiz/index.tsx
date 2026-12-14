@@ -28,7 +28,8 @@ import SiteBackground from '../../src/components/SiteBackground';
 import BackButton from '../../src/components/ui/BackButton';
 import WgWordmark from '../../src/components/ui/WgWordmark';
 import { Pressable } from '../../src/components/ui/SfxPressable';
-import { HubPreview, HubTile, Outline } from '../../src/components/quiz/hubTiles';
+import { SmallNationsInfo, SmallNationsDialog } from '../../src/components/quiz/SmallNationsInfo';
+import { HubPreview, HubTile } from '../../src/components/quiz/hubTiles';
 import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, HUB_SHORT_LANDSCAPE_H, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
 import { colors, getCurrentLanguage, t } from '../../src/shared';
 import { nameFromCode } from '../../src/shared/data/countryHelpers';
@@ -274,24 +275,6 @@ function FadeIn({ ms = 350, delay = 0, rise = 0, style, children }: {
     <Animated.View style={[style, { opacity: v }, rise ? { transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] }) }] } : null]}>
       {children}
     </Animated.View>
-  );
-}
-
-function SmallNationsInfo() {
-  return (
-    <View style={styles.smallInfo}>
-      <Text style={styles.smallText}>{t('quizSmallNationsInfo')}</Text>
-      <View style={styles.smallExamples}>
-        {['GM', 'FJ'].map((code) => (
-          <View key={code} style={styles.smallExample}>
-            <View style={styles.exampleMap}><Outline code={code} maxW={106} maxH={56} fill="#72e695" /></View>
-            <Text style={styles.smallText}>{nameFromCode(code, getCurrentLanguage())}</Text>
-          </View>
-        ))}
-      </View>
-      <Text style={styles.smallText}>{t('quizSmallNationsShape')}</Text>
-      <Text style={styles.smallText}>{t('quizSmallNationsChoice')}</Text>
-    </View>
   );
 }
 
@@ -1011,22 +994,7 @@ export default function QuizHubScreen() {
         )}
       </SafeAreaView>
 
-      {smallInfoOpen && (
-        <Modal supportedOrientations={['portrait', 'landscape']} transparent animationType="fade" onRequestClose={() => setSmallInfoOpen(false)}>
-          <SafeAreaView style={styles.friendsDock}>
-            <Pressable sfx="none" style={styles.pickerBackdrop} accessibilityLabel={t('close')} onPress={() => setSmallInfoOpen(false)} />
-            <View style={[styles.smallNationsDialog, { maxWidth: Math.min(width - 32, 360), maxHeight: '92%', paddingTop: 12 }]} accessibilityViewIsModal>
-              <View style={styles.sheetHead}>
-                <Text accessibilityRole="header" style={styles.sheetName}>{t('quizSmallNationsTitle')}</Text>
-                <Pressable style={styles.closeBox} accessibilityRole="button" accessibilityLabel={t('close')} onPress={() => setSmallInfoOpen(false)}>
-                  <Ionicons name="close" size={22} color={colors.white} />
-                </Pressable>
-              </View>
-              <ScrollView><SmallNationsInfo /></ScrollView>
-            </View>
-          </SafeAreaView>
-        </Modal>
-      )}
+      {smallInfoOpen && <SmallNationsDialog onClose={() => setSmallInfoOpen(false)} />}
       <Modal supportedOrientations={['portrait', 'landscape']} visible={!!friendsBoard} transparent animationType="fade" onRequestClose={() => setFriendsBoard(null)}>
         <View style={[styles.friendsDock, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16,
           paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
@@ -1308,7 +1276,6 @@ const styles = StyleSheet.create({
   partyPlayTextLandscape: { fontSize: 13 },
   partyPlayText: { color: SOFT, fontFamily: 'Lexend-Medium', fontSize: 14, flexShrink: 1 },
   friendsDock: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  smallNationsDialog: { width: '100%', maxWidth: 360, paddingHorizontal: 16, paddingBottom: 12, borderRadius: 18, backgroundColor: SHEET_BG },
   friendsBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(3, 9, 4, 0.62)' },
   friendsDialog: { width: '100%', maxWidth: 360, padding: 20, borderRadius: 26, backgroundColor: '#0d2013', elevation: 12, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 24, shadowOffset: { width: 0, height: 10 } },
   friendsTitle: { color: colors.white, fontSize: 22 },
@@ -1340,10 +1307,5 @@ const styles = StyleSheet.create({
   // Play's second slot; its option can reach past it while the slot folds
   second: { alignSelf: 'stretch', alignItems: 'center' },
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10 },
-  smallInfo: { width: '100%', gap: 12, paddingVertical: 10 },
-  smallText: { color: SOFT, fontFamily: 'Lexend', fontSize: 14, lineHeight: 21 },
-  smallExamples: { flexDirection: 'row', justifyContent: 'space-evenly' },
-  smallExample: { alignItems: 'center', gap: 4 },
-  exampleMap: { height: 56, justifyContent: 'center' },
   optionText: { color: SOFT, fontFamily: 'Lexend-Medium' },
 });

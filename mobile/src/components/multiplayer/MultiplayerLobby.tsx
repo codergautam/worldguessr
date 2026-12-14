@@ -10,8 +10,8 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { DEFAULT_MODE, NO_TIMER_SECONDS, QUIZ_PARTIES, usesPanorama } from '@shared/modes/catalog';
-import { HUB_ORDER, islandOption, playChoice, quizOf } from '@shared/modes/client';
-import type { QuizPreference } from '@shared/modes/party';
+import { HUB_ORDER, playChoice, quizOf } from '@shared/modes/client';
+import { partyQuizLabels, type QuizPreference } from '@shared/modes/party';
 import {
   View,
   Text,
@@ -51,9 +51,7 @@ import { useAuthStore } from '../../store/authStore';
 import PlayerList from './PlayerList';
 import InviteFriendsModal from './InviteFriendsModal';
 import QrCode from '../ui/QrCode';
-import MapSelectorModal, { type SvMode, type TeamConfig } from '../game/MapSelectorModal';
-import CountryFlag from '../CountryFlag';
-import { partyMapCountry } from '@shared/game/partyMapImage';
+import MapSelectorModal, { type PartyField, type SvMode, type TeamConfig } from '../game/MapSelectorModal';
 import { PartyGameArtwork, PartyQuizOptions, partyGameLabel, partyRegionLabel, readQuizDraft } from './PartyQuizSettings';
 import VolumeSliders from '../VolumeSliders';
 import EmoteReactions from './EmoteReactions';
@@ -74,17 +72,6 @@ interface MultiplayerLobbyProps {
    */
   emotesShown?: boolean;
   chatShown?: boolean;
-}
-
-function LobbyFlag({ countryCode }: { countryCode: string }) {
-  const [ratio, setRatio] = useState(1.5);
-  return (
-    <View style={styles.flagSlot}>
-      <CountryFlag countryCode={countryCode} size={42}
-        onLoad={({ nativeEvent: { source } }) => setRatio(source.width / source.height)}
-        style={{ width: Math.min(63, 42 * ratio), height: Math.min(42, 63 / ratio), borderRadius: 8, resizeMode: 'contain' }} />
-    </View>
-  );
 }
 
 export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown = false, chatShown = false }: MultiplayerLobbyProps) {
@@ -150,6 +137,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
   // Guest hosts pick emotes or off only — never chat, which they can neither
   // send nor moderate. The server pins their room chat-free regardless.
   const canHostChat = !!useAuthStore((s) => s.user?.username);
+  const guestHost = game?.hostGuest ?? !canHostChat;
   const teamGame = TEAM_SUPPORT && !is2v2 && !quiz && serverTeamGame;
 
   // Measured portrait footer height so the emote FAB clears the action buttons
@@ -228,11 +216,13 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
     ? { enabled: game.classicTeam.enabled, scoring: game.classicTeam.scoring, allowTeamPick: game.classicTeam.allowPick }
     : { enabled: serverTeamGame, scoring: teamScoring, allowTeamPick };
 
-  const openEditor = () => {
+  const [editField, setEditField] = useState<PartyField>();
+  const openEditor = (field?: PartyField) => {
     if (partyControlsBlocked || !game?.host) return;
     draftScope.current = { id: game.gameId, revision: game.configRevision };
     const initialQuizDraft = quiz ? readQuizDraft(game, activeMode) : undefined;
     setQuizDrafts(initialQuizDraft ? { [activeMode]: initialQuizDraft } : {});
+    setEditField(field);
     setEditMode(activeMode);
     const seconds = Math.round((classicSaved?.timePerRound ?? (quiz ? 30_000 : serverTimePerRound ?? 30_000)) / 1000);
     const noMove = classicSaved?.nm ?? (!quiz && serverNm);
@@ -258,7 +248,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
     if (!editMode || !draftIsCurrent() || wsService.checkingLiveness) return false;
     const state = useMultiplayerStore.getState();
     const communication = { disableEmotes: comms !== 'emotes', disableChat: !canHostChat || comms !== 'chat' };
-    const allowGuests = draftGuests !== serverAllowGuests ? draftGuests : undefined;
+    const allowGuests = !guestHost && draftGuests !== serverAllowGuests ? draftGuests : undefined;
     if (editMode !== DEFAULT_MODE) {
       return !!quizDraft && quizPickerEnabled && state.setPartyOptions({
         mode: editMode, ...playChoice(editMode, quizDraft.region, quizDraft.worldIslands),
@@ -536,6 +526,47 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
     </ReAnimated.View>
   );
 
+  const summary = !is2v2 && game && (() => {
+    const seconds = (serverTimePerRound ?? 30_000) / 1000;
+    const count = quiz?.race ? game.raceCount : serverRounds;
+    const title = quiz ? partyGameLabel(activeMode) : serverDisplayLocation ?? t('world');
+    const editable = isHost && !partyControlsBlocked;
+    const detailItems = [
+      { field: 'region', icon: 'earth', label: quiz?.supportsRegion && game.region && partyRegionLabel(activeMode, game.region) },
+      { field: 'streetView', label: !quiz && (serverNpz ? 'NMPZ' : serverNm && 'NM') },
+      { field: 'rounds', icon: quiz?.race ? 'locate' : 'layers', label: count != null && (quiz ? partyQuizLabels(t, activeMode, game.region).summary(count) : t('roundsCount', { rounds: count })) },
+      { field: 'timer', icon: 'stopwatch', label: !quiz?.race && (seconds >= NO_TIMER_SECONDS ? t('timerOff') : t('secondsShort', { secs: seconds })) },
+      { field: 'format', label: teamGame && t('teamDuel') },
+    ] as const;
+    return (
+      <View style={styles.settingsPreview}>
+        <View style={styles.settingsTitle}>
+          <Pressable style={styles.settingsGame} disabled={!editable} accessibilityRole={editable ? 'button' : 'text'}
+            onPress={() => openEditor(quiz ? 'game' : 'map')}>
+            <PartyGameArtwork mode={activeMode} map={game.map} region={game.region} size={36} />
+            <Text style={styles.settingsValue}>{title}</Text>
+          </Pressable>
+          {isHost && (
+            <Pressable style={({ pressed }) => [styles.optionsBtn, styles.editButton, (pressed || !editable) && styles.optionsBtnDisabled]}
+              accessibilityRole="button" disabled={!editable} onPress={() => openEditor()}>
+              <Ionicons name="pencil" size={15} color={colors.white} />
+              <Text style={styles.optionsBtnText}>{t('editOptions')}</Text>
+            </Pressable>
+          )}
+        </View>
+        <View style={styles.settingsMeta}>
+          {detailItems.map(({ field, label, ...item }) => label ? (
+            <Pressable key={field} style={styles.settingsMetaItem} disabled={!editable}
+              accessibilityRole={editable ? 'button' : 'text'} onPress={() => openEditor(field)}>
+              {'icon' in item && <Ionicons name={item.icon} size={14} color="rgba(255,255,255,0.65)" />}
+              <Text style={styles.settingsPreviewText}>{label}</Text>
+            </Pressable>
+          ) : null)}
+        </View>
+      </View>
+    );
+  })();
+
   return (
     <View style={styles.container}>
       <SiteBackground style={StyleSheet.absoluteFillObject}/>
@@ -679,6 +710,8 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
             {!compact && <Text style={styles.codeHint}>{t('tapToShareInviteLink')}</Text>}
           </View>
 
+          {!isLandscape && summary}
+
           {/* Players / Teams */}
           <View style={[styles.section, compact && { gap: 6 }]}>
             <View style={styles.sectionHead}>
@@ -804,55 +837,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
           ]}
           onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
         >
-          {/* Settings preview + editing — hidden entirely for 2v2: matchmade
-              games use fixed standard settings, so options here would be
-              editable lies (web partyLobby.js hides the whole section). */}
-          {!is2v2 && (
-            <ScrollView style={styles.settingsScroll} contentContainerStyle={[styles.settingsPreview, compact && styles.compactSettingsPreview]}>
-              {(() => {
-                const seconds = (serverTimePerRound ?? 30_000) / 1000;
-                const timer = seconds >= NO_TIMER_SECONDS ? t('timerOff') : t('secondsShort', { secs: seconds });
-                const mapCountry = !quiz && partyMapCountry(game?.map);
-                const displayMap = serverDisplayLocation ?? t('world');
-                const sv = serverNpz ? 'NMPZ' : serverNm ? t('noMove') : '';
-                const rules = [sv, teamGame ? t('teamDuel') : ''].filter(Boolean).join(' · ');
-                const region = game?.region;
-                const count = quiz?.race ? game?.raceCount : serverRounds;
-                const detailItems = [
-                  { icon: 'map-outline', label: quiz && region ? partyRegionLabel(activeMode, region) : rules },
-                  { icon: 'list-outline', label: count == null ? null : quiz ? t(quiz.race ? 'quizPartyRaceTargets' : 'quizPartyQuestions', { count }) : t('roundsCount', { rounds: count }) },
-                  { icon: quiz?.race ? 'flag-outline' : 'time-outline',
-                    label: !quiz?.race ? timer : region && game?.islands && islandOption(activeMode, region) ? t('quizIslands') : null },
-                ] as const;
-                return <>
-                  {mapCountry ? <LobbyFlag key={mapCountry} countryCode={mapCountry} />
-                    : <PartyGameArtwork mode={activeMode} map={game?.map} />}
-                  <View style={styles.settingsDetails}>
-                    <Text numberOfLines={2} style={styles.settingsValue}>{quiz ? partyGameLabel(activeMode) : displayMap}</Text>
-                    <View style={styles.settingsMeta}>
-                      {detailItems.map(({ icon, label }) => label && (
-                        <View key={icon} style={styles.settingsMetaItem}>
-                          <Ionicons name={icon} size={13} color="rgba(255,255,255,0.53)" />
-                          <Text numberOfLines={1} style={styles.settingsPreviewText}>{label}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-                </>;
-              })()}
-            </ScrollView>
-          )}
-
-          {isHost && !is2v2 && (
-            <Pressable
-              style={({ pressed }) => [styles.optionsBtn, pressed && { opacity: 0.85 }]}
-              disabled={partyControlsBlocked}
-              onPress={openEditor}
-            >
-              <Ionicons name="settings-outline" size={18} color={colors.white} />
-              <Text style={styles.optionsBtnText}>{t('editOptions')}</Text>
-            </Pressable>
-          )}
+          {isLandscape && summary && <ScrollView style={styles.settingsScroll}>{summary}</ScrollView>}
 
           {!compact && inviteButton}
 
@@ -911,12 +896,13 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
             <Pressable
               style={({ pressed }) => [
                 styles.startBtn,
-                startDisabled && styles.startBtnDisabled,
+                startDisabled ? styles.startBtnDisabled : styles.startReady,
                 pressed && !startDisabled && { opacity: 0.85 },
               ]}
               onPress={handleStart}
               disabled={startDisabled}
             >
+              {!startDisabled && <Ionicons name="play" size={17} color={colors.white} />}
               <Text style={styles.startBtnText}>
                 {connectedSeats < 2
                   ? t('waitingForPlayersShort')
@@ -1020,18 +1006,21 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
         onClose={() => { draftScope.current = null; setEditMode(null); }}
         onSave={saveOptions}
         partyGame={editMode ? {
+          initialField: editField,
           mode: editMode,
           label: partyGameLabel(editMode),
-          artwork: <PartyGameArtwork mode={editMode} size={44} />,
+          artwork: <PartyGameArtwork mode={editMode} region={quizDraft?.region} size={width <= 560 ? 38 : 44} />,
+          mapArtwork: <PartyGameArtwork mode={DEFAULT_MODE} map={mapSlug} size={width <= 560 ? 38 : 44} />,
           mapLabel: editMode === DEFAULT_MODE ? mapName : undefined,
           choices: quizPickerEnabled ? [DEFAULT_MODE, ...HUB_ORDER].map((id) => ({
-            key: id, label: partyGameLabel(id), artwork: <PartyGameArtwork mode={id} size={30} />,
+            key: id, label: partyGameLabel(id),
+            artwork: <PartyGameArtwork mode={id} region={quizDrafts[id]?.region ?? game?.partyPreferences?.[id]?.region} size={30} />,
             disabled: id !== DEFAULT_MODE && !!game?.partyQuizBlocked,
           })) : [],
           onChange: chooseGame,
           unavailable: game?.partyQuizBlocked,
         } : undefined}
-        quizOptions={quizDraft ? <PartyQuizOptions key={quizDraft.mode} draft={quizDraft}
+        quizOptions={quizDraft ? <PartyQuizOptions key={quizDraft.mode} draft={quizDraft} initialField={editMode === activeMode ? editField : undefined}
           onChange={(draft) => setQuizDrafts((previous) => ({ ...previous, [draft.mode]: draft }))} /> : undefined}
         showRoadName={showRoadName}
         onShowRoadNameChange={setShowRoadName}
@@ -1056,7 +1045,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
         // sendOptions — setPrivateGameOptions regenerates locations. The
         // LOCK control is the button by the game code, not in this modal.
         allowGuests={draftGuests}
-        onAllowGuestsChange={setDraftGuests}
+        onAllowGuestsChange={guestHost ? undefined : setDraftGuests}
         teamConfig={TEAM_SUPPORT ? draftTeam : undefined}
         onTeamConfigChange={TEAM_SUPPORT ? (next) => {
           if (next.enabled && !draftTeam.enabled && timePerRound === 30) setTimePerRound(60);
@@ -1199,28 +1188,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,107,107,0.12)',
     marginLeft: 4,
   },
-  settingsPreview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 10,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.15)',
-    backgroundColor: 'rgba(0,0,0,0.18)',
-  },
-  compactSettingsPreview: { paddingVertical: 7 },
-  flagSlot: { width: 63, height: 42, alignItems: 'center', justifyContent: 'center' },
-  settingsDetails: { flex: 1, minWidth: 0, gap: 4 },
-  settingsValue: { color: colors.white, fontFamily: 'Lexend-Bold', fontSize: 17 },
-  settingsMeta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 4 },
-  settingsMetaItem: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
-  settingsPreviewText: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: fontSizes.xs,
-    fontFamily: 'Lexend',
-    flexShrink: 1,
-  },
+  settingsPreview: { gap: 6, alignItems: 'center', paddingVertical: 4 },
+  settingsTitle: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  settingsGame: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1, minHeight: 42 },
+  settingsValue: { color: colors.white, fontFamily: 'Lexend-Bold', fontSize: 17, flexShrink: 1 },
+  editButton: { paddingVertical: 8, paddingHorizontal: 10, minHeight: 42, maxWidth: '48%', borderRadius: 9, gap: 6 },
+  settingsMeta: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 16 },
+  settingsMetaItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, maxWidth: '100%' },
+  settingsPreviewText: { color: 'rgba(255,255,255,0.85)', fontSize: 14, fontFamily: 'Lexend-Medium', flexShrink: 1 },
   waitingText: {
     color: colors.textSecondary,
     fontSize: fontSizes.sm,
@@ -1314,6 +1289,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderRadius: borderRadius.lg,
     alignItems: 'center',
+  },
+  startReady: {
+    flexDirection: 'row', justifyContent: 'center', gap: 8,
+    backgroundColor: '#208344', borderColor: '#43aa64', borderWidth: 1,
   },
   startBtnDisabled: { opacity: 0.5 },
   startBtnText: { color: colors.white, fontSize: fontSizes.md, fontFamily: 'Lexend-Bold' },

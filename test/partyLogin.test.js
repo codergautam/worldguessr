@@ -179,6 +179,14 @@ it('restores the guest if the socket drops before sign-in commits', async () => 
   expect(next.messages).toContainEqual(ack);
 });
 
+it.each([true, false])('restores guest access only for guest hosts (guest %s)', async guestHost => {
+  const { game, guest } = await party();
+  if (!guestHost) await guest.partyLogin(login);
+  const restored = Game.fromJSON({ ...game.toJSON(), allowGuests: false });
+  expect(restored.allowGuests).toBe(guestHost);
+  expect(restored.locked).toBe(true);
+});
+
 it('keeps a full, locked quiz lobby intact when the host changes during login', async () => {
   const { guest, peer, game } = await party();
   game.teamGame = false;
