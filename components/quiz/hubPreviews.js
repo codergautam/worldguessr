@@ -8,8 +8,9 @@
 // content with no entry here; an entry is only for a nicer custom look.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { IoGridOutline, IoImageOutline, IoLanguageOutline, IoLocationSharp, IoTextOutline } from 'react-icons/io5';
+import { IoEarth, IoGridOutline, IoImageOutline, IoLanguageOutline, IoLocationSharp, IoTextOutline } from 'react-icons/io5';
 import { generateRounds } from '../../shared/modes/rounds.js';
+import nameFromCode from '../utils/nameFromCode';
 import ModeStimulus from '../modes/ModeStimulus';
 import WavingFlag from '../ui/WavingFlag';
 import { QUIZ_COUNTRIES } from '../../shared/modes/data/countries.js';
@@ -45,6 +46,7 @@ function previewPool(mode, stimulus, region) {
   const big = all.filter((c) => c.tier === 1);
   const pool = big.length >= 6 ? big : all.filter((c) => c.tier <= 2);
   const codes = shuffled((pool.length >= 3 ? pool : all).map((c) => c.code));
+  if (stimulus === 'flag' && quizOf(mode)?.race) return codes;
   const lead = codes.indexOf(seededCode(mode, stimulus));
   if (lead > 0) [codes[0], codes[lead]] = [codes[lead], codes[0]];
   return codes;
@@ -155,6 +157,17 @@ function useShapes(path) {
     return () => { live = false; };
   }, [data, path]);
   return data;
+}
+
+export function SmallNationExamples({ lang }) {
+  const ready = useShapes();
+  return ready ? (
+    <div className="quizzesPage__smallExamples">
+      {['GM', 'FJ'].map((code) => (
+        <div key={code}><Outline code={code} />{nameFromCode(code, lang)}</div>
+      ))}
+    </div>
+  ) : null;
 }
 
 // Keyed by region by the caller, like the flags.
@@ -333,6 +346,7 @@ function seededCode(mode, stimulus) {
   return pool[h % pool.length]?.code || 'BR';
 }
 function FlagTile({ mode }) {
+  if (quizOf(mode)?.race) return <IoEarth />;
   return <img src={flagSrc(seededCode(mode, 'flag'), 80)} alt="" draggable={false} />;
 }
 function ShapeTile({ mode }) {

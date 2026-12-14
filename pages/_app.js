@@ -23,7 +23,7 @@ import '@/styles/quiz.css';
 // MapLibre's own sheet is not here: only the globe needs it, so it loads
 // with the round screens' chunk (components/quiz/KitRounds.js).
 import '@mapfinder/quiz-kit/quiz-kit.css';
-// Gameplay is MapFinder's own look inside WG (owner, Nov 5): the kit's mapfinder theme, not a WG restyle.
+// The kit provides globe colours. The quiz stage overrides its card and type styles.
 import '@mapfinder/quiz-kit/themes/mapfinder.css';
 // Blink rounds (round timer <= 5s): the centered 3-2-1.
 import '@/styles/blink.css';

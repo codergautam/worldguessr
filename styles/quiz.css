@@ -3,46 +3,34 @@
    The round screens are @mapfinder/quiz-kit (its CSS and WG theme are
    imported from pages/_app.js, as is this file). */
 
-
-/* Geist, MapFinder's typeface: the quiz-kit's mapfinder theme reads
-   --font-geist-sans. Self-hosted like Lexend (public/fonts), latin and
-   latin-ext subsets, variable 100..900, taken from MapFinder's own build. */
-@font-face {
-    font-family: 'Geist';
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-    src: url(../public/fonts/geist-latin.woff2) format('woff2');
-    unicode-range: U+??, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+/* Use the same surfaces for the solo HUD, party standings and instructions.
+   The globe and its map markers keep the kit's own colours. */
+.wg-quiz-stage,
+.quizInstructions {
+    --mf-font-body: "Lexend", "Lexend Fallback", sans-serif;
+    --mf-font-display: var(--mf-font-body);
+    --mf-text: #fff;
+    --mf-text-muted: rgba(255, 255, 255, 0.76);
+    --mf-plate-bg: #0d2013;
+    --mf-plate-shadow: 0 3px 10px rgba(0, 0, 0, 0.26);
+    --mf-radius-card: 16px;
+    --mf-chip-radius: 14px;
 }
-@font-face {
-    font-family: 'Geist';
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-    src: url(../public/fonts/geist-latin-ext.woff2) format('woff2');
-    unicode-range: U+100-2BA, U+2BD-2C5, U+2C7-2CC, U+2CE-2D7, U+2DD-2FF, U+304, U+308, U+329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-:root {
-    --font-geist-sans: 'Geist';
-}
-
-/* The quiz plays in MapFinder's own layout, motion and colours (the kit's
-   mapfinder theme). Two WG adjustments: the top card keeps clear of our
-   wider top-left chrome (wordmark + Back), and where MapFinder is sky blue
-   WG is green (owner, Nov 5): the target name and its underline, the bars,
-   primary buttons and focus rings. Pins, the rose
-   answer beacon, gold and the verdict colours stay MapFinder's. */
 .mf-quiz {
     --mf-corner-w: 11.5rem;
     --mf-target: #4ade80;
     --mf-bar: #22c55e;
-    --mf-action-bg: var(--primaryLight, #2f7a47);
+    --mf-action-bg: #327a49;
     --mf-action-hover: #3b9a5a;
     --mf-action-text: #fff;
     --mf-action-edge: var(--primaryDark, #112b18);
     --mf-focus: rgba(74, 222, 128, 0.7);
 }
+.mf-quiz .mf-card { --mf-plate-bg: #112f1d; }
+.mf-quiz .mf-quiz-chip { --mf-plate-bg: #183d25; }
+.mf-quiz .mf-quiz-chip__count { color: #bce7bf; }
+/* Undo the site's global span rule without outranking any kit classes. */
+:where(.wg-quiz-stage) span { color: inherit; font-weight: inherit; }
 /* A board mode (Languages) has no globe, so MapFinder's space would be a
    black screen: WG's own backdrop stays, dimmed, as behind the menus. */
 .mf-quiz--board .mf-space--board {
@@ -69,6 +57,324 @@
 .wg-quiz-stage--out {
     z-index: 101;
     animation: wgQuizStageOut 180ms ease-in-out forwards;
+}
+.wg-quiz-stage.wg-quiz-party-stage {
+    background: #02030e;
+    animation: none;
+}
+.wg-quiz-party-stage .mf-quiz:has(.wg-quiz-countdown) > .mf-quiz__chip { visibility: hidden; }
+.wg-quiz-party-stage .mf-globe {
+    transition: opacity .35s ease-out;
+}
+.wg-quiz-party-stage .mf-quiz:has(.wg-quiz-countdown) .mf-globe {
+    opacity: .28;
+    transition-duration: .52s;
+}
+@starting-style {
+    .wg-quiz-party-stage .mf-quiz:has(.wg-quiz-countdown) .mf-globe { opacity: 0; }
+}
+.wg-quiz-countdown {
+    position: absolute;
+    z-index: 5;
+    inset: 0;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 4px;
+    padding: 0 16px;
+    color: white;
+    font: 700 clamp(1.3rem, 6.3vw, 3.125rem)/1.15 var(--mf-font-body);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    text-shadow: 0 3px 14px #0009;
+    pointer-events: none;
+    animation: wgQuizCountdownIn .46s ease-out;
+}
+@keyframes wgQuizCountdownIn {
+    from { opacity: 0; transform: translateY(12px); }
+}
+.wg-quiz-countdown > div {
+    display: flex;
+    align-items: center;
+    gap: .3em;
+}
+.wg-quiz-countdown span {
+    flex: none;
+    width: 2em;
+    height: 2em;
+    background: center / contain no-repeat;
+}
+.wg-quiz-countdown small {
+    font: 500 clamp(.95rem, 2vw, 1.25rem)/1.3 var(--mf-font-body);
+    color: var(--mf-text-muted);
+}
+.wg-quiz-roster {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.wg-quiz-roster li {
+    display: grid;
+    grid-template-columns: minmax(1.25em, auto) minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: baseline;
+    padding: 7px 9px;
+    border-radius: 8px;
+    font-size: .875rem;
+    font-weight: 500;
+}
+.wg-quiz-roster li.is-me {
+    background: rgba(74, 222, 128, .14);
+}
+.wg-quiz-roster__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wg-quiz-roster__name small { color: var(--mf-target, #4ade80); }
+.wg-quiz-party-results .mf-recap {
+    width: min(100%, 28rem);
+    margin-inline: auto;
+}
+.wg-quiz-party-results h2,
+.wg-quiz-race-standings__dialog h2 {
+    margin: 0 0 10px;
+    font-size: 1.3rem;
+    font-weight: 700;
+}
+.wg-quiz-party-results .mf-recap__actions {
+    flex-flow: row wrap;
+    gap: 8px;
+}
+.wg-quiz-party-results .mf-recap__actions .mf-btn {
+    flex: 1 0 auto;
+    max-width: 100%;
+    padding-inline: 12px;
+}
+.wg-quiz-race-standings__dialog .mf-btn { margin-top: 14px; }
+.wg-quiz-party-results .wg-quiz-party-results__wait { width: 100%; margin: 0; }
+@media (max-width: 999.98px) {
+    body:has(.wg-quiz-party-stage :is(.mf-facts, .mf-panel__players, .wg-quiz-party-results)) :is(.emoteReactionsParent, .gameChatParent) {
+        visibility: hidden;
+        opacity: 0;
+    }
+}
+.wg-quiz-party-stage .wg-quiz-party-guess { margin-top: 8px; width: 100%; }
+.wg-quiz-party-stage .wg-quiz-party-end-round {
+    flex: none;
+    align-self: center;
+    min-height: 38px;
+    padding: 5px 10px;
+    font-size: .8rem;
+}
+.wg-quiz-party-stage .mf-quiz--mp .mf-panel__text { min-height: 2.5em; }
+.wg-quiz-companions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+}
+.mf-mission .wg-quiz-companions { margin-top: 8px; }
+.wg-quiz-companions:not(.wg-quiz-companions--race) { flex-wrap: wrap; }
+.wg-quiz-companions:not(.wg-quiz-companions--race) .wg-quiz-race-standings__button {
+    flex: 1 1 8rem;
+    min-width: min(100%, 8rem);
+}
+/* Give the name first claim on the space beside End Round. */
+@media (max-width: 350px), (max-height: 500px) and (max-width: 700px) {
+    .wg-quiz-companions:has(.wg-quiz-party-end-round) .wg-quiz-companions__people { display: none; }
+}
+/* Keep the party actions clear of the timer and the centre of the globe. */
+@media (max-height: 500px) and (min-width: 480px) {
+    .wg-quiz-party-stage .mf-quiz--capitals {
+        --party-left: max(10px, env(safe-area-inset-left, 0px), var(--wg-inset-left, 0px));
+        --party-width: min(48vw, 20rem);
+        --party-top: calc(max(8px, env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 56px);
+    }
+    .wg-quiz-party-stage .mf-quiz--capitals .mf-card.mf-mission {
+        left: var(--party-left);
+        top: var(--party-top);
+        right: auto;
+        width: var(--party-width);
+        max-height: calc(100% - var(--party-top) - max(12px, env(safe-area-inset-bottom, 0px), var(--wg-inset-bottom, 0px)));
+        overflow-y: auto;
+        padding-inline: 8px;
+    }
+    /* Centre the camera in the space beside the card while keeping the
+       map behind it when the camera flies to the answer. */
+    .wg-quiz-party-stage .mf-quiz--capitals .mf-globe__map {
+        width: calc(100% + var(--party-width) + var(--party-left));
+    }
+    .wg-quiz-party-stage .mf-mission .mf-mission__sub { display: block; }
+}
+@media (max-height: 500px) and (max-width: 639px) {
+    .wg-quiz-party-stage .mf-quiz--mp .mf-panel {
+        display: grid;
+        grid-template-columns: 21% minmax(0, 1fr);
+        align-items: center;
+        gap: 4px 12px;
+        padding-block: 8px;
+    }
+    .wg-quiz-party-stage .mf-panel__stim { grid-row: 1 / 4; }
+    .wg-quiz-party-stage .mf-panel__players { grid-column: 1 / -1; }
+    .wg-quiz-party-stage .mf-quiz--mp .mf-panel__text,
+    .wg-quiz-party-stage .mf-quiz--mp .mf-panel__action { min-height: 0; }
+    .wg-quiz-party-stage .mf-panel .mf-button { min-height: 40px; font-size: .9375rem; }
+}
+.wg-quiz-companions--race {
+    position: absolute;
+    z-index: 4;
+    right: max(16px, env(safe-area-inset-right, 0px), var(--wg-inset-right, 0px));
+    top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
+}
+.wg-quiz-race-standings__button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    max-width: min(100%, 245px);
+    min-height: 38px;
+    padding: 5px 11px;
+    cursor: pointer;
+    color: var(--mf-text, #fff);
+    font: 600 .8125rem/1.15 var(--mf-font-body);
+    text-align: start;
+}
+
+.wg-quiz-companions__people { flex: none; opacity: .7; }
+.wg-quiz-companions__entries { display: flex; min-width: 0; gap: 11px; }
+.wg-quiz-companions__entry { display: flex; align-items: baseline; min-width: 0; gap: 6px; }
+.wg-quiz-companions__entry + .wg-quiz-companions__entry { border-left: 1px solid var(--mf-tone-3); padding-left: 11px; }
+.wg-quiz-companions__rank { flex: none; opacity: .6; }
+.wg-quiz-companions__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-quiz-companions__locked { color: var(--mf-target, #4ade80); }
+.wg-quiz-companions__chevron {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    border-top: 1.5px solid currentColor;
+    border-right: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    opacity: .55;
+}
+.wg-quiz-race-standings__button .mf-num { flex: none; white-space: nowrap; }
+.wg-quiz-companions__progress { position: relative; margin-left: auto; }
+.wg-quiz-race-standings__button .is-advanced { animation: wgQuizCompanionAdvance .5s ease-out both; }
+.wg-quiz-companions__delta {
+    position: absolute;
+    inset: auto 0 65% auto;
+    color: var(--mf-target, #4ade80);
+    text-shadow: 0 1px 4px #000, 0 1px 8px #000;
+    pointer-events: none;
+    animation: wgQuizCompanionDelta .8s ease-out both;
+}
+@keyframes wgQuizCompanionAdvance {
+    0% { color: var(--mf-target, #4ade80); transform: scale(1.1); }
+    100% { color: var(--mf-text, #fff); transform: scale(1); }
+}
+@keyframes wgQuizCompanionDelta {
+    from { opacity: 1; transform: translateY(-3px); }
+    70% { opacity: 1; }
+    to { opacity: 0; transform: translateY(-13px); }
+}
+.wg-quiz-party-stage .wg-quiz-race-standings__dialog {
+    width: min(26rem, calc(100% - 36px));
+    max-height: min(72dvh, 31rem);
+    margin: auto;
+    padding: 0;
+    color: var(--mf-text, #fff);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    opacity: 0;
+    transform: translateY(10px) scale(.96);
+    transition: opacity .16s ease-in, transform .16s ease-in,
+        display .16s allow-discrete, overlay .16s allow-discrete;
+}
+.wg-quiz-party-stage .wg-quiz-race-standings__dialog[open] {
+    opacity: 1;
+    transform: none;
+    transition: opacity .2s ease-out, transform .3s cubic-bezier(.22, 1, .36, 1);
+}
+.wg-quiz-race-standings__dialog::backdrop {
+    background: rgba(0, 0, 0, .58);
+    opacity: 0;
+    transition: opacity .16s ease-out, display .16s allow-discrete, overlay .16s allow-discrete;
+}
+.wg-quiz-race-standings__dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+    .wg-quiz-party-stage .wg-quiz-race-standings__dialog[open] {
+        opacity: 0;
+        transform: translateY(10px) scale(.96);
+    }
+    .wg-quiz-race-standings__dialog[open]::backdrop { opacity: 0; }
+}
+.wg-quiz-race-standings__dialog > section { padding: 16px; }
+.wg-quiz-closing {
+    position: absolute;
+    z-index: 3;
+    inset: auto auto max(40px, calc(var(--wg-inset-bottom, 0px) + 24px)) 50%;
+    transform: translateX(-50%);
+    max-width: min(75vw, 22rem);
+    box-sizing: border-box;
+    padding: 8px 12px;
+    text-align: center;
+    pointer-events: none;
+}
+/* One live table beside the question. Smaller screens keep the clock by
+   Back and put the standings opposite the chat controls. */
+.wg-quiz-party-stage .wg-quiz-race-compact { display: none; }
+.wg-quiz-companions--race .wg-quiz-race-standings__button {
+    display: grid;
+    width: clamp(236px, 20vw, 294px);
+    max-width: none;
+    padding: 7px;
+    gap: 5px;
+    font-size: 1rem;
+    background: var(--mf-plate-bg);
+}
+.wg-quiz-race-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 10px 8px;
+    color: var(--mf-text-muted);
+}
+.wg-quiz-race-head .mf-num { margin-left: auto; color: white; font-size: 1.125rem; }
+.wg-quiz-companions--race .wg-quiz-companions__entries {
+    flex-direction: column;
+    gap: 2px;
+}
+.wg-quiz-companions--race .wg-quiz-companions__entry {
+    align-items: center;
+    padding: 9px 10px;
+    gap: 8px;
+    border: 0;
+    border-radius: 10px;
+}
+.wg-quiz-companions--race .wg-quiz-companions__entry.is-me { background: #235b37; }
+.wg-quiz-companions--race .wg-quiz-companions__entry small { color: #b4f6be; font-size: .8em; }
+.wg-quiz-companions--race .wg-quiz-companions__rank { min-width: 2.3ch; opacity: .78; }
+.wg-quiz-companions--race .wg-quiz-companions__progress { font-size: .94em; }
+@media (max-width: 1079px), (max-height: 500px) {
+    .wg-quiz-party-stage .wg-quiz-race-compact { display: block; }
+    .wg-quiz-companions--race {
+        top: auto;
+        bottom: max(34px, calc(env(safe-area-inset-bottom, 0px) + 20px), calc(var(--wg-inset-bottom, 0px) + 20px));
+    }
+    .wg-quiz-companions--race .wg-quiz-race-standings__button {
+        width: min(245px, 100vw - 88px);
+        padding: 5px;
+        font-size: .9375rem;
+    }
+    .wg-quiz-race-head { display: none; }
+    .wg-quiz-companions--race .wg-quiz-companions__entry { padding: 7px; gap: 6px; }
+    .wg-quiz-closing { bottom: calc(max(34px, var(--wg-inset-bottom, 0px) + 20px) + 120px); }
+}
+@media (max-height: 500px) {
+    .wg-quiz-companions--race .wg-quiz-race-standings__button { width: min(226px, 42vw); }
+    .wg-quiz-companions--race .wg-quiz-companions__entry { padding: 5px; }
 }
 @keyframes wgQuizStageOut {
     to { opacity: 0; }
@@ -109,7 +415,9 @@
 .wg-quiz-stage .mf-quiz__chip {
     top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
 }
-@media (max-width: 999px) and (min-height: 500.02px) {
+/* Short phones also need the stacked layout when the space between the
+   two corners would squeeze the question down to a few letters. */
+@media (max-width: 999px) and (min-height: 500.02px), (max-width: 540px) {
     /* The kit's small chip, in every mode (the kit keeps the Languages
        board's large), with a little less padding: its two lines fit the
        row's height, and it never reaches Back on a 320px phone. */
@@ -142,6 +450,10 @@
     /* the race's one-line chip is shorter: its card starts 4px higher */
     .wg-quiz-stage .mf-quiz--race .mf-card.mf-find {
         top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + var(--mf-band, 56px) - 4px);
+    }
+    .wg-quiz-stage .mf-quiz--find .mf-card.mf-find--named,
+    .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
+        width: min(94vw, 34rem);
     }
 }
 /* Align the question with the timer when both corners fit beside it.
@@ -203,6 +515,35 @@
    the old fact is nearly gone when the new one starts to appear. */
 .mf-race-prompt {
     overflow: clip;
+    padding-bottom: 8px;
+    margin-bottom: -8px;
+}
+/* Race prompts omit the kit's underline. Leave room for the return stroke
+   above the fact or a flag that has wrapped to the next line. */
+.mf-race-prompt .mf-find__target { margin-bottom: .13em; }
+.mf-race-prompt .mf-find__target::before,
+.mf-race-prompt .mf-find__target::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: .28em;
+    background: currentColor;
+    --swoosh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6Q36 -1 98 2Q102 4 98 5Q43 3 3 10Q0 10 1 6Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    -webkit-mask: var(--swoosh);
+    mask: var(--swoosh);
+    animation: quizUnderline 310ms cubic-bezier(.6, 0, .23, 1) 160ms backwards;
+}
+.mf-race-prompt .mf-find__target::before {
+    left: 46%;
+    right: 1%;
+    transform: scaleX(-1);
+    --swoosh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 3Q2 2 100 10Q33 8 1 6Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    animation-duration: 170ms;
+    animation-delay: 445ms;
+}
+@keyframes quizUnderline {
+    from { clip-path: inset(0 100% 0 0); background-color: #c4ffa3; }
+    to { clip-path: inset(0); }
 }
 .mf-race-prompt .mf-swap__in > *,
 .mf-race-prompt .mf-find__target,
@@ -236,7 +577,9 @@
    does not fit breaks inside the card. */
 .mf-quiz .mf-find__heading {
     overflow-wrap: anywhere;
+    font-weight: 600;
 }
+.mf-quiz .mf-find__heading .mf-find__target { font-weight: 750; }
 @media (max-width: 340px) and (min-height: 500.02px) {
     .mf-quiz .mf-find__heading {
         font-size: 1.6rem;
@@ -265,15 +608,56 @@
     z-index: 1;
     margin: 6px -20px -20px;
     padding: 12px 20px 20px;
-    /* the plate's colour twice: once is a little see-through, and a row
-       would show through the buttons */
-    background:
-        linear-gradient(to bottom, transparent, var(--mf-plate-bg) 12px),
-        linear-gradient(to bottom, transparent, var(--mf-plate-bg) 12px);
+    background: linear-gradient(to bottom, transparent, var(--mf-plate-bg) 12px);
 }
 .mf-quiz .mf-recap__actions {
     margin-top: 8px;
 }
+.mf-quiz .mf-recap__tile[aria-pressed="false"] { border-color: transparent; }
+/* Leave the whole track visible, including the first find on a long board. */
+.mf-quiz.mf-quiz--find .mf-card.mf-find { padding-bottom: 24px; }
+.mf-quiz .mf-card.mf-find .mf-statbar {
+    --mf-tone-2: rgba(255, 255, 255, .19);
+    --mf-bar: var(--mf-target);
+    inset: auto 16px 7px;
+    width: auto;
+    height: 4px;
+    border-radius: 4px;
+}
+.mf-quiz .mf-find .mf-statbar .mf-statbar__fill { border-radius: inherit; }
+/* Keep the verdict, fact and score on one surface over the map. */
+.mf-quiz .mf-facts__verdict,
+.mf-quiz .mf-recap__badge {
+    background: none;
+    box-shadow: none;
+    padding: 0;
+    color: var(--mf-text-muted);
+    font-weight: 600;
+    line-height: 1.4;
+}
+.mf-quiz .mf-facts__verdict--perfect,
+.mf-quiz .mf-recap__badge { color: var(--mf-gold); }
+.mf-quiz .mf-facts__verdict--first { color: var(--mf-good); }
+.mf-quiz .mf-summary__round--few { --tone: #52715b; }
+.mf-quiz .mf-facts__fact,
+.mf-quiz .mf-facts__score {
+    background: none;
+    padding: 0;
+}
+.mf-quiz .mf-facts__run { color: var(--mf-text-muted); }
+.mf-quiz .mf-facts__foot {
+    background: linear-gradient(transparent, var(--mf-plate-bg) 10px);
+}
+.mf-quiz .mf-facts__country span,
+.mf-quiz .mf-facts__points span,
+.mf-quiz .mf-find__factin {
+    color: inherit;
+    font-weight: inherit;
+}
+.mf-quiz .mf-facts__title,
+.mf-quiz .mf-facts__points,
+.mf-quiz .mf-btn,
+.mf-quiz .mf-facts__next { font-weight: 700; }
 /* The Capitals facts card keeps under the navbar too. Beside the answer (the
    kit places it, down to the navbar's band, or inside the limits the app's
    page gives: --mf-float-top and --mf-float-bottom) it is never taller than
@@ -286,6 +670,26 @@
     .mf-quiz .mf-facts--sheet .mf-facts__card {
         max-height: calc(100dvh - var(--mf-band, 56px) - 80px);
     }
+}
+/* In a short bottom sheet, place the score beside the city so the fact
+   stays above the sticky Next button. */
+@media (min-width: 460px) and (max-height: 500px) {
+    .mf-quiz .mf-facts--sheet .mf-facts__body {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 16px;
+        padding: 10px 14px 0;
+        overflow-wrap: anywhere;
+    }
+    .mf-quiz .mf-facts--sheet .mf-facts__body > * { margin: 0; }
+    .mf-facts--sheet .mf-facts__verdict,
+    .mf-facts--sheet .mf-facts__fact { grid-column: 1 / -1; }
+    .mf-facts--sheet .mf-facts__score {
+        grid-area: 2 / 2 / 4;
+        align-self: center;
+    }
+    .mf-quiz .mf-facts--sheet .mf-facts__points { font-size: 1.5rem; }
+    .mf-quiz .mf-facts--sheet .mf-facts__foot { padding: 10px 14px 8px; }
 }
 /* While the planet is dragged the facts card steps back (the kit's
    .mf-facts--ghost). The kit eases that only for the card that floats
@@ -333,10 +737,11 @@
 .mf-quiz .mf-btn.mf-btn--secondary {
     box-shadow: none;
 }
-/* The Hint pill wears the card's and the chip's dark plate, not the kit's
-   orange: only its bulb keeps a warm colour. */
+/* Hint is an action and stays distinct from the question above it. */
 .mf-quiz .mf-tag.mf-tag--hint {
-    background: var(--mf-plate-bg);
+    background: var(--primary, #245734);
+    border: 0;
+    font-weight: 600;
     color: var(--mf-text);
     box-shadow: var(--mf-plate-shadow);
     transition: opacity 0.2s ease, background-color 0.15s ease;
@@ -346,7 +751,7 @@
 }
 @media (hover: hover) {
     .mf-quiz .mf-tag.mf-tag--hint:not(:disabled):hover {
-        background: rgba(38, 46, 68, 0.96);
+        background: var(--mf-action-bg);
     }
 }
 .mf-quiz .mf-btn.mf-btn--primary:not(:disabled):active,
@@ -585,7 +990,7 @@
    bottom sheet. Play launches the card into the round within HUB_LAUNCH_MS. */
 .quizzesPage {
     --qh-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-    --qh-list-in: quizHubSlideIn 450ms cubic-bezier(0.28, 0.42, 0.34, 1);
+    --qh-list-in: quizHubSlideIn 550ms cubic-bezier(0.28, 0.42, 0.34, 1);
     --qh-ease-in: cubic-bezier(0.55, 0, 1, 0.45);
     --qh-ease-spring: cubic-bezier(0.3, 1.3, 0.5, 1);
     --qh-ease-card: cubic-bezier(0.22, 0.9, 0.28, 1);
@@ -662,14 +1067,14 @@
 .quizzesPage__title {
     flex: none;
     margin: 0 0 0 4px;
-    font-size: clamp(64px, 7vw, 108px);
-    font-weight: 400;
-    line-height: 0.9;
+    font-size: clamp(48px, 5.4vw, 84px);
+    font-weight: 600;
+    line-height: 1.08;
     text-shadow: 2px 3px 6px rgba(0, 0, 0, 0.45);
     animation: var(--qh-list-in) backwards;
 }
 .quizzesPage--many .quizzesPage__title {
-    font-size: clamp(50px, 4.6vw, 70px);
+    font-size: clamp(38px, 3.7vw, 56px);
 }
 /* The row height comes from QuizzesPage (--qh-fit); type and tile follow. */
 .quizzesPage__modes {
@@ -723,7 +1128,7 @@
     font-weight: 500;
     color: rgba(255, 255, 255, 0.55);
     text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.45);
-    animation: var(--qh-list-in) calc(20ms + min(var(--i), 10) * 35ms) backwards;
+    animation: var(--qh-list-in) calc(20ms + min(var(--i), 10) * 50ms) backwards;
 }
 /* QuizzesPage moves it to the shown row (offset and height). */
 .quizzesPage__marker {
@@ -769,7 +1174,7 @@
     line-height: 1;
     text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
     transition: color 0.2s ease;
-    animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 35ms) backwards;
+    animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 50ms) backwards;
     /* the record's size, and the height of the name's line: the name's own,
        and never less than the record's two lines ("Best" over its number) */
     --qh-fs: max(18px, min(36px, 10cqi, calc(var(--qh-row) * 0.42), calc((100cqi - var(--qh-tile) * 1.34 - 50px) / 6.6)));
@@ -982,7 +1387,7 @@
    Wide screens: the map page's look (styles/MapPage.module.css), no box.
    The photo sits under that page's neutral black overlay; the carousel
    leads (three pictures in a fan, the owner's choice over one picture);
-   under it the question in Jockey One on the left and the one green Play
+   under it the question in Lexend on the left and the one green Play
    on the right; the regions are plain words. The overlay is neutral,
    never green: a green one merged with the rail's wash and with Play. It is
    fixed, so the landing text scrolls over it (.quizzesDim, below). The sheet
@@ -1284,19 +1689,6 @@
     transform: translate(calc(-50% - var(--spread) * 1.7), -46%) scale(0.55);
 }
 
-/* The party menu's game picker: a grid that wraps, so any number of quiz
-   modes stays one tidy block (the shared segmented control is one row). */
-.party-modal__game-seg {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-    gap: 1px;
-    background: rgba(255, 255, 255, 0.15);
-}
-.party-modal__game-seg .party-lobby__seg-btn {
-    border-left: 0;
-    min-height: 40px;
-}
-
 /* languages: a group chat of the world; the newest message is the question.
    The fade is for the chat only: Capitals is a text mode too, and a mask on
    its layer cut the names beside the front one and faded its flags. */
@@ -1390,10 +1782,9 @@
 .quizzesPage__ask {
     margin: 0;
     min-width: 0;
-    font-family: "Jockey One", "Jockey One Fallback", sans-serif;
-    font-size: clamp(2.1rem, 3.5vw, 3.75rem);
-    font-weight: 400;
-    line-height: 1.02;
+    font-size: clamp(1.6rem, 2.65vw, 2.9rem);
+    font-weight: 600;
+    line-height: 1.1;
     text-wrap: balance;
     text-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
 }
@@ -1440,27 +1831,55 @@
     grid-template-rows: minmax(0, 0fr);
     margin-top: 0;
 }
-/* Play's second button: Island nations (a race on the world board) and
-   Party (every other mode) share one slot. The shown one eases in, the other
-   eases out and slides down a little, for a mode or a region change. */
-.quizzesPage__second {
+/* Fold the checkbox with the panel as the hovered mode changes. */
+.quizzesPage__boardOptions {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     justify-items: center;
     overflow: hidden;
     transition: grid-template-rows 0.32s var(--qh-ease-out), margin 0.32s var(--qh-ease-out);
+    grid-area: 4 / 1 / 5 / -1;
+    justify-self: start;
+    flex: none;
+    align-self: center;
 }
-/* nothing to show: the slot folds shut (and takes the gap above it with
-   it), so Play's column eases shorter */
-.quizzesPage__second.is-empty {
+.quizzesPage__boardOptions.is-folded {
     grid-template-rows: minmax(0, 0fr);
-    margin-top: calc(-1 * var(--qh-actions-gap));
 }
-.quizzesPage .quizzesPage__second > .quizzesPage__party {
+.quizzesPage .quizzesPage__boardOptions > .quizzesPage__party {
     grid-area: 1 / 1;
     transition: opacity 0.25s ease, transform 0.3s var(--qh-ease-out), visibility 0.3s, filter 0.2s ease, background-color 0.2s ease;
 }
-.quizzesPage .quizzesPage__second > .quizzesPage__party.is-gone {
+.quizzesPage .quizzesPage__boardOptions > .quizzesPage__smallHelp {
+    grid-column: 2;
+    padding: 0 10px;
+}
+.quizzesPage__smallInfo {
+    display: grid;
+    gap: 12px;
+    margin: 0 0 8px;
+    font-size: 0.95rem;
+    font-weight: 400;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.85);
+}
+.quizzesPage__smallInfo p { margin: 0; }
+.quizzesPage__smallExamples {
+    display: flex;
+    justify-content: space-evenly;
+    color: white;
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-align: center;
+}
+.quizzesPage__smallExamples .quizzesPage__shape {
+    width: 106px;
+    max-width: 100%;
+    height: 56px;
+    margin: 0 auto 4px;
+    fill: #72e695;
+}
+.quizzesPage .quizzesPage__boardOptions > .quizzesPage__party.is-gone {
     opacity: 0;
     transform: translateY(6px);
     visibility: hidden;
@@ -1596,7 +2015,7 @@
     width: 0.75em;
     height: 0.75em;
 }
-/* Party, and a race's Island nations check: a small line, no box. */
+/* Party, and a race's small nations check: a small line, no box. */
 .quizzesPage .quizzesPage__party {
     gap: 8px;
     height: 40px;
@@ -1609,6 +2028,92 @@
     font-weight: 500;
     color: rgba(255, 255, 255, 0.85);
 }
+.quizzesPage .quizzesPage__friends {
+    min-height: 44px;
+    font-size: clamp(.95rem, 1.25vw, 1.1rem);
+    color: rgba(255,255,255,.88);
+    white-space: normal;
+    text-align: center;
+}
+.quizzesPage__friends svg { flex: none; }
+.quizzesPage__partyEntry {
+    margin: auto;
+    padding: 0;
+    width: min(360px, calc(100% - 32px));
+    max-height: calc(100dvh - 32px);
+    border: 0;
+    border-radius: 20px;
+    color: white;
+    background: #111413;
+    text-align: left;
+    overscroll-behavior: contain;
+}
+.quizzesPage__partyEntry[open] { animation: quizHubFadeIn 180ms ease-out; }
+.quizzesPage__partyEntry::backdrop { background: rgba(0,0,0,.7); }
+.quizzesPage__partyEntry > div { padding: 16px 20px; }
+.quizzesPage__partyEntry header,
+.quizzesPage__partyEntry button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.quizzesPage__partyEntry header { justify-content: space-between; padding-bottom: 12px; }
+.quizzesPage__partyEntry h2 { margin: 0; font-size: 1.2rem; }
+.quizzesPage__partyEntry button {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 500;
+    color: inherit;
+    cursor: pointer;
+}
+.quizzesPage__partyEntry header button { justify-content: center; width: 44px; margin-right: -10px; }
+.quizzesPage__partyEntry button svg { font-size: 21px; flex-shrink: 0; }
+.quizzesPage__partyEntry header button:enabled:hover { color: #72e695; }
+.quizzesPage__friendsDialog {
+    background: rgba(13, 32, 19, .95);
+    border-radius: 26px;
+    box-shadow: 0 22px 80px #0009;
+}
+.quizzesPage__friendsDialog::backdrop {
+    background: rgba(3, 9, 4, .62);
+    backdrop-filter: blur(7px);
+}
+.quizzesPage__friendsDialog > div { padding: 20px; }
+.quizzesPage__friendsDialog header { padding-bottom: 18px; }
+.quizzesPage__friendsDialog h2 { font-size: 1.375rem; font-weight: 600; }
+.quizzesPage__friendsDialog header button {
+    flex: none;
+    width: 40px;
+    min-height: 40px;
+    margin: 0;
+    border-radius: 50%;
+    background: #ffffff14;
+}
+.quizzesPage__friendsDialog > div > button {
+    justify-content: center;
+    width: 100%;
+    min-height: 54px;
+    padding: 8px 12px;
+    border-radius: 18px;
+    background: #ffffff1a;
+    font-size: 1.125rem;
+    font-weight: 600;
+    transition: background-color .18s, transform .18s;
+}
+.quizzesPage__friendsDialog > div > button:first-of-type {
+    margin-bottom: 12px;
+    background: #237a42;
+    border: 2px solid #329455;
+    box-shadow: 0 8px 24px #0005, inset 0 1px 0 #ffffff40;
+}
+.quizzesPage__friendsDialog > div > button:enabled:hover { background: #ffffff29; }
+.quizzesPage__friendsDialog > div > button:first-of-type:enabled:hover { background: #298e4d; }
+.quizzesPage__friendsDialog button:enabled:active { transform: scale(.97); }
+.quizzesPage__partyEntry button:disabled { opacity: .5; }
+
 .quizzesPage__party svg {
     width: 20px;
     height: 20px;
@@ -1648,7 +2153,7 @@
 }
 .quizzesPage--launch .quizzesPage__mode,
 .quizzesPage--launch .quizzesPage__ghead {
-    animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 35ms) backwards, quizHubSlideOut 0.3s var(--qh-ease-in) forwards;
+    animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 50ms) backwards, quizHubSlideOut 0.3s var(--qh-ease-in) forwards;
 }
 .quizzesPage--launch .quizzesPage__marker {
     animation: quizHubFadeIn 0.3s var(--qh-ease-out) 0.06s backwards, quizHubMarkerOut 0.3s var(--qh-ease-in) forwards;
@@ -1778,7 +2283,7 @@
 /* ---------- the shown mode as a column ----------
    Where the panel is too narrow for the question beside Play (a window up
    to 1039px wide, and the phone's sheet): the carousel, the question in
-   Jockey One with its line under it, the regions as plain words that wrap
+   Lexend with its line under it, the regions as plain words that wrap
    (never a cut row), the map page's Play across the row and its second
    button under it. Landscape phones keep the compact two-column panel
    (their rules are last). */
@@ -1788,6 +2293,9 @@
         gap: 12px;
         --qh-card-gap: 12px;
     }
+    .quizzesPage__boardOptions.is-folded {
+        margin-top: calc(-1 * var(--qh-card-gap));
+    }
     .quizzesPage__about,
     .quizzesPage__option,
     .quizzesPage__actions {
@@ -1796,7 +2304,7 @@
     /* the carousel, a little larger in its narrower stage */
     .quizzesPage__stage {
         --spread: 31cqw;
-        min-height: 120px;
+        min-height: 64px;
         margin: 0;
     }
     .quizzesPage__flag {
@@ -1819,7 +2327,7 @@
         border-radius: 18px;
     }
     .quizzesPage__ask {
-        font-size: clamp(30px, 8.8vw, 40px);
+        font-size: clamp(24px, 7vw, 32px);
     }
     .quizzesPage__lede {
         font-size: 16px;
@@ -1868,7 +2376,7 @@
         min-height: 0;
     }
     .quizzesPage__ask {
-        font-size: 28px;
+        font-size: 24px;
     }
     .quizzesPage__lede {
         font-size: 15px;
@@ -1905,7 +2413,7 @@
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
         margin-left: 2px;
-        font-size: 56px;
+        font-size: 44px;
     }
     .quizzesPage__modes {
         --qh-row: clamp(82px, 12svh, 104px);
@@ -2032,11 +2540,15 @@
     .quizzesPage__actions {
         animation: none;
     }
+    .quizzesPage__show > .quizzesPage__friends {
+        flex: none;
+        margin: calc(4px - var(--qh-card-gap)) auto -6px;
+    }
     .quizzesPage__show > .quizzesPage__play {
         flex: none;
     }
-    .quizzesPage__actions {
-        margin-top: calc(var(--qh-actions-gap) - var(--qh-card-gap));
+    .quizzesPage__boardOptions {
+        margin-top: calc(4px - var(--qh-card-gap));
     }
     /* Fade the sheet and list as one layer so the rows never show
        through the sheet's controls. */
@@ -2104,7 +2616,7 @@
     }
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
-        font-size: 72px;
+        font-size: 56px;
     }
     .quizzesPage__modes {
         --qh-fs: 30px;
@@ -2126,7 +2638,7 @@
     }
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
-        font-size: 44px;
+        font-size: 36px;
     }
     .quizzesPage__modes {
         --qh-fs: 23px;
@@ -2143,7 +2655,7 @@
         min-height: 36px;
     }
     .quizzesPage__ask {
-        font-size: 28px;
+        font-size: 24px;
     }
     .quizzesPage__lede {
         font-size: 15px;
@@ -2178,7 +2690,7 @@
     }
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
-        font-size: 48px;
+        font-size: 38px;
     }
     .quizzesPage__show {
         height: calc(100vh - 66px);
@@ -2207,7 +2719,7 @@
     }
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
-        font-size: 40px;
+        font-size: 32px;
     }
     .quizzesPage .quizzesPage__mode {
         padding: 0 12px 0 10px;
@@ -2235,7 +2747,7 @@
         margin-bottom: 8px;
     }
     .quizzesPage__ask {
-        font-size: 28px;
+        font-size: 24px;
     }
     .quizzesPage__best {
         font-size: 13px;
@@ -2423,8 +2935,8 @@
 }
 .quizLanding__title {
     margin: 0 0 10px;
-    font-size: clamp(34px, 4.2vw, 64px);
-    font-weight: 400;
+    font-size: clamp(28px, 3.5vw, 54px);
+    font-weight: 600;
     line-height: 1.05;
     text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
     text-wrap: balance;
@@ -2495,9 +3007,10 @@
     margin: auto;
     padding: 0;
     border: 0;
-    border-radius: 20px;
+    border-radius: var(--mf-radius-card);
     color: white;
-    background: #131825;
+    background: var(--mf-plate-bg);
+    box-shadow: var(--mf-plate-shadow);
     text-align: left;
     overscroll-behavior: contain;
 }
@@ -2521,7 +3034,7 @@
     height: 36px;
     border: none;
     border-radius: 50%;
-    background: #2b3140;
+    background: rgba(255, 255, 255, 0.1);
     color: white;
     font-size: 21px;
     cursor: pointer;
@@ -2532,7 +3045,7 @@
 }
 .quizInstructions p {
     margin: 0 0 16px;
-    color: #d1d5df;
+    color: var(--mf-text-muted);
     font-size: 15px;
     line-height: 1.5;
 }
@@ -2720,6 +3233,64 @@
     color: white;
     overscroll-behavior: contain;
     touch-action: pan-y;
+}
+.quizzesPage__show--compact .quizzesPage__country {
+    align-self: center;
+    min-height: 44px;
+    padding: 4px 0;
+    gap: 6px;
+    background: none;
+    color: #ddd;
+}
+.quizzesPage__picker .quizzesPage__islands {
+    max-width: 100%;
+    min-height: 44px;
+    margin-top: 8px;
+}
+@media (orientation: landscape) and (max-height: 520.98px) and (max-width: 959.98px) {
+    .quizzesPage__show--compact .quizzesPage__actions {
+        grid-area: 2 / 2 / 4 / 3;
+        gap: 4px;
+    }
+    .quizzesPage__show--compact .quizzesPage__friends {
+        max-width: none;
+        min-height: 40px;
+        font-size: 14px;
+        white-space: nowrap;
+    }
+    .quizzesPage__show--compact .quizzesPage__play { width: 100%; }
+    .quizzesPage__show--compact .quizzesPage__country {
+        grid-area: 3 / 1;
+        justify-self: start;
+        min-width: 0;
+        font-size: 14px;
+    }
+    .quizzesPage__picker .quizzesPage__shead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 18px;
+    }
+    .quizzesPage__picker .quizzesPage__close {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        background: #ffffff14;
+        border-radius: 50%;
+        border: none;
+        color: white;
+    }
+    .quizzesPage__picker .quizzesPage__choices {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .quizzesPage__picker .quizzesPage__choices button { min-height: 44px; padding: 6px; }
+}
+@media (orientation: landscape) and (max-height: 520.98px) and (max-width: 640px) {
+    .quizzesPage__layout { grid-template-columns: minmax(192px, 34vw) minmax(0, 1fr); column-gap: 12px; }
+    .quizzesPage__show--compact { column-gap: 14px; }
+    .quizzesPage__show--compact .quizzesPage__ask { font-size: 20px; }
+    .quizzesPage__show--compact .quizzesPage__friends { font-size: 13px; }
 }
 .quizzesPage__picker[open] {
     animation: quizPickerIn 420ms var(--qh-ease-card) backwards;

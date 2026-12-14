@@ -58,7 +58,7 @@ const isQuizPath = (p) => isHubPath(p) || !!quizModeFromPath(p) || !!landingFrom
 // party's own Back, session/options for saving and the end screen).
 export function useQuizScreens({
   screen, setScreen, initialScreen, skipUrlSync, inGame,
-  session, options, partyEnabled, startParty, midgameAd,
+  session, options, partyEnabled, startParty, joinParty, midgameAd,
 }) {
   const { t: text } = useTranslation('common');
   // { mode, region, islands } on the 'quiz' screen. A landing page
@@ -112,7 +112,7 @@ export function useQuizScreens({
   // new screen takes that entry's place instead of stacking on it.
   const writeUrl = (path, state) => {
     // The query stays: CrazyGames is recognised by its ?crazygames (getPlatform).
-    window.history[onSheetEntry() ? 'replaceState' : 'pushState'](state, '', path + window.location.search);
+    window.history[onSheetEntry() || window.history.state?.wgQuizDialog ? 'replaceState' : 'pushState'](state, '', path + window.location.search);
   };
   const pushUrl = (path, state) => {
     if (skipUrlSync || typeof window === 'undefined' || window.location.pathname === path) return;
@@ -120,6 +120,7 @@ export function useQuizScreens({
   };
   // The hub's Back: closes its sheet when one is open.
   const hubBackRef = useRef(null);
+  const reviewBackRef = useRef(null);
   function openHub({ fromLanding = false } = {}) {
     if (!fromLanding) pushUrl('/quizzes', { wgQuizzes: true });
     setOutgoing(screenRef.current === RUN ? run : null);
@@ -178,6 +179,7 @@ export function useQuizScreens({
     openHub: () => openHub(),
     // The navbar Back. True when handled.
     handleBack() {
+      if (inGame && reviewBackRef.current) { reviewBackRef.current(); return true; }
       if (screen === RUN && !inGame) { openHub(); return true; }
       if (screen === HUB) {
         if (!hubBackRef.current?.()) setScreen('home');
@@ -292,22 +294,27 @@ export function useQuizScreens({
                   midgameAd(() => { if (visitRef.current === visit) openRun(mode, { region, islands }); });
                 }, HUB_LAUNCH_MS);
               }}
-              onParty={(mode, region) => {
+              onJoinParty={(mode) => {
                 lastModeRef.current = mode;
+                joinParty();
+              }}
+              onParty={(config) => {
+                lastModeRef.current = config.mode;
                 setRun(null);
-                startParty(mode, quizOf(mode)?.supportsRegion ? region : 'all');
+                return startParty(config);
               }}
             />
           )}
         </>
       );
     },
-    renderParty({ multiplayerState, ws, timeOffset, backBtnPressed }) {
+    renderParty({ multiplayerState, ws, timeOffset, backBtnPressed, blocked }) {
       fallbackMode = multiplayerState?.gameData?.mode;
-      fallbackInstant = false;
+      fallbackInstant = true;
       return (
         <PartyRound
-          multiplayerState={multiplayerState} ws={ws} timeOffset={timeOffset}
+          reviewBackRef={reviewBackRef}
+          multiplayerState={multiplayerState} ws={ws} timeOffset={timeOffset} blocked={blocked}
           session={session} options={options} backBtnPressed={backBtnPressed}
         />
       );

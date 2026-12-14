@@ -1,24 +1,15 @@
 #!/usr/bin/env node
-// End-to-end check of the quiz modes on a THROWAWAY ws server: boots ws/ws.js
-// on its own port with no Redis and no Mongo (both are optional at boot), in a
-// scratch tmpdir so the gamestate snapshot can never swap games with a dev
-// server, then drives real sockets through:
-//   1. a two-player flags party: options, start, three rounds, scores, history
-//   2. the rollout gates: a client without `quizModes` cannot join a quiz
-//      party, and is evicted when the host switches a classic party to flags
-//   3. a languages round: timer-off clamps to the mode default, choices
-//      validate, points carry the speed bonus
-// Zero dependencies (Node >= 22 built-in WebSocket).
-//
+// Drives all four private quiz modes over real sockets on an isolated server.
 // Usage: node scripts/e2e/quizModes.mjs [--port 3977] [--raw]
 
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pointsForDistance, haversineKm } from '../../shared/modes/score.js';
+import { applyRaceFrame } from '../../shared/modes/party.js';
 
 const { values: argv } = parseArgs({
   options: {
@@ -29,22 +20,11 @@ const { values: argv } = parseArgs({
 const PORT = parseInt(argv.port, 10);
 const URL = `ws://localhost:${PORT}/wg`;
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const TEAM_SENTENCE = 'Play team games on worldguessr.com for now';
 const QUIZ_SENTENCE = 'Play the new modes on worldguessr.com for now';
-const OCEAN = [30, -40];
-
-const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
-let failures = 0;
-function check(cond, msg) {
-  if (cond) { log('  ok  ', msg); return; }
-  failures++;
-  log('  FAIL', msg);
-}
-function expectEq(a, b, msg) { check(JSON.stringify(a) === JSON.stringify(b), `${msg} (got ${JSON.stringify(a)})`); }
+const log = (...args) => console.log(new Date().toISOString().slice(11, 23), ...args);
 
 // ---------- server ----------
-function startServer() {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-quiz-e2e-'));
+function startServer(scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-quiz-e2e-'))) {
   const env = {
     ...process.env,
     WS_PORT: String(PORT),
@@ -58,6 +38,13 @@ function startServer() {
   child.stdout.on('data', (d) => { if (argv.raw) process.stdout.write(`[ws] ${d}`); });
   child.stderr.on('data', (d) => process.stderr.write(`[ws!] ${d}`));
   return { child, scratch };
+}
+
+async function stopServer(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const stopped = new Promise(resolve => child.once('exit', resolve));
+  child.kill();
+  await stopped;
 }
 
 async function waitForServer(timeoutMs = 30000) {
@@ -74,224 +61,422 @@ async function waitForServer(timeoutMs = 30000) {
   throw new Error(`ws server did not come up on ${URL}`);
 }
 
-// ---------- client ----------
 class Client {
-  constructor(label, { quizModes = true, teamSupport = true } = {}) {
+  constructor(label, version = 2) {
     this.label = label;
-    this.flags = { quizModes, teamSupport };
+    this.version = version;
     this.game = null;
     this.inbox = [];
-    this.waiters = [];
+    this.waiters = new Set();
   }
-  connect() {
+
+  async connect(rejoinCode = this.rejoinCode) {
+    this.ws = new WebSocket(URL);
+    const verified = this.message('verify');
+    this.ws.onopen = () => this.send({
+      type: 'verify', secret: 'not_logged_in', platform: 'e2e', teamSupport: true,
+      partyQuizVersion: this.version, rejoinCode,
+    });
+    this.ws.onmessage = ({ data }) => {
+      const frame = JSON.parse(data);
+      if (argv.raw) log(`[${this.label}] <<`, JSON.stringify(frame).slice(0, 350));
+      this.inbox.push(frame);
+      if (frame.type === 'verify') this.rejoinCode = frame.rejoinCode ?? rejoinCode;
+      if (frame.type === 'game') this.game = frame.myId ? frame : { ...this.game, ...frame };
+      if (frame.type === 'gameShutdown') this.game = null;
+      if (frame.type === 'player' && this.game) {
+        const { action, player, id } = frame;
+        if (action === 'add') this.game.players.push(player);
+        if (action === 'remove') this.game.players = this.game.players.filter(row => row.id !== id);
+      }
+      if (frame.type.startsWith('race')) this.game = applyRaceFrame(this.game, frame);
+      for (const waiter of this.waiters) waiter(frame);
+    };
+    assert.equal((await verified).partyQuizVersion, 2);
+    this.keepalive = setInterval(() => this.send({ type: 'pong' }), 10_000);
+    return this;
+  }
+
+  send(frame) {
+    if (argv.raw) log(`[${this.label}] >>`, frame);
+    this.ws.send(JSON.stringify(frame));
+  }
+
+  wait(predicate, label) {
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(URL);
-      ws.binaryType = 'arraybuffer';
-      this.ws = ws;
-      ws.onopen = () => {
-        this.send({
-          type: 'verify', secret: 'not_logged_in', username: 'not_logged_in', platform: 'e2e',
-          ...(this.flags.teamSupport ? { teamSupport: true } : {}),
-          ...(this.flags.quizModes ? { quizModes: true } : {}),
-        });
+      const timer = setTimeout(() => {
+        this.waiters.delete(read);
+        reject(new Error(`${this.label} timed out waiting for ${label}`));
+      }, 18_000);
+      const read = frame => {
+        if (!predicate(frame)) return;
+        clearTimeout(timer);
+        this.waiters.delete(read);
+        resolve(frame);
       };
-      ws.onmessage = (ev) => {
-        const str = typeof ev.data === 'string' ? ev.data : new TextDecoder().decode(ev.data);
-        let json;
-        try { json = JSON.parse(str); } catch { return; }
-        if (argv.raw) log(`[${this.label}] <<`, str.slice(0, 400));
-        if (json.type === 'verify') { this.pong = setInterval(() => this.send({ type: 'pong' }), 10000); resolve(this); }
-        if (json.type === 'game') this.game = 'myId' in json ? json : { ...(this.game || {}), ...json };
-        if (json.type === 'player' && this.game) {
-          if (json.action === 'add') this.game.players = [...(this.game.players || []).filter((p) => p.id !== json.player.id), json.player];
-          if (json.action === 'remove') this.game.players = (this.game.players || []).filter((p) => p.id !== json.id);
-        }
-        this.inbox.push(json);
-        for (const w of [...this.waiters]) {
-          if (w.pred(json, this)) { this.waiters.splice(this.waiters.indexOf(w), 1); w.resolve(json); }
-        }
-      };
-      ws.onerror = () => reject(new Error(`${this.label} failed to connect`));
+      this.waiters.add(read);
     });
   }
-  send(obj) {
-    if (argv.raw) log(`[${this.label}] >>`, JSON.stringify(obj).slice(0, 300));
-    this.ws.send(JSON.stringify(obj));
+
+  message(type, test = () => true) {
+    return this.wait(frame => frame.type === type && test(frame), type);
   }
-  // Resolves on the next message matching pred (also checks the current
-  // merged game state first, so a state already reached does not hang).
-  waitFor(pred, what, timeoutMs = 30000) {
-    if (pred(null, this)) return Promise.resolve(null);
-    return new Promise((resolve, reject) => {
-      const t = setTimeout(() => {
-        this.waiters.splice(this.waiters.findIndex((w) => w.resolve === resolve), 1);
-        reject(new Error(`${this.label}: timed out waiting for ${what}`));
-      }, timeoutMs);
-      this.waiters.push({ pred: (j, c) => pred(j, c), resolve: (j) => { clearTimeout(t); resolve(j); } });
-    });
+
+  async state(test, label) {
+    if (!test(this.game)) await this.message('game', () => test(this.game));
+    assert.ok(test(this.game), label);
+    return this.game;
   }
-  waitState(state, extra = () => true, what = `state ${state}`) {
-    return this.waitFor((_, c) => c.game?.state === state && extra(c.game), what, 40000);
+
+  get scope() {
+    return { gameId: this.game.gameId, configRevision: this.game.configRevision };
   }
-  waitMsg(type, extra = () => true) {
-    return this.waitFor((j) => !!j && j.type === type && extra(j), `message ${type}`, 15000);
+
+  async edit(options) {
+    const accepted = this.message('partyOptionsAccepted');
+    this.send({ type: 'setPrivateGameOptions', ...this.scope, ...options });
+    const { configRevision } = await accepted;
+    return this.state(game => game?.configRevision === configRevision && game.ready, 'configured lobby');
   }
-  close() { clearInterval(this.pong); try { this.ws.close(); } catch {} }
+
+  async join(host, requestId) {
+    const joined = this.message('game', frame => frame.requestId === requestId);
+    this.send({ type: 'joinPrivateGame', gameCode: host.game.code, requestId });
+    return joined;
+  }
+
+  start() {
+    this.send({ type: 'startGameHost', ...this.scope });
+  }
+
+  async reset() {
+    this.send({ type: 'resetGame', ...this.scope, runId: this.game.runId, expectedPhase: this.game.state });
+    return this.state(game => game?.state === 'waiting' && game.ready, 'reset lobby');
+  }
+
+  close() {
+    clearInterval(this.keepalive);
+    this.ws?.close();
+  }
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const myPlayer = (c) => c.game?.players?.find((p) => p.id === c.game.myId);
-
-// ---------- scenarios ----------
-// A fresh party for A (host) and B. Used between scenarios instead of
-// resetGame: that is refused while the end-of-game save is in flight, and
-// with no Mongo here the save only fails after a 10s buffering timeout.
-async function newParty(a, b) {
-  for (const c of [a, b]) {
-    if (c.game) { c.send({ type: 'leaveGame' }); c.game = null; }
-  }
-  await sleep(400);
-  a.send({ type: 'createPrivateGame' });
-  await a.waitFor((_, c) => !!c.game?.code, 'lobby with code');
-  const code = a.game.code;
-  b.send({ type: 'joinPrivateGame', gameCode: code });
-  await b.waitFor((_, c) => c.game?.code === code, 'B joined');
-  await a.waitFor((_, c) => c.game?.players?.length === 2, 'host sees 2 players');
-  return code;
+async function roster(client, count) {
+  if (client.game.players.length === count) return;
+  await client.wait(() => client.game?.players?.length === count, 'roster change');
 }
 
-async function flagsParty(a, b) {
-  log('--- flags party');
-  const code = await newParty(a, b);
-  check(a.game.mode === 'classic', 'new party starts classic');
+async function startWith(a, b) {
+  a.start();
+  return Promise.all([a, b].map(client => client.state(game => game?.state === 'guess', 'open round')));
+}
 
+function picks(client, first, end) {
+  const { runId, order } = client.game.race;
+  for (let index = first; index < end; index++) {
+    client.send({ type: 'racePick', runId, index, choice: order[index] });
+  }
+}
+
+async function raceParties(a, b, old, restart) {
+  log('Quiz creation, States, reconnect and Countries');
+  const invalid = a.message('gameCreateError', frame => frame.requestId === 'bad');
+  a.send({ type: 'createPrivateGame', requestId: 'bad', partyOptions: { mode: 'states', region: 'Europe' } });
+  await invalid;
+  assert.equal(a.game, null);
+
+  const abandoned = a.message('game', frame => frame.requestId === 'abandoned');
+  a.send({ type: 'createPrivateGame', requestId: 'abandoned', partyOptions: { mode: 'states', region: 'AU' } });
+  await abandoned;
+  const cancelled = a.message('gameCreateCancelled', frame => frame.requestId === 'abandoned');
+  a.send({ type: 'cancelPrivateGameCreate', requestId: 'abandoned' });
+  await cancelled;
+  assert.equal(a.game, null);
+
+  const created = a.message('game', frame => frame.requestId === 'states');
   a.send({
-    type: 'setPrivateGameOptions', rounds: 3, timePerRound: 10, location: 'all', displayLocation: 'World',
-    nm: false, npz: false, showRoadName: true, mode: 'flags', region: 'Europe',
+    type: 'createPrivateGame', requestId: 'states',
+    partyOptions: { mode: 'states', region: 'US' },
   });
-  await a.waitFor((_, c) => c.game?.mode === 'flags' && c.game.generated === 3 && c.game.locations?.length === 3, 'flags rounds generated');
-  check(a.game.region === 'Europe', 'region applied');
-  check(a.game.locations.every((l) => l.mode === 'flags' && l.country && Number.isFinite(l.lat) && Number.isFinite(l.long)), 'every round is a flags location');
-  check(a.game.maxDist === 20000, 'maxDist 20000');
-  await b.waitFor((_, c) => c.game?.mode === 'flags' && c.game.locations?.length === 3, 'B sees flags rounds');
+  const first = await created;
+  assert.equal(first.mode, 'states');
+  assert.equal(first.lengthChoice, 'default');
+  assert.equal(first.raceCount, 20);
+  assert.ok(first.ready);
+  const { gameId, code } = first;
 
-  a.send({ type: 'startGameHost' });
-  await a.waitState('getready');
-  const locations = a.game.locations;
-  const expectedB = [];
-  for (let round = 1; round <= 3; round++) {
-    await a.waitState('guess', (g) => g.curRound === round, `guess round ${round}`);
-    await b.waitState('guess', (g) => g.curRound === round, `B guess round ${round}`);
-    const loc = locations[round - 1];
-    // B clicks another round's country: a near miss inside Europe, so the
-    // distance scoring at missMaxDist produces a real number, not 0.
-    const miss = locations[round % 3];
-    a.send({ type: 'place', latLong: [loc.lat, loc.long], final: true, round });
-    b.send({ type: 'place', latLong: [miss.lat, miss.long], final: true, round });
-    expectedB.push(pointsForDistance(haversineKm(loc.lat, loc.long, miss.lat, miss.long), 5000));
-    await a.waitFor((_, c) => (c.game?.state === 'getready' || c.game?.state === 'end') && c.game.roundPoints?.round === round, `round ${round} scored`);
-    const rp = a.game.roundPoints.points;
-    expectEq(rp[a.game.myId], 5000, `round ${round}: host inside the country scores 5000`);
-    expectEq(rp[b.game.myId], expectedB[round - 1], `round ${round}: neighbouring-country click scores by distance at missMaxDist`);
+  const incompatible = old.message('gameJoinError', frame => frame.requestId === 'legacy');
+  old.send({ type: 'joinPrivateGame', gameCode: code, requestId: 'legacy' });
+  assert.equal((await incompatible).error, QUIZ_SENTENCE);
+
+  await b.join(a, 'join-states');
+  await roster(a, 2);
+  await startWith(a, b);
+  const { order, runId, raceCount } = a.game.race;
+  assert.equal(raceCount, 20);
+  assert.equal(order.length, 20);
+  assert.equal(new Set(order).size, 20);
+  assert.ok(order.every(target => target.startsWith('US-')));
+  assert.deepEqual(b.game.race.order, order);
+  const aId = a.game.myId;
+  const bId = b.game.myId;
+
+  const rejected = old.message('gameJoinError', frame => frame.error === QUIZ_SENTENCE);
+  old.close();
+  await old.connect(a.rejoinCode);
+  await rejected;
+  assert.equal(a.game.gameId, gameId);
+  old.close();
+  old.rejoinCode = undefined;
+
+  const progress = a.message('raceProgress', frame => frame.changes.some(row => row.id === bId && row.count === 2));
+  picks(b, 0, 2);
+  await progress;
+  picks(b, 0, 1);
+  b.close();
+  await a.state(game => game?.players.some(row => row.id === bId && row.disconnected), 'disconnected runner');
+  const replayed = b.message('raceSnapshot', frame => frame.runId === runId);
+  await b.connect();
+  assert.equal((await replayed).progress[bId], 2);
+  assert.equal(b.game.myId, bId);
+  assert.equal(b.game.race.startAt, a.game.race.startAt);
+
+  const nineteenth = b.message('raceProgress', frame => frame.changes.some(row => row.id === aId && row.count === 19));
+  picks(a, 0, 19);
+  assert.equal((await nineteenth).changes.find(row => row.id === aId).elapsedMs, null);
+  const firstFinish = b.message('raceProgress', frame => frame.changes.some(row => row.id === aId && row.count === 20 && row.elapsedMs !== null));
+  picks(a, 19, 20);
+  const closing = await firstFinish;
+  assert.ok(closing.deadlineAt < a.game.race.hardDeadlineAt);
+  assert.equal(b.game.state, 'guess');
+
+  const beforeRestart = b.game.race;
+  const resumeA = a.message('raceSnapshot', frame => frame.runId === runId);
+  const resumeB = b.message('raceSnapshot', frame => frame.runId === runId);
+  await restart(a, b);
+  const [restoredA, restoredB] = await Promise.all([resumeA, resumeB]);
+  const downtime = restoredA.startAt - beforeRestart.startAt;
+  assert.ok(downtime > 0);
+  assert.equal(restoredA.deadlineAt, beforeRestart.deadlineAt + downtime);
+  assert.equal(restoredA.seats.find(seat => seat.id === aId).elapsedMs,
+    beforeRestart.seats.find(seat => seat.id === aId).elapsedMs);
+  assert.equal(restoredB.progress[bId], 2);
+
+  const final = a.message('raceFinish');
+  picks(b, 2, order.length);
+  const { standings } = await final;
+  assert.deepEqual(standings.map(row => [row.id, row.rank, row.count]), [[aId, 1, 20], [bId, 2, 20]]);
+  await a.state(game => game?.state === 'end', 'race end');
+  assert.deepEqual(a.game.race.standings, standings);
+
+  await a.reset();
+  const fullStates = await a.edit({ mode: 'states', lengthChoice: 'all' });
+  assert.equal(fullStates.raceCount, 50);
+  await startWith(a, b);
+  assert.equal(a.game.race.raceCount, 50);
+  assert.equal(a.game.race.order.length, 50);
+  assert.equal(new Set(a.game.race.order).size, 50);
+  assert.ok(order.every(target => a.game.race.order.includes(target)));
+  assert.deepEqual(b.game.race.order, a.game.race.order);
+
+  const fortyNinth = b.message('raceProgress', frame => frame.changes.some(row => row.id === aId && row.count === 49));
+  picks(a, 0, 49);
+  assert.equal((await fortyNinth).changes.find(row => row.id === aId).elapsedMs, null);
+  const fullFinish = b.message('raceProgress', frame => frame.changes.some(row => row.id === aId && row.count === 50 && row.elapsedMs !== null));
+  picks(a, 49, 50);
+  await fullFinish;
+  const fullResults = a.message('raceFinish');
+  picks(b, 0, 50);
+  assert.deepEqual(Object.fromEntries((await fullResults).standings.map(row => [row.id, row.count])), { [aId]: 50, [bId]: 50 });
+  await a.state(game => game?.state === 'end', 'full States race end');
+
+  await a.reset();
+  await a.edit({ mode: 'countries', region: 'all', islands: true, lengthChoice: 10 });
+  assert.equal(a.game.gameId, gameId);
+  assert.equal(a.game.code, code);
+  assert.equal(a.game.raceCount, 10);
+  assert.ok(a.game.islands);
+  a.start();
+  await a.state(game => game?.state === 'getready', 'race countdown');
+  b.close();
+  await a.state(game => game?.state === 'waiting' && !game.runId, 'quorum recheck');
+  await b.connect();
+  await b.state(game => game?.state === 'waiting', 'waiting rejoin');
+  await startWith(a, b);
+  assert.notEqual(runId, a.game.runId);
+  a.send({ type: 'resetGame', ...a.scope, runId, expectedPhase: 'guess' });
+  assert.deepEqual(b.game.race.order, a.game.race.order);
+  a.send({ type: 'racePick', runId, index: 0, choice: a.game.race.order[0] });
+  const noStaleProgress = a.message('raceSnapshot', frame => frame.runId === a.game.runId);
+  a.send({ type: 'raceResync', runId: a.game.runId });
+  assert.equal((await noStaleProgress).progress[aId], 0);
+
+  const countryResults = a.message('raceFinish');
+  b.send({ type: 'leaveGame' });
+  picks(a, 0, 10);
+  assert.deepEqual((await countryResults).standings.map(row => [row.id, row.count, row.rank, row.left]),
+    [[aId, 10, 1, false], [bId, 0, null, true]]);
+  await a.state(game => game?.state === 'end', 'Countries end');
+  await a.reset();
+  await a.edit({ mode: 'classic', rounds: 4, timePerRound: 20, nm: true, showRoadName: false });
+  assert.equal(a.game.code, code);
+  await b.join(a, 'classic');
+  await roster(a, 2);
+}
+
+async function scoredParties(a, b, legacy) {
+  log('Classic teams, compatibility, Capitals and Shapes');
+  const { configRevision, locations, disableEmotes } = a.game;
+  const beforeEdit = a.inbox.length;
+  await a.edit({ mode: 'classic', rounds: 4, timePerRound: 20, nm: true, showRoadName: false });
+  assert.equal(a.game.configRevision, configRevision);
+  await a.edit({ mode: 'classic', disableEmotes: !disableEmotes });
+  assert.equal(a.game.configRevision, configRevision + 1);
+  assert.equal(a.game.disableEmotes, !disableEmotes);
+  assert.deepEqual(a.game.locations, locations);
+  assert.ok(!a.inbox.slice(beforeEdit).some(frame => frame.type === 'generating'));
+
+  await legacy.connect();
+  await legacy.join(a, 'legacy-classic');
+  await roster(a, 3);
+  const refusal = a.message('partyOptionsRejected', frame => frame.reason === 'quizUnsupported');
+  a.send({ type: 'setPrivateGameOptions', ...a.scope, mode: 'capitals' });
+  assert.equal((await refusal).state.mode, 'classic');
+  assert.equal(a.game.players.length, 3);
+  legacy.send({ type: 'leaveGame' });
+  await roster(a, 2);
+
+  const teamEnabled = a.message('game', frame => frame.teamGame);
+  a.send({ type: 'setTeamConfig', enabled: true, scoring: 'average', allowPick: true });
+  await teamEnabled;
+  const teams = a.game.players.map(row => [row.id, row.team]);
+  const { gameId, code } = a.game;
+  const stale = a.scope;
+
+  for (const mode of ['capitals', 'shapes']) {
+    await a.edit({
+      mode, region: 'Europe', lengthChoice: 5, timePerRound: mode === 'shapes' ? 86_400 : 10,
+      disableChat: false, disableEmotes: mode === 'capitals',
+    });
+    assert.equal(a.game.teamGame, false);
+    assert.equal(a.game.rounds, 5);
+    assert.equal(a.game.gameId, gameId);
+    assert.equal(a.game.disableChat, true);
+    assert.equal(a.game.disableEmotes, mode === 'capitals');
+
+    const rejected = a.message('partyOptionsRejected', frame => frame.reason === 'stalePartyOptions');
+    a.send({ type: 'setPrivateGameOptions', ...stale, mode: 'classic' });
+    assert.equal((await rejected).state.mode, mode);
+
+    if (mode === 'shapes') {
+      a.start();
+      await a.state(game => game?.state === 'getready', 'first countdown');
+      b.close();
+      await a.state(game => game?.state !== 'getready', 'countdown ended');
+      assert.equal(a.game.state, 'waiting');
+      assert.equal(a.game.runId, null);
+      const rejoined = b.message('game', frame => frame.gameId === gameId && frame.state === 'waiting');
+      await b.connect();
+      await rejoined;
+    }
+
+    await startWith(a, b);
+    const { runId, locations } = a.game;
+    const { lat, long } = locations[0];
+    const notified = b.message('place', frame => frame.id === a.game.myId);
+    if (mode === 'shapes') a.send({ type: 'hint', runId, round: 1 });
+    a.send({ type: 'place', runId: 'prior', round: 1, latLong: [0, 0], final: true });
+    a.send({ type: 'place', runId, round: 1, latLong: [lat, long], final: true });
+    const locked = await notified;
+    assert.equal(locked.runId, runId);
+    assert.ok(!('latLong' in locked));
+    assert.equal(b.game.players.find(row => row.id === a.game.myId).guess, null);
+
+    b.send({ type: 'place', runId, round: 1, latLong: [0, 0], final: false });
+    if (mode === 'capitals') {
+      b.send({ type: 'place', runId, round: 1, latLong: [lat, long], final: true });
+    } else {
+      const forced = a.message('game', frame => frame.state === 'guess' && frame.nextEvtTime - Date.now() < 1500);
+      a.send({ type: 'forceEndRound', gameId, runId, round: 1, expectedPhase: 'guess' });
+      await forced;
+    }
+    await a.state(game => game?.state === 'getready' && game.roundPoints?.round === 1, 'scored reveal');
+    assert.equal(a.game.roundPoints.points[a.game.myId], mode === 'shapes' ? 2500 : 5000);
+    assert.deepEqual([a.game.roundHistory[0].players[b.game.myId].lat, a.game.roundHistory[0].players[b.game.myId].long], [0, 0]);
+    await a.reset();
   }
-  await a.waitState('end');
-  const scoreOf = (c, id) => c.game.players.find((p) => p.id === id)?.score;
-  expectEq(scoreOf(a, a.game.myId), 15000, 'host total 15000');
-  expectEq(scoreOf(a, b.game.myId), expectedB.reduce((s, p) => s + p, 0), 'B total = sum of misses');
-  check(a.game.roundHistory?.length === 3, 'roundHistory has 3 rounds');
-  check(a.game.roundHistory?.every((r) => r.location?.mode === 'flags' && r.players[a.game.myId]?.points === 5000), 'roundHistory carries mode and points');
-  check(expectedB.some((p) => p > 0 && p < 5000), 'at least one miss scored strictly between 0 and 5000');
-  return code;
+
+  await a.edit({ mode: 'classic' });
+  assert.equal(a.game.gameId, gameId);
+  assert.equal(a.game.code, code);
+  assert.equal(a.game.teamGame, true);
+  assert.equal(a.game.teamScoring, 'average');
+  assert.equal(a.game.rounds, 4);
+  assert.equal(a.game.timePerRound, 20_000);
+  assert.equal(a.game.nm, true);
+  assert.equal(a.game.showRoadName, false);
+  assert.deepEqual(a.game.players.map(row => [row.id, row.team]), teams);
 }
 
-async function gates(a, b) {
-  log('--- rollout gates');
-  const code = await newParty(a, b);
-  a.send({ type: 'setPrivateGameOptions', rounds: 3, timePerRound: 10, location: 'all', displayLocation: 'World', mode: 'flags', region: 'all' });
-  await a.waitFor((_, g) => g.game?.mode === 'flags', 'party set to flags');
+async function confirmedHop(a, b, destination) {
+  log('Confirmed room switch validates the destination before leaving');
+  await destination.connect();
+  const opening = destination.message('game', frame => frame.requestId === 'destination');
+  destination.send({
+    type: 'createPrivateGame', requestId: 'destination',
+    partyOptions: { mode: 'states', region: 'CA' },
+  });
+  await opening;
+  const locked = destination.message('game', frame => frame.locked);
+  destination.send({ type: 'setPartySecurity', gameId: a.game.gameId, allowGuests: false });
+  destination.send({ type: 'setPartySecurity', locked: true });
+  assert.equal((await locked).allowGuests, true);
 
-  const c = await new Client('C-flagless', { quizModes: false }).connect();
-  c.send({ type: 'joinPrivateGame', gameCode: code });
-  const err = await c.waitMsg('gameJoinError');
-  expectEq(err.error, QUIZ_SENTENCE, 'flagless client refused with the sentence');
+  const fromGameId = a.game.gameId;
+  const gameCode = destination.game.code;
+  const wrongRoom = a.message('gameJoinError', frame => frame.requestId === 'stale-switch');
+  a.send({ type: 'joinPrivateGame', requestId: 'stale-switch', gameCode, fromGameId: 'previous-room' });
+  assert.equal((await wrongRoom).error, 'Your party changed. Try again');
+  const refusal = a.message('gameJoinError', frame => frame.requestId === 'locked-switch');
+  a.send({ type: 'joinPrivateGame', requestId: 'locked-switch', gameCode, fromGameId });
+  assert.equal((await refusal).error, 'This party is locked');
+  assert.equal(a.game.gameId, fromGameId);
+  assert.equal(b.game.gameId, fromGameId);
 
-  // Back to classic, flagless joins, host flips to flags: flagless is evicted.
-  a.send({ type: 'setPrivateGameOptions', rounds: 3, timePerRound: 10, location: 'all', displayLocation: 'World', mode: 'classic', region: 'all' });
-  await a.waitFor((_, g) => g.game?.mode === 'classic', 'back to classic');
-  c.send({ type: 'joinPrivateGame', gameCode: code });
-  await c.waitFor((_, g) => !!g.game?.code, 'flagless joined the classic party');
-  await a.waitFor((_, g) => g.game?.players?.length === 3, 'host sees 3 players');
-  a.send({ type: 'setPrivateGameOptions', rounds: 3, timePerRound: 10, location: 'all', displayLocation: 'World', mode: 'flags', region: 'all' });
-  const toast = await c.waitMsg('toast', (j) => j.key === QUIZ_SENTENCE);
-  check(!!toast, 'evicted member gets the sentence toast');
-  const kicked = await a.waitMsg('toast', (j) => j.key === 'playerKicked');
-  check(!!kicked, 'host gets playerKicked');
-  await a.waitFor((_, g) => g.game?.players?.length === 2 && g.game.mode === 'flags', 'roster back to 2, mode flags');
-  c.close();
-
-  // A flagless HOST cannot switch to a quiz mode at all.
-  const h = await new Client('H-flagless', { quizModes: false }).connect();
-  h.send({ type: 'createPrivateGame' });
-  await h.waitFor((_, g) => !!g.game?.code, 'flagless host lobby');
-  h.send({ type: 'setPrivateGameOptions', rounds: 3, timePerRound: 10, location: 'all', displayLocation: 'World', mode: 'flags', region: 'all' });
-  await sleep(500);
-  check(h.game.mode === 'classic', 'flagless host stays classic');
-  h.close();
+  const unlocked = destination.message('game', frame => !frame.locked);
+  destination.send({ type: 'setPartySecurity', gameId: destination.game.gameId, locked: false });
+  await unlocked;
+  const joined = a.message('game', frame => frame.requestId === 'confirmed-switch');
+  const disbanded = b.message('gameShutdown');
+  const messageIndex = a.inbox.length;
+  a.send({ type: 'joinPrivateGame', requestId: 'confirmed-switch', gameCode, fromGameId });
+  assert.equal((await joined).gameId, destination.game.gameId);
+  await disbanded;
+  assert.ok(a.inbox.slice(messageIndex).every(frame => frame.type !== 'gameShutdown'));
 }
 
-async function languages(a, b) {
-  log('--- languages');
-  a.send({ type: 'setPrivateGameOptions', rounds: 1, timePerRound: 86400, location: 'all', displayLocation: 'World', mode: 'languages', region: 'all' });
-  await a.waitFor((_, g) => g.game?.mode === 'languages' && g.game.locations?.length === 1, 'languages round generated');
-  expectEq(a.game.timePerRound, 20000, 'timer off clamps to the mode default (20s)');
-  const loc = a.game.locations[0];
-  check(Array.isArray(loc.choices) && loc.choices.length === 6 && loc.choices.includes(loc.lang), '6 choices including the answer');
-  check(typeof loc.text === 'string' && loc.text.length > 40, 'round carries the text sample');
-  check(a.game.region === 'all', 'region ignored for a mode without regions');
-
-  a.send({ type: 'startGameHost' });
-  await a.waitState('guess', (g) => g.curRound === 1);
-  await b.waitState('guess', (g) => g.curRound === 1);
-  const wrong = loc.choices.find((c) => c !== loc.lang);
-  b.send({ type: 'place', choice: 'zz', final: true, round: 1 }); // invalid: dropped
-  await sleep(300);
-  check(!myPlayer(b)?.final, 'invalid choice is dropped');
-  b.send({ type: 'place', latLong: [loc.lat, loc.long], final: true, round: 1 }); // coordinates in a choice mode: ignored
-  await sleep(300);
-  check(!myPlayer(b)?.final, 'coordinates are ignored in a choice mode');
-  a.send({ type: 'place', choice: loc.lang, final: true, round: 1 });
-  const placed = await b.waitMsg('place', (j) => j.id === a.game.myId && j.final);
-  expectEq(placed.choice, loc.lang, 'final place broadcast carries the choice');
-  b.send({ type: 'place', choice: wrong, final: true, round: 1 });
-  await a.waitFor((_, g) => g.game?.state === 'end' && g.game.roundPoints?.round === 1, 'languages round scored');
-  const rp = a.game.roundPoints.points;
-  check(rp[a.game.myId] >= 2500 && rp[a.game.myId] <= 5000, `correct pick scores 2500..5000 (${rp[a.game.myId]})`);
-  expectEq(rp[b.game.myId], 0, 'wrong pick scores 0');
-  const hist = a.game.roundHistory?.[0];
-  expectEq(hist?.players?.[a.game.myId]?.choice, loc.lang, 'history records the host choice');
-  expectEq(hist?.players?.[b.game.myId]?.choice, wrong, 'history records the wrong choice');
-  check(Math.abs(hist?.players?.[a.game.myId]?.lat - loc.lat) < 1e-6, 'choice landed at the label point');
-}
-
-// ---------- main ----------
-const { child, scratch } = startServer();
+let { child, scratch } = startServer();
+const clients = [new Client('Host'), new Client('Runner'), new Client('Legacy', 0)];
+const destination = new Client('Destination');
 let exitCode = 1;
 try {
   await waitForServer();
-  log(`ws up on ${URL}`);
-  const a = await new Client('A').connect();
-  const b = await new Client('B').connect();
-  await flagsParty(a, b);
-  await gates(a, b);
-  await newParty(a, b);
-  await languages(a, b);
-  a.close(); b.close();
-  exitCode = failures ? 1 : 0;
-  log(failures ? `${failures} check(s) FAILED` : 'all checks passed');
-} catch (e) {
-  log('ERROR', e.stack || e.message);
+  await Promise.all(clients.map(client => client.connect()));
+  await raceParties(...clients, async (...rejoiners) => {
+    for (const client of rejoiners) client.close();
+    await stopServer(child);
+    ({ child } = startServer(scratch));
+    await waitForServer();
+    await Promise.all(rejoiners.map(client => client.connect()));
+  });
+  await scoredParties(...clients);
+  await confirmedHop(clients[0], clients[1], destination);
+  exitCode = 0;
+  log('All quiz party checks passed');
+} catch (error) {
+  console.error(error);
 } finally {
-  child.kill();
-  try { fs.rmSync(scratch, { recursive: true, force: true }); } catch {}
+  for (const client of [...clients, destination]) client.close();
+  await stopServer(child);
+  fs.rmSync(scratch, { recursive: true, force: true });
   process.exit(exitCode);
 }

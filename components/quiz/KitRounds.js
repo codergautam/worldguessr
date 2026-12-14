@@ -3,7 +3,7 @@
 // socket and chrome. Client only (useQuizScreens loads it with ssr:false), so
 // MapLibre stays out of the home bundle and never runs during prerender.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
 // MapLibre's stylesheet loads with this chunk, never on the pages that have
@@ -16,16 +16,12 @@ import { countriesUrlFor, flagSrc, isFindMode } from '@/shared/modes/client';
 import nameFromCode from '../utils/nameFromCode';
 import { getSfxVolume } from '../utils/audio';
 import { HIDE_ACCOUNT_UI } from '../utils/accountUi';
-import PlayerList from '../playerList';
-import TeamScorebar from '../teamScorebar';
-import BannerText from '../bannerText';
-import deriveTeamEndFallback from '../utils/teamDuelEndFallback';
 import { readBest, saveBest, postRun } from './runStore';
 import { cityIntel } from './cityIntel';
 import { translatedHost } from './translatedHost';
+import PartyQuizRenderer from './PartyQuizRenderer';
 
 const RoundOverScreen = dynamic(() => import('../roundOverScreen'), { ssr: false });
-const EMPTY = [];
 
 // MapLibre 6 finds its worker next to its own import.meta.url, which webpack
 // rewrites; point it at the file in the one maplibre-gl copy (the kit's peer
@@ -124,40 +120,58 @@ export function SoloRound({ mode, region, islands, session, standby = false, onE
   );
 }
 
-// A party game whose mode is a quiz: the kit plays the rounds, WG keeps its
-// player list, team bar, banner and end screen.
-export function PartyRound({ multiplayerState, ws, timeOffset, session, options, backBtnPressed }) {
-  const host = useHost(session);
-  const { t: text } = useTranslation('common');
+// The quiz owns standings and host controls. The web app owns the socket
+// and its full round-by-round review map.
+export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, options, backBtnPressed, reviewBackRef, blocked }) {
   const gd = multiplayerState?.inGame ? multiplayerState.gameData : null;
+  const host = useHost(session, gd?.mode);
+  const [reviewRun, setReviewRun] = useState(null);
+  const reviewing = gd?.state === 'end' && !!gd.runId && reviewRun === gd.runId;
+  // Both Back buttons close the breakdown. Only Back on standings can leave the party.
+  useLayoutEffect(() => {
+    if (!reviewing) return;
+    reviewBackRef.current = () => setReviewRun(null);
+    return () => { reviewBackRef.current = null; };
+  }, [reviewing, reviewBackRef]);
+  const needsSync = gd?.race?.needsSync;
+  useEffect(() => {
+    if (!needsSync || blocked || ws?.readyState !== 1) return;
+    const resync = () => {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'raceResync', runId: gd.runId }));
+    };
+    resync();
+    const retry = setInterval(resync, 2000);
+    return () => clearInterval(retry);
+  }, [needsSync, blocked, ws, gd?.runId]);
   if (!gd) return null;
-  const me = gd.players?.find((p) => p.id === gd.myId);
-  const mp = {
-    state: gd,
-    myId: gd.myId,
-    send: (msg) => ws?.send(JSON.stringify(msg)),
-    timeOffset,
-    renderPlayers: () => <PlayerList multiplayerState={multiplayerState} fadingOut={false} />,
-    renderTeamBar: () => <TeamScorebar gameData={gd} />,
-    renderBanner: (banner) => <BannerText text={banner} shown={true} />,
-    renderEnd: () => {
-      const back = gd.host ? { button2Text: text('back'), button2Press: () => backBtnPressed() } : { button2Text: null, button2Press: null };
-      if (!gd.duel && !gd.teamGame) {
-        return (
-          <RoundOverScreen
-            history={gd.history || EMPTY} duel={false} multiplayerState={multiplayerState} gameId={gd.code}
-            points={me?.score || 0} maxPoints={gd.rounds * 5000} {...back} session={session} options={options}
-          />
-        );
-      }
-      if (gd.public) return null;
-      return (
-        <RoundOverScreen
-          history={gd.history || EMPTY} duel={true} data={gd.duelEnd ?? deriveTeamEndFallback(gd)}
-          multiplayerState={multiplayerState} gameId={gd.code} {...back} session={session} options={options}
-        />
-      );
-    },
+  const send = (msg) => {
+    if (ws?.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
   };
-  return <QuizGame {...host} mp={mp} onExit={() => backBtnPressed()} />;
+  if (reviewing) {
+    // RoundOverScreen reads the room's raw roundHistory from multiplayerState
+    // and converts its nested locations and guesses into map coordinates.
+    return (
+      <RoundOverScreen
+        duel={false} multiplayerState={multiplayerState} gameId={gd.code} session={session} options={options}
+        points={gd.players?.find(p => p.id === gd.myId)?.score || 0} maxPoints={gd.rounds * 5000}
+        button2Text={host.t('back')} button2Press={() => setReviewRun(null)}
+      />
+    );
+  }
+  return (
+    <PartyQuizRenderer
+      {...{ host, send, timeOffset }}
+      onExit={gd.host ? () => backBtnPressed() : undefined}
+      onReview={() => setReviewRun(gd.runId)}
+      gameData={gd}
+      myId={gd.myId}
+      blocked={blocked || needsSync || ws?.readyState !== 1}
+    />
+  );
 }
