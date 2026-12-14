@@ -67,7 +67,8 @@ import { tmpdir } from 'os';
 
 import arbitraryWorld from '../data/world-arbitrary.json' with { type: "json" };
 import { SERVER_CAP, locKey, pushSeenLoc, sampleDistinct } from '../shared/locations/repeatGuard.js';
-import { DEFAULT_MODE, QUIZ_PARTIES, getMode, isQuizMode, isSelectableMode, isRegion, effectiveTimePerRound } from '../shared/modes/catalog.js';
+import { DEFAULT_MODE, QUIZ_PARTIES, NO_TIMER_SECONDS, getMode, isQuizMode } from '../shared/modes/catalog.js';
+import { PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE, classicPreference, prepareClassicOptions, preparePartyComms, prepareQuizOptions } from './partyOptions.js';
 import {
   BOTS_ENABLED, BOTS_INSTANT,
   createBotPlayer, makeBotUsername, refreshBotEligibility, tickBots
@@ -570,7 +571,7 @@ function joinGameByCode(code, onFull, onInvalid, onSuccess) {
 // no guard since an unnamed player can never get into a lobby past these.
 // Sentence-as-key: the current web client parks the join until the name is
 // set, so only stale or hand-rolled clients ever see these (rendered verbatim).
-function blockUnnamed(player, viaGameJoinError = false) {
+function blockUnnamed(player, viaGameJoinError = false, requestId) {
   if (!player.accountId || player.username) return false;
   // Self-heal for stale Players: setName is HTTP-only, so a socket that
   // verified BEFORE the name was chosen never learns it. Web reloads after
@@ -582,7 +583,7 @@ function blockUnnamed(player, viaGameJoinError = false) {
     if (u?.username && !player.username) player.username = u.username;
   }).catch(() => {});
   if (viaGameJoinError) {
-    player.send({ type: 'gameJoinError', error: 'Choose a username first' });
+    player.send({ type: 'gameJoinError', error: 'Choose a username first', requestId });
   } else {
     player.send({ type: 'toast', key: 'Choose a username first', toastType: 'error' });
   }
@@ -1095,7 +1096,6 @@ function queueJoinRateLimited(player) {
 // Rollout gates. Sentence-as-key: old clients render unknown toast keys and
 // gameJoinError strings verbatim, so the sentence IS the message.
 const TEAM_GATE_SENTENCE = 'Play team games on worldguessr.com for now';
-const QUIZ_GATE_SENTENCE = 'Play the new modes on worldguessr.com for now';
 
 // Remove every member whose client did not announce `flag` in verify, BEFORE a
 // host setting flips the party to a surface those clients cannot render. The
@@ -1119,72 +1119,68 @@ function evictMembersLacking(game, host, flag, sentence) {
   }
 }
 
-function updateGameOptions(game, { rounds=5, timePerRound=30, location="all", nm=false, npz=false, showRoadName=true, displayLocation="World", disableEmotes, disableChat, mode, region } = {}) {
-          // maxDist no longer required-> can be pulled from community map
-          if (!location) return;
-          if (!rounds || !timePerRound) {
-            return;
-          }
-          // Quiz mode and region: absent = keep (old clients omit them, same
-          // rule as disableEmotes below). Changeable only while the party is
-          // in the lobby. Public games, duels and 2v2 staging lobbies are
-          // classic no matter what arrives.
-          const quizAllowed = QUIZ_PARTIES && !game.public && !game.duel && !game.is2v2Lobby;
-          if (mode !== undefined) {
-            if (!isSelectableMode(mode) || getMode(mode)?.race) return;
-            if (quizAllowed && game.state === 'waiting') game.mode = mode;
-          }
-          if (!quizAllowed) game.mode = DEFAULT_MODE;
-          if (region !== undefined) {
-            if (!isRegion(region)) return;
-            if (game.state === 'waiting') game.region = region;
-          }
-          if (!getMode(game.mode)?.supportsRegion) game.region = 'all';
-          // make sure displayLocation isa string
-          if (typeof displayLocation !== 'string') {
-            displayLocation = null;
-          }
-          if(displayLocation) {
-            // trim to 30 characters
-            displayLocation = displayLocation.substring(0, 30);
+function partyRequestId(json) {
+  return typeof json.requestId === 'string' && json.requestId.length > 0 && json.requestId.length <= 128
+    ? json.requestId : undefined;
+}
 
-          }
-          // if(!locations || !Array.isArray(locations) || locations.length < 1 || locations.length > 20) return;
-          if (rounds < 1 || rounds > 20 || timePerRound < 10 || (timePerRound > 300 && timePerRound !== 60*60*24 )) {
-            return;
-          }
+function isEditableParty(game) {
+  return !game.public && !game.duel && !game.is2v2Lobby && game.state === 'waiting'
+    && !Object.keys(game.players).some(id => players.get(id)?.inQueue || playersInQueue.has(id));
+}
 
-          if(!nm) nm = false;
-          if(!npz) npz = false;
-          if(!showRoadName) showRoadName = false;
+function rejectPartyOptions(player, game, reason, error) {
+  player.send({
+    type: 'partyOptionsRejected', reason, error,
+    state: game.players[player.id] ? game.getInitialSendState(player) : undefined,
+  });
+}
 
-          // Modes that score speed cannot run with the timer off: the "off"
-          // sentinel becomes the mode's default (single rule, shared with the
-          // lobby UI).
-          timePerRound = effectiveTimePerRound(game.mode, timePerRound);
+function commitQuizOptions(game, result) {
+  if (game.mode === DEFAULT_MODE) {
+    game.partyPreferences.classic = classicPreference(game);
+    game.classicTeams = {
+      enabled: game.teamGame,
+      scoring: game.teamScoring,
+      allowPick: game.allowTeamPick,
+      assignments: Object.fromEntries(Object.values(game.players).map(p => [p.id, p.team])),
+    };
+  }
+  game.partyPreferences[result.active.mode] = result.preference;
+  game.locGenToken++;
+  Object.assign(game, {
+    ...result.active, raceCount: result.active.raceCount ?? null,
+    rounds: result.active.rounds ?? 0, timePerRound: result.active.timePerRound ?? 0,
+    raceOrder: result.order, locations: result.locations,
+    displayLocation: null, extent: null, maxDist: 20000, partyMapUnavailable: false,
+    nm: false, npz: false, showRoadName: false,
+    teamGame: false, teamScores: null, teamScoring: 'closest', allowTeamPick: false,
+    lastRoundTeamScores: null, lastTeamEnd: null, lastRoundPoints: null,
+    persistentPlayerData: {},
+  });
+  for (const seat of Object.values(game.players)) delete seat.team;
+}
 
-          game.timePerRound = timePerRound * 1000;
-          game.nm = !!nm;
-          game.npz = !!npz;
-          game.showRoadName = !!showRoadName;
-          // Absent = the sender predates this option (stale bundle), so keep
-          // the current value — a false default here let any old client's
-          // settings save silently un-mute the game. Fresh games are covered
-          // by the Game constructor (disableEmotes = false).
-          if (disableEmotes !== undefined) game.disableEmotes = !!disableEmotes;
-          if (disableChat !== undefined) game.disableChat = !!disableChat;
-          game.location = location;
-          // clear current locations
-          game.locations = [];
-          game.rounds = Number(rounds);
-          game.displayLocation = displayLocation;
-
-          // generate locations
-          game.generateLocations(allLocations);
-
-          game.sendStateUpdate(true);
-
-        }
+function commitClassicOptions(game, options) {
+  if (game.mode !== DEFAULT_MODE && game.classicTeams) {
+    const { enabled, scoring, allowPick, assignments } = game.classicTeams;
+    game.teamGame = enabled;
+    game.teamScoring = scoring;
+    game.allowTeamPick = allowPick;
+    game.teamScores = enabled ? { a: 0, b: 0 } : null;
+    if (enabled) {
+      for (const seat of Object.values(game.players)) seat.team = assignments[seat.id];
+      for (const seat of Object.values(game.players)) {
+        if (seat.team !== 'a' && seat.team !== 'b') seat.team = game.autoAssignTeam();
+      }
+    }
+  }
+  Object.assign(game, {
+    ...options, mode: DEFAULT_MODE, region: 'all', islands: false, lengthChoice: null,
+    raceCount: null, raceOrder: null, locations: [], extent: null, lastRoundPoints: null, partyMapUnavailable: false,
+  });
+  game.partyPreferences.classic = options;
+}
 const heartbeat = createHeartbeat(players, getActivePlayerCount);
 app.ws('/wg', {
   /* Options */
@@ -1245,6 +1241,7 @@ app.ws('/wg', {
 
   },
   message: (ws, message, isBinary) => {
+    const receivedAt = Date.now();
     try {
       // convert array buffer to string
       const str = new TextDecoder().decode(message);
@@ -1603,9 +1600,20 @@ app.ws('/wg', {
       }
 
       if (json.type === 'hint' && player.gameId && games.has(player.gameId)) {
+        const game = games.get(player.gameId);
         const round = json.round;
         if (round !== undefined && round !== null && (!Number.isInteger(round) || round < 1)) return;
-        games.get(player.gameId).useHint(player.id, round);
+        if (isQuizMode(game.mode) && (game.race || json.runId !== game.runId
+            || round !== game.curRound || Date.now() >= game.nextEvtTime)) return;
+        game.useHint(player.id, round);
+        return;
+      }
+
+      if ((json.type === 'racePick' || json.type === 'raceResync') && player.gameId && games.has(player.gameId)) {
+        const game = games.get(player.gameId);
+        if (!game.race || !game.players[player.id] || json.runId !== game.runId) return;
+        if (json.type === 'raceResync') game.resyncPartyRace(player.id, Date.now());
+        else if (Number.isInteger(json.index) && typeof json.choice === 'string') game.stepPartyRace(receivedAt, player.id, json);
         return;
       }
 
@@ -1613,6 +1621,8 @@ app.ws('/wg', {
         const game = games.get(player.gameId);
         const final = json.final;
         const round = json.round;
+        if (isQuizMode(game.mode) && (game.race || json.runId !== game.runId
+            || round !== game.curRound || Date.now() >= game.nextEvtTime)) return;
 
         // Choice-input quiz modes (languages) answer with `choice` instead of
         // coordinates; Game.setChoice validates it against the round's options
@@ -1721,6 +1731,10 @@ app.ws('/wg', {
       // accounts (guests read-only).
       if (json.type === 'chat' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
+        if (json.teamOnly && (!(game.teamGame || game.teamDuel) ||
+            (json.gameId !== undefined && json.gameId !== game.id) ||
+            (json.configRevision !== undefined && json.configRevision !== game.configRevision) ||
+            (json.team !== undefined && json.team !== game.players[player.id]?.team))) return;
         if (!game.players[player.id]) return;
         if (game.public && !game.teamDuel) return;
         // Host disabled chat — drop server-side too (clients hide the panel,
@@ -1773,6 +1787,10 @@ app.ws('/wg', {
       // No stop-typing message — clients prune on a ~3s TTL.
       if (json.type === 'chatTyping' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
+        if (json.teamOnly && (!(game.teamGame || game.teamDuel) ||
+            (json.gameId !== undefined && json.gameId !== game.id) ||
+            (json.configRevision !== undefined && json.configRevision !== game.configRevision) ||
+            (json.team !== undefined && json.team !== game.players[player.id]?.team))) return;
         if (!game.players[player.id]) return;
         if (game.public && !game.teamDuel) return;
         if (game.disableChat) return;
@@ -1804,6 +1822,12 @@ app.ws('/wg', {
         const game = games.get(player.gameId);
         if (game.public || !game.players[player.id]?.host) return;
         if (game.state !== 'guess') return;
+        if (game.race) return;
+        const quiz = isQuizMode(game.mode);
+        if (quiz && game.timePerRound !== NO_TIMER_SECONDS * 1000) return;
+        if ((quiz || json.gameId !== undefined || json.runId !== undefined) &&
+            (json.gameId !== game.id || json.runId !== game.runId || json.round !== game.curRound
+              || json.expectedPhase !== game.state)) return;
         if (game.nextEvtTime - Date.now() <= 1000) return; // already collapsing
         // No toast — the collapsing countdown is the announcement (a "host
         // ended the round" toast was deemed too distracting; USER RULING).
@@ -1966,35 +1990,37 @@ app.ws('/wg', {
 
 
       if (json.type === 'acceptInvite' && json.code && player.accountId) {
-        if (blockUnnamed(player)) return;
+        const requestId = partyRequestId(json);
+        if (blockUnnamed(player, !!requestId, requestId)) return;
+        const inviteError = (key, error = key) => {
+          if (requestId) player.send({ type: 'gameJoinError', requestId, error });
+          else player.send({ type: 'toast', key, toastType: 'error' });
+        };
         // Block banned users and users with pending name changes from multiplayer
         if (player.banned) {
-          player.send({
-            type: 'toast',
-            key: 'accountSuspended',
-            toastType: 'error'
-          });
+          inviteError('accountSuspended', 'Account suspended');
           return;
         }
 
+        const current = games.get(player.gameId);
+        if (json.fromGameId !== undefined && (!requestId || json.fromGameId !== current?.id)) {
+          inviteError('Your party changed. Try again');
+          return;
+        }
+        if (current?.players[player.id] && String(current.code) === String(json.code)) {
+          player.send({ ...current.getInitialSendState(player), requestId });
+          return;
+        }
         joinGameByCode(json.code, () => {
-          player.send({
-            type: 'toast',
-            key: 'gameIsFull',
-            toastType: 'error'
-          });
+          inviteError('gameIsFull', 'Game is full');
         }, () => {
-          player.send({
-            type: 'toast',
-            key: 'invalidGameCode',
-            toastType: 'error'
-          });
+          inviteError('invalidGameCode', 'Invalid game code');
         }, (game) => {
           // Locked parties reject friend invites too — the host locked the
           // door; unlock to admit. (Guest gate is moot here: acceptInvite
           // already requires accountId.) Sentence-as-key for old bundles.
           if (game.locked) {
-            player.send({ type: 'toast', key: 'This party is locked', toastType: 'error' });
+            inviteError('This party is locked');
             return;
           }
           // Rollout gate: a friend on a pre-team client accepted an invite into
@@ -2002,12 +2028,16 @@ app.ws('/wg', {
           // leave-game side effects. Sentence-as-key: old clients show unknown
           // toast keys verbatim.
           if ((game.teamGame || game.is2v2Lobby || game.teamDuel) && !player.teamSupport) {
-            player.send({ type: 'toast', key: TEAM_GATE_SENTENCE, toastType: 'error' });
+            inviteError(TEAM_GATE_SENTENCE);
             return;
           }
-          if (isQuizMode(game.mode) && !player.quizModes) {
-            player.send({ type: 'toast', key: QUIZ_GATE_SENTENCE, toastType: 'error' });
-            return;
+          if (isQuizMode(game.mode)) {
+            const error = player.partyQuizVersion !== PARTY_QUIZ_VERSION ? QUIZ_GATE_SENTENCE
+              : game.state !== 'waiting' ? 'Game in progress' : null;
+            if (error) {
+              inviteError(error);
+              return;
+            }
           }
 
           // leave queue if in
@@ -2019,11 +2049,11 @@ app.ws('/wg', {
           // leave current game if in
           if (player.gameId) {
             const curGame = games.get(player.gameId);
-            curGame.removePlayer(player);
+            curGame?.removePlayer(player, !!requestId);
           }
 
           // add player to game
-          game.addPlayer(player);
+          game.addPlayer(player, false, undefined, undefined, requestId);
 
           // send success
           player.send({
@@ -2159,8 +2189,39 @@ app.ws('/wg', {
       if (json.type === 'create2v2Lobby') { json.type = 'createPrivateGame'; json.mode = '2v2'; }
       if (json.type === 'join2v2Lobby') { json.type = 'joinPrivateGame'; }
 
-      if (json.type === 'createPrivateGame' && !player.gameId) {
-        if (blockUnnamed(player)) return;
+      if (json.type === 'cancelPrivateGameCreate') {
+        const requestId = partyRequestId(json);
+        if (!requestId) return;
+        const game = games.get(player.gameId);
+        player.lastCancelledPartyCreate = requestId;
+        if (game?.createRequesterId === player.id && game.createRequestId === requestId
+            && game.players[player.id]?.host && game.state === 'waiting') {
+          game.removePlayer(player);
+        }
+        player.send({ type: 'gameCreateCancelled', requestId });
+        return;
+      }
+
+      if (json.type === 'createPrivateGame') {
+        const requestId = partyRequestId(json);
+        const failCreate = (error) => {
+          if (requestId) player.send({ type: 'gameCreateError', requestId, error });
+        };
+        if (requestId && requestId === player.lastCancelledPartyCreate) {
+          player.send({ type: 'gameCreateCancelled', requestId });
+          return;
+        }
+        if (player.gameId) {
+          const current = games.get(player.gameId);
+          if (requestId && current?.createRequestId === requestId && current.createRequesterId === player.id) {
+            player.send({ ...current.getInitialSendState(player), requestId });
+          } else failCreate('Leave your current party first');
+          return;
+        }
+        if (blockUnnamed(player)) {
+          failCreate('Choose a username first');
+          return;
+        }
 
         // Block banned users and users with pending name changes from multiplayer
         if (player.banned) {
@@ -2169,6 +2230,7 @@ app.ws('/wg', {
             key: 'accountSuspended',
             toastType: 'error'
           });
+          failCreate('Account suspended');
           return;
         }
 
@@ -2179,6 +2241,7 @@ app.ws('/wg', {
             key: 'maintenanceModeStarted',
             toastType: 'error'
           });
+          failCreate('Maintenance in progress');
           return;
         }
 
@@ -2201,6 +2264,20 @@ app.ws('/wg', {
           return;
         }
 
+        const is2v2Lobby = json.mode === '2v2';
+        let quizOptions;
+        if (json.partyOptions !== undefined) {
+          if (!QUIZ_PARTIES || is2v2Lobby || player.partyQuizVersion !== PARTY_QUIZ_VERSION) {
+            failCreate(QUIZ_GATE_SENTENCE);
+            return;
+          }
+          quizOptions = prepareQuizOptions(undefined, json.partyOptions);
+          if (quizOptions.error) {
+            failCreate('Choose valid quiz settings');
+            return;
+          }
+        }
+
         // Creating a lobby cancels any matchmaking search. addPlayer below
         // already drops the inQueue flag (which every pairer re-checks), but
         // do it explicitly like acceptInvite so the invariant is local and
@@ -2214,7 +2291,6 @@ app.ws('/wg', {
         // mode:'2v2' → a 2-max staging lobby for the 2v2 queue. It never plays
         // itself (Find Match dissolves it into the matchmaker), so it skips
         // game options / location generation entirely.
-        const is2v2Lobby = json.mode === '2v2';
         const game = new Game(gameId, { is2v2Lobby });
         // Comms are EXCLUSIVE everywhere chat exists (user ruling: never
         // both). Fresh parties default to chat (host can flip to emotes);
@@ -2226,12 +2302,15 @@ app.ws('/wg', {
         } else {
           game.disableEmotes = true;
         }
-        games.set(gameId, game);
-        game.addPlayer(player, true);
-        if (!is2v2Lobby) {
-          // initialize with default options
-          updateGameOptions(game);
+        if (requestId) {
+          game.createRequestId = requestId;
+          game.createRequesterId = player.id;
         }
+        if (quizOptions) commitQuizOptions(game, quizOptions);
+        else if (!is2v2Lobby) commitClassicOptions(game, classicPreference(game));
+        games.set(gameId, game);
+        if (!quizOptions && !is2v2Lobby) game.refreshPartyLocations(allLocations);
+        game.addPlayer(player, true, undefined, undefined, requestId);
       }
 
       if(json.type === "resetGame" && player.gameId && games.has(player.gameId)) {
@@ -2239,7 +2318,15 @@ app.ws('/wg', {
         // make sure player is host; never reset over an in-flight save (the
         // end-state auto-reset in the game loop waits the same way) — a reset
         // clears roundHistory out from under the running persist.
-        if(game.players[player.id].host && !game.saveInProgress) {
+        const scoped = isQuizMode(game.mode) || json.gameId !== undefined ||
+          json.runId !== undefined || json.expectedPhase !== undefined;
+        if (scoped && (json.gameId !== game.id || json.runId !== game.runId || json.expectedPhase !== game.state
+            || (json.configRevision !== undefined && json.configRevision !== game.configRevision))) return;
+        if (game.players[player.id]?.host && game.state === 'end' && scoped && game.saveInProgress) {
+          game.pendingPartyReset = game.runId;
+          return;
+        }
+        if(game.players[player.id]?.host && game.state !== 'waiting' && !game.saveInProgress) {
           // Host is cutting a live match short — tell the members why they're
           // suddenly back in the lobby. End-state resets stay silent: the game
           // loop auto-resets those on a timer, so a lobby return is expected.
@@ -2258,25 +2345,84 @@ app.ws('/wg', {
       }
 
 
-      if(json.type === "setPrivateGameOptions" && player.gameId && games.has(player.gameId)) {
+      if (json.type === 'partyOptionsResync' && player.gameId === json.gameId) {
         const game = games.get(player.gameId);
-        // make sure player is host
-        if(game.players[player.id].host) {
-          // Switching to a quiz mode: evict members whose client cannot
-          // render it BEFORE the mode flips (same rollout pattern as
-          // setTeamConfig). A host without the flag cannot switch at all.
-          // Only when the switch will really happen (updateGameOptions' own
-          // conditions): otherwise a crafted message would empty a party that
-          // then stays classic.
-          const quizSwitch = QUIZ_PARTIES && !game.public && !game.duel && !game.is2v2Lobby && game.state === 'waiting'
-            && isSelectableMode(json.mode) && !getMode(json.mode)?.race;
-          if (quizSwitch && isQuizMode(json.mode) && json.mode !== game.mode) {
-            if (!player.quizModes) return;
-            evictMembersLacking(game, player, 'quizModes', QUIZ_GATE_SENTENCE);
-          }
-          updateGameOptions(game, json);
+        if (game?.players[player.id]) player.send(game.getInitialSendState(player));
+        return;
+      }
 
+      if (json.type === 'setPrivateGameOptions' && player.gameId && games.has(player.gameId)) {
+        const game = games.get(player.gameId);
+        const versioned = json.gameId !== undefined || json.configRevision !== undefined;
+        const reject = (reason, error) => rejectPartyOptions(player, game, reason, error);
+        if (!game.players[player.id]?.host || !isEditableParty(game)) {
+          if (versioned) reject('invalidPartyPhase', 'Only the host can change games in the lobby');
+          return;
         }
+        if (versioned && (json.gameId !== game.id || json.configRevision !== game.configRevision)) {
+          reject('stalePartyOptions', 'Party settings changed. Try again');
+          return;
+        }
+        const mode = json.mode === undefined ? game.mode : json.mode;
+        if (typeof mode !== 'string' || !mode) {
+          if (versioned) reject('invalidQuizOptions', 'Choose valid quiz settings');
+          return;
+        }
+        const comms = preparePartyComms(game, json, !player.accountId);
+        if (!comms) {
+          if (versioned) reject('invalidQuizOptions', 'Choose valid party settings');
+          return;
+        }
+        const commsChanged = game.disableChat !== comms.disableChat || game.disableEmotes !== comms.disableEmotes;
+        let optionsChanged = false;
+        let regenerateMap = false;
+        if (mode !== DEFAULT_MODE) {
+          if (!versioned || player.partyQuizVersion !== PARTY_QUIZ_VERSION || !QUIZ_PARTIES || game.partyQuizBlocked()) {
+            if (versioned) reject('quizUnsupported', QUIZ_GATE_SENTENCE);
+            return;
+          }
+          const result = prepareQuizOptions(game.partyPreferences[mode], { ...json, mode });
+          if (result.error) {
+            reject('invalidQuizOptions', 'Choose valid quiz settings');
+            return;
+          }
+          if (mode !== game.mode || !game.partyReady() ||
+              JSON.stringify(game.partyPreferences[mode]) !== JSON.stringify(result.preference)) {
+            commitQuizOptions(game, result);
+            optionsChanged = true;
+          }
+        } else {
+          if (!versioned && game.mode !== DEFAULT_MODE) return;
+          const current = game.mode === DEFAULT_MODE ? classicPreference(game) : game.partyPreferences.classic ?? {
+            ...classicPreference(game), rounds: 5, timePerRound: 30_000, showRoadName: true,
+          };
+          const options = prepareClassicOptions(current, json);
+          if (!options) {
+            if (versioned) reject('invalidQuizOptions', 'Choose valid party settings');
+            return;
+          }
+          if (game.mode !== DEFAULT_MODE && game.classicTeams?.enabled
+              && Object.keys(game.players).some(id => !players.get(id)?.teamSupport)) {
+            reject('teamUnsupported', TEAM_GATE_SENTENCE);
+            return;
+          }
+          regenerateMap = game.mode !== DEFAULT_MODE || !game.partyReady() ||
+            Object.keys(options).some(key => options[key] !== current[key]);
+          if (regenerateMap) {
+            commitClassicOptions(game, options);
+            optionsChanged = true;
+          }
+        }
+        if (optionsChanged || commsChanged) {
+          Object.assign(game, comms);
+          game.configRevision++;
+          if (regenerateMap) game.refreshPartyLocations(allLocations);
+          game.sendStateUpdate(true);
+        }
+        if (versioned) player.send({
+          type: 'partyOptionsAccepted', gameId: game.id, configRevision: game.configRevision,
+        });
+        return;
       }
 
       // ---- Intra-party team mode ----
@@ -2286,16 +2432,20 @@ app.ws('/wg', {
       // of truth and the lobby UI renders only server state.
       if (json.type === 'setTeamConfig' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
-        if (game.public || game.is2v2Lobby || game.state !== 'waiting') return;
+        if (!isEditableParty(game) || game.mode !== DEFAULT_MODE) return;
         if (!game.players[player.id]?.host) return;
+        if ((json.gameId !== undefined || json.configRevision !== undefined) &&
+            (json.gameId !== game.id || json.configRevision !== game.configRevision)) return;
         // Rollout gate: the party may have formed as a normal lobby, so members
         // on pre-team clients can be sitting in it. Remove them BEFORE the mode
         // flips (applyTeamConfig assigns teams to whoever remains) — the
         // standard kick teardown is something every client vintage handles.
         // The host (who sent this) always has teamSupport, so is never kicked.
         if (json.enabled === true && !game.teamGame) {
+          if (!player.teamSupport) return;
           evictMembersLacking(game, player, 'teamSupport', TEAM_GATE_SENTENCE);
         }
+        game.configRevision++;
         game.applyTeamConfig(json);
       }
 
@@ -2305,6 +2455,7 @@ app.ws('/wg', {
       // call, which a lock/guest toggle must never do.
       if (json.type === 'setPartySecurity' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
+        if (json.gameId !== undefined && json.gameId !== game.id) return;
         if (game.public || game.is2v2Lobby) return;
         if (!game.players[player.id]?.host) return;
         const wasLocked = !!game.locked;
@@ -2370,9 +2521,11 @@ app.ws('/wg', {
       }
 
       if (json.type === 'joinPrivateGame') {
+        const requestId = partyRequestId(json);
+        const joinError = (error, fields) => player.send({ type: 'gameJoinError', error, requestId, ...fields });
         // gameJoinError (not a toast) so both join surfaces — the join screen
         // and the ?party= deep link — resolve their pending/spinner state.
-        if (blockUnnamed(player, true)) return;
+        if (blockUnnamed(player, true, requestId)) return;
         // Block banned users and users with pending name changes from multiplayer
         if (player.banned) {
           player.send({
@@ -2380,70 +2533,71 @@ app.ws('/wg', {
             key: 'accountSuspended',
             toastType: 'error'
           });
+          if (requestId) joinError('Account suspended');
           return;
         }
 
-        // Joining out of a game requires an explicit leaveGame first — EXCEPT
-        // from a 2v2 staging lobby, which may be hopped out of silently (e.g.
-        // entering a friend's code while sitting in your own auto-created lobby).
         const current = player.gameId ? games.get(player.gameId) : null;
-        if (current && !current.is2v2Lobby) return;
-
-        let code = json.gameCode;
+        const code = json.gameCode;
+        const confirmedSwitch = !!requestId && !!current?.players[player.id] && json.fromGameId === current.id;
+        if (json.fromGameId !== undefined && !confirmedSwitch) {
+          joinError('Your party changed. Try again');
+          return;
+        }
+        if (current?.players[player.id] && String(current.code) === String(code) && !current.public && requestId) {
+          player.send({ ...current.getInitialSendState(player), requestId });
+          return;
+        }
+        if (current && !current.is2v2Lobby && !confirmedSwitch) {
+          if (requestId) joinError('Leave your current party first');
+          return;
+        }
 
         // find game by code — ONE join path for every private-lobby code
         // (party or 2v2 staging), so codes and ?party= links are interchangeable
         joinGameByCode(code, () => {
-          player.send({
-            type: 'gameJoinError',
-            error: 'Game is full'
-          });
+          joinError('Game is full');
         }, () => {
-          player.send({
-            type: 'gameJoinError',
-            error: 'Invalid game code'
-          });
+          joinError('Invalid game code');
         }, (game) => {
           if (game.id === current?.id) {
             // Entering the code of the lobby you're already in.
-            player.send({ type: 'gameJoinError', error: 'Invalid game code' });
+            joinError('Invalid game code');
             return;
           }
           // Party security gates. Plain sentences: gameJoinError strings are
           // displayed verbatim on every client vintage. Rejoins are unaffected
           // (they ride the rejoinCode path, not this one).
           if (game.locked) {
-            player.send({ type: 'gameJoinError', error: 'This party is locked' });
+            joinError('This party is locked');
             return;
           }
           if (game.allowGuests === false && !player.accountId) {
-            player.send({ type: 'gameJoinError', error: 'Log in to join this party' });
+            joinError('Log in to join this party');
             return;
           }
           // Rollout gate: clients that didn't announce teamSupport in verify
           // can't render team lobbies/duels. gameJoinError text is displayed
           // verbatim on every client vintage (join screen / toast).
           if ((game.teamGame || game.is2v2Lobby || game.teamDuel) && !player.teamSupport) {
-            player.send({
-              type: 'gameJoinError',
-              error: TEAM_GATE_SENTENCE
-            });
+            joinError(TEAM_GATE_SENTENCE);
             return;
           }
-          // Same gate for quiz modes (flags / shapes / languages): a client
-          // that did not announce quizModes would render Street View at a
-          // country centroid.
-          if (isQuizMode(game.mode) && !player.quizModes) {
-            player.send({ type: 'gameJoinError', error: QUIZ_GATE_SENTENCE });
-            return;
+          if (isQuizMode(game.mode)) {
+            if (player.partyQuizVersion !== PARTY_QUIZ_VERSION) {
+              joinError(QUIZ_GATE_SENTENCE);
+              return;
+            }
+            if (game.state !== 'waiting') {
+              joinError('Game in progress');
+              return;
+            }
           }
           // Guests can't enter 2v2 staging lobbies (they couldn't queue from
           // one anyway — queue2v2Members re-checks). Party/team lobbies stay
           // open to guests: intra-party team games are deliberately allowed.
           if (game.is2v2Lobby && !player.accountId) {
-            player.send({
-              type: 'gameJoinError',
-              error: 'Link your Google account to play 2v2',
+            joinError('Link your Google account to play 2v2', {
               // Additive + backwards compatible: old bundles ignore unknown
               // fields and keep matching on the error string above (do NOT
               // change it). New clients personalize the conversion prompt
@@ -2460,16 +2614,24 @@ app.ws('/wg', {
             player.inQueue = false;
             playersInQueue.delete(player.id);
           }
-          if (current) current.removePlayer(player, true);
-          game.addPlayer(player);
+          if (current) {
+            if (confirmedSwitch) recordDodgeIfApplicable(player, current, 'leaveGame');
+            current.removePlayer(player, true);
+          }
+          game.addPlayer(player, false, undefined, undefined, requestId);
         });
       }
 
       if (json.type === 'startGameHost' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
-        if (game.players[player.id].host) {
-          game.start(player);
+        if (!game.players[player.id]?.host || !isEditableParty(game)) return;
+        if ((isQuizMode(game.mode) || json.gameId !== undefined || json.configRevision !== undefined)
+            && (json.gameId !== game.id || json.configRevision !== game.configRevision
+              || (json.expectedPhase !== undefined && json.expectedPhase !== game.state))) {
+          rejectPartyOptions(player, game, 'stalePartyOptions', 'Party settings changed. Try again');
+          return;
         }
+        game.start(player);
       }
 
       // Host kicks a player from a private waiting lobby. The kicked client
@@ -2526,6 +2688,7 @@ app.ws('/wg', {
         if (Object.keys(game.players).some((pid) => players.get(pid)?.inQueue || playersInQueue.has(pid))) return;
         game.players[player.id].host = false;
         game.players[targetId].host = true;
+        game.configRevision++;
         // A guest heir can't send chat or moderate it — the room flips to
         // emotes-only the moment the crown lands (user ruling). One-way: a
         // later transfer back to an account holder keeps emotes until that
@@ -2553,7 +2716,7 @@ app.ws('/wg', {
       if (json.type === 'find2v2Match' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
         if (game.public || game.state !== 'waiting' || !game.players[player.id]?.host) return;
-        if (game.teamGame) return; // a team-mode party must never dissolve into the ranked queue
+        if (game.teamGame || game.mode !== DEFAULT_MODE) return;
         if (Object.keys(game.players).length > 2) return; // 2v2 queues take at most a duo
         if (blockUnnamed(player)) return;
         if (player.banned) {
@@ -2883,7 +3046,7 @@ app.ws('/wg', {
         const dcSeat = dcGame.players[player.id];
         if (dcSeat) {
           dcSeat.disconnected = true;
-          if (['getready', 'guess', 'end'].includes(dcGame.state)) {
+          if (dcGame.state !== 'waiting' || (!dcGame.public && !dcGame.duel && !dcGame.is2v2Lobby)) {
             dcGame.sendStateUpdate();
           }
         }
@@ -2978,6 +3141,7 @@ try {
     for (const game of gamestate.games) {
       console.log(game.id);
       const newGame = Game.fromJSON(game);
+      newGame.resumePartyRace(downtime);
       if (typeof newGame.nextEvtTime === 'number') newGame.nextEvtTime += downtime;
       if (typeof newGame.startTime === 'number') newGame.startTime += downtime;
       if (typeof newGame.endTime === 'number') newGame.endTime += downtime;
@@ -3556,7 +3720,9 @@ try {
 
       const playerCnt = Object.keys(game.players).length;
       // start games that have at least 2 players
-      if (game.state === 'waiting' && playerCnt > 1 && game.public && game.rounds === game.locations.length) {
+      if (game.race && ['getready', 'guess'].includes(game.state)) {
+        game.stepPartyRace(Date.now());
+      } else if (game.state === 'waiting' && playerCnt > 1 && game.public && game.rounds === game.locations.length) {
         game.start();
       } else if (game.state === 'getready' && Date.now() > game.nextEvtTime) {
         if(game.curRound > game.rounds || game.readyToEnd) {
@@ -3564,11 +3730,12 @@ try {
           // game over
 
         } else {
-        game.state = 'guess';
-        game.nextEvtTime = Date.now() + game.timePerRound;
-        game.clearGuesses();
+          if (game.curRound === 1 && isQuizMode(game.mode) && !game.confirmQuizStart()) continue;
+          game.state = 'guess';
+          game.nextEvtTime = Date.now() + game.timePerRound;
+          game.clearGuesses();
 
-        game.sendStateUpdate();
+          game.sendStateUpdate();
         }
 
       } else if (game.state === 'guess' && Date.now() > game.nextEvtTime) {
@@ -3588,7 +3755,7 @@ try {
           }
         }
 
-        if (!allFinal && Date.now() - game.roundEndedAt < 500) {
+        if (!isQuizMode(game.mode) && !allFinal && Date.now() - game.roundEndedAt < 500) {
           continue; // Still in grace period, accept late guesses
         }
 
@@ -3602,7 +3769,7 @@ try {
           // info there (verdict + credit + damage) than a solo/1v1 reveal.
           game.nextEvtTime = Date.now() + game.waitBetweenRounds - (game.curRound > game.rounds && !game.duel ? 5000: 0)
             + ((game.teamDuel || game.teamGame) ? 1000 : 0);
-          game.sendStateUpdate();
+          game.sendStateUpdate(isQuizMode(game.mode));
 
 
         } else {
@@ -3628,13 +3795,10 @@ try {
         bumpPairWinsForGame(game);
       }
 
-      if(game.state === 'end' && Date.now() > game.nextEvtTime) {
-        // remove game if public
+      if(game.state === 'end' && (Date.now() > game.nextEvtTime ||
+          (game.pendingPartyReset && game.pendingPartyReset === game.runId))) {
+        if (game.saveInProgress) continue;
         if(game.public) {
-          // Wait for any pending save operations before shutdown
-          if(game.saveInProgress) {
-            continue; // Skip this iteration, try again next time
-          }
           game.shutdown()
         } else {
           game.resetGame(allLocations);

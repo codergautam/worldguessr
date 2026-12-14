@@ -44,6 +44,8 @@ import { buildCountryIndex } from '../../shared/country/findCountry.js';
 import { DEFAULT_MODE, getMode, isQuizMode } from '../../shared/modes/catalog.js';
 import { scoreGuess, scoreGuessDetailed } from '../../shared/modes/score.js';
 import { generateRounds, choicePoint } from '../../shared/modes/rounds.js';
+import { generatePartyRaceOrder, PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE } from '../partyOptions.js';
+import { acceptPick, createRace, depart, expire, hasQuorum, raceSnapshot, resumeRace, standings } from '../partyRace.js';
 const COUNTRY_INDEX = buildCountryIndex(borders);
 
 // The quiz fields a round location may carry, for the saved Game doc. Returns
@@ -143,12 +145,25 @@ export default class Game {
     this.nextEvtTime = null;
     this.locations = [];
     this.location = location;
-    // Quiz mode (shared/modes/catalog.js). Parties pick it through
-    // setPrivateGameOptions; public games, duels and 2v2 lobbies are always
-    // classic (updateGameOptions enforces it). `region` filters the country
-    // pool ('all' or a continent) for modes that support it.
+    // Solo-style quiz settings apply only to private parties.
     this.mode = DEFAULT_MODE;
     this.region = 'all';
+    this.islands = false;
+    this.lengthChoice = null;
+    this.raceCount = null;
+    this.configRevision = 0;
+    this.partyPreferences = {};
+    this.classicTeams = null;
+    this.partyMapUnavailable = false;
+    this.createRequestId = null;
+    this.createRequesterId = null;
+    this.runId = null;
+    this.pendingPartyReset = null;
+    this.raceOrder = null;
+    this.race = null;
+    this.raceSeq = 0;
+    this.racePublished = null;
+    this.raceTimer = null;
     // Quiz modes only: { round, points: {playerId: pts} } stamped by
     // saveRoundToHistory so clients show the server's number at reveal
     // instead of re-deriving a speed bonus their clock cannot reproduce.
@@ -216,6 +231,20 @@ export default class Game {
       location: this.location,
       mode: this.mode,
       region: this.region,
+      islands: this.islands,
+      lengthChoice: this.lengthChoice,
+      raceCount: this.raceCount,
+      configRevision: this.configRevision,
+      partyPreferences: this.partyPreferences,
+      classicTeams: this.classicTeams,
+      partyMapUnavailable: this.partyMapUnavailable,
+      createRequestId: this.createRequestId,
+      createRequesterId: this.createRequesterId,
+      runId: this.runId,
+      pendingPartyReset: this.pendingPartyReset,
+      raceOrder: this.raceOrder,
+      race: this.race,
+      raceSeq: this.raceSeq,
       lastRoundPoints: this.lastRoundPoints,
       rounds: this.rounds,
       curRound: this.curRound,
@@ -311,7 +340,7 @@ export default class Game {
   }
 
 
-  addPlayer(player, host=false, tag, team) {
+  addPlayer(player, host=false, tag, team, requestId) {
     if(Object.keys(this.players).length >= this.maxPlayers) {
       return;
     }
@@ -379,7 +408,10 @@ export default class Game {
       };
     }
 
-    player.send(this.getInitialSendState(player));
+    const initial = this.getInitialSendState(player);
+    if (requestId) initial.requestId = requestId;
+    player.send(initial);
+    if (!this.public && !this.duel && !this.is2v2Lobby && this.state === 'waiting') this.sendStateUpdate();
   }
 
   getInitialSendState(player) {
@@ -416,12 +448,13 @@ export default class Game {
       allowGuests: this.allowGuests !== false,
       hostGuest: (() => { const h = Object.values(this.players).find((p) => p.host); return !!h && !h.accountId; })(),
       teamRoundScores: this.lastRoundTeamScores ?? null,
-      players: Object.values(this.players),
+      players: this.publicPlayers(player.id),
       host: this.players[player.id].host,
       maxDist: this.maxDist,
       code: this.code,
       extent: this.extent,
-      generated: this.locations.length,
+      generated: this.raceOrder?.length ?? this.locations.length,
+      map: this.location,
       displayLocation: this.displayLocation,
       roundHistory: this.roundHistory,
       // Remaining ms until this 2v2 staging lobby auto-queues (the client's
@@ -439,12 +472,30 @@ export default class Game {
       // treat a missing value as classic). roundPoints only for quiz modes.
       mode: this.mode,
       region: this.region,
-      ...(isQuizMode(this.mode) ? { roundPoints: this.lastRoundPoints ?? null } : {}),
+      ...this.partyState(),
     }
   }
 
   resetGame(allLocations) {
     this.state = 'waiting';
+    this.configRevision++;
+    this.runId = null;
+    this.pendingPartyReset = null;
+    this.curRound = 0;
+    this.startTime = null;
+    this.endTime = null;
+    this.nextEvtTime = null;
+    this.roundEndedAt = null;
+    this.readyToEnd = false;
+    this.roundStartTimes = {};
+    this.persistentPlayerData = {};
+    this.race = null;
+    this.raceOrder = null;
+    this.raceSeq = 0;
+    this.racePublished = null;
+    clearTimeout(this.raceTimer);
+    this.raceTimer = null;
+    this.clearGuesses();
     // clear locations
     this.locations = [];
     // clear round history
@@ -460,8 +511,8 @@ export default class Game {
     // increment game count for party games
     this.gameCount++;
     // start generating new locations
-    this.generateLocations(allLocations);
-    this.sendStateUpdate();
+    this.refreshPartyLocations(allLocations);
+    this.sendStateUpdate(true);
   }
 
 
@@ -487,20 +538,21 @@ export default class Game {
       this.removePlayer(player);
     } else {
       try {
-    player.ws.send(JSON.stringify(this.getInitialSendState(player)));
+        this.flushPartyRace();
+        player.ws.send(JSON.stringify(this.getInitialSendState(player)));
+        if (this.race) player.send({ type: 'raceSnapshot', ...raceSnapshot(this.race, this.raceSeq) });
       } catch(e) {
         console.error('Error sending game state to rejoining player', e);
       }
       // Undim for the OTHERS only — the rejoiner's snapshot above was
       // serialized after the flag cleared, so it already shows them live.
       if (wasDisconnected) {
-        const undim = this.getSendableState();
         for (const playerId of Object.keys(this.players)) {
           if (playerId === player.id) continue;
           const p = players.get(playerId);
           if (!p) continue;
           try {
-            p.send(undim);
+            p.send(this.getSendableState(false, playerId));
           } catch (e) {
             console.error('rejoinGame undim: send failed for', playerId, e?.message);
           }
@@ -610,10 +662,10 @@ export default class Game {
   // this round; the round then pays half (shared scorer). Shown client-side
   // from the round's own data, so nothing is sent back.
   useHint(playerId, round) {
-    if (this.state !== 'guess' || !getMode(this.mode)?.hint) return;
+    if (this.state !== 'guess' || this.race || !getMode(this.mode)?.hint) return;
     if (round !== undefined && round !== null && round !== this.curRound) return;
     const player = this.players[playerId];
-    if (!player || player.final) return;
+    if (!player || player.final || player.usedHint) return;
     player.usedHint = true;
   }
 
@@ -886,8 +938,12 @@ export default class Game {
             final: false,
             timeTaken: this.timePerRound / 1000 // Full time since they didn't guess
           };
-          if (quiz) quizPoints[playerId] = 0;
+          if (quiz) {
+            quizPoints[playerId] = 0;
+            quizCorrect[playerId] = false;
+          }
         }
+        if (quiz && player.usedHint) roundData.players[playerId].usedHint = true;
       }
 
       // Quiz modes: the server's per-player round points, sent with the next
@@ -915,7 +971,42 @@ export default class Game {
   }
 
 
-  getSendableState(includeLocations=false) {
+  partyQuizBlocked() {
+    return Object.keys(this.players).some(id => players.get(id)?.partyQuizVersion !== PARTY_QUIZ_VERSION);
+  }
+
+  partyReady() {
+    if (this.raceCount !== null) return this.raceOrder?.length === this.raceCount;
+    return this.locations.length === this.rounds;
+  }
+
+  partyState() {
+    if (this.public || this.duel || this.is2v2Lobby) return {};
+    const { enabled, scoring, allowPick } = this.classicTeams ?? {};
+    return {
+      islands: this.islands,
+      lengthChoice: this.lengthChoice,
+      raceCount: this.raceCount,
+      configRevision: this.configRevision,
+      runId: this.runId,
+      ready: this.partyReady(),
+      partyMapUnavailable: this.partyMapUnavailable,
+      partyQuizBlocked: this.partyQuizBlocked(),
+      partyPreferences: this.partyPreferences,
+      classicTeam: this.mode !== DEFAULT_MODE && this.classicTeams ? { enabled, scoring, allowPick } : null,
+      ...(isQuizMode(this.mode) || this.classicTeams ? { roundPoints: this.lastRoundPoints } : {}),
+      race: this.race ? raceSnapshot(this.race, this.raceSeq) : null,
+    };
+  }
+
+  publicPlayers(playerId) {
+    const hidePicks = this.runId && isQuizMode(this.mode) && !this.race && this.state === 'guess';
+    return Object.values(this.players).map(player => hidePicks && player.id !== playerId
+      ? { ...player, guess: null, choice: null, usedHint: false, roundTimeTaken: null, roundTimeTakenMs: null }
+      : player);
+  }
+
+  getSendableState(includeLocations=false, playerId) {
     const state = {
       type: 'game',
       // THE ROOM IDENTITY, ON EVERY GAME PAYLOAD. Clients clear per-room state
@@ -947,8 +1038,8 @@ export default class Game {
       // surface off this flag (roster entries carry accountId).
       hostGuest: (() => { const h = Object.values(this.players).find((p) => p.host); return !!h && !h.accountId; })(),
       teamRoundScores: this.lastRoundTeamScores ?? null,
-      players: Object.values(this.players),
-      generated: this.locations?.length || 0,
+      players: this.publicPlayers(playerId),
+      generated: this.raceOrder?.length ?? this.locations.length,
       map: this.location,
       extent: this.extent,
       // Include maxDist in every game payload. It's also broadcast as a standalone
@@ -967,7 +1058,7 @@ export default class Game {
       // right after scoring, which is exactly when the reveal banner reads it.
       mode: this.mode,
       region: this.region,
-      ...(isQuizMode(this.mode) ? { roundPoints: this.lastRoundPoints ?? null } : {}),
+      ...this.partyState(),
     };
     if (includeLocations) {
       state.locations = this.locations;
@@ -986,6 +1077,15 @@ export default class Game {
 
   sendStateUpdate(includeLocations=false) {
     const state = this.getSendableState(includeLocations);
+    if (this.runId && isQuizMode(this.mode) && !this.race && this.state === 'guess') {
+      for (const id of Object.keys(this.players)) {
+        players.get(id)?.send({
+          ...state,
+          players: state.players.map(player => player.id === id ? this.players[id] : player),
+        });
+      }
+      return;
+    }
     this.sendAllPlayers(state);
   }
 
@@ -1035,6 +1135,7 @@ export default class Game {
       this.persistentPlayerData[player.id].markerSkin = this.players[player.id].markerSkin ?? null;
     }
 
+    if (this.race && this.state === 'getready' && !this.cleanupInProgress) this.stepPartyRace(Date.now());
     delete this.players[player.id];
     player.gameId = null;
     player.inQueue = false;
@@ -1058,7 +1159,11 @@ export default class Game {
       action: 'remove'
     });
 
-    this.checkRemaining();
+    if (this.race && !isPlayerHost && !this.cleanupInProgress) this.stepPartyRace(Date.now(), player.id);
+    else this.checkRemaining();
+    if (!this.public && !this.duel && !this.is2v2Lobby && this.state === 'waiting' && !isPlayerHost) {
+      this.sendStateUpdate();
+    }
 
     // self destruct if no players or it is a Party and host left.
     // 2v2 staging lobbies are exempt from the host rule: they must survive
@@ -1201,7 +1306,9 @@ export default class Game {
       return;
     }
 
-    if (Object.keys(this.players).length < 2) {
+    const ids = Object.keys(this.players);
+    const isQuiz = isQuizMode(this.mode);
+    if (ids.length < 2 || (isQuiz && !hasQuorum(ids, this.connectedPartyIds()))) {
       console.log('Cannot start game: not enough players', Object.keys(this.players).length);
       if (hostPlayer) {
         hostPlayer.send({
@@ -1213,7 +1320,12 @@ export default class Game {
       return;
     }
 
-    if (this.rounds !== this.locations.length) {
+    if (isQuiz && (!getMode(this.mode)?.enabled || this.partyQuizBlocked())) {
+      if (hostPlayer) hostPlayer.send({ type: 'toast', key: QUIZ_GATE_SENTENCE, toastType: 'error' });
+      return;
+    }
+
+    if (!this.partyReady()) {
       console.log('Cannot start game: locations not loaded', this.rounds, this.locations.length);
       if (hostPlayer) {
         hostPlayer.send({
@@ -1266,6 +1378,16 @@ export default class Game {
     this.startTime = Date.now();
     this.nextEvtTime = this.startTime + 5000;
     this.curRound = 1;
+    if (!this.public && !this.duel && !this.is2v2Lobby) this.runId = uuidv4();
+    if (isQuiz) this.clearGuesses();
+    if (this.raceCount !== null) {
+      const race = createRace({ runId: this.runId, order: this.raceOrder, starterIds: ids, startAt: this.nextEvtTime });
+      this.race = {
+        ...race,
+        seats: race.seats.map(seat => ({ ...seat, username: this.players[seat.id].username })),
+      };
+      this.racePublished = this.race;
+    }
 
 
     // reset everyones score to 0
@@ -1277,7 +1399,101 @@ export default class Game {
 
 
     this.sendStateUpdate(true);
+    if (this.race) this.sendAllPlayers({ type: 'raceSnapshot', ...raceSnapshot(this.race, this.raceSeq) });
   }
+
+  connectedPartyIds() {
+    return Object.keys(this.players).filter(id => {
+      const player = players.get(id);
+      return player?.ws && !player.disconnected;
+    });
+  }
+
+  confirmQuizStart(starterIds = Object.keys(this.players)) {
+    if (hasQuorum(starterIds, this.connectedPartyIds())) return true;
+    this.resetGame();
+    this.sendAllPlayers({ type: 'toast', key: 'needMorePlayers', toastType: 'error' });
+    return false;
+  }
+
+  stepPartyRace(now, playerId, pick) {
+    if (!this.race || this.race.endedAt !== null) return;
+    if (this.state === 'getready') {
+      if (now < this.race.startAt) return;
+      const seats = this.race.seats
+        .filter(seat => this.players[seat.id])
+        .map(seat => ({ ...seat, username: this.players[seat.id].username }));
+      if (!this.confirmQuizStart(seats.map(seat => seat.id))) return;
+      this.race = { ...this.race, seats };
+      this.racePublished = this.race;
+      this.state = 'guess';
+      this.nextEvtTime = this.race.deadlineAt;
+      this.sendStateUpdate();
+    }
+    if (this.state !== 'guess') return;
+
+    const previous = this.race;
+    let next = expire(previous, now);
+    if (next === previous && playerId) {
+      next = pick ? acceptPick(previous, playerId, pick, now) : depart(previous, playerId, now);
+    }
+    if (next === previous) {
+      if (pick) this.resyncPartyRace(playerId, now);
+      return;
+    }
+
+    this.race = next;
+    if (next.endedAt !== null) {
+      this.state = 'end';
+      this.endTime = next.endedAt;
+      this.nextEvtTime = now + 7_200_000;
+      this.flushPartyRace();
+      this.sendAllPlayers({ type: 'raceFinish', runId: this.runId, seq: ++this.raceSeq, standings: standings(next) });
+      this.sendStateUpdate(true);
+    } else if (next.deadlineAt !== previous.deadlineAt) {
+      this.nextEvtTime = next.deadlineAt;
+      this.flushPartyRace();
+    } else if (!this.raceTimer) {
+      this.raceTimer = setTimeout(() => {
+        try {
+          this.flushPartyRace();
+        } catch (error) {
+          console.error('Error publishing race progress', error);
+        }
+      }, 100);
+    }
+  }
+
+  flushPartyRace() {
+    clearTimeout(this.raceTimer);
+    this.raceTimer = null;
+    if (!this.race || this.race === this.racePublished) return;
+
+    const changes = this.race.seats.filter((seat, index) => seat !== this.racePublished?.seats[index]);
+    const deadlineChanged = this.race.deadlineAt !== this.racePublished?.deadlineAt;
+    this.racePublished = this.race;
+    if (changes.length || deadlineChanged) {
+      this.sendAllPlayers({
+        type: 'raceProgress', runId: this.runId, seq: ++this.raceSeq,
+        deadlineAt: this.race.deadlineAt, changes,
+      });
+    }
+  }
+
+  resyncPartyRace(playerId, now) {
+    const player = players.get(playerId);
+    if (!this.race || !this.players[playerId] || !player || now - (player.lastRaceResync ?? 0) < 250) return;
+    player.lastRaceResync = now;
+    this.flushPartyRace();
+    player.send({ type: 'raceSnapshot', ...raceSnapshot(this.race, this.raceSeq) });
+  }
+
+  resumePartyRace(downtime) {
+    if (!this.race) return;
+    this.race = resumeRace(this.race, downtime);
+    this.racePublished = this.race;
+  }
+
   // Choice-input quiz modes (languages): the pick is validated against this
   // round's options and lands as a normal [lat, lng] guess at the chosen
   // language's country, so every reader of player.guess (teams, history,
@@ -1292,7 +1508,7 @@ export default class Game {
   }
 
   setGuess(playerId, latLong, final, round, choice = null) {
-    if(this.state !== 'guess') {
+    if(this.state !== 'guess' || this.race) {
       return;
     }
 
@@ -1349,13 +1565,16 @@ export default class Game {
     }
 
     if(final) {
-      this.sendAllPlayers({
-        type: 'place',
-        id: playerId,
-        final: true,
-        latLong: player.guess,
-        ...(player.choice != null ? { choice: player.choice } : {}),
-      });
+      const place = { type: 'place', id: playerId, final: true };
+      const coords = { latLong: player.guess, ...(player.choice != null ? { choice: player.choice } : {}) };
+      if (this.runId && isQuizMode(this.mode)) {
+        Object.assign(place, { runId: this.runId, round: this.curRound });
+        for (const id of Object.keys(this.players)) {
+          players.get(id)?.send(id === playerId ? { ...place, ...coords } : place);
+        }
+      } else {
+        this.sendAllPlayers({ ...place, ...coords });
+      }
 
       this.checkRemaining();
 
@@ -1363,6 +1582,7 @@ export default class Game {
 
   }
   checkRemaining() {
+          if (this.race) return;
           // Round-timer logic only. removePlayer calls this in EVERY state,
           // and .final flags are never cleared after the last round — without
           // this guard, any departure from an ended game collapsed the 2-hour
@@ -1478,6 +1698,21 @@ export default class Game {
             });
           }
   }
+  async refreshPartyLocations(allLocations) {
+    this.partyMapUnavailable = false;
+    const generation = this.locGenToken + 1;
+    const locations = this.generateLocations(allLocations);
+    const alreadyReady = this.partyReady();
+    try {
+      await locations;
+    } catch (error) {
+      console.error('Error preparing party map', error);
+    }
+    if (this.cleanupInProgress || this.state !== 'waiting' || this.locGenToken !== generation) return;
+    this.partyMapUnavailable = this.mode === DEFAULT_MODE && !this.partyReady();
+    if (!alreadyReady) this.sendStateUpdate(true);
+  }
+
   async generateLocations(allLocations) {
     const gen = ++this.locGenToken;
     this.sendAllPlayers({
@@ -1486,20 +1721,21 @@ export default class Game {
     })
 
     if (isQuizMode(this.mode)) {
-      // Quiz rounds come from the shared generator (static pools, no awaits),
-      // so by the time updateGameOptions sends its state update the lobby
-      // already sees generated === rounds and Start is enabled. Failure is
-      // loud: the host gets the same toast a short community map gets.
       this.maxDist = 20000;
       this.extent = null;
       try {
-        this.locations = generateRounds({ mode: this.mode, count: this.rounds, region: this.region });
+        if (this.raceCount !== null) {
+          this.raceOrder = generatePartyRaceOrder(this);
+        } else {
+          this.locations = generateRounds({ mode: this.mode, count: this.rounds, region: this.region });
+        }
       } catch (e) {
         console.error('Error generating quiz rounds', e);
         this.locations = [];
+        this.raceOrder = null;
         this.sendAllPlayers({ type: 'toast', key: 'notEnoughLocationsInMap' });
       }
-      this.sendAllPlayers({ type: 'generating', generated: this.locations.length });
+      this.sendAllPlayers({ type: 'generating', generated: this.raceOrder?.length ?? this.locations.length });
       this.sendAllPlayers({ type: 'maxDist', maxDist: this.maxDist });
       return;
     }
@@ -1509,7 +1745,7 @@ export default class Game {
       const slug = this.location;
       const map = await MapModel.findOne({ slug });
       if (gen !== this.locGenToken) return; // host changed options meanwhile
-      if (!map) {
+      if (!map?.data?.length) {
         return;
       }
 
@@ -2323,6 +2559,8 @@ export default class Game {
   }
 
   shutdown() {
+    clearTimeout(this.raceTimer);
+    this.raceTimer = null;
     for(const playerId of Object.keys(this.players)) {
       const p = players.get(playerId);
       if(p) {
@@ -2394,14 +2632,14 @@ export default class Game {
         username: p.username || 'Player',
         countryCode: p.countryCode || null,
         accountId: p.accountId || null,
-        guessLat: roundData.players[p.id]?.lat || null,
-        guessLong: roundData.players[p.id]?.long || null,
+        guessLat: roundData.players[p.id]?.lat ?? null,
+        guessLong: roundData.players[p.id]?.long ?? null,
         ...(roundData.players[p.id]?.choice != null ? { choice: roundData.players[p.id].choice } : {}),
         points: roundData.players[p.id]?.points || 0,
         timeTaken: roundData.players[p.id]?.timeTaken ?? this.timePerRound / 1000,
         xpEarned: 0, // XP is aggregated on the player summary, never per round
         guessedAt: new Date(this.startTime + (index * this.timePerRound)),
-        usedHint: false
+        usedHint: !!roundData.players[p.id]?.usedHint
       })),
       startedAt: new Date(this.startTime + (index * this.timePerRound)),
       endedAt: new Date(this.startTime + ((index + 1) * this.timePerRound))

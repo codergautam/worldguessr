@@ -9,8 +9,11 @@ import { setElo } from "../../api/eloRank.js";
 import { clampRating } from "../../components/utils/eloSystem.js";
 import { createUUID } from "../../components/createUUID.js";
 import { getActivePlayerCount } from "../../serverUtils/playerCounts.js";
+import { QUIZ_PARTIES, isQuizMode } from '../../shared/modes/catalog.js';
+import { PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE } from '../partyOptions.js';
 
 const messageEncoder = new TextEncoder();
+const serverQuizVersion = QUIZ_PARTIES ? PARTY_QUIZ_VERSION : undefined;
 
 export default class Player {
   constructor(ws, id, ip, username=null, accountId=null, gameId=null) {
@@ -44,9 +47,7 @@ export default class Player {
     // the mobile app never send the flag, which is what locks them out of
     // team parties / 2v2 duels while those features roll out.
     this.teamSupport = false;
-    // Same rollout pattern for the quiz modes (flags / shapes / languages):
-    // gates a client out of quiz parties until it announces support.
-    this.quizModes = false;
+    this.partyQuizVersion = 0;
 
     this.disconnected = false;
     this.disconnectTime =0;
@@ -116,7 +117,7 @@ export default class Player {
       banned: this.banned,
       platform: this.platform,
       teamSupport: this.teamSupport,
-      quizModes: this.quizModes,
+      partyQuizVersion: this.partyQuizVersion,
       // Must survive gamestate restarts: a restored bot that loses this flag
       // becomes a permanent zombie (never guesses, never reaped).
       isBot: this.isBot,
@@ -205,27 +206,35 @@ export default class Player {
     if (json.teamSupport === true) {
       this.teamSupport = true;
     }
-    if (json.quizModes === true) {
-      this.quizModes = true;
-    }
+    if (json.partyQuizVersion === PARTY_QUIZ_VERSION) this.partyQuizVersion = PARTY_QUIZ_VERSION;
 
     const handleReconnect = async (dcPlayerId, rejoinCode, accountId = null) => {
       const dcPlayer = players.get(dcPlayerId);
       if(dcPlayer && this.ws) {
       const reconnectWs = this.ws;
       const previousWs = dcPlayer.ws;
+      const socketRevision = dcPlayer.socketRevision ?? 0;
       // Multiple reconnects can be waiting on the same account lookup. Only
       // adopt while both the incoming socket and the old session still belong
       // to this attempt; a late result must not replace a newer live owner.
       const canReconnect = () => {
         if (this.ws !== reconnectWs || players.get(this.id) !== this) return false;
-        if (players.get(dcPlayerId) !== dcPlayer || dcPlayer.ws !== previousWs) {
+        const sameSession = dcPlayer.ws === previousWs || (!dcPlayer.ws && dcPlayer.disconnected);
+        if (players.get(dcPlayerId) !== dcPlayer || !sameSession || (dcPlayer.socketRevision ?? 0) !== socketRevision) {
           this.send({ type: 'error', message: 'uac' });
           reconnectWs.close();
           return false;
         }
         return true;
       };
+      const compatibleQuiz = () => {
+        const game = games.get(dcPlayer.gameId);
+        if (!isQuizMode(game?.mode) || this.partyQuizVersion === PARTY_QUIZ_VERSION) return true;
+        this.send({ type: 'verify', partyQuizVersion: serverQuizVersion });
+        this.send({ type: 'gameJoinError', error: QUIZ_GATE_SENTENCE });
+        return false;
+      };
+      if (!compatibleQuiz()) return;
 
       // They came back inside the grace window, so the dodge latched when their
       // socket closed was a connection blip, not an abandonment. Clear it before
@@ -303,12 +312,15 @@ export default class Player {
       }
 
       // Also covers a failed lookup and the guest path with no account read.
-      if (!canReconnect()) return;
+      if (!canReconnect() || !compatibleQuiz()) return;
       // remove from disconnected players
       disconnectedPlayers.delete(rejoinCode);
       // set the player's ws to this ws
+      if (previousWs) dcPlayer.send({ type: 'error', message: 'uac' });
       this.ws.id = dcPlayerId;
       dcPlayer.ws = this.ws;
+      dcPlayer.socketRevision = socketRevision + 1;
+      try { previousWs?.close(); } catch {}
       dcPlayer.disconnected = false;
       dcPlayer.disconnectTime = 0;
       dcPlayer.ip = this.ip;
@@ -318,11 +330,15 @@ export default class Player {
       // reopening after a deploy), and the reused Player must describe the
       // client that is actually attached now.
       dcPlayer.teamSupport = this.teamSupport;
-      dcPlayer.quizModes = this.quizModes;
+      dcPlayer.partyQuizVersion = this.partyQuizVersion;
 
+      const game = games.get(dcPlayer.gameId);
 
       dcPlayer.send({
         type: 'verify',
+        partyQuizVersion: serverQuizVersion,
+        rejoinGameId: !json.skipRejoin && game?.players[dcPlayer.id] ? game.id : undefined,
+        ...(dcPlayer.accountId ? {} : { rejoinCode: dcPlayer.rejoinCode, guestName: dcPlayer.username }),
       });
       dcPlayer.send({
         type: 'cnt',
@@ -330,8 +346,7 @@ export default class Player {
       });
 
 
-      if(dcPlayer.gameId && games.has(dcPlayer.gameId)) {
-        const game = games.get(dcPlayer.gameId);
+      if (game?.players[dcPlayer.id]) {
         if (json.skipRejoin) {
           // Leave old game instead of rejoining (e.g. joining via party link)
           // The same price as the Leave button: this exit must not be free.
@@ -346,11 +361,6 @@ export default class Player {
           // tables predate the rollout (their t() falls back to the key).
           game.removePlayer(dcPlayer);
           dcPlayer.send({ type: 'toast', key: 'Play team games on worldguessr.com for now', toastType: 'error' });
-        } else if (game.mode && game.mode !== 'classic' && !this.quizModes) {
-          // Same for a quiz party (flags / shapes / languages) reached from a
-          // bundle that never announced quizModes.
-          game.removePlayer(dcPlayer);
-          dcPlayer.send({ type: 'toast', key: 'Play the new modes on worldguessr.com for now', toastType: 'error' });
         } else {
           // reconnect to game
           game.rejoinGame(dcPlayer);
@@ -399,8 +409,6 @@ export default class Player {
               // guest and strand them (e.g. dumped out of a 2v2 lobby to home).
               for (const p of players.values()) {
                 if (p.id !== this.id && p.rejoinCode === json.rejoinCode) {
-                  try { p.send({ type: 'error', message: 'uac' }); } catch(e){}
-                  try { p.ws?.close(); } catch(e){}
                   await handleReconnect(p.id, json.rejoinCode);
                   return;
                 }
@@ -413,6 +421,7 @@ export default class Player {
 
           this.send({
             type: 'verify',
+            partyQuizVersion: serverQuizVersion,
             guestName: this.username,
             rejoinCode: this.rejoinCode
           });
@@ -451,18 +460,6 @@ export default class Player {
               // would uac-kick the player's live connection.
               if (p.id === this.id) continue;
               if (p.accountId === valid._id.toString()) {
-                // disconnect the other player
-                p.send({
-                  type: 'error',
-                  message: 'uac'
-                });
-
-                try {
-                p.ws.close();
-                } catch(e) {}
-                console.log('User already connected:', valid.username
-                );
-
                 await handleReconnect(p.id, p.accountId, p.accountId);
                 // handleReconnect adopted the old session onto this socket and
                 // deleted `this` from players. Falling through would verify the
@@ -523,7 +520,8 @@ export default class Player {
 
             this.league = getLeague(this.elo).name;
             this.send({
-            type: 'verify'
+            type: 'verify',
+            partyQuizVersion: serverQuizVersion,
           });
           this.send({
             type: 'cnt',
