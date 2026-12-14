@@ -105,7 +105,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
   // Web breakpoint: side-by-side choices above 600px, stacked below.
   const isNarrow = width <= 600;
-  const titleSize = Math.min(64, Math.max(32, width * 0.055));
+  const titleSize = Math.min(80, Math.max(42, width * 0.07));
   const descSize = Math.min(20, Math.max(16, width * 0.018));
 
   const itemStyle = (i: number) => ({
@@ -269,7 +269,7 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.white,
-    fontFamily: 'Lexend-SemiBold',
+    fontFamily: 'JockeyOne',
     textAlign: 'center',
     marginBottom: 12,
     textShadowColor: 'rgba(0, 0, 0, 0.45)',

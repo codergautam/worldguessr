@@ -9495,6 +9495,12 @@ html.wg-welcome-pending .welcome-modal-backdrop--prepaint,
     text-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
 }
 
+.welcome-modal__title--worldguessr {
+    font-family: "Jockey One", "Jockey One Fallback", sans-serif;
+    font-weight: 400;
+    font-size: clamp(2.6rem, 7vw, 5rem);
+}
+
 .welcome-modal__desc {
     font-size: clamp(1rem, 1.8vw, 1.25rem);
     color: rgba(255, 255, 255, 0.82);

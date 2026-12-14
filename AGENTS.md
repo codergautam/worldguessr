@@ -186,7 +186,7 @@ Prefer single-file or single-test runs during iteration. Full suites are for the
 
 ## 11. Project Learnings
 
-- Reserve Jockey One for the WorldGuessr wordmark (including WG). Use Lexend for all other UI text on web and mobile, including the quiz hub. (Corrected 2026-12-13.)
+- Reserve Jockey One for the WorldGuessr wordmark (including WG) and the onboarding “Welcome to WorldGuessr!” heading. Use Lexend for all other UI text on web and mobile, including the quiz hub. (Corrected 2026-12-13.)
 
 **Accumulated corrections. This section is for the agent to maintain, not just the human.**
 
