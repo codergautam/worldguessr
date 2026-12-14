@@ -42,8 +42,7 @@ describe('multiplayer Back', () => {
     }
     expect(leaveConfirmation({ ...host, state: 'waiting' }))
       .toEqual({ messageKey: 'disbandPartyWarning', confirmKey: 'disbandParty' });
-    expect(leaveConfirmation({ ...host, state: 'waiting', players: [{}] }))
-      .toEqual({ messageKey: 'leavePartySoloWarning', confirmKey: 'leaveParty' });
+    expect(leaveConfirmation({ ...host, state: 'waiting', players: [{}] })).toBeNull();
   });
 
   it('does not interrupt results navigation, queue cancellation or a partial rejoin', () => {

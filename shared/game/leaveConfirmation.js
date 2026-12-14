@@ -13,6 +13,7 @@ export function leaveConfirmation(game) {
     return { messageKey: game.duel ? 'leaveDuelWarning' : 'leaveMatchWarning', confirmKey: 'leaveMatch' };
   }
   if (game.public !== false) return null;
+  if (game.state === 'waiting' && game.players?.length === 1) return null;
 
   const live = game.state !== 'waiting' && game.state !== 'end';
   if (!game.host) {

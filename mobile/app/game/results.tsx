@@ -1290,13 +1290,10 @@ export default function GameResultsScreen() {
     // No haptic here: the back button taps fire it via the shared BackButton, and
     // the standalone Home CTA fires it inline — keeping it out avoids a double buzz.
     //
-    // Private parties confirm the exit (ruling: member confirm in ALL states
-    // INCLUDING results; the host's exit from here disbands the party for
-    // everyone, so it gets the disband confirm). Matchmade games (1v1/2v2)
-    // are over — leaving costs nothing, no confirm.
+    // Confirm only when leaving could affect another party member.
     if (isLiveMultiplayer && isPrivateParty) {
       const party = useMultiplayerStore.getState().gameData;
-      if (party) {
+      if (party && !(party.state === 'end' && party.players?.length === 1)) {
         Alert.alert(
           t('areYouSure'),
           isPartyHost

@@ -215,6 +215,14 @@ it('selects the quiz route before mounting any panorama screen', () => {
 });
 
 describe('multiplayer back', () => {
+  it('leaves a solo lobby immediately', () => {
+    const screen = gameHarness({ public: false, host: true, state: 'waiting', players: [{ id: 'me' }] });
+    nodes(screen.render(), 'MultiplayerLobby')[0].props.onLeave();
+    expect(screen.alert).not.toHaveBeenCalled();
+    expect(screen.state.leaveGame).toHaveBeenCalledOnce();
+    screen.unmount();
+  });
+
   it.each([
     [{ duel: true }, 'leaveDuelWarning', 'leaveGame'],
     [{ duel: true, team2v2: true, state: 'guess', joinedInProgress: true }, 'leaveDuelWarning', 'leaveGame'],
@@ -222,7 +230,6 @@ describe('multiplayer back', () => {
     [{ public: false, host: true }, 'endMatchWarning', 'resetGame'],
     [{ public: false, host: false }, 'leavePartyWarning', 'leaveGame'],
     [{ public: false, host: true, state: 'waiting' }, 'disbandPartyWarning', 'leaveGame'],
-    [{ public: false, host: true, state: 'waiting', players: [{ id: 'me' }] }, 'leavePartySoloWarning', 'leaveGame'],
     [{ public: false, host: false, mode: 'capitals', runId: 'quiz' }, 'leavePartyWarning', 'leaveGame'],
   ])('prompts once on tap and Android back for %o', (game, warning, action) => {
     const screen = gameHarness(game);
