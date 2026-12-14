@@ -15,6 +15,14 @@ for (const f of borders.features) {
 }
 const names = (code) => by.get(code).map((f) => f.properties.name);
 
+it('matches the two measurements shown in the small nations guide', () => {
+  const { shapes } = JSON.parse(fs.readFileSync(new URL('../public/modes/shapes.json', import.meta.url), 'utf8'));
+  const [, , width, height] = shapes.GM.viewBox.split(' ').map(Number);
+  expect(width / height).toBeGreaterThan(3.8);
+  expect(width / height).toBeLessThan(4);
+  expect(shapes.FJ.d.match(/M/g)).toHaveLength(18);
+});
+
 describe('primaryCluster', () => {
   it('keeps France with Corsica and drops Kerguelen', () => {
     expect(names('FR')).toContain('Kerguelen Islands');

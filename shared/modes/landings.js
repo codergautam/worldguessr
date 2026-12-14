@@ -3,7 +3,7 @@
 // is one row here plus its strings (quizLanding<Key>Heading, Intro,
 // TabTitle, DescMeta, AboutP1, AboutP2 and Tip). The static
 // paths, sitemap and hub links all follow this list.
-// A continent is played in full, its island nations included (as on the hub).
+// A continent is played in full, its small nations included (as on the hub).
 // A States page is one country's board (its region is the country's code).
 
 export const QUIZ_LANDINGS = [

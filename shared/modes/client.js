@@ -103,7 +103,7 @@ export function islandOption(id, region) {
   const q = quizOf(id);
   return !!q?.race && !q.regions && region === 'all';
 }
-// What Play starts from the hub's choices. Island nations is a choice on the
+// What Play starts from the hub's choices. Including small nations is a choice on the
 // world board only: a continent is played in full, islands and all, and a
 // mode with its own regions has no such choice.
 export function playChoice(id, region, islands) {

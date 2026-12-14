@@ -8,8 +8,8 @@ export function isBetter(mode, total, had) {
   return quizOf(mode)?.race ? !(had > 0 && total >= had) : total > had;
 }
 
-// Where a best is kept. A race's World board with the island nations is a
-// longer board (195 countries against 161), so it has its own best: the kit
+// Where a best is kept. A race's World board with the small nations is a
+// longer board (195 countries against 155), so it has its own best: the kit
 // names the board in its readBest and saveBest calls ("islands"). A mode with
 // its own regions (States) keeps one per region: the kit names the country.
 export function bestId(mode, board) {
@@ -18,7 +18,7 @@ export function bestId(mode, board) {
 
 // Every board a mode keeps a best for (readBest takes the board, not the
 // id): a mode's own regions, a race's world board with and without the
-// island nations, else the one best (undefined).
+// small nations, else the one best (undefined).
 export function bestBoards(mode) {
   const q = quizOf(mode);
   if (q?.regions) return [...q.regions];
@@ -32,7 +32,7 @@ export function bestIds(mode) {
 
 // The board whose best the hub shows beside a mode: a mode's own region
 // (States: the chosen country); a race's world board, with or without the
-// island nations; null for a race on a continent (such a run sets no best,
+// small nations; null for a race on a continent (such a run sets no best,
 // so none shows); undefined for a score mode (one best).
 export function hubBoard(mode, region, islands) {
   const q = quizOf(mode);
