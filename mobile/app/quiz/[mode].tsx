@@ -1,14 +1,14 @@
 /**
- * One quiz run (Countries, Shapes, Capitals, Languages, ...): web's round
+ * One quiz run (Countries, Shapes, Capitals, States, ...): web's round
  * screens in QuizWebView. This screen keeps what a run leaves behind: the best
  * score, the storeGame save for a signed-in player, the ad between runs.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, BackHandler, StyleSheet, View } from 'react-native';
-import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { bestId, type QuizRunBody } from '@shared/modes/run';
-import { defaultRegion, quizOf } from '@shared/modes/client';
+import { playChoice, quizOf } from '@shared/modes/client';
 import QuizWebView from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
 import { colors, t } from '../../src/shared';
@@ -84,16 +84,16 @@ export default function QuizRunScreen() {
   }, [navigation]);
   const onReady = useCallback(() => setEnded(false), []);
 
-  // An unknown mode (a bad link) still gets the way back.
-  const known = !!mode && !!quizOf(mode);
+  if (!quizOf(mode)?.enabled) return <Redirect href="/quiz" />;
+  const choice = playChoice(mode, region ?? '', islands === '1');
 
   return (
     <View style={styles.fill}>
-      {focused && known && bests && (
+      {focused && bests && (
         <QuizWebView
           mode={mode}
-          region={region || defaultRegion(mode)}
-          islands={islands === '1'}
+          region={choice.region}
+          islands={choice.islands}
           bests={bests}
           onBest={onBest}
           onRun={onRun}
@@ -104,7 +104,7 @@ export default function QuizRunScreen() {
         />
       )}
       {/* In the band the kit keeps clear above its cards for the host's navbar. */}
-      <BackButton onPress={known ? leave : onExit} style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]} />
+      <BackButton onPress={leave} style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]} />
     </View>
   );
 }

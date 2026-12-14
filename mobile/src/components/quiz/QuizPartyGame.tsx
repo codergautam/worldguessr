@@ -39,6 +39,23 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
     return () => { state.remove(); unsub(); };
   }, []);
 
+  // The store sends the first request immediately. Retry if the server
+  // throttled it or the connection dropped before the snapshot arrived.
+  const syncRoom = game?.gameId;
+  const syncRun = game?.race?.needsSync && game.state === 'guess' ? game.runId : null;
+  useEffect(() => {
+    if (!syncRoom || !syncRun || !focused || !verified || rejoining || probing) return;
+    const timer = setInterval(() => {
+      const live = useMultiplayerStore.getState();
+      const gd = live.gameData;
+      if (gd?.gameId !== syncRoom || gd.runId !== syncRun || gd.race?.runId !== syncRun || !gd.race.needsSync || gd.state !== 'guess'
+        || !live.verified || live.rejoiningGame || wsService.checkingLiveness || !wsService.isVerified
+        || AppState.currentState !== 'active') return;
+      wsService.send({ type: 'raceResync', runId: syncRun });
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [syncRoom, syncRun, focused, verified, rejoining, probing]);
+
   const offset = wsService.timeOffset;
   const blocked = !verified || rejoining || probing || !focused || !!game?.race?.needsSync;
   const party = useMemo(() => game && ({ gameData: game, seat: game.myId, timeOffset: offset, blocked }), [game, offset, blocked]);

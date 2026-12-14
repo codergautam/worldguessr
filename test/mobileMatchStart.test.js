@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { leaveConfirmation } from '../shared/game/leaveConfirmation.js';
 import { usesPanorama } from '../shared/modes/catalog.js';
-import { quizOf } from '../shared/modes/client.js';
+import { playChoice, quizOf } from '../shared/modes/client.js';
 import { canEndQuizRound } from '../shared/modes/party.js';
 
 const require = createRequire(import.meta.url);
@@ -100,7 +100,7 @@ function screenHarness(file, options = {}) {
     },
     'expo-router': {
       useRouter: () => ({ back: noop, push: options.push }), useNavigation: () => navigation, useFocusEffect: noop,
-      useLocalSearchParams: () => ({ id: 'multiplayer' }),
+      Redirect: 'Redirect', useLocalSearchParams: () => options.params ?? { id: 'multiplayer' },
     },
     'expo-image': { Image: 'ExpoImage' },
     'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle' },
@@ -120,7 +120,7 @@ function screenHarness(file, options = {}) {
     seenLocations: { markSeenLoc: noop },
     repeatGuard: { isOfficialMapSlug: () => false },
     catalog: { usesPanorama },
-    client: { quizOf },
+    client: { playChoice, quizOf },
     party: { canEndQuizRound },
     leaveConfirmation: { leaveConfirmation },
     useCountryGuesserGame: {
@@ -136,6 +136,7 @@ function screenHarness(file, options = {}) {
     blink: { isBlinkTimer: () => false },
     useBlinkPhase: { __esModule: true, default: () => null },
     gameAnalytics: { trackGameRound: noop, trackGameExit: noop },
+    ...options.modules,
   };
   const filename = fileURLToPath(new URL(`../mobile/app/${file}`, import.meta.url));
   if (!compiled.has(filename)) {
@@ -153,10 +154,11 @@ function screenHarness(file, options = {}) {
     },
   }, { filename });
   return {
-    state, dimensions, alert, navigation,
+    state, dimensions, alert, navigation, exports: loadedModule.exports,
     render: (props = {}) => {
       cursor = 0;
-      const tree = loadedModule.exports.default(props);
+      const tree = loadedModule.exports[options.exportName ?? "default"](props);
+      if (!tree) return tree;
       return tree.type?.name === 'GameScreen' ? tree.type(tree.props) : tree;
     },
     renderChildFirstFrame: (node) => {
@@ -188,6 +190,34 @@ function nodes(tree, type) {
   ];
 }
 
+describe('mobile quiz links', () => {
+  async function openQuiz(params) {
+    const screen = screenHarness('quiz/[mode].tsx', {
+      params, modules: { quizStore: { readBests: async () => ({}) } },
+    });
+    screen.render();
+    screen.flushEffects();
+    await Promise.resolve();
+    return screen.render();
+  }
+
+  it.each(['languages', 'unknown'])('returns %s to the quiz hub', async (mode) => {
+    const tree = await openQuiz({ mode });
+    expect(nodes(tree, 'QuizWebView')).toHaveLength(0);
+    expect(nodes(tree, 'Redirect')[0]?.props.href).toBe('/quiz');
+  });
+
+  it.each([
+    ['states', 'Europe', '1', 'US', false],
+    ['states', 'CA', '0', 'CA', false],
+    ['countries', 'Europe', undefined, 'Europe', true],
+    ['countries', 'all', '1', 'all', true],
+  ])('opens the hub board for %s in %s', async (mode, region, islands, board, includeIslands) => {
+    const tree = await openQuiz({ mode, region, islands });
+    expect(nodes(tree, 'QuizWebView')[0]?.props).toMatchObject({ mode, region: board, islands: includeIslands });
+  });
+});
+
 function gameHarness(overrides = {}) {
   return screenHarness('game/[id].tsx', {
     timeOffset: 200,
@@ -212,6 +242,139 @@ afterEach(() => vi.useRealTimers());
 it('selects the quiz route before mounting any panorama screen', () => {
   const screen = gameHarness({ mode: 'capitals', public: false, runId: 'quiz-run' });
   expect(screen.render().type.name).toBe('QuizPartyRoute');
+});
+
+describe('mobile party invitations', () => {
+  function invite(url) {
+    let onMessage, onUrl;
+    const app = { currentState: 'active' };
+    const joinPrivateGame = vi.fn(() => true);
+    const socket = {
+      checkingLiveness: true, isVerified: true,
+      onMessage: fn => { onMessage = fn; return () => { onMessage = null; }; },
+    };
+    const linking = {
+      getLinkingURL: () => url,
+      addEventListener: (_, fn) => { onUrl = fn; return { remove: noop }; },
+      parse: value => {
+        const u = new URL(value);
+        return { path: u.pathname.slice(1), hostname: u.hostname, scheme: u.protocol.slice(0, -1),
+          queryParams: Object.fromEntries(u.searchParams) };
+      },
+    };
+    const screen = screenHarness('../src/hooks/useDeepLinkInvite.ts', {
+      exportName: 'useDeepLinkInvite', state: { verified: true, joinPrivateGame },
+      modules: {
+        'react-native': { AppState: app },
+        'expo-linking': linking, 'expo-router': { useRootNavigationState: () => ({ key: 'root' }) },
+        websocket: { wsService: socket }, partyEntry: { confirmPartyEntry: (_, send) => send() },
+      },
+    });
+    const render = () => { screen.render(); screen.flushEffects(); };
+    const resume = () => { socket.checkingLiveness = false; onMessage?.({ type: 'timeSync' }); };
+    return { app, screen, joinPrivateGame, render, resume, linking, open: url => onUrl({ url }) };
+  }
+
+  it('defers the latest link until the connection probe and replay settle, then joins once', () => {
+    const a = invite('https://worldguessr.com/?party=391272');
+    a.render();
+    expect(a.joinPrivateGame).not.toHaveBeenCalled();
+    a.open('worldguessr://party/123456');
+    a.screen.state.rejoiningGame = true;
+    a.render();
+    a.resume();
+    expect(a.joinPrivateGame).not.toHaveBeenCalled();
+    a.screen.state.rejoiningGame = false;
+    a.render();
+    a.resume();
+    expect(a.joinPrivateGame.mock.calls).toEqual([['123456', true, undefined]]);
+    a.screen.unmount();
+  });
+
+  it('holds only the newest different link while an earlier join settles', () => {
+    const a = invite(null);
+    a.screen.state.partyJoin = { code: '123456' };
+    a.render();
+    a.resume();
+    a.open('worldguessr://party/234567');
+    a.open('worldguessr://party/345678');
+    expect(a.joinPrivateGame).not.toHaveBeenCalled();
+    a.screen.state.partyJoin = null;
+    a.render();
+    expect(a.joinPrivateGame.mock.calls).toEqual([['345678', true, undefined]]);
+    a.screen.unmount();
+  });
+
+  it('waits for foreground verification when a URL arrives before the app becomes active', () => {
+    const a = invite(null);
+    a.render();
+    a.resume();
+    a.app.currentState = 'inactive';
+    a.open('worldguessr://party/391272');
+    expect(a.joinPrivateGame).not.toHaveBeenCalled();
+    a.app.currentState = 'active';
+    a.resume();
+    expect(a.joinPrivateGame).toHaveBeenCalledOnce();
+    a.screen.state.partyJoin = { code: '391272' };
+    a.open('worldguessr://party/391272');
+    a.screen.state.partyJoin = null;
+    a.resume();
+    expect(a.joinPrivateGame).toHaveBeenCalledOnce();
+    a.screen.unmount();
+  });
+
+  it('retries on the probe reply even if verified never changes and accepts the same URL again', () => {
+    const url = 'https://worldguessr.com/?party=391272';
+    const a = invite(url);
+    a.render();
+    a.resume();
+    a.resume();
+    expect(a.joinPrivateGame).toHaveBeenCalledOnce();
+    a.open(url);
+    expect(a.joinPrivateGame).toHaveBeenCalledTimes(2);
+    a.screen.unmount();
+  });
+
+  it.each([
+    ['https://worldguessr.com/?party=391272', '/(tabs)/home'],
+    ['worldguessr://party/391272', '/(tabs)/home'],
+    ['https://worldguessr.com/?party=invalid', '/onboarding/play'],
+    ['https://worldguessr.com/', '/onboarding/play'],
+  ])('routes a new player on %s without persisting completion', (url, href) => {
+    const a = invite(url);
+    const page = screenHarness('index.tsx', { modules: {
+      'expo-linking': a.linking, 'expo-router': { Redirect: 'Redirect' },
+      useDeepLinkInvite: a.screen.exports,
+      onboardingStore: { useOnboardingStore: select => select({ loaded: true, completed: false }) },
+    } });
+    expect(page.render().props.href).toBe(href);
+  });
+});
+
+it('retries missing race snapshots only while focused on that live run', () => {
+  const send = vi.fn();
+  const game = { gameId: 'room', mode: 'states', state: 'guess', runId: 'run', race: { runId: 'run', needsSync: true } };
+  const screen = screenHarness('../src/components/quiz/QuizPartyGame.tsx', {
+    state: { gameData: game, verified: true }, ws: { isVerified: true, send, onMessage: () => noop },
+  });
+  const render = (focused = true) => { screen.render({ focused }); screen.flushEffects(); };
+  render();
+  vi.advanceTimersByTime(4100);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledWith({ type: 'raceResync', runId: 'run' });
+  render(false);
+  vi.advanceTimersByTime(3000);
+  expect(send).toHaveBeenCalledTimes(2);
+  render();
+  screen.state.gameData = { ...game, gameId: 'other' };
+  vi.advanceTimersByTime(3000);
+  screen.state.gameData = { ...game, runId: 'next' };
+  vi.advanceTimersByTime(3000);
+  screen.state.gameData = { ...game, race: { ...game.race, needsSync: false } };
+  render();
+  vi.advanceTimersByTime(3000);
+  screen.unmount();
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
 describe('multiplayer back', () => {
