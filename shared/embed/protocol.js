@@ -10,6 +10,8 @@ export const INBOUND = {
   // { type } — quiz embed only (quizEntry.jsx): the host is done with whatever
   // it put between two runs (an ad); the page restarts the run now.
   QUIZ_RESUME: "quizResume",
+  // { type, gameId, runId } — close the current party's standings sheet.
+  QUIZ_CLOSE_PARTY_LAYER: "quizClosePartyLayer",
 };
 
 // Outbound: embed page → host.
@@ -45,6 +47,10 @@ export const OUTBOUND = {
   QUIZ_PLAY_AGAIN: "quizPlayAgain",
   // { type } — the summary's Quizzes button: back to the hub.
   QUIZ_EXIT: "quizExit",
+  // { type, gameId, runId, pick } — one scoped quiz party gameplay intent.
+  QUIZ_PARTY_INTENT: "quizPartyIntent",
+  // { type, gameId, runId, open } — a standings sheet takes Back first.
+  QUIZ_PARTY_LAYER: "quizPartyLayer",
 };
 
 // The embed page exposes window[APPLY_FN](messageObject) so the RN host can

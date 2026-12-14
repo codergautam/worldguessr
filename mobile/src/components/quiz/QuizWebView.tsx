@@ -4,7 +4,7 @@
  * (`node embed/build.mjs quiz`). Same bridge as EmbeddedMap: props go in
  * through window.__embedApply, the page posts what a run leaves behind.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,11 +17,14 @@ import { SITE_URL } from '../../constants/config';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { QuizBests } from '../../services/quizStore';
 import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
+import type { GameData } from '../../store/multiplayerStore';
 
 // The page is ~4 MB of script (MapLibre and its worker); slow phones need a while.
 const READY_TIMEOUT_MS = 20000;
+const QUIZ_SOURCE = { html: QUIZ_EMBED_HTML, baseUrl: SITE_URL };
 
-interface Props {
+interface SoloProps {
+  party?: undefined;
   mode: string;
   region: string;
   islands: boolean;
@@ -37,52 +40,119 @@ interface Props {
   onReady?: () => void;
 }
 
-export default function QuizWebView({ mode, region, islands, bests, onBest, onRun, onRunEnd, onPlayAgain, onExit, onReady }: Props) {
+interface PartyProps {
+  party: { gameData: GameData; seat: string; timeOffset: number; blocked: boolean };
+  closeLayerRef: RefObject<(() => boolean) | null>;
+  onPartyIntent: (gameId: string, runId: string, pick: unknown) => void;
+  onExit: (gameId: string, runId: string) => void;
+}
+
+export default function QuizWebView(props: SoloProps | PartyProps) {
+  const { party } = props;
   const webRef = useRef<WebView>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   // A retry remounts the WebView.
   const [attempt, setAttempt] = useState(0);
+  const attemptRef = useRef(0);
+  const readyRef = useRef(false);
+  const openLayer = useRef<{ gameId: string; runId: string } | null>(null);
   const language = useSettingsStore((s) => s.language);
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
   // The page is full screen under the native X and the system bars. The kit
   // reads env(safe-area-inset-*), which some Android WebViews report as 0.
   const { top, right, bottom, left } = useSafeAreaInsets();
 
+  const settings = useMemo(() => ({
+    lang: language, volume: sfxVolume, insets: { top, right, bottom, left },
+  }), [language, sfxVolume, top, right, bottom, left]);
+  const sentSettings = useRef<typeof settings | null>(null);
+  const sentParty = useRef<PartyProps['party'] | undefined>(undefined);
+  const latest = useRef({ props, settings });
+  latest.current = { props, settings };
+
   const send = useCallback((msg: object) => {
     webRef.current?.injectJavaScript(`window.${APPLY_FN} && window.${APPLY_FN}(${JSON.stringify(msg)}); true;`);
   }, []);
 
+  const closeLayerRef = props.party ? props.closeLayerRef : undefined;
+  useEffect(() => {
+    if (!closeLayerRef) return;
+    closeLayerRef.current = () => {
+      const layer = openLayer.current;
+      const game = latest.current.props.party?.gameData;
+      if (!readyRef.current || !layer || layer.gameId !== game?.gameId || layer.runId !== game?.runId) return false;
+      send({ type: INBOUND.QUIZ_CLOSE_PARTY_LAYER, ...layer });
+      return true;
+    };
+    return () => { closeLayerRef.current = null; };
+  }, [closeLayerRef, send]);
+
+  const fail = useCallback(() => {
+    readyRef.current = false;
+    openLayer.current = null;
+    attemptRef.current += 1;
+    setStatus('failed');
+  }, []);
+
   useEffect(() => {
     if (status !== 'loading') return undefined;
-    const timer = setTimeout(() => setStatus('failed'), READY_TIMEOUT_MS);
+    const timer = setTimeout(fail, READY_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [status, attempt]);
+  }, [status, attempt, fail]);
 
-  // The sound level and the language follow the app's settings mid-run, the
-  // insets a turn of the device.
+  // INIT already applied the settings. Repeating them on ready would fire
+  // another language change during the globe's entrance.
   useEffect(() => {
-    if (status === 'ready') send({ type: INBOUND.UPDATE_PROPS, props: { lang: language, volume: sfxVolume, insets: { top, right, bottom, left } } });
-  }, [status, language, sfxVolume, top, right, bottom, left, send]);
+    if (status !== 'ready' || !readyRef.current || (sentSettings.current === settings && sentParty.current === party)) return;
+    const changes = { ...(sentSettings.current !== settings ? settings : {}), ...(sentParty.current !== party ? { party } : {}) };
+    sentSettings.current = settings;
+    sentParty.current = party;
+    send({ type: INBOUND.UPDATE_PROPS, props: changes });
+  }, [status, party, settings, send]);
 
   const revive = useCallback(() => {
-    setAttempt((n) => n + 1);
+    readyRef.current = false;
+    openLayer.current = null;
+    attemptRef.current += 1;
+    setAttempt(attemptRef.current);
     setStatus('loading');
   }, []);
 
   const onMessage = useCallback((e: WebViewMessageEvent) => {
+    if (attempt !== attemptRef.current) return;
     let msg: any;
     try {
       msg = JSON.parse(e.nativeEvent.data);
     } catch {
       return;
     }
+    const { props: current, settings: liveSettings } = latest.current;
+    if (msg?.type === OUTBOUND.READY) {
+      if (readyRef.current) return;
+      readyRef.current = true;
+      setStatus('ready');
+      sentSettings.current = liveSettings;
+      sentParty.current = current.party;
+      const init = current.party
+        ? { party: current.party }
+        : { mode: current.mode, region: current.region, islands: current.islands, bests: current.bests };
+      send({ type: INBOUND.INIT, props: { ...init, ...liveSettings } });
+      if (!current.party) current.onReady?.();
+      return;
+    }
+    if (!readyRef.current) return;
+    if (current.party) {
+      const game = current.party.gameData;
+      if (typeof msg?.gameId !== 'string' || msg.gameId !== game.gameId || typeof msg.runId !== 'string' || msg.runId !== game.runId) return;
+      if (msg.type === OUTBOUND.QUIZ_PARTY_INTENT) current.onPartyIntent(msg.gameId, msg.runId, msg.pick);
+      if (msg.type === OUTBOUND.QUIZ_EXIT) current.onExit(msg.gameId, msg.runId);
+      if (msg.type === OUTBOUND.QUIZ_PARTY_LAYER && typeof msg.open === 'boolean') {
+        openLayer.current = msg.open ? { gameId: msg.gameId, runId: msg.runId } : null;
+      }
+      return;
+    }
+    const { onBest, onRun, onRunEnd, onPlayAgain, onExit } = current;
     switch (msg?.type) {
-      case OUTBOUND.READY:
-        setStatus('ready');
-        // debug: TEMPORARY, starts the page's frame-rate probe (see DEBUG below).
-        send({ type: INBOUND.INIT, props: { mode, region, islands, bests, lang: language, volume: sfxVolume, insets: { top, right, bottom, left }, debug: __DEV__ } });
-        onReady?.();
-        break;
       case OUTBOUND.QUIZ_BEST:
         if (typeof msg.mode === 'string' && typeof msg.total === 'number') onBest(msg.mode, msg.total, typeof msg.board === 'string' ? msg.board : undefined);
         break;
@@ -93,7 +163,9 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
         onRunEnd();
         break;
       case OUTBOUND.QUIZ_PLAY_AGAIN:
-        onPlayAgain().catch(() => {}).then(() => send({ type: INBOUND.QUIZ_RESUME }));
+        onPlayAgain().catch(() => {}).then(() => {
+          if (attempt === attemptRef.current && readyRef.current) send({ type: INBOUND.QUIZ_RESUME });
+        });
         break;
       case OUTBOUND.QUIZ_EXIT:
         onExit();
@@ -103,7 +175,7 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
         console.log('[quiz page]', JSON.stringify(msg));
         break;
     }
-  }, [mode, region, islands, bests, language, sfxVolume, top, right, bottom, left, send, onBest, onRun, onRunEnd, onPlayAgain, onExit, onReady]);
+  }, [attempt, send]);
 
   if (status === 'failed') {
     return (
@@ -111,10 +183,7 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
         <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.failText}>{t('error')}</Text>
         <Pressable
           style={styles.retry}
-          onPress={() => {
-            setAttempt((n) => n + 1);
-            setStatus('loading');
-          }}
+          onPress={revive}
         >
           <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.retryText}>{t('retry')}</Text>
         </Pressable>
@@ -128,14 +197,14 @@ export default function QuizWebView({ mode, region, islands, bests, onBest, onRu
         key={attempt}
         ref={webRef}
         // A real https origin for the page (its blob worker, storage and fetches).
-        source={{ html: QUIZ_EMBED_HTML, baseUrl: SITE_URL }}
+        source={QUIZ_SOURCE}
         originWhitelist={['*']}
         onMessage={onMessage}
-        onError={() => setStatus('failed')}
+        onError={() => { if (attempt === attemptRef.current) fail(); }}
         // The OS killed the page's process (WebGL in the background, low
         // memory): load it again; the new page gets INIT and starts a new run.
-        onContentProcessDidTerminate={revive}
-        onRenderProcessGone={revive}
+        onContentProcessDidTerminate={() => { if (attempt === attemptRef.current) revive(); }}
+        onRenderProcessGone={() => { if (attempt === attemptRef.current) revive(); }}
         style={styles.web}
         scrollEnabled={false}
         bounces={false}

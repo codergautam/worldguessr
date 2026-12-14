@@ -1,4 +1,4 @@
-export const INBOUND: { INIT: "init"; UPDATE_PROPS: "updateProps"; QUIZ_RESUME: "quizResume" };
+export const INBOUND: { INIT: "init"; UPDATE_PROPS: "updateProps"; QUIZ_RESUME: "quizResume"; QUIZ_CLOSE_PARTY_LAYER: "quizClosePartyLayer" };
 export const OUTBOUND: {
   READY: "ready";
   GUESS: "guess";
@@ -12,6 +12,8 @@ export const OUTBOUND: {
   QUIZ_RUN_END: "quizRunEnd";
   QUIZ_PLAY_AGAIN: "quizPlayAgain";
   QUIZ_EXIT: "quizExit";
+  QUIZ_PARTY_INTENT: "quizPartyIntent";
+  QUIZ_PARTY_LAYER: "quizPartyLayer";
 };
 export const APPLY_FN: "__embedApply";
 
@@ -19,6 +21,18 @@ export interface LatLng {
   lat: number;
   lng: number;
 }
+
+export type QuizPartyPick =
+  | { type: "racePick"; runId: string; index: number; choice: string }
+  | { type: "place"; runId: string; round: number; latLong: [number, number]; final: boolean }
+  | { type: "hint"; runId: string; round: number };
+
+export type QuizPartyIntent = {
+  type: "quizPartyIntent";
+  gameId: string;
+  runId: string;
+  pick: QuizPartyPick;
+};
 
 /** Serializable props for the live map embed (/embed/map → components/Map.js).
  *  Function props (setPinPoint/setKm) are owned inside the embed and surfaced
@@ -77,7 +91,8 @@ export interface EmbedResultsProps {
 
 export type InboundMessage =
   | { type: "init"; props: EmbedMapProps & EmbedResultsProps }
-  | { type: "updateProps"; props: EmbedMapProps & EmbedResultsProps };
+  | { type: "updateProps"; props: EmbedMapProps & EmbedResultsProps }
+  | { type: "quizClosePartyLayer"; gameId: string; runId: string };
 
 export type OutboundMessage =
   | { type: "ready" }
@@ -86,7 +101,9 @@ export type OutboundMessage =
   | { type: "openMaps"; lat: number; lng: number; panoId?: string }
   | { type: "revealReady" }
   | { type: "svLoaded" }
-  | { type: "svPrefetched"; panoId: string };
+  | { type: "svPrefetched"; panoId: string }
+  | QuizPartyIntent
+  | { type: "quizPartyLayer"; gameId: string; runId: string; open: boolean };
 
 /** Serializable props for the Street View embed (embed/svEntry.jsx →
  *  components/streetview/customStreetView.js). The host withholds coords until

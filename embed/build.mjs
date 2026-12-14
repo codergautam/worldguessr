@@ -119,6 +119,7 @@ async function buildBundle({ entry, head = '', out, exportName }) {
       // .js files — Next/babel allows it, esbuild must be told.
       '.js': 'jsx',
       '.png': 'dataurl',
+      '.webp': 'dataurl',
       '.jpg': 'dataurl',
       '.jpeg': 'dataurl',
       '.gif': 'dataurl',
@@ -126,7 +127,7 @@ async function buildBundle({ entry, head = '', out, exportName }) {
       // pin.mp3 (~3KB) inlined for the shim's Web Audio pin click — the one
       // sound that plays INSIDE the WebView (latency; see embed/shims/audio.js).
       '.mp3': 'dataurl',
-      // The quiz embed's own font (Geist), so the page never waits on the site.
+      // Bundle quiz fonts so the page never waits on the site.
       '.woff2': 'dataurl',
       '.css': 'text',
     },

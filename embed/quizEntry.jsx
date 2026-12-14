@@ -36,12 +36,15 @@ import boardNL from 'text:public/modes/states/nl.json';
 import boardIN from 'text:public/modes/states/in.json';
 import boardAU from 'text:public/modes/states/au.json';
 import pinPng from '../public/src-v2.png';
-import geistLatin from '../public/fonts/geist-latin.woff2';
-import geistLatinExt from '../public/fonts/geist-latin-ext.woff2';
+import lexendLatin from '../public/fonts/lexend-latin.woff2';
+import lexendLatinExt from '../public/fonts/lexend-latin-ext.woff2';
+import rubikCyrillic from '../public/fonts/rubik-cyrillic.woff2';
+import rubikCyrillicExt from '../public/fonts/rubik-cyrillic-ext.woff2';
 import { useTranslation } from '@/components/useTranslations';
 import nameFromCode from '@/components/utils/nameFromCode';
 import { cityIntel } from '@/components/quiz/cityIntel';
 import { translatedHost } from '@/components/quiz/translatedHost';
+import PartyQuizRenderer from '@/components/quiz/PartyQuizRenderer';
 // Facts and capital names in the player's language (web loads them from
 // /modes/facts/<lang>.json); parsed only for the run's language.
 import factsDe from 'text:public/modes/facts/de.json';
@@ -82,13 +85,16 @@ const boardUrl = (region) => {
 // env() as 0 under edge-to-edge; with no host value this is env() alone.
 const inset = (side, min) => `max(${min}px, env(safe-area-inset-${side}, 0px), var(--wg-inset-${side}, 0px))`;
 
+// The WebView has no globals.scss. Match its Lexend faces, including Rubik for Cyrillic.
+const face = (src, range) =>
+  `@font-face{font-family:Lexend;font-weight:100 900;src:url(${src}) format("woff2");unicode-range:${range}}`;
 const style = document.createElement('style');
 style.textContent =
-  maplibreCss + kitCss + themeCss +
-  // The kit's font ships in the page; the stylesheet's paths are web's.
-  quizCss
-    .replace('../public/fonts/geist-latin.woff2', geistLatin)
-    .replace('../public/fonts/geist-latin-ext.woff2', geistLatinExt) +
+  face(rubikCyrillic, 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116') +
+  face(rubikCyrillicExt, 'U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F') +
+  face(lexendLatinExt, 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF') +
+  face(lexendLatin, 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD') +
+  maplibreCss + kitCss + themeCss + quizCss +
   'html,body,#root{height:100%;margin:0;padding:0;background:#000;overflow:hidden;}' +
   // The page is full screen in the app, so the top safe-area inset is real
   // here (on web it is 0). Under 1000px wide the chip's and the Find and
@@ -96,7 +102,7 @@ style.textContent =
   // add this inset: the chip is level with the native Back button and the
   // card starts under that row. The native Back button ends 52px under the
   // inset (web's ends at 45px), so the app's cards start 8px under it.
-  '@media (max-width:999px) and (min-height:500.02px){.wg-quiz-stage .mf-quiz--find .mf-card.mf-find,.wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission{top:calc(' + inset('top', 0) + ' + 60px);}}' +
+  '@media (max-width:999px) and (min-height:500.02px),(max-width:540px){.wg-quiz-stage .mf-quiz--find .mf-card.mf-find,.wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission{top:calc(' + inset('top', 0) + ' + 60px);}}' +
   // Landscape phones: the chip sits inside the right safe area, so the cards
   // keep that much more room on each side. Never wider than web's 11.5rem.
   '@media (max-height:500px){.mf-quiz{--mf-corner-w:max(11.5rem, calc(' + inset('right', 16) + ' + 9.5rem));}}' +
@@ -122,8 +128,11 @@ const LANGS = ['en', 'es', 'fr', 'de', 'ru'];
 
 function postOut(msg) {
   try {
-    if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+    if (!window.ReactNativeWebView) return false;
+    window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+    return true;
   } catch (e) {}
+  return false;
 }
 
 // TEMPORARY (globe frame-rate diagnosis): the host asks for it in a dev build.
@@ -217,6 +226,7 @@ function startProbe() {
 
 function Run({ run }) {
   const { t, lang } = useTranslation('common');
+  const mode = run.party?.gameData?.mode ?? run.mode;
   // The bests the host sent, kept current as this page's runs beat them.
   const bestsRef = useRef(run.bests || {});
   const host = useMemo(() => ({
@@ -225,7 +235,7 @@ function Run({ run }) {
     volume: typeof run.volume === 'number' ? run.volume : 1,
     countryName: (code) => nameFromCode(code, lang),
     flagUrl: flagSrc,
-    countriesUrl: countriesUrlFor(run.mode, COUNTRIES_URL),
+    countriesUrl: countriesUrlFor(mode, COUNTRIES_URL),
     shapesUrl: SHAPES_URL,
     boardUrl,
     workerUrl: WORKER_URL,
@@ -243,7 +253,23 @@ function Run({ run }) {
       if (!spec?.race && history.length) postOut({ type: OUTBOUND.QUIZ_RUN, body: runBody({ spec, region, history }) });
     },
     ...translatedHost({ lang, data: factsFor(lang), load: () => Promise.resolve(factsFor(lang)), cityIntel }),
-  }), [t, lang, run.mode, run.volume]);
+  }), [t, lang, mode, run.volume]);
+
+  if (run.party) {
+    const { gameData, seat, timeOffset, blocked } = run.party;
+    if (!gameData) return null;
+    const { gameId, runId } = gameData;
+    return (
+      <PartyQuizRenderer
+        {...{ gameData, host, timeOffset, blocked }}
+        myId={seat}
+        onExit={gameData.host ? () => postOut({ type: OUTBOUND.QUIZ_EXIT, gameId, runId }) : undefined}
+        onReview={() => postOut({ type: OUTBOUND.QUIZ_PARTY_INTENT, gameId, runId, pick: { type: 'reviewRounds', runId } })}
+        onLayerChange={(open) => postOut({ type: OUTBOUND.QUIZ_PARTY_LAYER, gameId, runId, open })}
+        send={(pick) => postOut({ type: OUTBOUND.QUIZ_PARTY_INTENT, gameId, runId, pick })}
+      />
+    );
+  }
 
   const Screen = isFindMode(run.mode) ? QuizFind : QuizGame;
   // Web's solo round stage (useQuizScreens), so web's rules for it apply here
@@ -274,6 +300,11 @@ function App() {
 
   const applyInbound = useCallback((msg) => {
     if (!msg) return;
+    if (msg.type === INBOUND.QUIZ_CLOSE_PARTY_LAYER) {
+      const layer = document.querySelector('.wg-quiz-race-standings__dialog[open]');
+      if (layer && layer.dataset.gameId === msg.gameId && layer.dataset.runId === msg.runId) layer.close();
+      return;
+    }
     if (msg.type === INBOUND.QUIZ_RESUME) {
       const restart = window.__quizRestart;
       window.__quizRestart = null;
@@ -305,7 +336,17 @@ function App() {
         window.dispatchEvent(new CustomEvent('langChange', { detail: props.lang }));
       } catch (e) {}
     }
-    setRun((prev) => ({ ...prev, ...props }));
+    setRun((prev) => {
+      if (msg.type === INBOUND.INIT) return props;
+      const { party, ...settings } = props;
+      const current = prev?.party?.gameData;
+      const incoming = party?.gameData;
+      if (current && incoming?.gameId === current.gameId && (
+        incoming.configRevision < current.configRevision ||
+        incoming.runId === current.runId && incoming.race?.seq < current.race?.seq
+      )) return { ...prev, ...settings };
+      return { ...prev, ...props };
+    });
   }, []);
 
   useEffect(() => {
@@ -322,7 +363,7 @@ function App() {
     };
   }, [applyInbound]);
 
-  return run && quizOf(run.mode) ? <Run run={run} /> : null;
+  return run && quizOf(run.party?.gameData?.mode ?? run.mode) ? <Run run={run} /> : null;
 }
 
 createRoot(document.getElementById('root')).render(<App />);
