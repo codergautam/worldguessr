@@ -2213,10 +2213,7 @@ h1, h2, h3, span, label {
     user-select: none;
     pointer-events: none;
     width: max-content;
-    // Show/hide is INSTANT by design (July 24): no entrance animation, no
-    // transition. The show flag round-trips across round boundaries, and any
-    // animated entrance replays on every return — the "timer intro plays
-    // twice" bug. Don't re-add hudEnter or a transition here.
+    // Keep round-to-round visibility changes instant.
     opacity: 0;
     box-shadow:
         0 8px 32px rgba(0, 0, 0, 0.35),
@@ -2231,6 +2228,16 @@ h1, h2, h3, span, label {
 .timer.shown {
     opacity: 1;
     z-index: 1001;
+}
+
+// Individual translate preserves the duel/team centering and critical scale.
+@keyframes timerEnter {
+    from { opacity: 0; translate: 0 -8px; }
+    to { opacity: 1; translate: 0 0; }
+}
+
+.gameUI[data-timer-opening] > .timer.shown {
+    animation: timerEnter 0.3s ease-out;
 }
 
 // First-paint entrance for HUD chrome (timer pills, navbar buttons, ad
@@ -2253,8 +2260,6 @@ h1, h2, h3, span, label {
 // animation-level priority — which beats normal declarations and would
 // defeat the slide-out fade below. After the animation ends, each element's
 // static styles own it.
-// .timer is deliberately NOT here: its shown flag round-trips at round
-// boundaries and the entrance replayed every time (see .timer above).
 // .hudCorner is ONE entry for the whole top-right column — the card, the login
 // button and the stamps tile enter together because their container does. It
 // replaces four separate entries (.navbar .accountBtn, the fixed .friendBtn,
@@ -2343,6 +2348,14 @@ body:has(.g2_slide_out) .navbar .friendBtn {
 
 .timer__main-row {
     font-size: 1.1em;
+}
+
+// Reserve the full score at the counter's bold animation weight, even during reveals.
+.timer__score-width {
+    display: block;
+    height: 0;
+    visibility: hidden;
+    font-weight: 700;
 }
 
 .timer__countdown {

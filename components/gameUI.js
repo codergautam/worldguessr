@@ -1569,6 +1569,11 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // map, and the points counter ticking up on reveal is half the fun) — only
   // the completion screens retire it.
   const onboardingTimerShown = !!onboarding && !onboarding.completed;
+  // A multiplayer rejoin can mount directly into a live first round. Only
+  // play the entrance for players who saw the opening countdown.
+  const [startedInCountdown] = useState(() => multiplayerState?.gameData?.state === 'getready');
+  const timerOpening = platformLevel === 1 && !welcomeOverlayShown
+    && (!multiplayerState || startedInCountdown);
   // The multiplayer reveal-exit no longer fades, so there is no fade to bridge:
   // `.answerShown` is meant to drop on the very frame the state flips to
   // 'guess', which is what starts the container shrinking. (This used to hold
@@ -1693,7 +1698,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
         ? `single:${gameOptions?.location || 'all'}:${singlePlayerRound?.round || ''}:${singlePlayerRound?.done ? 'done' : 'playing'}`
         : `free:${gameOptions?.location || 'all'}:${latLong?.lat ?? ''}:${latLong?.long ?? ''}`;
   return (
-    <div className="gameUI">
+    <div className="gameUI" data-timer-opening={timerOpening || undefined}>
 
 {/* Main-site non-multiplayer in-game banner — Playwire (head2 728x90 via the
     size map), Nitro-style lifecycle: mounts with gameUI, unmounts with it,
@@ -2026,6 +2031,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       <span className={`timer timer--two-line ${!onboardingTimerShown ? '' : 'shown'} ${obFinal5 && !showAnswer && !pinPoint && onboarding ? 'critical' : ''}`}>
         <span className="timer__round-label">{onboarding ? text("tutorialRound", {round: onboarding.round, total: onboarding.locations?.length || 3}) : text("round", {r:onboarding?.round, mr: 5})}</span>
         <span className="timer__main-row">
+          <span className="timer__score-width" aria-hidden="true">00,000 {text("points")}</span>
           {obHasTime
             ? <><span className="timer__countdown">
                 {/* deadline=null pauses the rAF — same note as the duel pill. */}
@@ -2042,6 +2048,9 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
             <span className={`timer timer--two-line shown ${dailyMode ? 'onTop' : ''} ${spFinal5 && gameOptions.timePerRound > 0 && !showAnswer && !pinPoint ? 'critical' : ''}`}>
               <span className="timer__round-label">{text("round", {r: singlePlayerRound.round, mr: singlePlayerRound.totalRounds})}</span>
               <span className="timer__main-row">
+                <span className="timer__score-width" aria-hidden="true">
+                  {gameOptions.timePerRound > 0 && !blinkRound ? '000s · ' : ''}00,000 {text("points")}
+                </span>
                 {gameOptions.timePerRound > 0 && !showAnswer && spHasTime
                   ? <><span className="timer__countdown">
                       <Countdown deadline={roundStartTime && !playgamaPaused ? roundStartTime + gameOptions.timePerRound * 1000 : null} template={`${DIGIT_SLOT}s`} />
