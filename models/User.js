@@ -362,7 +362,24 @@ const userSchema = new mongoose.Schema({
   },
   // ===== END RANKED SEASON / ECONOMY FIELDS =====
 
-  // 2v2 team mode stats (unranked, no ELO). Defaults keep all existing docs valid.
+  // Ranked 2v2 rating, separate from the 1v1 `elo`. null until the account's
+  // first rated 2v2, which seeds it from `elo` (ws.js stampTeamRating).
+  elo2v2: {
+    type: Number,
+    default: null,
+  },
+  // Rated 2v2 games only; drives the 2v2 K-factor schedule.
+  ratedGames2v2: {
+    type: Number,
+    default: 0,
+  },
+  // 2v2 ladder activity, for the 2v2 leaderboard's inactivity filter.
+  lastRanked2v2At: {
+    type: Date,
+    default: null,
+  },
+
+  // 2v2 team mode W/L. Defaults keep all existing docs valid.
   team2v2_wins: {
     type: Number,
     default: 0,
@@ -464,6 +481,8 @@ userSchema.index({ banned: 1, pendingNameChange: 1, totalXp: -1 });
 // is served identically by this one; drop the old index from the DB manually
 // (mongoose never auto-drops).
 userSchema.index({ banned: 1, pendingNameChange: 1, elo: -1, lastRankedAt: 1 });
+// Same shape for the ranked 2v2 board (api/leaderboard.js mode=elo2v2).
+userSchema.index({ banned: 1, pendingNameChange: 1, elo2v2: -1, lastRanked2v2At: 1 });
 
 // ===== ACCOUNT DELETION INDEXES =====
 // Background purge query: { scheduledDeletionAt: { $ne: null, $lte: now } }

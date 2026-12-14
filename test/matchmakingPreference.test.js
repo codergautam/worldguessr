@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Player from '../ws/classes/Player.js';
 import User from '../models/User.js';
 import { disconnectedPlayers, games, players, playersInQueue } from '../serverUtils/states.js';
-import { getLeague, getLeagueBelow, getStrictFloor, getMatchmakingFallbackFloor } from '../components/utils/leagues.js';
+import { getLeague, getLeagueBelow, getStrictFloor } from '../components/utils/leagues.js';
 import { ENTRY_RATING } from '../components/utils/eloSystem.js';
 import { ratingRangeFor, windowFor } from '../ws/matchmakingV2.js';
 
@@ -44,7 +44,7 @@ const joinRanked = runInNewContext(`(function(player) { ${source.slice(admission
 });
 const rangeNode = nodes.find((node) => node.type === 'FunctionDeclaration' && node.id.name === 'rangeForRatingV2');
 const rangeForRatingV2 = runInNewContext(`(${source.slice(rangeNode.start, rangeNode.end)})`, {
-  ENTRY_RATING, getLeague, getLeagueBelow, getStrictFloor, getMatchmakingFallbackFloor, ratingRangeFor,
+  ENTRY_RATING, getLeague, getLeagueBelow, getStrictFloor, ratingRangeFor,
 });
 const preference = nodes.find((node) => node.type === 'IfStatement'
   && source.slice(node.test.start, node.test.end).includes('json.type === "setStrictMatchmaking"'));
@@ -245,9 +245,9 @@ describe('changing the preference during a ranked search', () => {
     expect(queued.strict).toBe(strict);
     expect(queued.queueTime).toBe(now - 120_000);
     expect(queued.window).toBe(windowFor(120_000));
-    expect([queued.min, queued.max]).toEqual([strict ? 1000 : 800, '∞']);
+    expect([queued.min, queued.max]).toEqual([strict ? 950 : 0, '∞']);
     expect(queued.etaShown).toBeFalsy();
-    expect(messages).toContainEqual({ type: 'publicDuelRange', range: [strict ? 1000 : 800, '∞'] });
+    expect(messages).toContainEqual({ type: 'publicDuelRange', range: [strict ? 950 : 0, '∞'] });
   });
 
   it('keeps the current search and preference unchanged when saving fails', async () => {

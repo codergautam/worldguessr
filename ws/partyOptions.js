@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { getMode } from '../shared/modes/catalog.js';
 import { isRegionOf } from '../shared/modes/client.js';
-import { buildRaceOrder, resolveQuizOptions } from '../shared/modes/party.js';
-import { boardRounds, generateRounds, raceRounds } from '../shared/modes/rounds.js';
+import { buildRaceOrder, partyCountryRounds, resolveQuizOptions } from '../shared/modes/party.js';
+import { boardRounds, generateRounds } from '../shared/modes/rounds.js';
 
 export const PARTY_QUIZ_VERSION = 2;
 export const QUIZ_GATE_SENTENCE = 'Play the new modes on worldguessr.com for now';
@@ -29,7 +29,7 @@ function stateBoard(mode, region) {
 export function generatePartyRaceOrder({ mode, region, islands, raceCount }) {
   const board = getMode(mode).pool === 'board'
     ? boardRounds(stateBoard(mode, region), { mode })
-    : raceRounds({ mode, region, micro: islands });
+    : partyCountryRounds({ mode, region, islands });
   return buildRaceOrder(board, raceCount);
 }
 

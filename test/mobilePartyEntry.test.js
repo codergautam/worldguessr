@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { send, alert, refreshSeat, skipNextRejoin } = vi.hoisted(() => ({ refreshSeat: vi.fn(), skipNextRejoin: vi.fn(), send: vi.fn(() => true), alert: vi.fn() }));
 vi.mock('../mobile/node_modules/react-native/index.js', () => ({ Alert: { alert } }));
-vi.mock('../mobile/src/services/websocket', () => ({ wsService: { send, refreshSeat, skipNextRejoin, isVerified: true } }));
+vi.mock('../mobile/src/services/websocket', () => ({ wsService: { send, setDontReconnect: vi.fn(), refreshSeat, skipNextRejoin, isVerified: true } }));
 vi.mock('../mobile/src/services/websocketConfig', () => ({ WS_QUEUE_CONFIRM_TIMEOUT_MS: 8000 }));
 vi.mock('../mobile/src/store/authStore', () => ({}));
 vi.mock('../mobile/src/shared/emotes', () => ({}));
@@ -31,6 +31,63 @@ beforeEach(() => {
 describe('mobile party join cancellation', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it.each(['logout', 'takeover'])('discards the previous session’s join on %s', exit => {
+    store.getState().joinPrivateGame('123456');
+    const { requestId } = store.getState().partyJoin;
+    if (exit === 'logout') store.getState().resetAccount();
+    else receive({ type: 'error', message: 'uac' });
+    receive({ type: 'verify', partyQuizVersion: 2, guestName: 'Guest' });
+    send.mockClear();
+    receive({ ...room, requestId });
+    vi.advanceTimersByTime(8100);
+    expect(store.getState()).toMatchObject({ inGame: false, partyJoin: null, joinError: null });
+    expect(send).not.toHaveBeenCalled();
+    expect(refreshSeat).not.toHaveBeenCalled();
+  });
+
+  it('never sends a delayed leave on a new account after logout', () => {
+    store.getState().joinPrivateGame('123456');
+    store.getState().resetAccount();
+    receive({ type: 'verify', partyQuizVersion: 2, guestName: 'Guest' });
+    send.mockClear();
+    vi.advanceTimersByTime(8100);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('ignores a delayed destination after leaving during a room switch', () => {
+    receive(room);
+    store.getState().joinPrivateGame('654321', true, room.gameId);
+    const { requestId } = store.getState().partyJoin;
+    store.getState().leaveGame();
+    receive({ ...room, gameId: 'destination', code: '654321', requestId });
+    vi.advanceTimersByTime(8100);
+    expect(store.getState()).toMatchObject({ inGame: false, partyJoin: null });
+    expect(refreshSeat).not.toHaveBeenCalled();
+  });
+
+  it('does not create a prior account’s queued quiz after logout', () => {
+    const id = store.getState().requestQuizCreate({ mode: 'states', region: 'US', islands: false, lengthChoice: 'default' });
+    expect(id).toBeTruthy();
+    store.getState().resetAccount();
+    receive({ type: 'verify', partyQuizVersion: 2, guestName: 'Guest' });
+    store.getState().sendQuizCreate(id);
+    vi.advanceTimersByTime(8100);
+    expect(store.getState()).toMatchObject({ quizCreate: null, quizCreateError: null });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('retains a login-gated party through sign-in but forgets it on logout', () => {
+    store.getState().joinPrivateGame('123456');
+    const reject = () => receive({ type: 'gameJoinError', requestId: store.getState().partyJoin.requestId,
+      error: 'Log in to join this party' });
+    reject();
+    receive({ type: 'verify', partyQuizVersion: 2 });
+    expect(store.getState().partyJoin?.code).toBe('123456');
+    reject();
+    store.getState().resetAccount();
+    expect(store.getState().pendingLoginJoin).toBeNull();
+  });
 
   it('does not send a join during a replacement socket handshake', () => {
     store.setState({ verified: false });

@@ -321,6 +321,7 @@ export default function QuizHubScreen() {
   );
   const sheet = L.kind === 'sheet';
   const actionsBeside = L.kind === 'landscape';
+  const stacked = !sheet && !actionsBeside;
   const compactRail = actionsBeside && height < HUB_SHORT_LANDSCAPE_H;
   const compactBoard = width < 400 || (sheet && height <= 700) || (height <= 520 && width < 960);
   const countryPicker = manyRegions(mode);
@@ -547,7 +548,7 @@ export default function QuizHubScreen() {
   // The one line under the question, where the mode has one (States has
   // none: its country's line says it all). Same as web's QuizzesPage.
   const tagline = (id: string) => {
-    const key = quizKey(id, 'Tagline');
+    const key = quizKey(id, id === 'countries' && actionsBeside ? 'Summary' : 'Tagline');
     const s = t(key);
     return s && s !== key ? s : null;
   };
@@ -722,7 +723,7 @@ export default function QuizHubScreen() {
     <>
       {regionButtons.slice(0, -2)}
       {L.regionsWrap ? (
-        <View style={styles.regions} onLayout={({ nativeEvent: { layout } }) => {
+        <View style={[styles.regions, stacked && styles.centerRegions]} onLayout={({ nativeEvent: { layout } }) => {
           lastPair.current = { x: layout.x, y: layout.y };
           if (regionAt.current[region]?.paired) placeRule(true);
         }}>
@@ -783,16 +784,16 @@ export default function QuizHubScreen() {
       <EaseHeight>
         {/* Beside the rail a newly shown mode's text fades up (web:
             .quizzesPage__aboutMode); the sheet opens on it as it is. */}
-        <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }]}>
+        <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }, stacked && { alignItems: 'center' }]}>
           {/* a new region's line (States: each country has its own) fades in (web: .quizzesPage__ask--swap) */}
           <FadeIn key={hubAsk(mode)} ms={220} delay={100}>
             <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} textBreakStrategy={actionsBeside ? 'balanced' : undefined}
-              android_hyphenationFrequency={actionsBeside ? 'normal' : undefined} style={[styles.ask, { fontSize: askSize * 0.85, lineHeight: askSize }]}>
+              android_hyphenationFrequency={actionsBeside ? 'normal' : undefined} style={[styles.ask, stacked && styles.centerText, { fontSize: askSize * 0.85, lineHeight: askSize }]}>
               {hubAsk(mode)}
             </Text>
           </FadeIn>
           {L.lede > 0 && tagline(mode) && (
-            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.lede, { marginTop: L.ledeTop, fontSize: L.lede, lineHeight: L.lede * 1.45 }]}>
+            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.lede, stacked && styles.centerText, { marginTop: L.ledeTop, fontSize: L.lede, lineHeight: L.lede * 1.45 }]}>
               {tagline(mode)}
             </Text>
           )}
@@ -832,7 +833,7 @@ export default function QuizHubScreen() {
       ) : L.regionsWrap ? (
         // The words wrap. The padding holds the outer rows' touch room inside
         // the box (a touch never reaches past it); the margins cancel it.
-        <View style={[styles.regions, { marginLeft: -L.regionPad, marginTop: L.regionsTop - L.regionSlop, marginBottom: -L.regionSlop, paddingVertical: L.regionSlop }]}>
+        <View style={[styles.regions, stacked && styles.centerRegions, { marginLeft: stacked ? 0 : -L.regionPad, marginTop: L.regionsTop - L.regionSlop, marginBottom: -L.regionSlop, paddingVertical: L.regionSlop }]}>
           {regionWords}
         </View>
       ) : (
@@ -1235,6 +1236,7 @@ const styles = StyleSheet.create({
   panelBody: { flexGrow: 1 },
   stage: { flex: 1 },
   // the question (the map page's title), its line, the record
+  centerText: { textAlign: 'center' },
   about: { alignItems: 'flex-start' },
   ask: {
     color: colors.white,
@@ -1250,6 +1252,7 @@ const styles = StyleSheet.create({
   sheetBestOf: { color: 'rgba(255, 255, 255, 0.55)', fontFamily: 'Lexend-Medium', fontVariant: ['tabular-nums'] },
   // plain words that wrap; the white rule is one view that slides
   regions: { flexDirection: 'row', flexWrap: 'wrap' },
+  centerRegions: { justifyContent: 'center' },
   regionsRow: { flexGrow: 0 },
   pickerDock: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
   pickerBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.65)' },

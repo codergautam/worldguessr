@@ -2,8 +2,8 @@
 //
 // The only setting in env is TREMENDOUS_API_KEY:
 //   empty / unset -> mod pay is off and hidden from the mod dashboard
-//   'sandbox'     -> everything works and shows, but approving sends nothing
-//   a real key    -> live payouts (a TEST_ key goes to Tremendous's test site)
+//   'sandbox' or TEST_ key -> approvals are simulated and remain payable
+//   a real key    -> live payouts
 // Everything else (start week, weekly pots, campaign, bot key) lives in the
 // ModPaySettings document and is edited from the admin page.
 import { startOfUtcWeek, weekKeyUTC } from '../stamps/periods.js';
@@ -23,7 +23,7 @@ export { weekKeyUTC };
 export function payMode(env = process.env) {
   const key = String(env.TREMENDOUS_API_KEY || '').trim();
   if (!key) return 'off';
-  return key.toLowerCase() === 'sandbox' ? 'sandbox' : 'live';
+  return key.toLowerCase() === 'sandbox' || key.startsWith('TEST_') ? 'sandbox' : 'live';
 }
 
 /** Admins approve payouts and edit settings. The flag is set by hand in the DB. */

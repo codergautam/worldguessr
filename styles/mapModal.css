@@ -258,10 +258,6 @@
   margin: 0 auto;
 }
 
-/* The compound `.map-search-section .map-search-input` selector outranks the
-   unscoped `input[type="text"]` rule in styles/multiPlayerModal.css (specificity
-   0,1,1) which otherwise wins and forces padding:10px / margin:10px onto this
-   input — that's what was causing the search icon to overlap the placeholder. */
 .map-search-section .map-search-input {
   width: 100%;
   padding: 12px 24px 12px 56px;

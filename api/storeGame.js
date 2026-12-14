@@ -4,7 +4,9 @@ import Game from '../models/Game.js';
 import User from '../models/User.js';
 import UserStatsService from '../components/utils/userStatsService.js';
 import { createUUID } from '../components/createUUID.js';
-import { getMode, isQuizMode, isRegion } from '../shared/modes/catalog.js';
+import { getMode, isQuizMode } from '../shared/modes/catalog.js';
+import { isRegionOf } from '../shared/modes/client.js';
+import { resolveQuizOptions } from '../shared/modes/party.js';
 
 const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : undefined);
 
@@ -53,7 +55,20 @@ async function guess(req, res) {
   if (quiz && countryGuesser) {
     return res.status(400).json({ message: 'Invalid input' });
   }
-  const quizRegion = quiz && spec.supportsRegion && isRegion(region) ? region : null;
+  const quizRegion = quiz && spec.supportsRegion && isRegionOf(mode, region) ? region : null;
+  const { race } = req.body;
+  if (spec.race || race !== undefined) {
+    // Solo races always play the full board. No user-supplied rounds, points
+    // or XP are valid for these games, even when the mode also has a party race.
+    if (!spec.race || !quizRegion || !race || rounds?.length !== 0 ||
+        typeof race.islands !== 'boolean' ||
+        !Number.isSafeInteger(race.elapsedMs) || race.elapsedMs <= 0 || race.elapsedMs > Date.now() ||
+        !Number.isSafeInteger(race.first) || race.first < 0 || race.first > race.count ||
+        !Number.isSafeInteger(race.count) ||
+        race.count !== resolveQuizOptions(null, { mode, region, islands: race.islands }).eligible) {
+      return res.status(400).json({ message: 'Invalid race result' });
+    }
+  }
 
   // Handle batch rounds (singleplayer game completion)
   if(rounds && Array.isArray(rounds)) {
@@ -69,12 +84,11 @@ async function guess(req, res) {
         const gameId = `sp_${createUUID()}`;
         
         // Calculate realistic game timing
-        const totalRoundTime = rounds.reduce((sum, round) => sum + round.roundTime, 0);
+        const count = race?.count ?? rounds.length;
+        const totalDuration = race ? race.elapsedMs / 1000 : rounds.reduce((sum, round) => sum + round.roundTime, 0);
         const gameEndTime = new Date();
-        const gameStartTime = new Date(gameEndTime.getTime() - (totalRoundTime * 1000) - (rounds.length * 10000)); // Add 10s between rounds
+        const gameStartTime = new Date(gameEndTime.getTime() - (totalDuration * 1000) - (rounds.length * 10000)); // Add 10s between rounds
 
-        // Calculate total duration and points
-        const totalDuration = rounds.reduce((sum, round) => sum + round.roundTime, 0); // Keep in seconds
         const totalPoints = rounds.reduce((sum, round) => sum + round.points, 0); // Use actual points from rounds
         
         // Validate and cap XP to prevent exploitation
@@ -148,7 +162,8 @@ async function guess(req, res) {
           
           settings: {
             location: location || 'all', // Use provided location or default to 'all'
-            rounds: rounds.length,
+            rounds: count,
+            ...(race && { islands: race.islands }),
             maxDist: maxDist || 20000,
             timePerRound: null, // No time limit for singleplayer
             official: official !== undefined ? official : true, // Use provided official status or default to true
@@ -174,7 +189,8 @@ async function guess(req, res) {
             accountId: user._id,
             totalPoints: totalPoints,
             totalXp: totalXp,
-            averageTimePerRound: rounds.reduce((sum, r) => sum + r.roundTime, 0) / rounds.length,
+            averageTimePerRound: totalDuration / count,
+            ...(race && { race: { count, elapsedMs: race.elapsedMs, first: race.first } }),
             finalRank: 1,
             elo: {
               before: null,

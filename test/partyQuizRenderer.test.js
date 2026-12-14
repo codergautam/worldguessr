@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { QuizGame, QuizRace } from '@mapfinder/quiz-kit';
-import en from '../public/locales/en/common.json';
 import PartyQuizRenderer from '../components/quiz/PartyQuizRenderer.jsx';
 
 const host = {
@@ -24,6 +23,10 @@ function renderScored(mode, snapshot = {}, blocked = false) {
   return renderToStaticMarkup(createElement(QuizGame, { ...host, mode, mp }));
 }
 
+function expectCountdownOnly(html) {
+  expect(html).toMatch(/class="wg-quiz-countdown" role="status">gameStartingIn<span aria-hidden="true"[^>]*><\/span><\/div>/);
+}
+
 describe('party quiz kit rendering', () => {
   const scored = (changes, blocked = false) => renderToStaticMarkup(createElement(PartyQuizRenderer, {
     host, myId: 'me', send: () => true, blocked, onReview: () => {},
@@ -37,13 +40,15 @@ describe('party quiz kit rendering', () => {
     },
   }));
 
+  it('shows only the timer and compass before a scored quiz', () => {
+    expectCountdownOnly(scored({ state: 'getready' }));
+  });
+
   it('lets an untimed private host end the round even after locking in', () => {
-    for (const mode of ['capitals', 'shapes']) {
-      expect(scored({ mode })).toContain('wg-quiz-party-end-round');
-      expect(scored({ mode }, true)).toMatch(/wg-quiz-party-end-round" disabled/);
-      for (const change of [{ host: false }, { public: true }, { timePerRound: 60_000 }, { nextEvtTime: Date.now() + 1000 }]) {
-        expect(scored({ mode, ...change })).not.toContain('wg-quiz-party-end-round');
-      }
+    expect(scored({})).toContain('wg-quiz-party-end-round');
+    expect(scored({}, true)).toMatch(/wg-quiz-party-end-round" disabled/);
+    for (const change of [{ host: false }, { public: true }, { timePerRound: 60_000 }, { nextEvtTime: Date.now() + 1000 }]) {
+      expect(scored(change)).not.toContain('wg-quiz-party-end-round');
     }
   });
 
@@ -66,18 +71,24 @@ describe('party quiz kit rendering', () => {
     expect(renderScored('capitals', { players: [{ id: 'me', final: true }] })).toContain('Party roster');
   });
 
-  it('shows the party hint cost and preserves a hint already used on reconnect', () => {
-    const open = renderScored('shapes');
-    expect(open).toMatch(/class="mf-button mf-hint">quizPartyHintCost/);
-    const used = renderScored('shapes', { players: [{ id: 'me', usedHint: true }] });
-    expect(used).toMatch(/class="mf-button mf-hint" disabled="">quizPartyHintCost/);
+  it('uses the race countdown, live standings and finish times for Shapes', () => {
+    const seats = [{ id: 'me', username: 'Maya', count: 1 }, { id: 'other', username: 'Leo', count: 0 }];
+    const race = { runId: 'run', order: ['FR', 'JP'], seats, progress: { me: 1 }, startAt: Date.now(), deadlineAt: Date.now() + 60_000 };
+    const room = { mode: 'shapes', raceCount: 2, race };
+    expectCountdownOnly(scored({ ...room, state: 'getready' }));
+    const html = scored(room);
+    expect(html).toContain('mf-quiz--race');
+    expect(html).toContain('1 / 2');
+    expect(html).not.toMatch(/wg-quiz-party-guess|wg-quiz-party-end-round|quizPartyHintCost/);
+    const standings = [{ ...seats[0], count: 2, rank: 1, elapsedMs: 63456 }, { ...seats[1], rank: 2 }];
+    expect(scored({ ...room, state: 'end', race: { ...race, standings } })).toContain('1:03.456');
   });
 
   it('shows the clock when the host closes an untimed scored round', () => {
     const timePerRound = 86_400_000;
     const now = Date.now();
-    expect(renderScored('shapes', { timePerRound, nextEvtTime: now + timePerRound })).not.toContain('mf-quiz-chip--timed');
-    expect(renderScored('shapes', { timePerRound, nextEvtTime: now + 1000 })).toContain('mf-quiz-chip--timed');
+    expect(renderScored('capitals', { timePerRound, nextEvtTime: now + timePerRound })).not.toContain('mf-quiz-chip--timed');
+    expect(renderScored('capitals', { timePerRound, nextEvtTime: now + 1000 })).toContain('mf-quiz-chip--timed');
   });
 
   it('keeps the race countdown visible while the States geometry loads', () => {
@@ -100,14 +111,14 @@ describe('party quiz kit rendering', () => {
     ];
     const renderRace = ({ order, raceCount, state, runId = 'race-1', raceRunId = runId }) => renderToStaticMarkup(createElement(PartyQuizRenderer, {
       myId: 'me', send: () => true,
-      host: { ...host, t: (key, vars) => key === 'quizPartyRaceTargets' ? en[key].replace('{{count}}', vars.count) : key },
+      host,
       gameData: {
         gameId: 'room', mode: 'states', region: 'US', raceCount, state, runId, players,
         race: { runId: raceRunId, raceCount, order, seats: players, progress: { me: 5, other: 3, third: 1 }, startAt: Date.now(), deadlineAt: Date.now() + 60_000 },
       },
     }));
     const short = { order: all.slice(0, 20), raceCount: 20 };
-    expect(renderRace({ ...short, state: 'getready' })).toContain('<small>20 places</small>');
+    expectCountdownOnly(renderRace({ ...short, state: 'getready' }));
     const playing = renderRace({ ...short, state: 'guess' });
     const preview = html => html.split('wg-quiz-companions__entries')[1].split('</button>')[0];
     expect(preview(playing)).toMatch(/is-me.*Maya.*you.*Sandra.*Lukas/);
@@ -119,7 +130,7 @@ describe('party quiz kit rendering', () => {
     expect(preview(renderRace({ ...short, state: 'guess' }))).toMatch(/Jules.*Rosa.*is-me.*#4.*Maya/);
     expect(playing).toContain('3 / 20');
     expect(playing).toMatch(/#2.*Sandra.*#3.*Lukas/);
-    expect(renderRace({ order: all, raceCount: 50, runId: 'race-2', state: 'getready' })).toContain('<small>50 places</small>');
+    expectCountdownOnly(renderRace({ order: all, raceCount: 50, runId: 'race-2', state: 'getready' }));
     expect(renderRace({ ...short, order: all, state: 'guess' })).not.toContain('mf-quiz--race');
     expect(renderRace({ ...short, runId: 'race-2', raceRunId: 'race-1', state: 'guess' })).not.toContain('mf-quiz--race');
   });

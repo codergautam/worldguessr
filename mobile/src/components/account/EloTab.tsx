@@ -25,7 +25,10 @@ interface EloData {
   duels_losses: number;
   duels_tied: number;
   win_rate: number;
-  // 2v2 team stats (unranked) — absent on servers predating the fields.
+  // Ranked 2v2 rating; null until the account plays a rated 2v2.
+  elo2v2?: number | null;
+  rank2v2?: number | null;
+  // 2v2 team stats — absent on servers predating the fields.
   team2v2_wins?: number;
   team2v2_losses?: number;
   team2v2_tied?: number;
@@ -115,7 +118,13 @@ export default function EloTab({
               value={`${(eloData.win_rate * 100).toFixed(2)}%`}
             />
           )}
-          {/* 2v2 team stats (unranked) — only once the user has played 2v2
+          {typeof eloData.elo2v2 === 'number' && (
+            <StatItem
+              label={t('elo2v2Rating')}
+              value={eloData.rank2v2 ? `${eloData.elo2v2} (#${eloData.rank2v2})` : String(eloData.elo2v2)}
+            />
+          )}
+          {/* 2v2 team stats — only once the user has played 2v2
               (web eloView.js parity). */}
           {((eloData.team2v2_wins ?? 0) + (eloData.team2v2_losses ?? 0) + (eloData.team2v2_tied ?? 0)) > 0 && (
             <>

@@ -77,7 +77,9 @@ export const HUB_GROUPED = QUIZ_IDS.length > GROUP_AFTER;
 export const HUB_GROUPS = HUB_GROUPED ? [...new Set(QUIZ_IDS.map((id) => quizOf(id).group))] : [null];
 export const HUB_ORDER = HUB_GROUPS.flatMap((g) => QUIZ_IDS.filter((id) => !g || quizOf(id).group === g));
 // A race's record is a time; every other mode's is a score.
-export const fmtBest = (id, v) => (quizOf(id)?.race ? `${Math.floor(v / 60000)}:${String(Math.floor((v % 60000) / 1000)).padStart(2, '0')}` : v.toLocaleString());
+export const fmtRaceTime = (v) => `${Math.floor(v / 60000)}:${String(Math.floor((v % 60000) / 1000)).padStart(2, '0')}`;
+export const finishTime = (ms) => `${fmtRaceTime(ms)}.${String(Math.floor(ms % 1000)).padStart(3, '0')}`;
+export const fmtBest = (id, v) => (quizOf(id)?.race ? fmtRaceTime(v) : v.toLocaleString());
 // The most a run can score: full points in every round. Null for a race.
 export const maxBest = (id) => (!quizOf(id) || quizOf(id).race ? null : quizOf(id).defaultRounds * TRY_POINTS[0]);
 // A region's string key (public/locales): the world, or its continent.

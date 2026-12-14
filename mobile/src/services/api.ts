@@ -1,4 +1,6 @@
 import { GameSettings, t } from '../shared';
+import type { RaceResult } from '@shared/modes/history';
+import type { SoloRace } from '@shared/modes/run';
 import { API_URL, AUTH_URL, HTTP_TIMEOUT_MS } from '../constants/config';
 import { fetchWithTimeout, TimeoutError } from './fetchWithTimeout';
 import type {
@@ -543,6 +545,9 @@ export const api = {
       duels_losses: number;
       duels_tied: number;
       win_rate: number;
+      // Ranked 2v2 rating; null until the account plays a rated 2v2.
+      elo2v2?: number | null;
+      rank2v2?: number | null;
       // 2v2 team stats — in the same payload (api/eloRank.js), no extra fetch.
       team2v2_wins?: number;
       team2v2_losses?: number;
@@ -578,7 +583,7 @@ export const api = {
 
   // Leaderboard
   leaderboard: async (options: {
-    mode?: 'xp' | 'elo';
+    mode?: 'xp' | 'elo' | 'elo2v2';
     pastDay?: boolean;
     username?: string;
     /** Viewer opt-in to see the rows the ranked activity window hides. */
@@ -629,6 +634,7 @@ export const api = {
       /** A quiz run (shared/modes/run.js runBody): the mode id and its region. */
       mode?: string;
       region?: string;
+      race?: SoloRace;
       rounds: Array<{
         lat: number;
         long: number;
@@ -663,9 +669,10 @@ export const api = {
       games: Array<{
         gameId: string;
         gameType: string;
-        settings: GameSettings;
+        settings: GameSettings & { mode?: string; region?: string | null };
         endedAt: string;
         userStats: {
+          race?: RaceResult;
           totalPoints: number;
           totalXp: number;
           finalRank?: number;

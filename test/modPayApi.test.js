@@ -468,10 +468,13 @@ describe('payouts approve', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body).external_id).toBe(`wgmodpay-${ID}-2`);
   });
 
-  it('a sandbox send can be sent again for real once live, and only once', async () => {
+  it.each(['sandbox', 'TEST_mock'])('a %s send can be sent again for real once live, and only once', async key => {
+    vi.stubEnv('TREMENDOUS_API_KEY', key);
+    vi.stubGlobal('fetch', tremendousReply(200, { order: { id: 'TEST1', status: 'EXECUTED' } }));
     seed();
     await post({ action: 'approve', payoutId: ID });
     expect(db.payouts[0]).toMatchObject({ status: 'sent', sandbox: true });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     live();
     const fetch = tremendousReply(200, { order: { id: 'LIVE1', status: 'EXECUTED' } });
     vi.stubGlobal('fetch', fetch);

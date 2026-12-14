@@ -178,7 +178,7 @@ function picks(client, first, end) {
 }
 
 async function raceParties(a, b, old, restart) {
-  log('Quiz creation, States, reconnect and Countries');
+  log('Quiz creation, States, reconnect, Shapes and Countries');
   const invalid = a.message('gameCreateError', frame => frame.requestId === 'bad');
   a.send({ type: 'createPrivateGame', requestId: 'bad', partyOptions: { mode: 'states', region: 'Europe' } });
   await invalid;
@@ -200,7 +200,7 @@ async function raceParties(a, b, old, restart) {
   const first = await created;
   assert.equal(first.mode, 'states');
   assert.equal(first.lengthChoice, 'default');
-  assert.equal(first.raceCount, 20);
+  assert.equal(first.raceCount, 50);
   assert.ok(first.ready);
   const { gameId, code } = first;
 
@@ -208,6 +208,7 @@ async function raceParties(a, b, old, restart) {
   old.send({ type: 'joinPrivateGame', gameCode: code, requestId: 'legacy' });
   assert.equal((await incompatible).error, QUIZ_SENTENCE);
 
+  await a.edit({ mode: 'states', lengthChoice: 20 });
   await b.join(a, 'join-states');
   await roster(a, 2);
   await startWith(a, b);
@@ -294,6 +295,27 @@ async function raceParties(a, b, old, restart) {
   await a.state(game => game?.state === 'end', 'full States race end');
 
   await a.reset();
+  await a.edit({ mode: 'shapes', region: 'Europe', lengthChoice: 10 });
+  await startWith(a, b);
+  const shapes = a.game.race;
+  assert.equal(shapes.order.length, 10);
+  assert.deepEqual(b.game.race.order, shapes.order);
+  assert.equal(a.game.timePerRound, 0);
+  a.send({ type: 'racePick', runId: shapes.runId, index: 0, choice: shapes.order[1] });
+  const snapshot = a.message('raceSnapshot', frame => frame.runId === shapes.runId);
+  a.send({ type: 'raceResync', runId: shapes.runId });
+  assert.equal((await snapshot).progress[aId], 0);
+  const twoFound = b.message('raceProgress', frame => frame.changes.some(row => row.id === aId && row.count === 2));
+  picks(a, 0, 2);
+  await twoFound;
+  assert.equal(b.game.race.progress[bId], 0);
+  const shapeResults = a.message('raceFinish');
+  picks(a, 2, 10);
+  picks(b, 0, 10);
+  assert.ok((await shapeResults).standings.every(row => row.count === 10 && row.elapsedMs != null));
+  await a.state(game => game?.state === 'end', 'Shapes end');
+  await a.reset();
+
   await a.edit({ mode: 'countries', region: 'all', islands: true, lengthChoice: 10 });
   assert.equal(a.game.gameId, gameId);
   assert.equal(a.game.code, code);
@@ -328,7 +350,7 @@ async function raceParties(a, b, old, restart) {
 }
 
 async function scoredParties(a, b, legacy) {
-  log('Classic teams, compatibility, Capitals and Shapes');
+  log('Classic teams, compatibility and Capitals');
   const { configRevision, locations, disableEmotes } = a.game;
   const beforeEdit = a.inbox.length;
   await a.edit({ mode: 'classic', rounds: 4, timePerRound: 20, nm: true, showRoadName: false });
@@ -350,28 +372,29 @@ async function scoredParties(a, b, legacy) {
   await roster(a, 2);
 
   const teamEnabled = a.message('game', frame => frame.teamGame);
-  a.send({ type: 'setTeamConfig', enabled: true, scoring: 'average', allowPick: true });
-  await teamEnabled;
+  a.send({ type: 'setTeamConfig', enabled: true, scoring: 'average', allowTeamPick: true });
+  assert.equal((await teamEnabled).allowTeamPick, true);
   const teams = a.game.players.map(row => [row.id, row.team]);
   const { gameId, code } = a.game;
   const stale = a.scope;
 
-  for (const mode of ['capitals', 'shapes']) {
+  const mode = 'capitals';
+  for (const untimed of [false, true]) {
     await a.edit({
-      mode, region: 'Europe', lengthChoice: 5, timePerRound: mode === 'shapes' ? 86_400 : 10,
-      disableChat: false, disableEmotes: mode === 'capitals',
+      mode, region: 'Europe', lengthChoice: 5, timePerRound: untimed ? 86_400 : 10,
+      disableChat: false, disableEmotes: !untimed,
     });
     assert.equal(a.game.teamGame, false);
     assert.equal(a.game.rounds, 5);
     assert.equal(a.game.gameId, gameId);
     assert.equal(a.game.disableChat, true);
-    assert.equal(a.game.disableEmotes, mode === 'capitals');
+    assert.equal(a.game.disableEmotes, !untimed);
 
     const rejected = a.message('partyOptionsRejected', frame => frame.reason === 'stalePartyOptions');
     a.send({ type: 'setPrivateGameOptions', ...stale, mode: 'classic' });
     assert.equal((await rejected).state.mode, mode);
 
-    if (mode === 'shapes') {
+    if (untimed) {
       a.start();
       await a.state(game => game?.state === 'getready', 'first countdown');
       b.close();
@@ -387,7 +410,6 @@ async function scoredParties(a, b, legacy) {
     const { runId, locations } = a.game;
     const { lat, long } = locations[0];
     const notified = b.message('place', frame => frame.id === a.game.myId);
-    if (mode === 'shapes') a.send({ type: 'hint', runId, round: 1 });
     a.send({ type: 'place', runId: 'prior', round: 1, latLong: [0, 0], final: true });
     a.send({ type: 'place', runId, round: 1, latLong: [lat, long], final: true });
     const locked = await notified;
@@ -396,7 +418,7 @@ async function scoredParties(a, b, legacy) {
     assert.equal(b.game.players.find(row => row.id === a.game.myId).guess, null);
 
     b.send({ type: 'place', runId, round: 1, latLong: [0, 0], final: false });
-    if (mode === 'capitals') {
+    if (!untimed) {
       b.send({ type: 'place', runId, round: 1, latLong: [lat, long], final: true });
     } else {
       const forced = a.message('game', frame => frame.state === 'guess' && frame.nextEvtTime - Date.now() < 1500);
@@ -404,7 +426,7 @@ async function scoredParties(a, b, legacy) {
       await forced;
     }
     await a.state(game => game?.state === 'getready' && game.roundPoints?.round === 1, 'scored reveal');
-    assert.equal(a.game.roundPoints.points[a.game.myId], mode === 'shapes' ? 2500 : 5000);
+    assert.equal(a.game.roundPoints.points[a.game.myId], 5000);
     assert.deepEqual([a.game.roundHistory[0].players[b.game.myId].lat, a.game.roundHistory[0].players[b.game.myId].long], [0, 0]);
     await a.reset();
   }
@@ -414,6 +436,7 @@ async function scoredParties(a, b, legacy) {
   assert.equal(a.game.code, code);
   assert.equal(a.game.teamGame, true);
   assert.equal(a.game.teamScoring, 'average');
+  assert.equal(a.game.allowTeamPick, true);
   assert.equal(a.game.rounds, 4);
   assert.equal(a.game.timePerRound, 20_000);
   assert.equal(a.game.nm, true);
@@ -447,8 +470,8 @@ async function confirmedHop(a, b, destination) {
   assert.equal(b.game.gameId, fromGameId);
 
   const unlocked = destination.message('game', frame => !frame.locked);
-  destination.send({ type: 'setPartySecurity', gameId: destination.game.gameId, locked: false });
-  await unlocked;
+  destination.send({ type: 'setPartySecurity', gameId: destination.game.gameId, locked: false, allowGuests: false });
+  assert.equal((await unlocked).allowGuests, true, 'guest hosts cannot exclude guests');
   const joined = a.message('game', frame => frame.requestId === 'confirmed-switch');
   const disbanded = b.message('gameShutdown');
   const messageIndex = a.inbox.length;

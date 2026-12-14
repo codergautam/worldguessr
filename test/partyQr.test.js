@@ -41,6 +41,15 @@ describe('party QR availability', () => {
     expect(canShowPartyQr(false)).toBe(false);
   });
 
+  it.each(['localhost', '127.0.0.1', '[::1]'])('allows direct development visits to %s', async (host) => {
+    vi.stubEnv('NODE_ENV', 'development');
+    const { canShowPartyQr } = await loadPartyLink({}, `http://${host}:3000`);
+    expect(canShowPartyQr(false)).toBe(true);
+    expect(canShowPartyQr(true)).toBe(false);
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(canShowPartyQr(false)).toBe(false);
+  });
+
   it('excludes other hosts', async () => {
     const { canShowPartyQr } = await loadPartyLink({}, 'https://portal.example');
     expect(canShowPartyQr(false)).toBe(false);

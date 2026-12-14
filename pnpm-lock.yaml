@@ -1721,7 +1721,7 @@ packages:
     resolution: {integrity: sha512-3Zw2jsU9pIJG3G2CQFbLjWj2MlAHodhD7cSY+15iywUuLmmkgzcKRnueVRZ4AcC/5wOtfhidcJAAzBpoBNs3Xg==}
 
   '@mapfinder/quiz-kit@file:vendor/mapfinder-quiz-kit-0.1.0.tgz':
-    resolution: {integrity: sha512-s4FKvA6g0deoSp1UfIdfWu4orZie1119ODMbn1zPBcfYflqzt03tDsZFjwOWde0cExbE/lqNOY4JFx6xGOllxg==, tarball: file:vendor/mapfinder-quiz-kit-0.1.0.tgz}
+    resolution: {integrity: sha512-PNXWJu4JHLtN52aZfTkCoM+1SFwkIZNeszHs8MCkRg829zEHI1A642J0sjjiXTMU/ok84bm3r5tYFQxtquOf1w==, tarball: file:vendor/mapfinder-quiz-kit-0.1.0.tgz}
     version: 0.1.0
     peerDependencies:
       maplibre-gl: ^6

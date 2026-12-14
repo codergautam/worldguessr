@@ -20,58 +20,45 @@ import { dayKeyUTC } from '../serverUtils/stamps/periods.js';
 // 1. Rating window
 // ---------------------------------------------------------------------------
 
-const BASE_WINDOW = 50;        // half-width for the first 5s of waiting
-const WINDOW_STEP = 50;        // every widen step, early or late
-const FIRST_WIDEN_AT = 5000;   // 50 -> 100 after 5s
-const SLOW_WIDEN_AT = 15000;   // 100 -> 150 after another 10s
-const EARLY_INTERVAL = 15000;  // then one step per 15s...
-const EARLY_CAP = 400;         // ...until 400
-const EARLY_CAP_AT = 90000;    // which lands exactly at 90s
-const LATE_INTERVAL = 30000;   // after that, one step per 30s, forever
+const BASE_WINDOW = 50;        // half-width for the first 3s of waiting
+const WINDOW_STEP = 50;
+const FIRST_WIDEN_AT = 3000;   // 50 -> 100 after 3s
+const SLOW_WIDEN_AT = 10000;   // 100 -> 150 after 10s
+export const OPEN_SEARCH_MS = 20000; // no rating-gap limit from 20s
 export const LEAGUE_LOCK_MS = 15000;
 export const UPPER_BOUNDARY_GRACE_ELO = 10;
-export const VOYAGER_WIDEN_MS = 30000;
-export const EXPLORER_WIDEN_MS = 120000;
-
-// Shared by pairing and the displayed search range. Disabling the preference
-// must never lose a widening stage available with it enabled. Trekkers keep
-// the ordinary gradual window; unlimited widening only joins Explorer+ peers.
-function widenedFloorFor(waitedMs, rating, strict, voyagerFloor, explorerFloor) {
-  if (!Number.isFinite(voyagerFloor) || voyagerFloor <= 0) return null;
-  const fallback = Number.isFinite(explorerFloor) && explorerFloor > 0
-    ? Math.min(voyagerFloor, explorerFloor) : voyagerFloor;
-  if (!strict && waitedMs >= EXPLORER_WIDEN_MS && rating >= fallback) return fallback;
-  if (waitedMs >= VOYAGER_WIDEN_MS && rating >= voyagerFloor) return voyagerFloor;
-  return null;
-}
+// "Avoid lower skill duels" admits opponents this far under the Voyager line,
+// so a player just below it is not shut out by nearly every Voyager.
+export const STRICT_GRACE_ELO = 50;
 
 /**
  * Rating window half-width for a player who has waited `waitedMs`.
  *
- * Past 90s the widening is UNCAPPED on purpose: an eventual match with no extra
- * UI beats a "no opponents found" dead end. It is only honest because
- * chooseDuelPairs always takes the CLOSEST compatible opponent, so a wide
- * window is permission to reach far, never an instruction to.
+ * From OPEN_SEARCH_MS the window is unlimited, so every ranked wait has a
+ * match in reach well before 30s whenever anyone eligible is queued. It is
+ * only honest because chooseDuelPairs always takes the CLOSEST compatible
+ * opponent, so a wide window is permission to reach far, never an instruction
+ * to. The strict floor and rematch prevention still apply.
  */
 export function windowFor(waitedMs) {
   const waited = Number.isFinite(waitedMs) && waitedMs > 0 ? waitedMs : 0;
   if (waited < FIRST_WIDEN_AT) return BASE_WINDOW;
   if (waited < SLOW_WIDEN_AT) return BASE_WINDOW + WINDOW_STEP;
-  if (waited < EARLY_CAP_AT) {
-    return BASE_WINDOW + 2 * WINDOW_STEP
-      + WINDOW_STEP * Math.floor((waited - SLOW_WIDEN_AT) / EARLY_INTERVAL);
-  }
-  return EARLY_CAP + WINDOW_STEP * Math.floor((waited - EARLY_CAP_AT) / LATE_INTERVAL);
+  if (waited < OPEN_SEARCH_MS) return BASE_WINDOW + 2 * WINDOW_STEP;
+  return Infinity;
+}
+
+// The lowest rating a strict ("Avoid lower skill duels") player accepts.
+function strictMinRating(strictFloor) {
+  return strictFloor - STRICT_GRACE_ELO;
 }
 
 /**
  * The range shown to a queued player. During the opening league lock, the
  * ordinary rating window is clipped to that player's current league borders.
- * At 15s the league clip disappears. Voyager+ searches lose their rating-gap
- * limit against Voyager+ at 30s with either setting. With "Avoid lower skill
- * duels" enabled, Voyager remains a hard floor. With it disabled, Explorer+
- * searches add an unlimited Explorer+ range at 120s while retaining their
- * existing lower-rating range. Trekkers keep the ordinary gradual window.
+ * At 15s the league clip disappears, and at OPEN_SEARCH_MS the ceiling becomes
+ * unlimited. With "Avoid lower skill duels" enabled, STRICT_GRACE_ELO under
+ * the Voyager line is a hard floor at every wait.
  *
  * THE BOUNDARY GRACE IS TWO-SIDED, and so is this. hasUpperBoundaryGrace waives
  * the lock for BOTH members of a boundary pair, so the band has to move for both
@@ -119,13 +106,10 @@ export function ratingRangeFor(waitedMs, rating, opts = {}) {
       ? Math.min(leagueMin, opts.leagueBelowMax - UPPER_BOUNDARY_GRACE_ELO)
       : leagueMin);
 
-  const min = Math.max(0, strictFloor, lockedFloor, Math.round(r - half));
-  const widenedFloor = widenedFloorFor(waited, r, strictFloor > 0,
-    opts.widenFloor ?? strictFloor, opts.normalFallbackFloor);
-  if (widenedFloor !== null) {
-    // Infinity becomes null in JSON; the string survives the wire and both UIs.
-    return [Math.min(min, widenedFloor), '∞'];
-  }
+  const strictMin = strictFloor > 0 ? strictMinRating(strictFloor) : 0;
+  const min = Math.max(0, strictMin, lockedFloor, Math.round(r - half));
+  // Infinity becomes null in JSON; the string survives the wire and both UIs.
+  if (half === Infinity) return [min, '∞'];
 
   return [
     min,
@@ -177,23 +161,20 @@ const DEFAULT_REMATCH_WAIVER_MS = 300000; // 5m, above a duel's ~4-7m span
 export const REMATCH_WAIVER_ISOLATED_MS = 60000;
 
 /**
- * Starvation valve threshold. min()-of-windows compatibility (see
- * chooseDuelPairs) protects fresh joiners from lopsided grabs, but its escape
- * hatch — "the fresh joiner's window grows while they sit there" — assumes
- * they sit. In a liquid low-rating pool fresh peers pair each other within
- * seconds and never widen, so a high-rated waiter starves FOREVER: reported
- * live Aug 16 (Nomads waiting 6-10 min while 1.1k accounts matched in 20s).
- * Once the pair's LONGER waiter passes this threshold, the pair is judged by
- * that player's window alone. The shorter waiter must still have had their
- * first STARVED_MIN_PARTNER_WAIT_MS in queue — their chance to find a
+ * Starvation valve. min()-of-windows compatibility (see chooseDuelPairs)
+ * protects fresh joiners from lopsided grabs, but its escape hatch — "the
+ * fresh joiner's window grows while they sit there" — assumes they sit. In a
+ * liquid pool fresh peers pair each other within seconds and never widen, so
+ * a waiter whose only possible opponents are fresh joiners starves. Once the
+ * pair's LONGER waiter reaches OPEN_SEARCH_MS, the pair is judged by that
+ * player's (unlimited) window alone. The shorter waiter must still have had
+ * their first STARVED_MIN_PARTNER_WAIT_MS in queue — their chance to find a
  * same-strength peer before a starved anchor may reach them. For a starved
- * pair that floor REPLACES the opening league lock: the two gates only differ
- * in the 10-15s sliver, and keeping the lock there would silently push the
+ * pair that floor REPLACES the opening league lock, or the lock would push the
  * real protection back to 15s for the cross-league grabs the valve exists for
- * (user ruling Aug 16: 10s is the protection, full stop).
+ * (user ruling 2026-12-14: 5s is the protection).
  */
-export const STARVED_WAIT_MS = 120000;
-export const STARVED_MIN_PARTNER_WAIT_MS = 10000;
+export const STARVED_MIN_PARTNER_WAIT_MS = 5000;
 
 function ratingOf(entry) {
   return Number.isFinite(entry?.rating) ? entry.rating : 0;
@@ -281,8 +262,8 @@ function wasRecentOpponent(entry, candidate, now, waiverMs) {
  */
 function strictBlocks(a, b, strictFloor) {
   if (!Number.isFinite(strictFloor) || strictFloor <= 0) return false;
-  if (a?.strict && ratingOf(b) < strictFloor) return true;
-  if (b?.strict && ratingOf(a) < strictFloor) return true;
+  if (a?.strict && ratingOf(b) < strictMinRating(strictFloor)) return true;
+  if (b?.strict && ratingOf(a) < strictMinRating(strictFloor)) return true;
   return false;
 }
 
@@ -300,16 +281,13 @@ function strictBlocks(a, b, strictFloor) {
  * own window grows while they sit there — turned out to assume they SIT: a
  * liquid low pool pairs its joiners within seconds, they never widen, and the
  * top of the ladder starved without bound. Hence the starvation valve: once
- * the pair's longer waiter passes STARVED_WAIT_MS, compatibility is judged by
+ * the pair's longer waiter reaches OPEN_SEARCH_MS, compatibility is judged by
  * that player's window alone, provided the shorter waiter is past their
  * protected first STARVED_MIN_PARTNER_WAIT_MS — a floor that also stands in
  * for the opening league lock on that pair (see the constant's comment).
  * Closest-rating selection still applies, so a starved player takes the
- * SMALLEST reach the pool offers. Voyager+ players get unlimited reach toward
- * Voyager+ after 30s with either setting, including fresh opponents. With the
- * setting disabled, Explorer+ players also reach any Explorer+ at 120s. An
- * enabled preference still vetoes every sub-Voyager opponent. Trekkers keep
- * the ordinary window rules, and rematch prevention applies to every stage.
+ * SMALLEST reach the pool offers. An enabled preference still vetoes every
+ * opponent under the strict floor, and rematch prevention applies throughout.
  */
 export function chooseDuelPairs(entries, opts = {}) {
   const now = Number.isFinite(opts.now) ? opts.now : Date.now();
@@ -366,8 +344,6 @@ export function chooseDuelPairs(entries, opts = {}) {
     const anchorWaited = waitedOf(anchor, now);
     const anchorWindow = windowFor(anchorWaited);
     const anchorRating = ratingOf(anchor);
-    const anchorFloor = widenedFloorFor(anchorWaited, anchorRating, anchor.strict,
-      strictFloor, opts.normalFallbackFloor);
 
     let best = null;
     let bestDiff = Infinity;
@@ -378,10 +354,6 @@ export function chooseDuelPairs(entries, opts = {}) {
 
       const candidateWaited = waitedOf(candidate, now);
       const candidateRating = ratingOf(candidate);
-      const candidateFloor = widenedFloorFor(candidateWaited, candidateRating, candidate.strict,
-        strictFloor, opts.normalFallbackFloor);
-      const widened = (anchorFloor !== null && candidateRating >= anchorFloor)
-        || (candidateFloor !== null && anchorRating >= candidateFloor);
 
       // Guests are unrated — the window is meaningless for them, exactly as in
       // the pre-v2 guest branch, which paired any two guests.
@@ -392,28 +364,16 @@ export function chooseDuelPairs(entries, opts = {}) {
         // which side of the pair they land on must not change the answer.
         const longerWaited = Math.max(anchorWaited, candidateWaited);
         const shorterWaited = Math.min(anchorWaited, candidateWaited);
-        const starved = longerWaited >= STARVED_WAIT_MS
+        const starved = longerWaited >= OPEN_SEARCH_MS
           && shorterWaited >= STARVED_MIN_PARTNER_WAIT_MS;
-        // The valve's own 10s floor is the WHOLE protection there — the
-        // opening league lock is deliberately not consulted, or it would
-        // quietly re-raise the floor to 15s for cross-league grabs.
-        const ordinaryAllows = starved
+        // The valve's own floor is the WHOLE protection there — the opening
+        // league lock is deliberately not consulted, or it would quietly
+        // re-raise the floor to 15s for cross-league grabs.
+        const allows = starved
           ? diff <= windowFor(longerWaited)
           : diff <= Math.min(anchorWindow, windowFor(candidateWaited))
             && openingLeaguePairAllows(anchor, candidate, anchorWaited, candidateWaited);
-        if (!ordinaryAllows) {
-          // The widening lifts the RATING GAP for the side that has waited.
-          // It does not lift the partner's protections: a player who joined
-          // this tick keeps the same first 10s the starvation valve grants
-          // and the same opening league lock every other pairing honours, so
-          // an older waiter cannot seat them across the table one second
-          // after they tapped Ranked while their screen still shows a
-          // 50-point band.
-          const widenedAllows = widened
-            && shorterWaited >= STARVED_MIN_PARTNER_WAIT_MS
-            && openingLeaguePairAllows(anchor, candidate, anchorWaited, candidateWaited);
-          if (!widenedAllows) continue;
-        }
+        if (!allows) continue;
       }
 
       // THE COST IS MUTUAL: both players must have queued it out.
@@ -458,6 +418,61 @@ export function chooseDuelPairs(entries, opts = {}) {
     }
   }
 
+  return pairs;
+}
+
+// ---------------------------------------------------------------------------
+// 2b. Ranked 2v2 pairing
+// ---------------------------------------------------------------------------
+//
+// The 2v2 pool is far smaller than 1v1, so speed comes first: the window starts
+// at ±TEAM_WINDOW_START, widens with wait, and stops limiting at all once
+// either side has waited `openAfterMs`. The expected score prices any gap that
+// is left, so a wide match is a fair rating trade, just a less even game.
+
+export const TEAM_WINDOW_START = 250;
+export const TEAM_WINDOW_WIDENED = 750;
+export const TEAMMATE_OPEN_MS = 15000;
+export const TEAM_OPEN_MS = 30000;
+
+/** Half-width of a 2v2 search window after `waitedMs`; Infinity once open. */
+export function teamWindowFor(waitedMs, openAfterMs) {
+  const waited = Number.isFinite(waitedMs) && waitedMs > 0 ? waitedMs : 0;
+  if (waited >= openAfterMs) return Infinity;
+  return TEAM_WINDOW_START + (TEAM_WINDOW_WIDENED - TEAM_WINDOW_START) * (waited / openAfterMs);
+}
+
+/**
+ * Greedy closest-rating pairing in queue order, used for both 2v2 stages
+ * (solo -> teammate, team -> opponent team).
+ *
+ * entries: [{ key, rating, queueTime }], oldest first.
+ * A pair is allowed when the gap fits the WIDER of the two windows, so the
+ * longer waiter's widening is what unlocks it. `blocked(a, b)` vetoes a pair
+ * outright; `fallback(a, b)` marks one usable only when nothing else fits.
+ * Returns [[a, b], ...] of the original entries.
+ */
+export function chooseTeamPairs(entries, { now = Date.now(), openAfterMs, blocked = () => false, fallback = () => false } = {}) {
+  const pool = [...entries];
+  const pairs = [];
+  while (pool.length >= 2) {
+    const a = pool.shift();
+    const windowA = teamWindowFor(now - a.queueTime, openAfterMs);
+    let best = -1;
+    let bestRank = null;
+    for (let i = 0; i < pool.length; i++) {
+      const b = pool[i];
+      const gap = Math.abs(a.rating - b.rating);
+      if (gap > Math.max(windowA, teamWindowFor(now - b.queueTime, openAfterMs))) continue;
+      if (blocked(a, b)) continue;
+      const rank = [fallback(a, b) ? 1 : 0, gap];
+      if (!bestRank || rank[0] < bestRank[0] || (rank[0] === bestRank[0] && rank[1] < bestRank[1])) {
+        best = i;
+        bestRank = rank;
+      }
+    }
+    if (best !== -1) pairs.push([a, pool.splice(best, 1)[0]]);
+  }
   return pairs;
 }
 
@@ -541,6 +556,11 @@ export function sweepDodges(map, now = Date.now()) {
 // back must not erase A's counter.
 
 const PAIR_WINS_TTL_MS = 48 * 60 * 60 * 1000; // ~48h, generous slack for the TTL index
+
+/** PairWins id for ranked 2v2, so 2v2 wins never decay 1v1 rating or the reverse. */
+export function pairWins2v2Id(accountId) {
+  return `2v2:${accountId}`;
+}
 
 /** ELO/stamp multiplier for the Nth win over the same opponent today. */
 export function decayMultiplier(winsToday) {

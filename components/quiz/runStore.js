@@ -17,11 +17,11 @@ export function saveBest(mode, total, board) {
   try { gameStorage.setItem(bestKey(mode, board), String(total)); } catch {}
 }
 
-export function postRun({ session, spec, region, history }) {
-  if (!session?.token?.secret || !history.length || typeof window === 'undefined' || !window.cConfig?.apiUrl) return;
+export function postRun({ session, ...run }) {
+  if (!session?.token?.secret || (!run.history.length && !run.race) || typeof window === 'undefined' || !window.cConfig?.apiUrl) return;
   fetch(window.cConfig.apiUrl + '/api/storeGame', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ secret: session.token.secret, ...runBody({ spec, region, history }) }),
+    body: JSON.stringify({ secret: session.token.secret, ...runBody(run) }),
   }).catch((e) => console.error(e));
 }

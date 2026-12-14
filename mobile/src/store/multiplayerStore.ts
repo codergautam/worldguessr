@@ -212,6 +212,9 @@ export interface DuelEndTeam2v2 {
   teamHostId?: string | null;
   /** See DuelEnd1v1.stampsPending — matchmade 2v2 pays too. */
   stampsPending?: boolean;
+  /** Ranked 2v2: this player's 2v2 rating before and after. Absent when unrated. */
+  oldElo?: number;
+  newElo?: number;
 }
 
 export interface DuelEndTeamGame {
@@ -939,13 +942,16 @@ function clearSettingsAckWatchdogs() {
   }
 }
 
-/**
- * Last party code a joinPrivateGame was SENT for, stamped at the send site.
- * Module-level on purpose (mirrors web home.js's lastJoinCodeRef): it is
- * request context for the server's reply, not renderable state, and no
- * lifecycle teardown may wipe it between send and reply.
- */
-let lastJoinCode: string | null = null;
+// A temporary socket drop can replay a seat. An explicit exit or a new
+// account must never inherit a previous join, login retry or create timer.
+function discardPartyEntry() {
+  clearPartyJoinTimer();
+  clearQuizCreateTimer();
+  return {
+    partyJoin: null, pendingLoginJoin: null, awaitingPartyReplay: false,
+    quizCreate: null, quizCreateError: null, enteringGameCode: false, lobbyIntent: null,
+  };
+}
 
 const initialState = {
   connected: false,
@@ -1377,17 +1383,15 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     } : {}) });
   },
 
-  // Zustand set() merges, so spreading ONLY gameInitialState leaves connection
-  // and account/social state untouched by construction — no preserve-list to
-  // keep in sync as fields are added.
-  reset: () => set({ ...gameInitialState }),
+  // Leave connection and account/social state intact on a game exit.
+  reset: () => set({ ...gameInitialState, ...discardPartyEntry() }),
 
   // Logout teardown: wipe account-scoped AND game-scoped state (everything but
   // the connection itself, which the guest reconnect re-syncs). Game resets
   // must NOT clear account state — that's why this is separate from reset().
   resetAccount: () => {
     clearSettingsAckWatchdogs(); // pending undos target the old account's values
-    set({ ...accountInitialState, ...gameInitialState });
+    set({ ...accountInitialState, ...gameInitialState, ...discardPartyEntry() });
   },
 
   /**
@@ -1481,7 +1485,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         // the screen-presence sender) keep firing into a kicked session while
         // its socket lingers OPEN. Non-terminal errors keep `verified` so the
         // useWebSocket re-sync can restore `connected` from the live socket.
-        ...(terminal ? { verified: false } : {}),
+        ...(terminal ? { verified: false, ...discardPartyEntry() } : {}),
         ...(terminal && wasInMultiplayer
           ? { inGame: false, gameData: null, emotes: [], ...queueTeardownState }
           : {}),
@@ -1681,7 +1685,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       //   • XP per round = floor(points/50) capped at 100 (Game.calculatePlayerXp)
       const enteringEnd = data.state === 'end' && (previous?.state !== 'end' || roomChanged || newRun);
       const playedQuiz = quizOf(data.mode ?? previous?.mode);
-      if (enteringEnd && (!playedQuiz || (!playedQuiz.race && !newRun && !roomChanged && !!previous))) {
+      if (enteringEnd && (!playedQuiz || (!newRun && !roomChanged && !!previous))) {
         const myId = data.myId ?? prevGameData?.myId;
         const roundHistory = data.roundHistory ?? prevGameData?.roundHistory ?? [];
         const awardXp = !!data.duel || !!data.public;
@@ -2096,9 +2100,9 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       const twoVsTwo = data.error === 'Link your Google account to play 2v2';
       const accountNeeded = data.error === 'Log in to join this party';
       const usernameNeeded = data.error === 'Choose a username first';
-      if ((twoVsTwo || accountNeeded || usernameNeeded) && lastJoinCode) {
+      if ((twoVsTwo || accountNeeded || usernameNeeded) && state.partyJoin) {
         set({
-          pendingLoginJoin: { code: lastJoinCode, hostName: data.hostName ?? null,
+          pendingLoginJoin: { code: state.partyJoin.code, hostName: data.hostName ?? null,
             kind: twoVsTwo ? '2v2' : 'party', fromGameId: state.partyJoin?.fromGameId },
           joinError: null,
           enteringGameCode: false,
@@ -2404,7 +2408,6 @@ function requestPartyJoin(code: string, viaLink: boolean, fromGameId?: string, i
     ...(state.partyQuizVersion === 2 ? { requestId, fromGameId } : {}),
   });
   if (!sent) return false;
-  lastJoinCode = String(code);
   useMultiplayerStore.setState({ partyJoin: { requestId, code, fromGameId }, pendingLoginJoin: null, joinError: null, enteringGameCode: !viaLink, lobbyIntent: 'join' });
   partyJoinTimer = setTimeout(() => {
     const live = useMultiplayerStore.getState();

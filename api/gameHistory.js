@@ -117,7 +117,8 @@ export default async function handler(req, res) {
           totalPoints: userPlayer?.totalPoints || 0,
           totalXp: userPlayer?.totalXp || 0,
           averageTimePerRound: userPlayer?.averageTimePerRound || 0,
-          finalRank: userPlayer?.finalRank || 1,
+          finalRank: userPlayer?.finalRank ?? 1,
+          ...(userPlayer?.race && { race: userPlayer.race }),
           elo: userPlayer?.elo || null,
           team: userPlayer?.team || null
         },
@@ -138,6 +139,7 @@ export default async function handler(req, res) {
           // Quiz mode (shared/modes/catalog.js); docs saved before the field
           // existed are Street View games.
           mode: game.settings?.mode ?? 'classic',
+          ...(userPlayer?.race && { islands: game.settings.islands }),
           region: game.settings?.region ?? null
         },
 
@@ -178,7 +180,7 @@ export default async function handler(req, res) {
         opponents: teamOpponents,
 
         // Round count for display
-        roundsPlayed: game.rounds?.length || 0
+        roundsPlayed: userPlayer?.race?.count ?? game.rounds?.length ?? 0
       };
     });
 

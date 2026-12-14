@@ -17,7 +17,10 @@ export const SHARES_CODE_ONLY =
   process.env.NEXT_PUBLIC_GAMEDISTRIBUTION === "true";
 
 export function canShowPartyQr(inCrazyGames) {
-  return !inCrazyGames && !isCrazyGamesHost() && !inIframe() && getPlatform() === "worldguessr";
+  if (inCrazyGames || isCrazyGamesHost() || inIframe()) return false;
+  const platform = getPlatform();
+  return platform === "worldguessr" ||
+    (process.env.NODE_ENV === "development" && ["localhost", "127.0.0.1", "[::1]"].includes(platform));
 }
 
 export function getPartyLink(code, inCrazyGames) {

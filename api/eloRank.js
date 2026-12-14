@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
 import User, { USERNAME_COLLATION } from '../models/User.js';
 import { getLeague } from '../components/utils/leagues.js';
-import { clampRating } from '../components/utils/eloSystem.js';
-import { computeEloRank } from '../serverUtils/eloRankQuery.js';
+import { clampRating, RATING_FLOOR } from '../components/utils/eloSystem.js';
+import { computeEloRank, computeElo2v2Rank } from '../serverUtils/eloRankQuery.js';
 import { rateLimit } from '../utils/rateLimit.js';
 import { syncForumUser } from '../serverUtils/syncForumUser.js';
 import { clearUserEloCaches } from '../serverUtils/userEloCaches.js';
@@ -75,6 +75,8 @@ export default async function handler(req, res) {
     }
 
     const rank = await computeEloRank(user.elo);
+    const elo2v2 = Number.isFinite(user.elo2v2) ? user.elo2v2 : null;
+    const rank2v2 = elo2v2 != null ? await computeElo2v2Rank(elo2v2) : null;
 
     // Return the user's elo and rank
     return res.status(200).json({
@@ -89,6 +91,10 @@ export default async function handler(req, res) {
       // `|| 0` guards the 0/0 -> NaN case (e.g. a user whose only ranked games
       // were all refunded), matching crazyAuth/googleAuth's win_rate guard.
       win_rate: user.duels_wins / (user.duels_wins + user.duels_losses + user.duels_tied) || 0,
+      elo2v2,
+      rank2v2,
+      league2v2: elo2v2 != null ? getLeague(elo2v2) : null,
+      ratedGames2v2: user.ratedGames2v2 || 0,
       team2v2_wins: user.team2v2_wins || 0,
       team2v2_losses: user.team2v2_losses || 0,
       team2v2_tied: user.team2v2_tied || 0,
@@ -161,6 +167,33 @@ export async function setElo(accountId, newElo, gameData) {
     console.error('Error setting elo:', error.message);
   }
 
+}
+
+/**
+ * Write one ranked 2v2 result. W/L counters are booked by the game save
+ * (saveTeamDuelToMongoDB), so this only moves the 2v2 rating, its rated-game
+ * count and its activity stamp.
+ *
+ * The change is applied as a DELTA onto the stored rating, never as an
+ * absolute value: the ws process computes it from an in-memory copy that can
+ * be stale (a restart, a refund, a failed refresh), and an absolute write
+ * would replace the real rating with that stale one. `seed` is used only when
+ * the account has no 2v2 rating yet.
+ */
+export async function setElo2v2(accountId, delta, seed) {
+  try {
+    const current = { $ifNull: ['$elo2v2', clampRating(seed)] };
+    await User.updateOne({ _id: accountId }, [{
+      $set: {
+        elo2v2: { $max: [RATING_FLOOR, { $add: [current, Math.round(Number(delta) || 0)] }] },
+        ratedGames2v2: { $add: [{ $ifNull: ['$ratedGames2v2', 0] }, 1] },
+        lastRanked2v2At: '$$NOW',
+      },
+    }]);
+    await clearUserEloCaches(accountId);
+  } catch (error) {
+    console.error('Error setting 2v2 elo:', error.message);
+  }
 }
 
 /**

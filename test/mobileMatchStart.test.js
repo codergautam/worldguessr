@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { leaveConfirmation } from '../shared/game/leaveConfirmation.js';
 import { usesPanorama } from '../shared/modes/catalog.js';
 import { playChoice, quizOf } from '../shared/modes/client.js';
-import { canEndQuizRound } from '../shared/modes/party.js';
+import { canEndQuizRound, partyQuizOf } from '../shared/modes/party.js';
 
 const require = createRequire(import.meta.url);
 const ts = require('../mobile/node_modules/typescript');
@@ -121,7 +121,7 @@ function screenHarness(file, options = {}) {
     repeatGuard: { isOfficialMapSlug: () => false },
     catalog: { usesPanorama },
     client: { playChoice, quizOf },
-    party: { canEndQuizRound },
+    party: { canEndQuizRound, partyQuizOf },
     leaveConfirmation: { leaveConfirmation },
     useCountryGuesserGame: {
       __esModule: true, default: () => ({}), subModeFromDefaultMode: () => null,
@@ -460,12 +460,33 @@ describe('multiplayer back', () => {
     }));
   });
 
+  it('sends Shapes finds through the race bridge and ignores pins and repeated picks', () => {
+    const send = vi.fn(() => true);
+    const game = {
+      mode: 'shapes', gameId: 'room', runId: 'run', ready: true, state: 'guess',
+      myId: 'me', players: [{ id: 'me' }], curRound: 1,
+      race: {
+        runId: 'run', raceCount: 2, order: ['BR', 'FR'], seats: [{ id: 'me' }], progress: { me: 0 },
+        startAt: Date.now() - 1000, deadlineAt: Date.now() + 60_000,
+      },
+    };
+    const screen = screenHarness('../src/components/quiz/QuizPartyGame.tsx', {
+      state: { gameData: game, verified: true }, ws: { isVerified: true, send, timeOffset: 0 },
+    });
+    const { onPartyIntent } = nodes(screen.render({ focused: true }), 'QuizWebView')[0].props;
+    const pick = { type: 'racePick', runId: 'run', index: 0, choice: 'BR' };
+    onPartyIntent('room', 'run', { type: 'place', runId: 'run', round: 1, final: true, latLong: [0, 0] });
+    onPartyIntent('room', 'run', pick);
+    onPartyIntent('room', 'run', pick);
+    expect(send.mock.calls).toEqual([[pick]]);
+  });
+
   it('opens a finished quiz for review without leaving the party or replaying a stale request', () => {
     const push = vi.fn();
     const game = {
-      mode: 'shapes', gameId: 'room', runId: 'run', host: false, state: 'end',
+      mode: 'capitals', gameId: 'room', runId: 'run', host: false, state: 'end',
       myId: 'me', players: [{ id: 'me', score: 4500 }],
-      roundHistory: [{ round: 1, location: { mode: 'shapes', country: 'FR' }, players: {} }],
+      roundHistory: [{ round: 1, location: { mode: 'capitals', country: 'FR' }, players: {} }],
     };
     const screen = screenHarness('../src/components/quiz/QuizPartyGame.tsx', { state: { gameData: game }, push });
     const { onPartyIntent } = nodes(screen.render({ focused: true }), 'QuizWebView')[0].props;

@@ -20,11 +20,18 @@ export interface QuizRunRound {
   image?: unknown;
   choice?: string;
 }
+export interface SoloRace {
+  elapsedMs: number;
+  count: number;
+  first: number;
+  islands: boolean;
+}
 export interface QuizRunBody {
   official: true;
   location: 'all';
   mode: string;
   region?: string;
+  race?: SoloRace;
   rounds: QuizRunRound[];
 }
 export declare function isBetter(mode: string, total: number, had: number): boolean;
@@ -32,4 +39,4 @@ export declare function bestId(mode: string, board?: string | null): string;
 export declare function bestBoards(mode: string): Array<string | undefined>;
 export declare function bestIds(mode: string): string[];
 export declare function hubBoard(mode: string, region: string, islands: boolean): string | null | undefined;
-export declare function runBody(run: { spec: ModeSpec; region: string; history: any[] }): QuizRunBody;
+export declare function runBody(run: { spec: ModeSpec; region: string; history: any[]; race?: SoloRace }): QuizRunBody;

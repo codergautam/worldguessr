@@ -248,9 +248,8 @@ function Run({ run }) {
       bestsRef.current = { ...bestsRef.current, [id]: total };
       postOut({ type: OUTBOUND.QUIZ_BEST, mode, total, board });
     },
-    // A race has no round points to store (its record is the local best time).
-    postRun: ({ spec, region, history }) => {
-      if (!spec?.race && history.length) postOut({ type: OUTBOUND.QUIZ_RUN, body: runBody({ spec, region, history }) });
+    postRun: (result) => {
+      if (result.race || result.history.length) postOut({ type: OUTBOUND.QUIZ_RUN, body: runBody(result) });
     },
     ...translatedHost({ lang, data: factsFor(lang), load: () => Promise.resolve(factsFor(lang)), cityIntel }),
   }), [t, lang, mode, run.volume]);

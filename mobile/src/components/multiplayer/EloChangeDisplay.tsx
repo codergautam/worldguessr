@@ -52,6 +52,8 @@ interface EloChangeDisplayProps {
    * player's first ranked-game outcome.
    */
   placement?: boolean;
+  /** Label in place of "ELO", e.g. the ranked 2v2 rating. */
+  label?: string;
 }
 
 /**
@@ -73,6 +75,7 @@ export default function EloChangeDisplay({
   draw,
   serverLeague,
   placement = false,
+  label,
 }: EloChangeDisplayProps) {
   const delta = newElo - oldElo;
   const league = useMemo(() => resolveLeague(newElo, serverLeague), [newElo, serverLeague]);
@@ -208,7 +211,7 @@ export default function EloChangeDisplay({
           color={starColor}
         />
       ))}
-      <Text style={styles.label}>{t('elo')}:</Text>
+      <Text style={styles.label}>{label ?? t('elo')}:</Text>
       <Animated.View style={[styles.row, displayStyle]}>
         <Text style={styles.value}>{animatedElo}</Text>
         <Text style={[styles.delta, { color: deltaColor }]}>{deltaText}</Text>

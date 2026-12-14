@@ -3,7 +3,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { DEFAULT_MODE, NO_TIMER_SECONDS } from '@shared/modes/catalog';
 import { islandOption, manyRegions, MODE_LABEL_KEYS, quizOf, regionLabel, regionsOf } from '@shared/modes/client';
-import { partyQuizLabels, resolveQuizOptions, type QuizPreference } from '@shared/modes/party';
+import { partyQuizLabels, partyQuizOf, resolveQuizOptions, type QuizPreference } from '@shared/modes/party';
 import CountryFlag from '../CountryFlag';
 import { partyMapCountry, partyMapImage, partyQuizImage } from '@shared/game/partyMapImage';
 import { ASSET_BASE_URL } from '../../constants/config';
@@ -56,14 +56,14 @@ export function readQuizDraft(game: GameData, mode: string) {
   const saved = game.partyPreferences?.[mode] as QuizPreference | undefined;
   const patch = game.mode === mode && game.region ? {
     mode, region: game.region, islands: game.islands, lengthChoice: game.lengthChoice,
-    timePerRound: quizOf(mode)?.race ? undefined : Math.round(game.timePerRound / 1000),
+    timePerRound: partyQuizOf(mode)?.race ? undefined : Math.round(game.timePerRound / 1000),
   } : { mode };
   return resolveQuizOptions(saved, patch).preference ?? resolveQuizOptions(undefined, { mode }).preference;
 }
 
 export function PartyQuizOptions({ draft, onChange, initialField }: { initialField?: PartyField; draft: QuizPreference; onChange: (draft: QuizPreference) => void }) {
   const { mode } = draft;
-  const spec = quizOf(mode);
+  const spec = partyQuizOf(mode);
   const [smallInfoOpen, setSmallInfoOpen] = useState(false);
   const [regionOpen, setRegionOpen] = useState(initialField === 'region');
   const resolved = useMemo(() => resolveQuizOptions(draft, { mode }), [draft, mode]);

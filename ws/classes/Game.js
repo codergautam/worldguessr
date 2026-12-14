@@ -12,7 +12,9 @@ import lookup from "coordinate_to_country";
 import calcPoints from "../../components/calcPoints.js";
 import { boundingExtent } from "ol/extent.js";
 import { fromLonLat } from "ol/proj.js";
-import { setElo, applyPlacementSeed, duelCounterIncs } from "../../api/eloRank.js";
+import { setElo, setElo2v2, applyPlacementSeed, duelCounterIncs } from "../../api/eloRank.js";
+import PairWins from "../../models/PairWins.js";
+import { bumpPairWins, pairWins2v2Id } from "../matchmakingV2.js";
 import { RATING_FLOOR, clampRating, placementSeed } from "../../components/utils/eloSystem.js";
 import { getLeague } from "../../components/utils/leagues.js";
 
@@ -271,6 +273,7 @@ export default class Game {
       // path — or, worse, drops a placement match's placement semantics and
       // lets the normal apply overwrite a brand-new account's rating.
       ratingV2: this.ratingV2,
+      ratingTeam: this.ratingTeam,
       isPlacement: this.isPlacement,
       gameCount: this.gameCount,
       saveInProgress: this.saveInProgress,
@@ -317,7 +320,7 @@ export default class Game {
       && !Array.isArray(json.persistentPlayerData)
       ? { ...json.persistentPlayerData }
       : {};
-    if (gObj.duel || gObj.teamDuel || gObj.teamGame) {
+    if (gObj.duel || gObj.teamDuel || gObj.teamGame || gObj.race) {
       for (const [id, player] of Object.entries(gObj.players || {})) {
         if (gObj.persistentPlayerData[id]) continue;
         const score = Number.isFinite(player.score) ? player.score : 0;
@@ -352,6 +355,9 @@ export default class Game {
     // BEFORE playerObj so the `player add` broadcast already carries the team
     // (covers lobby joins, mid-game joins, and end-state joins alike).
     if (this.teamGame && team !== 'a' && team !== 'b') team = this.autoAssignTeam();
+    // Team duels show the ranked 2v2 rating; an account without one yet is
+    // seeded from its 1v1 rating, so that is what it shows.
+    const shownElo = this.teamDuel && Number.isFinite(player.elo2v2) ? player.elo2v2 : player.elo;
     const playerObj = {
       username: player.username,
       accountId: player.accountId,
@@ -359,7 +365,7 @@ export default class Game {
       id: player.id,
       score: this.teamDuel ? (this.teamScores?.[team] ?? 5000) : (this.duel ? 5000 : 0),
       host: host && !this.public,
-      elo: player.elo,
+      elo: shownElo,
       // THE TIER NAME, RESOLVED SERVER-SIDE. Clients must not derive this from
       // `elo` themselves: the browser and app bundles only ever hold the
       // hardcoded tier table, so a seasonal re-anchor (RatingConfig, loaded by
@@ -368,7 +374,7 @@ export default class Game {
       // a web deploy AND a store release. Sending the name makes the HUD agree
       // with the leaderboard for free. resolveLeague() on both clients prefers
       // this and falls back to the local table for old payloads.
-      league: player.elo != null ? getLeague(player.elo).name : null,
+      league: shownElo != null ? getLeague(shownElo).name : null,
       tag,
       team, // 'a' | 'b' for team duels, undefined otherwise
       // COSMETICS TRAVEL WITH THE ROSTER. This object — not the Player
@@ -576,6 +582,7 @@ export default class Game {
               }
             : { teamGame: true, teamScoring: this.teamScoring }),
           ...this.lastTeamEnd,
+          ...(this.lastTeamEnd.ratingResults?.[player.id] || {}),
           winner: !this.lastTeamEnd.draw && mine?.team === this.lastTeamEnd.winningTeam
         });
         if (this.teamDuel && mine?.team) this.sendPlayAgainState(mine.team);
@@ -1365,8 +1372,10 @@ export default class Game {
       this.teamScores = { a: 0, b: 0 };
       this.lastRoundTeamScores = null;
       this.lastTeamEnd = null;
-      // Freeze the roster for leaver-inclusive results + persistence (teams
-      // are locked once started — setPlayerTeam guards state==='waiting').
+    }
+    if (this.teamGame || this.raceCount !== null) {
+      // Preserve account IDs for leavers, including racers who leave after
+      // finishing but before the rest of the party.
       // RESET first: replayed parties (gameCount++) must not resurrect
       // leavers from the previous game in this lobby.
       this.persistentPlayerData = {};
@@ -1457,8 +1466,10 @@ export default class Game {
       this.endTime = next.endedAt;
       this.nextEvtTime = now + 7_200_000;
       this.flushPartyRace();
-      this.sendAllPlayers({ type: 'raceFinish', runId: this.runId, seq: ++this.raceSeq, standings: standings(next) });
+      const results = standings(next);
+      this.sendAllPlayers({ type: 'raceFinish', runId: this.runId, seq: ++this.raceSeq, standings: results });
       this.sendStateUpdate(true);
+      this.finishCasual(results);
     } else if (next.deadlineAt !== previous.deadlineAt) {
       this.nextEvtTime = next.deadlineAt;
       this.flushPartyRace();
@@ -1934,7 +1945,7 @@ export default class Game {
     this.nextEvtTime = this.endTime + 7200000; // 2 hours (2 * 60 * 60 * 1000)
 
     if (this.teamDuel) {
-      this.finishTeamDuel(forfeitedTeam);
+      await this.finishTeamDuel(forfeitedTeam);
     } else if (this.duel) {
       await this.finishSoloDuel(leftUser, decided);
     } else if (this.teamGame) {
@@ -2011,10 +2022,10 @@ export default class Game {
   }
 
   // Casual (public unranked lobby + private party) finisher: fire-and-forget save.
-  finishCasual() {
+  finishCasual(raceResults) {
     if (!Object.keys(this.players).length) return;
     this.saveInProgress = true; // Mark save as in progress
-    this.saveUnrankedMultiplayerToMongoDB().then(() => {
+    this.saveUnrankedMultiplayerToMongoDB(raceResults).then(() => {
       this.saveInProgress = false; // Mark save as complete
     }).catch(error => {
       console.error('❌ Error saving multiplayer game to MongoDB:', error);
@@ -2048,9 +2059,54 @@ export default class Game {
     return Object.values(byId);
   }
 
-  // Team-duel finisher: no ELO. A fully-quit team always loses (forfeit is
-  // never a draw); otherwise the winner is decided by shared team health.
-  finishTeamDuel(forfeitedTeam) {
+  // Ranked 2v2: apply the outcome ws.js stampTeamRating precomputed. Every
+  // seat in the stamp takes its team's result, mid-game leavers included.
+  // Returns { [playerId]: { oldElo, newElo } }, or null for an unrated game.
+  async applyTeamRating(winningTeam, draw) {
+    if (!this.ratingTeam || (!draw && !winningTeam)) return null;
+    if (this.ratingTeamReady) {
+      try {
+        await Promise.race([
+          this.ratingTeamReady,
+          new Promise((resolve) => setTimeout(resolve, RATING_DECAY_WAIT_MS)),
+        ]);
+      } catch (e) {}
+    }
+    const rt = this.ratingTeam;
+    const outcome = draw ? rt.outcomes.draw : rt.outcomes[winningTeam];
+    const results = {};
+    for (const [playerId, oldElo] of Object.entries(rt.old)) {
+      const accountId = rt.accountIds[playerId];
+      const newElo = clampRating(oldElo + (Number(outcome?.[playerId]) || 0));
+      results[playerId] = { oldElo, newElo };
+      setElo2v2(accountId, newElo - oldElo, oldElo);
+      const sock = players.get(playerId);
+      if (sock && sock.accountId === accountId) {
+        sock.elo2v2 = newElo;
+        sock.ratedGames2v2 = (Number(sock.ratedGames2v2) || 0) + 1;
+      }
+    }
+    // Anti-farm: one directional win per cross-team account pair, read back
+    // by stampTeamRating at the next match.
+    if (!draw) {
+      const day = dayKeyUTC();
+      const teamOf = (id) => this.persistentPlayerData[id]?.team ?? this.players[id]?.team;
+      const ids = Object.keys(rt.old);
+      for (const w of ids.filter((id) => teamOf(id) === winningTeam)) {
+        for (const l of ids.filter((id) => teamOf(id) && teamOf(id) !== winningTeam)) {
+          bumpPairWins(PairWins, day, pairWins2v2Id(rt.accountIds[w]), pairWins2v2Id(rt.accountIds[l])).catch((e) => {
+            console.error('[RATING_2V2] bumpPairWins failed:', e?.message || e);
+          });
+        }
+      }
+    }
+    return results;
+  }
+
+  // Team-duel finisher. A fully-quit team always loses (forfeit is never a
+  // draw); otherwise the winner is decided by shared team health. Ranked
+  // games then apply their precomputed rating (applyTeamRating).
+  async finishTeamDuel(forfeitedTeam) {
     if (this.calculationDone) return;
     this.calculationDone = true;
 
@@ -2062,6 +2118,8 @@ export default class Game {
     else if (a > b) winningTeam = 'a';
     else if (b > a) winningTeam = 'b';
     else draw = true;
+
+    const ratingResults = await this.applyTeamRating(winningTeam, draw);
 
     // Stable roster snapshot for the end screen: the client's live players
     // array shrinks as others leave the finished game, which flipped teammate
@@ -2086,13 +2144,15 @@ export default class Game {
       players: rosterSnapshot,
       draw,
       timeElapsed: this.endTime - this.startTime,
-      historyGameId: `2v2_${this.id}`
+      historyGameId: `2v2_${this.id}`,
+      ratingResults
     };
     // Post-game Play Again consensus (see livingTeamPlayAgain).
     this.playAgainAcks = { a: {}, b: {} };
 
-    // Notify each player using the duelEnd shape (no elo fields → the
-    // round-over ELO animation stays hidden by its typeof-number guards).
+    // Notify each player using the duelEnd shape. Ranked games add this
+    // player's oldElo/newElo; unrated ones leave them out, so the round-over
+    // ELO animation stays hidden by its typeof-number guards.
     // autoPaired/teamHostId drive the results screen's Back/Play Again roles:
     // auto-paired members are symmetric; chosen duos gate Back to the host.
     for (const player of Object.values(this.players)) {
@@ -2102,6 +2162,7 @@ export default class Game {
         sock.send({
           type: 'duelEnd',
           ...this.lastTeamEnd,
+          ...(ratingResults?.[player.id] || {}),
           autoPaired: !!this.autoPairedTeams?.[player.team],
           teamHostId: this.teamHostIds?.[player.team] || null,
           ...(this.stampsExpected ? { stampsPending: true } : {}),
@@ -2663,9 +2724,10 @@ export default class Game {
       location: quiz ? 'all' : (this.location || 'all'),
       mode: this.mode || DEFAULT_MODE,
       region: quiz && getMode(this.mode)?.supportsRegion ? this.region : null,
-      rounds: this.roundHistory.length, // actual completed rounds, not original setting
+      rounds: this.race?.order.length ?? this.roundHistory.length,
+      ...(this.race && { islands: this.islands }),
       maxDist: this.maxDist || 20000,
-      timePerRound: this.timePerRound || (this.duel ? 60000 : 30000),
+      timePerRound: this.race ? null : this.timePerRound || (this.duel ? 60000 : 30000),
       official,
       showRoadName: this.showRoadName || false,
       noMove: this.nm || false,
@@ -2684,9 +2746,9 @@ export default class Game {
       gameId,
       gameType,
       settings: this.buildSettingsDoc(official),
-      startedAt: new Date(this.startTime),
+      startedAt: new Date(this.race?.startAt ?? this.startTime),
       endedAt: new Date(this.endTime),
-      totalDuration: Math.floor((this.endTime - this.startTime) / 1000),
+      totalDuration: this.race ? (this.endTime - this.race.startAt) / 1000 : Math.floor((this.endTime - this.startTime) / 1000),
       rounds: this.buildRoundDocs(participants),
       players: playerSummaries,
       result,
@@ -3033,17 +3095,29 @@ export default class Game {
     }
   }
 
-  async saveUnrankedMultiplayerToMongoDB() {
+  async saveUnrankedMultiplayerToMongoDB(raceResults) {
     try {
       // ALL players (registered and guests) are saved; only registered users
       // get counter updates and stats snapshots. getFinalRoster unions the
       // frozen snapshot with live players: for team parties this records
       // mid-game leavers (their rounds are in the team totals); for plain FFA
       // parties the snapshot is empty, so it's identical to the live roster.
-      const allPlayers = this.getFinalRoster();
+      const roster = this.getFinalRoster();
+      // Only seats still present at GO ran the race. Keep the server's
+      // standings order, including tied ranks and unfinished players.
+      let allPlayers = roster;
+      if (raceResults) {
+        const byId = new Map(roster.map(p => [p.id, p]));
+        allPlayers = raceResults.map(row => byId.get(row.id) ?? row);
+      }
       const playersWithAccounts = allPlayers.filter(p => p.accountId);
-      const users = await Promise.all(playersWithAccounts.map(p => User.findOne({ _id: p.accountId })));
-      const validPlayersWithAccounts = playersWithAccounts.filter((p, index) => users[index] !== null);
+      if (raceResults && !playersWithAccounts.length) return;
+      // Snapshot the race before a host can reset the room for Play Again.
+      let validPlayersWithAccounts = playersWithAccounts;
+      if (!raceResults) {
+        const users = await Promise.all(playersWithAccounts.map(p => User.findOne({ _id: p.accountId })));
+        validPlayersWithAccounts = playersWithAccounts.filter((p, index) => users[index] !== null);
+      }
 
       const awardXp = this.public; // parties don't award XP
       // gameCount suffix keeps replayed parties from colliding on gameId.
@@ -3051,7 +3125,7 @@ export default class Game {
       const gameType = this.public ? 'unranked_multiplayer' : 'private_multiplayer';
 
       const playerSummaries = allPlayers
-        .map(player => ({
+        .map((player, index) => ({
           playerId: player.id,
           username: player.username || 'Player',
           countryCode: player.countryCode || null,
@@ -3060,21 +3134,29 @@ export default class Game {
           markerSkin: player.markerSkin ?? null,
           totalPoints: player.score || 0,
           totalXp: (awardXp && player.accountId) ? this.calculatePlayerXp(player.id) : 0,
-          averageTimePerRound: this.calculateAverageTime(player.id),
-          finalRank: 0,
+          averageTimePerRound: raceResults ? 0 : this.calculateAverageTime(player.id),
+          finalRank: raceResults?.[index].rank ?? 0,
+          ...(raceResults && { race: {
+            count: raceResults[index].count,
+            elapsedMs: raceResults[index].elapsedMs,
+            left: raceResults[index].rank === null,
+          } }),
           team: player.team || null,
           elo: { before: null, after: null, change: null }
-        }))
-        .sort((a, b) => b.totalPoints - a.totalPoints)
+        }));
+      if (!raceResults) {
+        playerSummaries.sort((a, b) => b.totalPoints - a.totalPoints);
         // INDIVIDUAL point rank — even in teamGame parties (a winning-team
         // member can rank below a losing-team member). Team W/L lives in
         // result.winningTeam; see the finalRank caution in models/Game.js.
-        .map((player, index) => ({ ...player, finalRank: index + 1 }));
+        playerSummaries.forEach((player, index) => { player.finalRank = index + 1; });
+      }
 
       const summaryFor = (player) => playerSummaries.find(p => p.accountId === player.accountId);
 
       // Team parties resolve win/loss by team, not by personal rank.
       const teamEnd = this.teamGame ? this.lastTeamEnd : null;
+      const raceDraw = raceResults?.[1]?.rank === 1;
       const teamResultFor = (player) =>
         teamEnd?.draw ? 'draw' : (player.team === teamEnd?.winningTeam ? 'win' : 'loss');
 
@@ -3085,8 +3167,8 @@ export default class Game {
         participants: allPlayers,
         playerSummaries,
         result: {
-          winner: playerSummaries.length > 0 ? playerSummaries[0].accountId : null,
-          isDraw: teamEnd
+          winner: raceDraw ? null : playerSummaries[0]?.accountId ?? null,
+          isDraw: raceResults ? raceDraw : teamEnd
             ? teamEnd.draw
             : playerSummaries.length >= 2 && playerSummaries[0].totalPoints === playerSummaries[1].totalPoints,
           ...(teamEnd ? { winningTeam: teamEnd.winningTeam, teamScores: teamEnd.teamScores } : {}),
@@ -3095,7 +3177,7 @@ export default class Game {
         multiplayer: {
           isPublic: this.public,
           gameCode: this.code,
-          hostPlayerId: allPlayers[0]?.id || null,
+          hostPlayerId: roster[0]?.id || null,
           maxPlayers: this.maxPlayers,
           playerCount: allPlayers.length
         },
@@ -3109,9 +3191,9 @@ export default class Game {
             accountId: player.accountId,
             payload: {
               gameType,
-              result: teamEnd ? teamResultFor(player) : (summaryFor(player).finalRank === 1 ? 'win' : 'loss'),
+              result: teamEnd ? teamResultFor(player) : (summaryFor(player).finalRank === 1 ? (raceDraw ? 'draw' : 'win') : 'loss'),
               finalScore: summaryFor(player).totalPoints || 0,
-              duration: this.endTime - this.startTime,
+              duration: this.endTime - (this.race?.startAt ?? this.startTime),
               playerCount: playerSummaries.length
             }
           }))
@@ -3144,6 +3226,13 @@ export default class Game {
       // Per-player "totalPoints" is each player's OWN summed round points —
       // not the shared team HP the in-game score field mirrors.
       const personalPoints = (id) => this.roundHistory.reduce((s, r) => s + (r.players[id]?.points || 0), 0);
+      // Ranked 2v2 rating change per player; nulls for an unrated game.
+      const ratingFor = (player) => {
+        const r = this.lastTeamEnd?.ratingResults?.[player.id];
+        return r
+          ? { before: r.oldElo, after: r.newElo, change: r.newElo - r.oldElo }
+          : { before: null, after: null, change: null };
+      };
 
       const playerSummaries = allPlayers.map(player => {
         const isWinner = draw || player.team === winningTeam;
@@ -3161,7 +3250,7 @@ export default class Game {
           // draw → all 1) — see the finalRank caution in models/Game.js.
           finalRank: isWinner ? 1 : 2,
           team: player.team || null,
-          elo: { before: null, after: null, change: null }
+          elo: ratingFor(player)
         };
       });
 
@@ -3220,7 +3309,7 @@ export default class Game {
         // the capped bot trickle instead of the real payout.
         isBot: !!this.isBotGame,
         gameId: `2v2_${this.id}`,
-        // 2v2 has no individual rating, so no ELO metadata is attached.
+        // Stamps are not scaled by the 2v2 rating, so no ELO metadata is attached.
         entries: validPlayersWithAccounts.map(player => ({
           accountId: player.accountId,
           won: !draw && player.team === winningTeam,

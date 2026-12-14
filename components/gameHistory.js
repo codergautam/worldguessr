@@ -7,6 +7,8 @@ import Link from 'next/link';
 import CountryFlag from './utils/countryFlag';
 import { cachedNameGlowProps } from './utils/usernameWithFlag';
 import { quizOf, MODE_LABEL_KEYS } from './modes/quizClient';
+import { raceHistory } from '../shared/modes/history.js';
+import nameFromCode from './utils/nameFromCode';
 
 /**
  * A name in the history list, wearing its owner's CURRENT glow.
@@ -27,7 +29,7 @@ function HistoryName({ name, glow }) {
 }
 
 export default function GameHistory({ session, onGameClick, targetUserId = null, targetUserData = null, page = null, setPage = null, selectable = false, selectedGameIds = [], onToggleGame = null }) {
-  const { t: text } = useTranslation("common");
+  const { t: text, lang } = useTranslation("common");
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -196,6 +198,7 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
       <div className={styles.gamesList}>
         {games.map((game) => {
           const gameTypeInfo = getGameTypeDisplay(game.gameType);
+          const race = raceHistory(game, text, code => nameFromCode(code, lang));
           // Team games — BOTH kinds: party team mode (settings.teamGame) and
           // matchmade 2v2 duels (gameType '2v2', which never sets the
           // party-only flag).
@@ -204,8 +207,8 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
           return (
             <div
               key={game.gameId}
-              className={styles.gameItem}
-              onClick={() => onGameClick(game)}
+              className={race ? `${styles.gameItem} ${styles.race}` : styles.gameItem}
+              onClick={race ? undefined : () => onGameClick(game)}
             >
               {/* Mod-only: flag this game as suspicious evidence for a ban (ranked duels and 2v2) */}
               {selectable && (game.gameType === 'ranked_duel' || game.gameType === '2v2') && (
@@ -287,6 +290,14 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                         </span>
                       </span>
                     </div>
+                    {typeof game.userStats?.elo?.change === 'number' && (
+                      <div className={styles.statItem}>
+                        <span className={styles.statLabel}>{text('elo')}</span>
+                        <span className={styles.statValue} style={{ color: game.userStats.elo.change >= 0 ? '#4CAF50' : '#F44336' }}>
+                          {game.userStats.elo.change > 0 ? '+' : ''}{game.userStats.elo.change}
+                        </span>
+                      </div>
+                    )}
                     {game.userStats.totalXp > 0 && (
                       <div className={styles.statItem}>
                         <span className={styles.statLabel}>XP</span>
@@ -303,7 +314,12 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                 </div>
               ) : (
               <div className={styles.gameStats}>
-                {game.gameType === 'ranked_duel' ? (
+                {race ? race.stats.map(([label, value]) => (
+                  <div className={styles.statItem} key={label}>
+                    <span className={styles.statLabel}>{label}</span>
+                    <span className={styles.statValue}>{value}</span>
+                  </div>
+                )) : game.gameType === 'ranked_duel' ? (
                   <>
                     <div className={styles.statItem}>
                       <span className={styles.statLabel}>{text('result')}</span>
@@ -374,7 +390,7 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                   </div>
                 )}
 
-                {game.gameType !== 'ranked_duel' && (
+                {!race && game.gameType !== 'ranked_duel' && (
                   <div className={styles.statItem}>
                     <span className={styles.statLabel}>{text('duration')}</span>
                     <span className={styles.statValue}>
@@ -386,8 +402,14 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
               )}
 
               <div className={styles.gameDetails}>
+                {race ? race.details.map(([label, value]) => (
+                  <div className={styles.detailItem} key={label}>
+                    <span className={styles.detailLabel}>{label}</span>
+                    <span className={styles.detailValue}>{value}</span>
+                  </div>
+                )) : <>
                 <div className={styles.detailItem}>
-                  <span className={styles.detailLabel}>{text('map')}</span>
+                  <span className={styles.detailLabel}>{text(quizOf(game.settings.mode) ? 'gameMode' : 'map')}</span>
                   <span className={styles.detailValue}>
                     {getLocationDisplay(game.settings.location, game.settings)}
                   </span>
@@ -405,9 +427,10 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                   </div>
                 )}
 
+                </>}
               </div>
 
-              <div className={styles.gameArrow}>→</div>
+              {!race && <div className={styles.gameArrow}>→</div>}
             </div>
           );
         })}

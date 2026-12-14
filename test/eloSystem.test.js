@@ -17,6 +17,7 @@ import {
   clampRating,
   placementSeed,
   calculateTransfer,
+  calculateTeamTransfer,
   EXPLORER_MIN,
   VOYAGER_MIN,
   NOMAD_MIN,
@@ -504,5 +505,67 @@ describe('placement seeding vs the starting rating — the demotion regression',
   it('the seed range sits entirely at or above the entry rating', () => {
     expect(SEED_BASE).toBe(ENTRY_RATING);
     expect(SEED_MAX).toBeGreaterThan(SEED_BASE);
+  });
+});
+
+describe('calculateTeamTransfer — ranked 2v2', () => {
+  const vet = (id, rating) => ({ id, rating, ratedGames: 500 });
+
+  it('even teams split a win the same way a 1v1 between the means would', () => {
+    const { deltas, expectedA } = calculateTeamTransfer({
+      teamA: [vet('a1', 1100), vet('a2', 1100)],
+      teamB: [vet('b1', 1100), vet('b2', 1100)],
+      outcome: 1,
+    });
+    expect(expectedA).toBeCloseTo(0.5);
+    const solo = calculateTransfer({ ratingA: 1100, ratingB: 1100, ratedGamesA: 500, ratedGamesB: 500, outcome: 1 });
+    expect(deltas).toEqual({ a1: solo.deltaA, a2: solo.deltaA, b1: solo.deltaB, b2: solo.deltaB });
+  });
+
+  it('uses each player\'s own K-factor', () => {
+    const { deltas } = calculateTeamTransfer({
+      teamA: [{ id: 'rookie', rating: 700, ratedGames: 0 }, vet('vet', 700)],
+      teamB: [vet('b1', 700), vet('b2', 700)],
+      outcome: 1,
+    });
+    expect(deltas.rookie).toBe(Math.round(K_NEW * 0.5));
+    expect(deltas.vet).toBe(Math.round(K_VET * 0.5));
+  });
+
+  it('an underdog team gains more for a win than a favourite does', () => {
+    const teamA = [vet('a1', 900), vet('a2', 900)];
+    const teamB = [vet('b1', 1300), vet('b2', 1300)];
+    const upset = calculateTeamTransfer({ teamA, teamB, outcome: 1 }).deltas;
+    const expected = calculateTeamTransfer({ teamA, teamB, outcome: 0 }).deltas;
+    expect(upset.a1).toBeGreaterThan(expected.b1);
+  });
+
+  it('caps a loss by the player\'s own room above the floor, not the team mean', () => {
+    const { deltas } = calculateTeamTransfer({
+      teamA: [{ id: 'low', rating: RATING_FLOOR + 1, ratedGames: 0 }, vet('high', 1500)],
+      teamB: [vet('b1', 800), vet('b2', 800)],
+      outcome: 0,
+    });
+    expect(deltas.low).toBe(-1);
+    expect(deltas.high).toBeLessThan(-1);
+  });
+
+  it('decay 0 yields exactly zero for everyone', () => {
+    const { deltas } = calculateTeamTransfer({
+      teamA: [vet('a1', 1000), vet('a2', 1200)],
+      teamB: [vet('b1', 1100), vet('b2', 1100)],
+      outcome: 1,
+      decay: 0,
+    });
+    expect(Object.values(deltas).every((d) => d === 0)).toBe(true);
+  });
+
+  it('a draw between equal teams moves nobody and is never floored', () => {
+    const { deltas } = calculateTeamTransfer({
+      teamA: [vet('a1', 1000), vet('a2', 1200)],
+      teamB: [vet('b1', 1100), vet('b2', 1100)],
+      outcome: 0.5,
+    });
+    expect(Object.values(deltas).every((d) => d === 0)).toBe(true);
   });
 });

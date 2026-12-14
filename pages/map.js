@@ -63,11 +63,8 @@ export default function MapPage({ }) {
       return;
     }
 
-    console.log('fetching map data for', slug, getHeaders());
     fetch(apiUrl+`/api/map/publicData?slug=${slug}`,{
-      headers: {
-        authorization: getHeaders()?.authorization
-      }
+      headers: getHeaders()
     }).then(async res => {
       if (res.ok) {
         const data = await res.json();

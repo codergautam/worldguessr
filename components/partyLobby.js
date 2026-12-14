@@ -10,8 +10,8 @@ import { asset } from '@/lib/basePath';
 import Modal from './ui/Modal';
 import QrCode from './ui/QrCode';
 import styles from '@/styles/partyLobby.module.css';
-import { quizOf, MODE_LABEL_KEYS } from './modes/quizClient';
-import { partyQuizLabels } from '../shared/modes/party';
+import { MODE_LABEL_KEYS } from './modes/quizClient';
+import { partyQuizLabels, partyQuizOf } from '../shared/modes/party';
 import { regionLabel } from '../shared/modes/client';
 import PartyGameTile from './partyGameTile';
 import nameFromCode from './utils/nameFromCode';
@@ -96,7 +96,7 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   const qrCode = qrOffered && !pending && !codeHidden && !gameData?.locked && !partyFull ? gameData.code : null;
   const qrLink = qrCode ? getPartyLink(qrCode, inCrazyGames) : null;
   const generatingBlocked = pending || !(gameData?.ready ?? (gameData?.rounds <= gameData?.generated));
-  const quiz = quizOf(gameData?.mode);
+  const quiz = partyQuizOf(gameData?.mode);
   const enoughPlayers = (quiz ? players.filter(player => !player.disconnected) : players).length >= 2;
   const isLoggedIn = !!session?.token?.secret;
 

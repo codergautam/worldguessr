@@ -1465,7 +1465,7 @@ const GameSummary = ({
                   </div>
                 ) : (
                   <div className="elo-container">
-                    <span className="elo-title">{text("elo")}:</span>
+                    <span className="elo-title">{text(isMatchmade2v2 ? "elo2v2Rating" : "elo")}:</span>
                     <div className="elo-display">
                       <span
                         ref={setEloNode}

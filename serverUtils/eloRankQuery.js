@@ -59,6 +59,22 @@ export async function computeEloRank(elo, { cache = 2000 } = {}) {
 }
 
 /**
+ * Rank on the ranked 2v2 ladder: 1 + unbanned accounts with a higher elo2v2.
+ * No baseline floor: elo2v2 is null until an account plays ranked 2v2, so
+ * there is no mass of unplayed accounts to rank against.
+ */
+export async function computeElo2v2Rank(elo2v2, { cache = 2000 } = {}) {
+  const query = User.countDocuments({
+    elo2v2: { $gt: Number(elo2v2) || 0 },
+    ...NOT_BANNED,
+  });
+  if (cache !== false && typeof query.cache === 'function') {
+    return (await query.cache(cache)) + 1;
+  }
+  return (await query) + 1;
+}
+
+/**
  * The in-memory twin of computeEloRank, for the weekly cron snapshot: it
  * already holds every user sorted by rating, so 4M point queries would be
  * absurd. Returns Map<userIdString, rank>.

@@ -10,8 +10,8 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { DEFAULT_MODE, NO_TIMER_SECONDS, QUIZ_PARTIES, usesPanorama } from '@shared/modes/catalog';
-import { HUB_ORDER, playChoice, quizOf } from '@shared/modes/client';
-import { partyQuizLabels, type QuizPreference } from '@shared/modes/party';
+import { HUB_ORDER, playChoice } from '@shared/modes/client';
+import { partyQuizLabels, partyQuizOf, type QuizPreference } from '@shared/modes/party';
 import {
   View,
   Text,
@@ -115,7 +115,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
   const autoQueueInMs = useMultiplayerStore((s) => s.gameData?.autoQueueInMs);
   const is2v2 = lobbyIntent === '2v2' || is2v2Lobby;
   const activeMode = game?.mode ?? DEFAULT_MODE;
-  const quiz = quizOf(activeMode);
+  const quiz = partyQuizOf(activeMode);
   const quizPickerEnabled = QUIZ_PARTIES && partyVersion === 2 && game?.configRevision != null && !is2v2;
   const partyControlsBlocked = optionsPending || rejoining || !connected;
   // Stage 1 of 2v2 matchmaking lives inside this card: the empty seat turns

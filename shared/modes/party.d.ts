@@ -1,5 +1,7 @@
 import type { ModeSpec, QuizRound } from '@mapfinder/quiz-kit/core';
 
+export declare function partyQuizOf(id: string | null | undefined): ModeSpec | null;
+
 export type PartyExtras = {
   team?: { enabled: boolean; scoring: 'closest' | 'average'; allowTeamPick: boolean };
   allowGuests?: boolean;
@@ -25,5 +27,6 @@ export declare function resolveQuizOptions(saved: QuizPreference | null | undefi
   | { error: string; active?: undefined; preference?: undefined; eligible?: undefined; lengths?: undefined }
   | { error?: undefined; active: Active; preference: QuizPreference; eligible: number; lengths: Length[] };
 export declare function partyLengths(spec: ModeSpec, eligible: number): Length[];
+export declare function partyCountryRounds(options: PartyQuizOptions, rng?: () => number): QuizRound[];
 export declare function buildRaceOrder(board: QuizRound[], count: number, rng?: () => number): string[];
 export declare function applyRaceFrame<T>(gd: T, frame: object): T;

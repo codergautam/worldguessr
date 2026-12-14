@@ -38,14 +38,15 @@ import { getActivePlayerCount, getPlatformDistribution } from '../serverUtils/pl
 import lookup from "coordinate_to_country"
 import { players, games, disconnectedPlayers, playersInQueue } from '../serverUtils/states.js';
 import Memsave from '../models/Memsave.js';
-import { getLeague, getLeagueBelow, getStrictFloor, getMatchmakingFallbackFloor, getActiveLeagues } from '../components/utils/leagues.js';
+import { getLeague, getLeagueBelow, getStrictFloor, getActiveLeagues } from '../components/utils/leagues.js';
 import {
-  ENTRY_RATING, calculateTransfer
+  ENTRY_RATING, calculateTransfer, calculateTeamTransfer
 } from '../components/utils/eloSystem.js';
 import {
   windowFor, ratingRangeFor, chooseDuelPairs,
   recordDodge, dodgeRemaining, sweepDodges,
-  decayMultiplier, readPairWins, bumpPairWins
+  decayMultiplier, readPairWins, bumpPairWins,
+  chooseTeamPairs, TEAMMATE_OPEN_MS, TEAM_OPEN_MS, pairWins2v2Id
 } from './matchmakingV2.js';
 import {
   createEtaStore, recordSample, sweepSamples, estimateWait, bootstrapEstimate,
@@ -420,8 +421,6 @@ function rangeForRatingV2(rating, waitedMs, strict = false) {
     leagueMax: league?.max,
     leagueBelowMax: getLeagueBelow(league)?.max,
     strictFloor: strict ? getStrictFloor() : 0,
-    widenFloor: getStrictFloor(),
-    normalFallbackFloor: getMatchmakingFallbackFloor(),
   });
 }
 
@@ -508,6 +507,63 @@ function stampRatingV2(game, p1, p2) {
   }).catch((e) => {
     console.error('[RATING_V2] pair decay read failed, keeping decay 1:', e?.message || e);
   });
+}
+
+/**
+ * Precompute the ranked 2v2 outcomes and stamp them on the game; Game.js
+ * finishTeamDuel applies them. Shape:
+ *   game.ratingTeam = { old: { [playerId]: rating }, accountIds: { [playerId] },
+ *                       outcomes: { a, b, draw } -> { [playerId]: delta } }
+ *
+ * An account's first ranked 2v2 is seeded from its 1v1 rating. Bot games and
+ * any seat without an account stay unrated (no ratingTeam).
+ *
+ * Synchronous for the same reason as stampRatingV2: it runs inside the
+ * matchmaking tick. The anti-farm decay is read in the background (the four
+ * cross-team pairs, worst one wins) and re-stamped; Game.js awaits
+ * ratingTeamReady briefly before applying, and books the PairWins wins.
+ */
+function stampTeamRating(game, rosterA, rosterB) {
+  const roster = [...rosterA, ...rosterB];
+  if (game.isBotGame || roster.some((p) => p.isBot || !p.accountId)) return;
+
+  const seat = (p) => ({
+    id: p.id,
+    rating: Number.isFinite(p.elo2v2) ? p.elo2v2 : (Number.isFinite(p.elo) ? p.elo : ENTRY_RATING),
+    ratedGames: Number(p.ratedGames2v2) || 0,
+  });
+  const teamA = rosterA.map(seat);
+  const teamB = rosterB.map(seat);
+  const old = {};
+  const accountIds = {};
+  for (const s of [...teamA, ...teamB]) old[s.id] = s.rating;
+  for (const p of roster) accountIds[p.id] = p.accountId;
+
+  const build = (decayA, decayB) => ({
+    old,
+    accountIds,
+    decay: { a: decayA, b: decayB },
+    outcomes: {
+      a: calculateTeamTransfer({ teamA, teamB, outcome: 1, decay: decayA }).deltas,
+      b: calculateTeamTransfer({ teamA, teamB, outcome: 0, decay: decayB }).deltas,
+      draw: calculateTeamTransfer({ teamA, teamB, outcome: 0.5, decay: Math.min(decayA, decayB) }).deltas,
+    },
+  });
+  game.ratingTeam = build(1, 1);
+
+  const day = dayKeyUTC();
+  const worstWins = (winners, losers) => Promise.all(
+    winners.flatMap((w) => losers.map((l) =>
+      readPairWins(PairWins, day, pairWins2v2Id(w.accountId), pairWins2v2Id(l.accountId))))
+  ).then((counts) => Math.max(0, ...counts));
+  game.ratingTeamReady = Promise.all([worstWins(rosterA, rosterB), worstWins(rosterB, rosterA)])
+    .then(([winsA, winsB]) => {
+      if (games.get(game.id) !== game) return;
+      game.ratingTeam = build(decayMultiplier(winsA), decayMultiplier(winsB));
+    })
+    .catch((e) => {
+      console.error('[RATING_2V2] pair decay read failed, keeping decay 1:', e?.message || e);
+    });
 }
 
 let maintenanceMode = false;
@@ -3325,6 +3381,15 @@ try {
     return entries;
   }
 
+  // The rating a player is matched on in 2v2. An account that has never played
+  // ranked 2v2 is seeded from its 1v1 rating (see stampTeamRating), so that is
+  // also what it is matched on.
+  function rating2v2(sock) {
+    if (Number.isFinite(sock?.elo2v2)) return sock.elo2v2;
+    if (Number.isFinite(sock?.elo)) return sock.elo;
+    return ENTRY_RATING;
+  }
+
   // Queue every connected member of a staging lobby for 2v2 — the single
   // entry point shared by Find Match, the post-pairing auto-queue, and
   // pregame-cancel requeues. A full duo queues under a shared teamId
@@ -3332,6 +3397,10 @@ try {
   // teammate search). The lobby stays alive so leaveQueue can restore the
   // whole group into it — same code, same teammate.
   function queue2v2Members(lobby) {
+    // A duo that stage 1 just paired keeps the wait its members already
+    // served, so the opponent window does not start again from zero.
+    const searchSince = lobby.autoQueue2v2At ? lobby.searchSince2v2 : null;
+    lobby.searchSince2v2 = null;
     lobby.autoQueue2v2At = null;
     lobby.queueBoundDuo = null; // consumed — must not leak into later snapshots
     // Live sockets only — grace-window zombies still hold roster seats for up
@@ -3372,13 +3441,13 @@ try {
       return;
     }
     const teamId = members.length >= 2 ? uuidv4() : null;
-    const now = Date.now();
+    const queueTime = teamId && Number.isFinite(searchSince) ? searchSince : Date.now();
     for (const sock of members) {
       sock.inQueue = true;
       // Bot backfill: refresh each member's 2v2 W/L eligibility (async,
       // fire-and-forget — resolves long before the backfill window).
       refreshBotEligibility(sock);
-      playersInQueue.set(sock.id, { mode: '2v2', teamId, queueTime: now });
+      playersInQueue.set(sock.id, { mode: '2v2', teamId, queueTime });
       // stage tells the client WHERE to render the search: 'teammate'
       // (stage 1) stays inside the lobby card, 'opponents' (stage 2) shows
       // the queue banner. Additive — old clients ignore it.
@@ -3417,11 +3486,10 @@ try {
         if (Object.keys(lobby.players).length === 2) queue2v2Members(lobby);
         continue;
       }
-      solos.push({ id, lobby });
+      solos.push({ id, lobby, key: id, rating: rating2v2(p), queueTime: q.queueTime });
     }
-    for (let i = 0; i + 1 < solos.length; i += 2) {
-      const a = solos[i];
-      const b = solos[i + 1];
+    solos.sort((x, y) => x.queueTime - y.queueTime);
+    for (const [a, b] of chooseTeamPairs(solos, { openAfterMs: TEAMMATE_OPEN_MS })) {
       const A = players.get(a.id);
       const B = players.get(b.id);
 
@@ -3440,6 +3508,7 @@ try {
       // auto-paired duo (each side back to their own lobby) instead of
       // parking two strangers together like a chosen duo.
       a.lobby.autoPaired = true;
+      a.lobby.searchSince2v2 = Math.min(a.queueTime, b.queueTime);
       a.lobby.autoQueue2v2At = Date.now() + 3000;
       a.lobby.addPlayer(B); // sends B the lobby state — snaps them onto the lobby screen
       A.send(a.lobby.getInitialSendState(A)); // snap A back too — they see their new teammate
@@ -3691,8 +3760,12 @@ try {
     game.teamHostIds = teamHostIds;
     games.set(gameId, game);
 
+    stampTeamRating(game, rosterA, rosterB);
     for (const p of rosterA) game.addPlayer(p, undefined, undefined, 'a');
     for (const p of rosterB) game.addPlayer(p, undefined, undefined, 'b');
+    const now = Date.now();
+    const waits = queueIds.map(id => playersInQueue.get(id)?.queueTime).filter(Number.isFinite).map(t => now - t);
+    if (waits.length) console.log(`[2V2_QUEUE] match ${gameId} ${game.ratingTeam ? 'ranked' : 'unrated'}, waits(ms): ${waits.join(',')}`);
     for (const id of queueIds) playersInQueue.delete(id);
 
     game.start();
@@ -3933,17 +4006,19 @@ try {
         const q = playersInQueue.get(id);
         return q && Date.now() - q.queueTime > 20000;
       });
-      const pairs = [];
-      const unpaired = [...pairableTeams];
-      while (unpaired.length >= 2) {
-        const tA = unpaired.shift();
-        let idx = unpaired.findIndex(tB => !isRematch(tA, tB));
-        if (idx === -1) {
-          idx = unpaired.findIndex(tB => cooledDown(tA) && cooledDown(tB));
-          if (idx === -1) continue; // only fresh rematches available — tA waits this tick
-        }
-        pairs.push([tA, unpaired.splice(idx, 1)[0]]);
-      }
+      // Rating-aware and fast: closest team mean inside a window that opens
+      // fully after TEAM_OPEN_MS (see chooseTeamPairs). A rematch is only a
+      // fallback, and only once both sides have cooled down.
+      const teamEntries = pairableTeams.map(team => ({
+        team,
+        rating: team.reduce((sum, id) => sum + rating2v2(players.get(id)), 0) / team.length,
+        queueTime: Math.min(...team.map(id => playersInQueue.get(id)?.queueTime ?? Date.now())),
+      })).sort((x, y) => x.queueTime - y.queueTime);
+      const pairs = chooseTeamPairs(teamEntries, {
+        openAfterMs: TEAM_OPEN_MS,
+        blocked: (x, y) => isRematch(x.team, y.team) && !(cooledDown(x.team) && cooledDown(y.team)),
+        fallback: (x, y) => isRematch(x.team, y.team),
+      }).map(([x, y]) => [x.team, y.team]);
 
       for (const [teamA, teamB] of pairs) {
         const ids = [...teamA, ...teamB];
@@ -4056,7 +4131,6 @@ try {
           // re-anchor moves the strict floor with the leagues instead of
           // stranding it on a stale number.
           strictFloor: getStrictFloor(),
-          normalFallbackFloor: getMatchmakingFallbackFloor(),
           // Computed ONLY when the queue is small enough for it to matter,
           // because it walks `games`. Above two the pool can never be judged
           // isolated anyway, so any positive number does, and passing one keeps
@@ -4094,8 +4168,8 @@ try {
       {
         // ── WINDOW WIDENING ────────────────────────────────────────────────
         // Recomputed from scratch EVERY tick out of windowFor(now - queueTime)
-        // — there is no widen-once latch, because the window keeps growing
-        // (uncapped past 90s) rather than jumping to a single wide band. The
+        // — there is no widen-once latch, because the window steps up several
+        // times before it opens at OPEN_SEARCH_MS. The
         // widened bounds are display only: chooseDuelPairs computes the real,
         // symmetric window itself. queueTime is NEVER touched, same rule as
         // v1: it has to keep meaning "when I joined" or the 60s rematch waiver

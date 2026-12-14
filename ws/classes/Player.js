@@ -128,6 +128,8 @@ export default class Player {
       // the milder version of it — a restored player renders with no glow and
       // loses their paid emotes until the next verify.
       ratedGames: this.ratedGames,
+      elo2v2: this.elo2v2,
+      ratedGames2v2: this.ratedGames2v2,
       nameGlow: this.nameGlow,
       markerSkin: this.markerSkin,
       ownedCosmetics: this.ownedCosmetics,
@@ -341,7 +343,7 @@ export default class Player {
           // state from this doc. Leaving them off silently reverted a bought
           // glow and reset the K-factor input on the first reconnect.
           const preferenceRevision = dcPlayer.strictMatchmakingRevision ?? 0;
-          const freshUserData = await User.findById(accountId).select('banned banType banExpiresAt pendingNameChange countryCode username ratedGames cosmetics elo strictMatchmaking');
+          const freshUserData = await User.findById(accountId).select('banned banType banExpiresAt pendingNameChange countryCode username ratedGames cosmetics elo strictMatchmaking elo2v2 ratedGames2v2');
           if (!canReconnect()) return;
           if (freshUserData) {
             let isBanned = freshUserData.banned;
@@ -374,6 +376,8 @@ export default class Player {
             // reattach" rule as countryCode/username above). Guarded with ??
             // so a doc predating a field can never wipe a live value.
             dcPlayer.ratedGames = freshUserData.ratedGames ?? dcPlayer.ratedGames ?? 0;
+            dcPlayer.elo2v2 = freshUserData.elo2v2 ?? dcPlayer.elo2v2 ?? null;
+            dcPlayer.ratedGames2v2 = freshUserData.ratedGames2v2 ?? dcPlayer.ratedGames2v2 ?? 0;
             // A save completed while this read was pending is newer than its snapshot.
             if ((dcPlayer.strictMatchmakingRevision ?? 0) === preferenceRevision) {
               dcPlayer.strictMatchmaking = freshUserData.strictMatchmaking ?? dcPlayer.strictMatchmaking ?? true;
@@ -593,6 +597,8 @@ export default class Player {
     // serverUtils/validateSecret.js does a bare findOne with NO
     // .select(), so the whole doc is already here — these are free.
     this.ratedGames = valid.ratedGames ?? 0;
+    this.elo2v2 = valid.elo2v2 ?? null;
+    this.ratedGames2v2 = valid.ratedGames2v2 ?? 0;
     this.nameGlow = valid.cosmetics?.equipped?.nameGlow ?? null;
     this.markerSkin = valid.cosmetics?.equipped?.markerSkin ?? null;
     this.ownedCosmetics = valid.cosmetics?.owned ?? [];

@@ -10,7 +10,9 @@ import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { api } from '../../services/api';
 import { GlassCard, formatTimeAgo, formatTime, sharedStyles } from './shared';
-import { t } from '../../shared';
+import { getCurrentLanguage, t } from '../../shared';
+import { nameFromCode } from '../../shared/data/countryHelpers';
+import { raceHistory, type RaceResult } from '@shared/modes/history';
 import { MODE_LABEL_KEYS, quizOf } from '@shared/modes/client';
 
 interface GameHistoryTabProps {
@@ -29,13 +31,16 @@ interface Game {
     teamGame?: boolean;
     /** Quiz mode id (shared/modes/catalog.js); 'classic' for Street View games. */
     mode?: string;
+    region?: string | null;
+    rounds: number;
   };
   endedAt: string;
   userStats: {
+    race?: RaceResult;
     totalPoints: number;
     totalXp: number;
     finalRank?: number;
-    elo?: { change: number };
+    elo?: { change: number | null };
     /** Team assignment in team modes ('a' | 'b'); null on solo modes. */
     team?: 'a' | 'b' | null;
   };
@@ -182,10 +187,12 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
         // matchmade 2v2 (gameType '2v2', which never sets the party-only flag).
         const isTeamGame = !!(game.settings?.teamGame || game.gameType === '2v2');
         const isVictory = game.userStats?.finalRank === 1;
+        const race = raceHistory(game, t, code => nameFromCode(code, getCurrentLanguage()));
 
         return (
           <Pressable
             key={game.gameId}
+            disabled={!!race}
             onPress={() => router.push({
               pathname: '/game/results',
               params: { gameId: game.gameId, fromHistory: 'true' },
@@ -203,7 +210,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={styles.gameDate}>{formatTimeAgo(game.endedAt)}</Text>
-                <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.4)" />
+                {!race && <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.4)" />}
               </View>
             </View>
 
@@ -265,6 +272,16 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
                       </Text>
                     </Text>
                   </View>
+                  {typeof game.userStats?.elo?.change === 'number' && (
+                    <View style={[styles.gameStat, styles.teamStatTile]}>
+                      <Text style={styles.gameStatLabel}>{t('elo')}</Text>
+                      <Text style={[styles.gameStatValue, {
+                        color: game.userStats.elo.change >= 0 ? '#4CAF50' : '#F44336'
+                      }]}>
+                        {game.userStats.elo.change > 0 ? '+' : ''}{game.userStats.elo.change}
+                      </Text>
+                    </View>
+                  )}
                   {game.userStats.totalXp > 0 && (
                     <View style={[styles.gameStat, styles.teamStatTile]}>
                       <Text style={styles.gameStatLabel}>{t('xp')}</Text>
@@ -279,7 +296,12 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
               </View>
             ) : (
             <View style={styles.gameStatsRow}>
-              {isRankedDuel ? (
+              {race ? race.stats.map(([label, value]) => (
+                <View key={label} style={styles.gameStat}>
+                  <Text style={styles.gameStatLabel}>{label}</Text>
+                  <Text style={styles.gameStatValue}>{value}</Text>
+                </View>
+              )) : isRankedDuel ? (
                 <>
                   <View style={styles.gameStat}>
                     <Text style={styles.gameStatLabel}>{t('result')}</Text>
@@ -336,7 +358,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
                 </View>
               )}
 
-              {!isRankedDuel && (
+              {!race && !isRankedDuel && (
                 <View style={styles.gameStat}>
                   <Text style={styles.gameStatLabel}>{t('duration')}</Text>
                   <Text style={styles.gameStatValue}>{formatTime(game.totalDuration * 1000)}</Text>
@@ -347,9 +369,19 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
 
             {/* Details row */}
             <View style={styles.gameDetailsRow}>
+              {race ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, flex: 1 }}>
+                  {race.details.map(([label, value]) => (
+                    <View key={label} style={{ gap: 2 }}>
+                      <Text style={styles.gameDetailLabel}>{label}</Text>
+                      <Text style={styles.gameDetailValue}>{value}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : <>
               <View style={{ flexDirection: 'row', gap: 16, flex: 1 }}>
                 <View style={styles.gameDetail}>
-                  <Text style={styles.gameDetailLabel}>{t('map')}</Text>
+                  <Text style={styles.gameDetailLabel}>{t(quizOf(game.settings.mode) ? 'gameMode' : 'map')}</Text>
                   <Text style={styles.gameDetailValue}>{getLocationDisplay(game.settings)}</Text>
                 </View>
                 <View style={styles.gameDetail}>
@@ -364,6 +396,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
                 )}
               </View>
               <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.3)" />
+              </>}
             </View>
           </GlassCard>
           </Pressable>

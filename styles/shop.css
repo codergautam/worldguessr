@@ -2,7 +2,7 @@
  *  STAMPS: WALLET + SHOP STOREFRONT
  *
  *  A separate stylesheet, imported from pages/_app.js next to accountModal.css,
- *  duel.css, mapModal.css and multiPlayerModal.css. globals.scss is ~9,570
+ *  duel.css and mapModal.css. globals.scss is ~9,570
  *  lines and does not need a shop bolted onto it, so nothing here is added
  *  there. The home-screen balance used to live here too; it is a cell in the
  *  player card now (styles/playerCard.css).
@@ -379,82 +379,6 @@
 /* --------------------------------------------------------------------------
  *  STOREFRONT — one scrolling page, no tabs.
  * ----------------------------------------------------------------------- */
-
-/* THE SHOP'S OWN CARD. components/ui/Modal is built for a 500px-wide dialog;
-   a storefront needs room for a grid. Widened from here rather than by editing
-   ui/Modal, which every other modal on the site shares.
-
-   `:has()` and not a body class, because it has to be EXACTLY this modal: the
-   expensive-purchase confirmation is itself a ui/Modal rendered inside this
-   one, and a body-level flag would blow that little dialog up to 1800px too.
-   The child combinators make the match structural — the outer card is the only
-   one whose .modal-content directly contains .shop.
-
-   Specificity is 0-3-0, which clears ui/Modal's own styled-jsx rules (0-2-0)
-   without !important and without depending on injection order. Where :has() is
-   unsupported the shop simply renders in the stock 500px card: narrower, fully
-   usable, never broken.
-
-   1100px -> 1800px: ON A 1080p DESKTOP THE SHOP WAS USING 58% OF THE WINDOW and
-   the rest was dimmed page. The cap is not a taste number, it is a column count:
-   1800 leaves the goods track ~1520px, which is SIX glow cards across (their
-   230px minimum plus a 10px gutter) against three at 1100. The shelves were
-   already elastic — .shop__grid is auto-fill/minmax and the browser picks the
-   count — so nothing below this line needed touching; the grid was simply being
-   handed a third of the screen to fill.
-
-   `100%` is the second term and it is what makes this safe: the modal is
-   width:100% inside a padded .modal-backdrop, so the cap resolves against the
-   window and cannot outgrow it. Do not swap it for a vw unit — a vw includes the
-   scrollbar's width, and on mobile it measures a viewport the browser chrome is
-   still moving, which is the same trap the max-height above avoids.
-
-   THERE IS STILL A CAP, on purpose. Uncapped, an ultrawide gets a shelf ten
-   cards across and a name-glow preview stretched to twice the width of the name
-   it is previewing. If this needs to go wider, raise the number here — it is the
-   only place the storefront's width is decided. */
-.modal-backdrop .modal:has(>.modal-content>.shop) {
-    max-width: min(1800px, 100%);
-    max-height: min(90vh, 100%);
-    /* THE PLATE. ui/Modal paints a 135deg black -> green-black -> black wash at
-       0.9-0.95 alpha, which is right for a 500px dialog holding a sentence and
-       wrong for an 1800px stage holding forty-five products: at this size the
-       ramp is visibly a ramp, the site photograph glows through the middle of
-       it, and every card then had to fight that moving ground for contrast.
-       Flat and opaque. The backdrop already dims the page to 25%; the panel's
-       job is to be the floor, not a second veil. */
-    background: var(--shopBg);
-    /* THE GAME FRAMES ITS SURFACES IN THIS GREEN, at this weight: 2px solid
-       --primary is what the timer pill, the league button and every primary
-       control on the site wear. ui/Modal's 1px white hairline is the generic
-       dialog frame and it is the single biggest reason a full-screen storefront
-       inside it read as somebody else's app. The frame is the cheapest identity
-       there is — it costs no contrast inside the panel and it is the first thing
-       you see. */
-    border: 2px solid var(--primary);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
-}
-
-/* THE DEAD BAND UNDER THE TITLE IS GONE. ui/Modal is padded for a 500px dialog
-   holding one sentence: 20px of header padding, then 24px of content padding,
-   so the first thing in the shop started 44px below the title rule with nothing
-   in between. On a storefront that band is the first thing you see and it is
-   empty. Tightened for THIS modal only, from the same 0-4-0 hook that widened
-   it — every other dialog on the site keeps ui/Modal's numbers.
-
-   overflow-x: hidden is a guard, not a feature: the rail full-bleeds to the
-   modal edges on phones by eating this padding back with negative margins, and
-   a sub-pixel overshoot there would otherwise hand the whole storefront a
-   horizontal scrollbar. Vertical scrolling and therefore the sticky rail are
-   untouched. */
-.modal-backdrop .modal:has(>.modal-content>.shop)>.modal-header {
-    padding: 13px 20px;
-}
-
-.modal-backdrop .modal:has(>.modal-content>.shop)>.modal-content {
-    padding: 16px 20px 20px;
-    overflow-x: hidden;
-}
 
 .modal-backdrop.modal-backdrop--shopFullscreen.modal-backdrop--shopFullscreen {
     --shopSurfaceWash:
@@ -2353,19 +2277,6 @@ html.site-bg-swap .modal-backdrop.modal-backdrop--shopFullscreen>.modal.shopFull
  * ----------------------------------------------------------------------- */
 @media (max-width: 768px) {
 
-    /* Restated because the desktop rule above outranks ui/Modal's own mobile
-       block (0-3-0 vs 0-2-0) and would otherwise keep capping the height at
-       90vh — and 90vh on a phone is 90% of a viewport that already lies about
-       the URL bar. Full height, minus the backdrop's padding. */
-    .modal-backdrop .modal:has(>.modal-content>.shop) {
-        max-width: 100%;
-        max-height: 100%;
-    }
-
-    .modal-backdrop .modal:has(>.modal-content>.shop)>.modal-content {
-        padding: 12px 14px 16px;
-    }
-
     /* ONE COLUMN, AND THE RAIL LIES DOWN ACROSS THE TOP. Same markup, same
        component, same handlers: a phone has no room for a 210px column beside a
        two-card grid, and a wallet you have to scroll back up to see is a wallet
@@ -2594,24 +2505,6 @@ html.site-bg-swap .modal-backdrop.modal-backdrop--shopFullscreen>.modal.shopFull
 /* The full-screen chrome keeps the same structure at narrow widths. Only
    density changes; the header, jump row and shelf order never fork. */
 @media (max-width: 768px) {
-    .modal-backdrop.modal-backdrop--shopFullscreen {
-        padding: 0;
-    }
-
-    .modal-backdrop .modal.shopFullscreen,
-    .modal-backdrop .modal:has(>.modal-content>.shop) {
-        width: 100%;
-        max-width: none;
-        height: 100%;
-        max-height: none;
-        border-radius: 0;
-    }
-
-    .modal-backdrop .modal.shopFullscreen>.modal-content,
-    .modal-backdrop .modal:has(>.modal-content>.shop)>.modal-content {
-        padding: 0;
-    }
-
     .shop {
         --shopHeaderHeight: clamp(60px, 16vw, 68px);
         --shopHeaderInset: env(safe-area-inset-top, 0px);

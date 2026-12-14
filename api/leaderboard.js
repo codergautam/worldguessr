@@ -244,6 +244,64 @@ async function getUserDailyRank(username, isXp = true) {
   return { rank: null, delta: null };
 }
 
+/**
+ * The ranked 2v2 board: all-time only, sorted by elo2v2, hiding accounts with
+ * no rated 2v2 in the activity window unless the viewer asks to see them.
+ * Same response shape as the 1v1 board, with `elo` carrying the 2v2 rating.
+ */
+async function handle2v2(req, res, myUsername) {
+  const includeInactive = req.query.includeInactive === 'true';
+  const activity = includeInactive
+    ? {}
+    : { lastRanked2v2At: { $gte: new Date(Date.now() - RANKED_ACTIVITY_WINDOW_MS) } };
+  const population = { banned: false, pendingNameChange: { $ne: true }, elo2v2: { $ne: null }, ...activity };
+
+  const cacheKey = getCacheKey('elo2v2', false, !includeInactive);
+  let leaderboard = getCachedData(cacheKey);
+  if (!leaderboard) {
+    const topUsers = await User.find(population).sort({ elo2v2: -1 }).limit(100).lean().maxTimeMS(5000);
+    leaderboard = topUsers
+      .map((user) => {
+        const row = sendableUser(user);
+        return row && { ...row, elo: user.elo2v2, eloToday: 0 };
+      })
+      .filter(Boolean);
+    setCachedData(cacheKey, leaderboard);
+  }
+
+  let myRank = null;
+  let myScore = null;
+  let myCountryCode = null;
+  let myNameGlow = null;
+  let myRankHidden = false;
+  if (myUsername) {
+    const user = await User.findOne({ username: myUsername }).collation(USERNAME_COLLATION).maxTimeMS(2000);
+    if (user) {
+      myCountryCode = user.countryCode || null;
+      myNameGlow = user.cosmetics?.equipped?.nameGlow || null;
+      if (Number.isFinite(user.elo2v2)) {
+        myScore = user.elo2v2;
+        myRank = await User.countDocuments({ ...population, elo2v2: { $gt: myScore } }).maxTimeMS(5000) + 1;
+        if (!includeInactive) {
+          const cutoff = Date.now() - RANKED_ACTIVITY_WINDOW_MS;
+          myRankHidden = !user.lastRanked2v2At || new Date(user.lastRanked2v2At).getTime() < cutoff;
+        }
+      }
+    }
+  }
+
+  return res.status(200).json({
+    leaderboard,
+    myRank,
+    myCountryCode,
+    myNameGlow,
+    myElo: myScore,
+    activityWindowDays: RANKED_ACTIVITY_WINDOW_DAYS,
+    inactiveShown: includeInactive,
+    myRankHidden,
+  });
+}
+
 export default async function handler(req, res) {
   const myUsername = req.query.username;
   const pastDay = req.query.pastDay === 'true';
@@ -264,6 +322,8 @@ export default async function handler(req, res) {
   }
 
   try {
+    if (req.query.mode === 'elo2v2') return await handle2v2(req, res, myUsername);
+
     // One decision, read everywhere below, so the query, the rank count, the
     // cache key and the client note can never disagree about whether the window
     // is in force.

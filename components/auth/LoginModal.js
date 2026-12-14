@@ -496,7 +496,7 @@ export default function LoginModal({ open, onClose, onSuccess, pendingPartyLogin
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} borderless disableBackdropClose={!canDismiss} coveredEntry={coveredEntry} backdropHidden={underOverlay} backdropBlur={coveredEntry && !underOverlay}>
+    <Modal variant="login" isOpen={open} onClose={onClose} borderless disableBackdropClose={!canDismiss} coveredEntry={coveredEntry} backdropHidden={underOverlay} backdropBlur={coveredEntry && !underOverlay}>
       <div className="wgLogin" inert={pendingPartyLogin} aria-busy={pendingPartyLogin || undefined}>
         {/* The username step is the lock-in: no close at all there. Back is the
             only way out (it returns to the email step, which has the X). The

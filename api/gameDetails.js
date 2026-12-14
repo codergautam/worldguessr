@@ -134,6 +134,7 @@ export default async function handler(req, res) {
         totalXp: player.totalXp,
         averageTimePerRound: player.averageTimePerRound,
         finalRank: player.finalRank,
+        ...(player.race && { race: player.race }),
         // Team assignment for team modes ('a' | 'b'); null on solo modes.
         team: player.team ?? null,
         elo: player.elo,

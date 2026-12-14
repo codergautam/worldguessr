@@ -143,7 +143,7 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                         the lobby is a real transition. */}
                     {inPartyLobby && (
                         <div style={{ display: 'contents', visibility: (accountModalOpen || partyModalShown) ? 'hidden' : 'visible' }}>
-                        <button className="gameBtn friendBtn" onClick={() => setSoundModalOpen(true)} aria-label={text("audioSettings")}>
+                        <button className="gameBtn friendBtn partySoundBtn" onClick={() => setSoundModalOpen(true)} aria-label={text("audioSettings")}>
                             {allMuted
                                 ? <FaVolumeMute size={40} className="friendBtnIcon" />
                                 : <FaVolumeUp size={40} className="friendBtnIcon" />}

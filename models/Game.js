@@ -87,6 +87,13 @@ const playerSummarySchema = new mongoose.Schema({
   totalPoints: { type: Number, required: true },
   totalXp: { type: Number, default: 0 },
   averageTimePerRound: { type: Number, default: 0 }, // seconds
+  // Timed boards have a result per player instead of point-scored rounds.
+  race: new mongoose.Schema({
+    count: { type: Number, required: true },
+    elapsedMs: Number, // null for a partial finish
+    first: Number, // solo first tries
+    left: Boolean
+  }, { _id: false }),
 
   // Ranking. CAUTION — semantics differ by mode:
   //   solo / FFA / party (incl. teamGame): INDIVIDUAL rank by personal points.
@@ -140,6 +147,7 @@ const gameSchema = new mongoose.Schema({
     // has none).
     mode: { type: String, default: 'classic' },
     region: { type: String, default: null },
+    islands: Boolean,
 
     // Additional settings
     showRoadName: { type: Boolean, default: false },

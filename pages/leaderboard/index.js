@@ -51,12 +51,13 @@ const Leaderboard = ({ }) => {
   const { t: text } = useTranslation("common");
 
   // Which tabs are SELECTED (drives the buttons + what to fetch).
-  const [view, setView] = useState({ pastDay: false, useElo: true, showInactive: false });
+  // mode: 'elo' (ranked 1v1), 'elo2v2' (ranked 2v2, all-time only) or 'xp'.
+  const [view, setView] = useState({ pastDay: false, mode: 'elo', showInactive: false });
   // What is SHOWN. The response is stamped with the view it was fetched for
   // (forPastDay/forElo) and the list renders from the stamp, never from the
   // live toggles — so data can never paint under another tab's labels or
   // +/- formatting, no matter how requests race on slow connections.
-  const [result, setResult] = useState({ status: 'loading', data: null, forPastDay: false, forElo: true, forInactive: false });
+  const [result, setResult] = useState({ status: 'loading', data: null, forPastDay: false, forElo: true, forMode: 'elo', forInactive: false });
   const [inCrazyGames, setInCrazyGames] = useState(false);
   const { data: session, status } = useSession();
 
@@ -66,7 +67,10 @@ const Leaderboard = ({ }) => {
   // "flash of + before loading" bug.
   const switchView = (patch) => {
     const next = { ...view, ...patch };
-    if (next.pastDay === view.pastDay && next.useElo === view.useElo && next.showInactive === view.showInactive) return;
+    // The 2v2 board has no daily view: picking one leaves the other.
+    if (patch.mode === 'elo2v2') next.pastDay = false;
+    if (patch.pastDay && view.mode === 'elo2v2') next.mode = 'elo';
+    if (next.pastDay === view.pastDay && next.mode === view.mode && next.showInactive === view.showInactive) return;
     setView(next);
     setResult(r => ({ ...r, status: 'loading' }));
   };
@@ -100,9 +104,9 @@ const Leaderboard = ({ }) => {
         const params = {
           username: session ? session.token.username : undefined,
           pastDay: view.pastDay ? true : undefined,
-          mode: view.useElo ? "elo" : "xp",
-          // Only meaningful on the all-time ranked board; harmless elsewhere.
-          includeInactive: view.showInactive && view.useElo && !view.pastDay ? true : undefined
+          mode: view.mode,
+          // Only meaningful on the all-time ranked boards; harmless elsewhere.
+          includeInactive: view.showInactive && view.mode !== 'xp' && !view.pastDay ? true : undefined
         };
         const queryParams = new URLSearchParams(params).toString();
         const response = await fetch(configData.apiUrl + `/api/leaderboard${queryParams ? `?${queryParams}` : ''}`, { signal: controller.signal });
@@ -110,7 +114,7 @@ const Leaderboard = ({ }) => {
         const data = await response.json();
         // Stamp the payload with the view it answers — the render reads these,
         // not the live toggles.
-        setResult({ status: 'ready', data, forPastDay: view.pastDay, forElo: view.useElo, forInactive: view.showInactive });
+        setResult({ status: 'ready', data, forPastDay: view.pastDay, forElo: view.mode !== 'xp', forMode: view.mode, forInactive: view.showInactive });
       } catch (error) {
         // Superseded request: the newer effect owns the UI — touch nothing.
         if (error.name === 'AbortError') return;
@@ -121,7 +125,7 @@ const Leaderboard = ({ }) => {
 
     fetchData();
     return () => controller.abort();
-  }, [session, view.pastDay, view.useElo, view.showInactive]);
+  }, [session, view.pastDay, view.mode, view.showInactive]);
 
   const loading = result.status === 'loading';
   const error = result.status === 'error';
@@ -176,14 +180,20 @@ const Leaderboard = ({ }) => {
 
             <div className={styles.modeControls}>
               <button
-                className={`${styles.controlButton} ${view.useElo ? styles.active : ''}`}
-                onClick={() => switchView({ useElo: true })}
+                className={`${styles.controlButton} ${view.mode === 'elo' ? styles.active : ''}`}
+                onClick={() => switchView({ mode: 'elo' })}
               >
                 {text("elo")}
               </button>
               <button
-                className={`${styles.controlButton} ${!view.useElo ? styles.active : ''}`}
-                onClick={() => switchView({ useElo: false })}
+                className={`${styles.controlButton} ${view.mode === 'elo2v2' ? styles.active : ''}`}
+                onClick={() => switchView({ mode: 'elo2v2' })}
+              >
+                {withFallback(text, "leaderboardTab2v2", "2v2")}
+              </button>
+              <button
+                className={`${styles.controlButton} ${view.mode === 'xp' ? styles.active : ''}`}
+                onClick={() => switchView({ mode: 'xp' })}
               >
                 {text("xp")}
               </button>

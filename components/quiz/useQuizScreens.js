@@ -67,7 +67,8 @@ export function useQuizScreens({
   // A region page (shared/modes/landings.js) is its mode with the region set.
   const landingPage = landingOf(initialScreen);
   const landingMode = QUIZ_IDS.includes(initialScreen) ? initialScreen : QUIZ_IDS.includes(landingPage?.mode) ? landingPage.mode : null;
-  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, ...playChoice(landingMode, landingPage?.region), landing: true } : null));
+  const sharedIslands = () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('islands') === '1';
+  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, ...playChoice(landingMode, landingPage?.region, sharedIslands()), landing: true } : null));
   const [outgoing, setOutgoing] = useState(null);
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
@@ -150,7 +151,7 @@ export function useQuizScreens({
       bootRef.current = false;
       lastModeRef.current = landingMode;
       setScreen(RUN);
-    } else if (landingMode) openRun(landingMode, { region: landingPage?.region, fromLanding: true });
+    } else if (landingMode) openRun(landingMode, { region: landingPage?.region, islands: sharedIslands(), fromLanding: true });
   }, [initialScreen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Leaving the quiz screens drops their URL (entering pushes its own).
@@ -200,7 +201,7 @@ export function useQuizScreens({
       if (page) { openRun(page.mode, { region: page.region, fromLanding: true }); return true; }
       const mode = quizModeFromPath(path);
       if (mode) {
-        openRun(mode, { islands: window.history.state?.islands, fromLanding: true });
+        openRun(mode, { islands: window.history.state?.islands ?? sharedIslands(), fromLanding: true });
         return true;
       }
       if (owns(screenRef.current)) { setRun(null); setScreen('home'); return true; }

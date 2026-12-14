@@ -5,17 +5,19 @@
 // repeated external_id with the same payload, so retrying an unclear result
 // with the same id, amount and email can never pay twice.
 
+import { payMode } from './config.js';
+
 const TIMEOUT_MS = 20000;
 // Order statuses where no reward will go out: a retry needs a new external_id.
 const DEAD_ORDER = new Set(['FAILED', 'CANCELED']);
 
-/** Live API config, or null when TREMENDOUS_API_KEY is empty or 'sandbox'. */
+/** Only live payouts can call the rewards API. */
 export function tremendousConfig(env = process.env) {
   const apiKey = String(env.TREMENDOUS_API_KEY || '').trim();
-  if (!apiKey || apiKey.toLowerCase() === 'sandbox') return null;
+  if (payMode(env) !== 'live') return null;
   return {
     apiKey,
-    baseUrl: apiKey.startsWith('TEST_') ? 'https://testflight.tremendous.com/api/v2' : 'https://api.tremendous.com/api/v2',
+    baseUrl: 'https://api.tremendous.com/api/v2',
   };
 }
 

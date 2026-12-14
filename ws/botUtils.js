@@ -176,7 +176,7 @@ export async function refreshBotEligibility(player) {
   // would strand every account in the ranked queue forever.
   try {
     const u = await User.findById(player.accountId)
-      .select('duels_wins duels_losses duels_tied team2v2_wins team2v2_losses team2v2_tied ratedGames created_at lastRankedAt')
+      .select('duels_wins duels_losses duels_tied team2v2_wins team2v2_losses team2v2_tied ratedGames created_at lastRankedAt elo2v2 ratedGames2v2')
       .lean();
     if (!u) {
       player.botEligibility = { ranked: false, team: false };
@@ -202,6 +202,11 @@ export async function refreshBotEligibility(player) {
     const placement = BOTS_ENABLED
       && isPlacementEligible(u, MIGRATION_AT) && !u.lastRankedAt;
     player.placementPending = placement;
+
+    // Ranked 2v2 matching and rating read these from the Player, so refresh
+    // them at every queue join (a refund may have moved them since login).
+    player.elo2v2 = u.elo2v2 ?? null;
+    player.ratedGames2v2 = u.ratedGames2v2 || 0;
 
     // Ranked bot eligibility keys onto the placement, not the W/L counters:
     // those counters also book UNRATED games (placements and bot duels go

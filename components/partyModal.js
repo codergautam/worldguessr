@@ -10,7 +10,7 @@ import PartyGameTile from "./partyGameTile";
 import styles from "@/styles/partyModal.module.css";
 import { NO_TIMER_SECONDS, QUIZ_PARTIES } from "../shared/modes/catalog.js";
 import { HUB_ORDER, quizKey, quizOf, MODE_LABEL_KEYS, regionLabel, regionsOf, islandOption } from "../shared/modes/client.js";
-import { partyQuizLabels, resolveQuizOptions } from "../shared/modes/party.js";
+import { partyQuizLabels, partyQuizOf, resolveQuizOptions } from "../shared/modes/party.js";
 import nameFromCode from "./utils/nameFromCode";
 import { useMultiplayer } from "./multiplayer/MultiplayerProvider";
 
@@ -165,7 +165,7 @@ export default function PartyModal({ editField, onClose, ws, setWs, multiplayerE
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shown, room?.gameId, editField]);
 
-    const quiz = quizOf(localMode);
+    const quiz = partyQuizOf(localMode);
     const board = quiz && resolveQuizOptions(preferences[localMode], { mode: localMode });
     const active = board?.active;
     const showSmallNations = active && islandOption(localMode, active.region);

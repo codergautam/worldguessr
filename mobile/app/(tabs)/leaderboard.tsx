@@ -54,7 +54,7 @@ interface LeaderboardData {
   myRankHidden?: boolean;
 }
 
-type LeaderboardMode = 'elo' | 'xp';
+type LeaderboardMode = 'elo' | 'elo2v2' | 'xp';
 type TimePeriod = 'allTime' | 'daily';
 
 
@@ -85,9 +85,10 @@ export default function LeaderboardScreen() {
     try {
       const response = await api.leaderboard({
         mode,
-        pastDay: timePeriod === 'daily',
         username: session?.username,
-        includeInactive: showInactive && mode === 'elo' && timePeriod === 'allTime',
+        // The 2v2 board is all-time only.
+        pastDay: mode !== 'elo2v2' && timePeriod === 'daily',
+        includeInactive: showInactive && mode !== 'xp' && timePeriod === 'allTime',
       });
       setData(response);
     } catch (e) {
@@ -154,9 +155,9 @@ export default function LeaderboardScreen() {
         {/* Score */}
         <View style={styles.scoreContainer}>
           <Text style={styles.score}>
-            {formatScore(mode === 'elo' ? item.elo : item.totalXp, isDailyLeaderboard)}
+            {formatScore(mode !== 'xp' ? item.elo : item.totalXp, isDailyLeaderboard)}
           </Text>
-          <Text style={styles.scoreLabel}>{t(mode === 'elo' ? 'ELO' : 'xp')}</Text>
+          <Text style={styles.scoreLabel}>{t(mode !== 'xp' ? 'ELO' : 'xp')}</Text>
         </View>
       </Pressable>
     );
@@ -240,8 +241,8 @@ export default function LeaderboardScreen() {
               glow={data.myNameGlow}
             />
             <Text style={styles.playerScore}>
-              {formatScore(mode === 'elo' ? data.myElo : data.myXp, isDailyLeaderboard)}
-              <Text style={styles.scoreType}> {t(mode === 'elo' ? 'ELO' : 'xp')}</Text>
+              {formatScore(mode !== 'xp' ? data.myElo : data.myXp, isDailyLeaderboard)}
+              <Text style={styles.scoreType}> {t(mode !== 'xp' ? 'ELO' : 'xp')}</Text>
             </Text>
           </View>
           <Text style={styles.myRankLabel}>{t('yourRank')}</Text>
@@ -296,7 +297,10 @@ export default function LeaderboardScreen() {
                   styles.controlButton,
                   timePeriod === 'daily' && styles.controlButtonActiveGreen,
                 ]}
-                onPress={() => setTimePeriod('daily')}
+                onPress={() => {
+                  setTimePeriod('daily');
+                  if (mode === 'elo2v2') setMode('elo');
+                }}
               >
                 <Text
                   style={[
@@ -325,6 +329,25 @@ export default function LeaderboardScreen() {
                   ]}
                 >
                   {t('ELO')}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.controlButton,
+                  mode === 'elo2v2' && styles.controlButtonActiveGold,
+                ]}
+                onPress={() => {
+                  setMode('elo2v2');
+                  setTimePeriod('allTime');
+                }}
+              >
+                <Text
+                  style={[
+                    styles.controlButtonText,
+                    mode === 'elo2v2' && styles.controlButtonTextActiveGold,
+                  ]}
+                >
+                  {t('leaderboardTab2v2', undefined, '2v2')}
                 </Text>
               </Pressable>
               <Pressable

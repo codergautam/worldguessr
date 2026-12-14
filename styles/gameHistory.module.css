@@ -114,11 +114,20 @@
   transition: opacity 0.3s ease;
 }
 
-.gameItem:hover::before {
+.gameItem.race {
+  cursor: default;
+}
+
+.race .gameStats,
+.race .gameDetails {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+}
+
+.gameItem:not(.race):hover::before {
   opacity: 1;
 }
 
-.gameItem:hover {
+.gameItem:not(.race):hover {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.06));
   border-color: rgba(255, 255, 255, 0.25);
   transform: translateY(-4px) scale(1.02);

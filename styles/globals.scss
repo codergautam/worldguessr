@@ -266,14 +266,7 @@
  *                          (see the note at the top of styles/shop.css)
  *    .settingsPage         the settings modal shell (components/settingsModal.js)
  *    .shop                 the storefront (styles/shop.css)
- *    the shop's PLATE      `.modal-backdrop .modal:has(>.modal-content>.shop)`,
- *                          which is ui/Modal's dialog node — an ANCESTOR of
- *                          .shop, not a descendant, so .shop could never reach
- *                          it. It carries the panel fill and the 2px --primary
- *                          frame, i.e. the two biggest surfaces in the shop.
- *                          The :has() is what keeps this off every OTHER dialog
- *                          ui/Modal renders (the daily leaderboard, the party
- *                          lobby, a report), none of which are in this list.
+ *    .modal.shopFullscreen  the storefront shell above .shop
  *    .map-modal-content    the maps modal (components/maps/mapsModal.js)
  *    .maps-page            the standalone /maps page (pages/maps.js)
  *    .user-profile-page    a PUBLIC profile, and the one member of this list
@@ -301,7 +294,7 @@
 .account-modal,
 .settingsPage,
 .shop,
-.modal-backdrop .modal:has(>.modal-content>.shop),
+.modal-backdrop .modal.shopFullscreen,
 .map-modal-content,
 .maps-page,
 .user-profile-page,
@@ -1577,14 +1570,20 @@ body:has(.g2_keep_wash.g2_slide_out) :is(.home__footer, .community_banner, .hudC
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
+.navbar__right .accountBtn:not(.loggedIn) {
+    display: flex;
+    align-items: center;
+    height: 42px;
+    padding: 0 6px;
+}
+
 @media (max-width: 500px) {
     .navbar:has(#playerCnt) .accountBtn {
         white-space: nowrap;
-        padding: 0 6px;
+        padding: 0;
         font-size: 14px;
 
         @media (max-width: 360px) {
-            padding: 0;
             font-size: 12px;
         }
     }
@@ -1644,20 +1643,32 @@ body:has(.g2_keep_wash.g2_slide_out) :is(.home__footer, .community_banner, .hudC
     transform: scale(1.05);
 }
 
-/* Logged-out "Login" button on the home screen.
+.partySoundBtn {
+    width: 46px;
+    padding: 5px 7px;
+
+    .friendBtnIcon {
+        width: 30px;
+        height: 30px;
+    }
+}
+
+.accountBtn:not(.loggedIn) {
+    padding: 10px 28px;
+}
+
+/* Login and the party lobby's sound button.
    Sized + styled to match the daily-landing CTA: solid `--primary` green,
    `--primaryDark` border, 14px border-radius (less rounded than the old
    50px pill), modest drop shadow, gentle hover lift + brighten. Bigger
-   padding + font so first-time visitors actually notice it.
-   Scoped to `.accountBtn:not(.loggedIn)` so the logged-in pill is untouched. */
-.accountBtn:not(.loggedIn) {
+   padding + font so first-time visitors actually notice it. */
+:is(.accountBtn:not(.loggedIn), .partySoundBtn) {
     background: var(--primary);
     border: 1.4px solid var(--primaryDark);
     border-radius: 14px;
     color: #fff;
     font-weight: 600;
     font-size: clamp(1.05rem, 1.6vw, 1.3rem);
-    padding: 10px 28px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
     transition:
         transform 0.25s ease,
@@ -1670,19 +1681,19 @@ body:has(.g2_keep_wash.g2_slide_out) :is(.home__footer, .community_banner, .hudC
    whatever palette the home screen is wearing — a literal here stayed green
    under a purple button. Same idiom as .stampsTile:hover, which already
    brightens rather than reskins. */
-.accountBtn:not(.loggedIn):hover {
+:is(.accountBtn:not(.loggedIn), .partySoundBtn):hover {
     background: var(--primary);
     filter: brightness(1.22);
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
     transform: translateY(-1px) scale(1.02);
 }
 
-.accountBtn:not(.loggedIn):active {
+:is(.accountBtn:not(.loggedIn), .partySoundBtn):active {
     transform: translateY(0) scale(1);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
-.accountBtn:not(.loggedIn):focus-visible {
+:is(.accountBtn:not(.loggedIn), .partySoundBtn):focus-visible {
     outline: none;
     box-shadow:
         0 0 0 3px rgba(var(--surfChannels), 0.55),
@@ -5845,10 +5856,6 @@ $glow-clip-relief: 34px;
 
 // Input = .join-party-input materials (white field, dark text, primaryDark
 // border, radius 12) at chat-row size.
-// Compound selector on purpose: the unscoped input[type="text"] rule in
-// styles/multiPlayerModal.css (specificity 0,1,1) forces margin:10px /
-// padding:10px / user-select:none onto any bare input class — the same
-// landmine mapModal.css documents for .map-search-input. (0,2,0) outranks it.
 .chatInputRow .chatInput {
     flex: 1;
     min-width: 0;
@@ -7948,6 +7955,11 @@ body.leaflet-dragging .hintCircle {
     justify-content: flex-start;
     align-items: center;
     width: 100%;
+}
+
+.input-group .g2_input {
+    padding: 10px;
+    margin: 10px;
 }
 
 .friend-input {

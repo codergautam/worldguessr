@@ -324,8 +324,8 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
       if (isTeamGame) {
         // Mirror the live duelEnd payload for team games — same wire names,
         // so roundOverScreen renders history identically to the live end
-        // screen. No elo fields → the ELO block stays hidden by its
-        // typeof-number guards, matching live (team games have no ELO).
+        // screen. Ranked 2v2 saves carry elo before/after; unrated team games
+        // have nulls, which keep the ELO block hidden by its typeof guards.
         // Cumulative party team games (settings.teamGame) get teamGame:true
         // (totals presentation); the 2v2 HP model keeps team2v2 (hearts).
         const isCumulativeTeam = !!fullGameData.settings?.teamGame;
@@ -343,6 +343,11 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
         // null through so the summary hides the HP hearts instead of lying 0.
         const ts = fullGameData.result?.teamScores;
         duelData.teamScores = typeof ts?.a === 'number' && typeof ts?.b === 'number' ? ts : null;
+        if (typeof eloData.before === 'number' && typeof eloData.after === 'number') {
+          duelData.oldElo = eloData.before;
+          duelData.newElo = eloData.after;
+          duelData.eloDiff = eloData.after - eloData.before;
+        }
       } else {
         duelData.oldElo = eloData.before || eloData.oldElo || 0;
         duelData.newElo = eloData.after || eloData.newElo || 0;

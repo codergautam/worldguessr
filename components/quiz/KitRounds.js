@@ -19,6 +19,7 @@ import { HIDE_ACCOUNT_UI } from '../utils/accountUi';
 import { readBest, saveBest, postRun } from './runStore';
 import { cityIntel } from './cityIntel';
 import { translatedHost } from './translatedHost';
+import QuizResults from './QuizResults';
 import PartyQuizRenderer from './PartyQuizRenderer';
 
 const RoundOverScreen = dynamic(() => import('../roundOverScreen'), { ssr: false });
@@ -77,8 +78,7 @@ function useHost(session, mode) {
     hideAccountUi: HIDE_ACCOUNT_UI,
     readBest,
     saveBest,
-    // A race has no round points to store (its record is the local best time).
-    postRun: ({ spec, region, history }) => { if (!spec?.race) postRun({ session, spec, region, history }); },
+    postRun: (run) => postRun({ session, ...run }),
     ...translated,
   }), [text, lang, session, mode, volume, translated]);
 }
@@ -114,6 +114,7 @@ export function SoloRound({ mode, region, islands, session, standby = false, onE
       region={region}
       islands={islands}
       standby={standby}
+      renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} result={result} />}
       onExit={onExit}
       onPlayAgain={playAgain}
     />

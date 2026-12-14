@@ -2,7 +2,8 @@ import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { partyMapImage, partyMapCountry, partyMapHint, PARTY_STREET_IMAGE } from '../shared/game/partyMapImage.js';
 import { applyRaceFrame, buildRaceOrder, partyQuizLabels, resolveQuizOptions } from '../shared/modes/party.js';
-import { QUIZ_IDS, regionsOf } from '../shared/modes/client.js';
+import { QUIZ_IDS, quizOf, regionsOf } from '../shared/modes/client.js';
+import { prepareQuizOptions } from '../ws/partyOptions.js';
 import { raceRounds, seededRng } from '../shared/modes/rounds.js';
 
 it('explains where rounds take place for the selected map', () => {
@@ -66,11 +67,25 @@ describe('private quiz boards', () => {
   it('uses party defaults and keeps the timer in seconds until it enters game state', () => {
     expect(resolveQuizOptions(null, { mode: 'countries' }).active).toMatchObject({ raceCount: 100, islands: false });
     expect(resolveQuizOptions(null, { mode: 'states' }).active).toMatchObject({ raceCount: 50, region: 'US' });
-    for (const mode of ['shapes', 'capitals']) {
-      const { active, preference } = resolveQuizOptions(null, { mode, timePerRound: 40 });
-      expect(active).toMatchObject({ rounds: 20, timePerRound: 40000 });
-      expect(preference.seconds).toBe(40);
-      expect(resolveQuizOptions(preference, { mode }).active).toEqual(active);
+    const mode = 'capitals';
+    const { active, preference } = resolveQuizOptions(null, { mode, timePerRound: 40 });
+    expect(active).toMatchObject({ rounds: 20, timePerRound: 40000 });
+    expect(preference.seconds).toBe(40);
+    expect(resolveQuizOptions(preference, { mode }).active).toEqual(active);
+  });
+
+  it('runs Shapes parties on a shared race board with an outline for every target', () => {
+    const mode = 'shapes';
+    const { shapes } = JSON.parse(readFileSync(new URL('../public/modes/shapes.json', import.meta.url)));
+    expect(quizOf(mode).race).toBeFalsy(); // Solo still scores attempts.
+    for (const region of regionsOf(mode)) {
+      const { active, eligible, order, locations } = prepareQuizOptions(null, { mode, region });
+      expect(active.raceCount).toBe(eligible);
+      expect(active.timePerRound).toBeUndefined();
+      expect(locations).toEqual([]);
+      expect(order.length).toBeGreaterThan(0);
+      expect(new Set(order).size).toBe(eligible);
+      expect(order.every(code => shapes[code]?.d)).toBe(true);
     }
   });
 
@@ -105,10 +120,10 @@ describe('private quiz boards', () => {
 
   it('restores a longer request after a small pool and preserves the World island choice', () => {
     const mode = 'shapes';
-    const initial = resolveQuizOptions(null, { mode, lengthChoice: 20 });
+    const initial = resolveQuizOptions(null, { mode, lengthChoice: 25 });
     const small = resolveQuizOptions(initial.preference, { mode, region: 'Oceania' });
-    expect(small.lengths.map(l => l.count)).toEqual([5, 6]);
-    expect(resolveQuizOptions(small.preference, { mode, region: 'all' }).active.rounds).toBe(20);
+    expect(small.lengths).toEqual([{ count: 6, choice: 'all' }]);
+    expect(resolveQuizOptions(small.preference, { mode, region: 'all' }).active.raceCount).toBe(25);
     const world = resolveQuizOptions(null, { mode: 'countries', lengthChoice: 'all', islands: false });
     const europe = resolveQuizOptions(world.preference, { mode: 'countries', region: 'Europe' });
     expect(europe.active).toMatchObject({ islands: true, raceCount: 44 });
@@ -123,6 +138,7 @@ describe('private quiz boards', () => {
     [{ mode: 'states', region: 'Europe' }, 'badRegion'],
     [{ mode: 'shapes', islands: true }, 'badIslands'],
     [{ mode: 'countries', islands: 'false' }, 'badIslands'],
+    [{ mode: 'shapes', timePerRound: 30 }, 'timerOnRace'],
     [{ mode: 'countries', timePerRound: 30 }, 'timerOnRace'],
     [{ mode: 'states', lengthChoice: -1 }, 'badLength'],
     [{ mode: 'capitals', lengthChoice: 'all' }, 'badLength'],

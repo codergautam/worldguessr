@@ -486,7 +486,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
   // The one line under the question, where the mode has one (States has
   // none: its country's line says it all).
   const tagline = (id) => {
-    const key = quizKey(id, 'Tagline');
+    const key = quizKey(id, id === 'countries' && !stacked ? 'Summary' : 'Tagline');
     const s = text(key);
     return s && s !== key ? s : null;
   };

@@ -254,7 +254,15 @@ export default function EloView({ eloData, session, isPublic = false, username =
                         <StatTile label={text("win_rate")} value={`${(eloData.win_rate * 100).toFixed(2)}%`} />
                     )}
 
-                    {/* 2v2 team stats (unranked) — only shown once the user has played 2v2 */}
+                    {/* Ranked 2v2 rating — only once the account has played a rated 2v2 */}
+                    {typeof eloData.elo2v2 === 'number' && (
+                        <StatTile
+                            label={text("elo2v2Rating")}
+                            value={eloData.rank2v2 ? `${eloData.elo2v2} (#${eloData.rank2v2})` : eloData.elo2v2}
+                        />
+                    )}
+
+                    {/* 2v2 team stats — only shown once the user has played 2v2 */}
                     {((eloData.team2v2_wins || 0) + (eloData.team2v2_losses || 0) + (eloData.team2v2_tied || 0)) > 0 && (
                         <>
                             <StatTile label={text("twovtwoWon")} value={eloData.team2v2_wins || 0} />

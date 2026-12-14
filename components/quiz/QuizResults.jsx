@@ -1,0 +1,176 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { FaChevronDown, FaChevronRight, FaRedo, FaShareAlt, FaTimes, FaTrophy } from 'react-icons/fa';
+import { MAX_SCORE } from '@mapfinder/quiz-kit/core';
+import { asset } from '@/lib/basePath';
+import { landingForBoard, landingPath } from '@/shared/modes/landings';
+import { NO_PROFILE_LINKS } from '../utils/externalLinks';
+import { quizKey, regionLabel } from '@/shared/modes/client';
+import { QUIZ_PATHS } from '../modes/quizClient';
+
+export function resultLink(mode, region, islands) {
+  const page = landingForBoard(mode, region);
+  const path = page ? landingPath(page) : QUIZ_PATHS[mode];
+  return 'https://www.worldguessr.com' + path + (region === 'all' && islands ? '?islands=1' : '');
+}
+
+async function drawCard(canvas, title, result, detail, challenge) {
+  const globe = new Image();
+  globe.src = asset('/world-tile.jpg');
+  await Promise.all([globe.decode().catch(() => {}), document.fonts.ready]);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 1200, 630);
+  if (globe.naturalWidth) ctx.drawImage(globe, 605, -64, 760, 760);
+  const wash = ctx.createLinearGradient(0, 0, 960, 0);
+  wash.addColorStop(0, '#0c291b');
+  wash.addColorStop(0.57, '#0c291bfa');
+  wash.addColorStop(1, '#0c291b00');
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, 1200, 630);
+  const line = (text, y, font, color = '#fff') => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.fillText(text, 64, y, 675);
+  };
+  line('WorldGuessr', 92, '56px "Jockey One", sans-serif');
+  line(title, 210, '600 46px Lexend, sans-serif');
+  line(result, 347, '800 124px Lexend, sans-serif', '#ffce56');
+  line(detail, 416, '500 40px Lexend, sans-serif');
+  line(challenge, 554, '600 40px Lexend, sans-serif', '#a7efbc');
+  return new Promise(resolve => canvas.toBlob(resolve));
+}
+
+const tierKey = { first: 'quizRaceTierFirst', few: 'quizRaceTierFew', missed: 'quizRaceNeedsWork' };
+
+export default function QuizResults({ host, mode, region, islands, result }) {
+  const { t, lang } = host;
+  const { time, score, history, tag, onRow, play, practice, fixing } = result;
+  const [review, setReview] = useState(false);
+  const retryCount = result.count - result.first;
+  const perfect = history?.filter(row => row.points === MAX_SCORE).length;
+  const board = region === 'all' ? (islands ? t('quizIslands') : '') : regionLabel(mode, region, host);
+  const title = [t(quizKey(mode)), board].filter(Boolean).join(' · ');
+  const value = fixing ? t('quizRaceFixScore', { found: result.first, total: result.count }) : time || score.toLocaleString(lang);
+  const detail = fixing ? t('quizRaceTierFirst') : time
+    ? t('quizShareFirst', { first: result.first, count: result.count })
+    : '/ ' + (history.length * MAX_SCORE).toLocaleString(lang);
+  const best = time ? result.newBest : score > 0 && score >= result.best;
+  const canShare = !fixing && !NO_PROFILE_LINKS;
+  return (
+    <div className="quizResult">
+      <h2>{title}</h2>
+      <div className="quizResultScore">{value}{!time && <span>{detail}</span>}</div>
+      {time ? <p>{detail}</p> : perfect > 0 && <p>{t('quizFullPoints', { perfect, count: history.length })}</p>}
+      {best && !fixing && <strong><FaTrophy aria-hidden="true" /> {t('quizNewBest')}</strong>}
+      <div className="quizResultButtons">
+        {canShare && <QuizShare t={t} title={title} mode={mode} result={value} detail={detail} time={time}
+          url={resultLink(mode, region, islands)} />}
+        <button type="button" className={`mf-btn mf-btn--${canShare ? 'secondary' : 'primary'}`} onClick={play}>{t('playAgain')}</button>
+      </div>
+      <div className="quizResultLinks">
+        {practice && <button type="button" className="quizRetry" onClick={practice}>
+          <FaRedo aria-hidden="true" />{t(retryCount === 1 ? 'quizRetryOne' : 'quizRetryPlaces', { n: retryCount })}
+        </button>}
+        <button type="button" className="quizReviewToggle" aria-expanded={review} onClick={() => setReview(!review)}>
+          {t('quizReview')} <FaChevronDown aria-hidden="true" />
+        </button>
+      </div>
+      {review && (
+        <ol className="quizReview">
+          {time ? result.rows().map(row => (
+            <li key={row.code}><span>{row.name}</span><span>{t(tierKey[row.tier])}</span><span>{row.time}</span></li>
+          )) : history.map((row, i) => {
+            const content = <>{tag(row)}<span>{row.points.toLocaleString(lang)}</span></>;
+            return <li key={i}>{onRow ? <button type="button" onClick={() => onRow(i)}>{content}<FaChevronRight aria-hidden="true" /></button> : content}</li>;
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function QuizShare({ t, title, mode, result, detail, time, url }) {
+  const dialog = useRef(null);
+  const canvas = useRef(null);
+  const [image, setImage] = useState(null);
+  const [feedback, setFeedback] = useState('');
+  const pending = useRef(false);
+  const challenge = t('quizChallenge');
+  const text = `WorldGuessr · ${title}\n${result}${time ? ' · ' : ' '}${detail}\n${challenge}`;
+  const message = text + '\n' + url;
+  const filename = 'worldguessr-' + mode + '.png';
+
+  useEffect(() => {
+    let active = true;
+    let src;
+    drawCard(canvas.current, title, result, detail, challenge).then(blob => {
+      if (!active || !blob) return;
+      src = URL.createObjectURL(blob);
+      setImage({ src, file: new File([blob], filename, { type: 'image/png' }) });
+    }).catch(() => {}); // Text and link still work if canvas export is unavailable.
+    return () => {
+      active = false;
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [title, result, detail, challenge, filename]);
+
+  useEffect(() => {
+    if (feedback !== 'copied') return;
+    const timer = setTimeout(() => setFeedback(''), 2500);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(message);
+      setFeedback('copied');
+    } catch {
+      setFeedback('manual');
+      dialog.current?.showModal();
+    }
+  }
+
+  async function share() {
+    if (pending.current) return;
+    if (!navigator.share) return copy();
+    pending.current = true;
+    try {
+      const data = { text, url };
+      const files = image && [image.file];
+      if (files && navigator.canShare?.({ ...data, files })) data.files = files;
+      await navigator.share(data);
+    } catch (error) {
+      if (error.name !== 'AbortError') dialog.current?.showModal();
+    } finally {
+      pending.current = false;
+    }
+  }
+
+  return (
+    <>
+      <div className="quizShareGroup">
+        <button type="button" className="mf-btn mf-btn--primary quizShare" onClick={share}>
+          <FaShareAlt aria-hidden="true" />{t('share')}
+        </button>
+        <button type="button" className="mf-btn mf-btn--primary quizShareMore" aria-haspopup="dialog"
+          aria-label={t('quizShareOptions')} title={t('quizShareOptions')} onClick={() => dialog.current.showModal()}>
+          <FaChevronDown aria-hidden="true" />
+        </button>
+      </div>
+      <dialog className="quizShareDialog" ref={dialog} onClose={() => setFeedback('')} aria-label={t('quizShareOptions')}
+        onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
+        <div>
+          <button type="button" className="quizShareClose" aria-label={t('close')} onClick={() => dialog.current.close()}><FaTimes /></button>
+          <canvas ref={canvas} width="1200" height="630" role="img" aria-label={text} />
+          <div className="quizShareButtons">
+            {image && <a download={filename} href={image.src} className="mf-btn mf-btn--secondary">{t('quizSaveImage')}</a>}
+            <button type="button" className="mf-btn mf-btn--primary" onClick={copy}>{t('quizCopyResult')}</button>
+          </div>
+          {feedback === 'copied' && <p role="status">{t('shareCopied')}</p>}
+          {feedback === 'manual' && <textarea readOnly aria-label={t('quizCopyResult')} onFocus={e => e.target.select()} value={message} />}
+        </div>
+      </dialog>
+      {feedback === 'copied' && !dialog.current?.open && <span className="quizCopied" role="status">{t('shareCopied')}</span>}
+    </>
+  );
+}

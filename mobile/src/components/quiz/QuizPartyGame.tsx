@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { AppState, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { quizOf } from '@shared/modes/client';
-import { canEndQuizRound } from '@shared/modes/party';
+import { canEndQuizRound, partyQuizOf } from '@shared/modes/party';
 import { useMultiplayerStore } from '../../store/multiplayerStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { wsService } from '../../services/websocket';
@@ -67,7 +66,7 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
       || !raw || typeof raw !== 'object') return;
     const pick = raw as Pick;
     const me = gd.players.find((p) => p.id === gd.myId);
-    const quiz = quizOf(gd.mode);
+    const quiz = partyQuizOf(gd.mode);
     if (!quiz || !me || pick.runId !== runId) return;
     if (pick.type === 'reviewRounds') {
       if (gd.state !== 'end' || quiz.race || !gd.roundHistory?.length) return;

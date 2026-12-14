@@ -29,9 +29,8 @@ import { computeEloRank } from './eloRankQuery.js';
  * game's win/loss exactly once.
  *
  * 2v2 games get the same win/loss remedy (team2v2_wins/losses/tied counters),
- * ahead of the mode going ranked. 2v2 records no ELO (players[].elo.change is
- * null) so the ELO block naturally no-ops — only the counters are reversed,
- * and ONLY for the opposing team (a cheater's teammate keeps their result,
+ * and ranked 2v2 games refund the lost elo2v2. Both go ONLY to the opposing
+ * team (a cheater's teammate keeps their result,
  * which also prevents a co-cheating teammate from being buffed by the first
  * ban). The eloRefunded claim doubles as the "voided" stamp for these games.
  *
@@ -62,6 +61,7 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
   const opponentTieAdjust = {};  // { accountId: duels_tied to reverse } — draws only
   const opponent2v2LossAdjust = {}; // { accountId: team2v2_losses to reverse }
   const opponent2v2TieAdjust = {};  // { accountId: team2v2_tied to reverse } — draws only
+  const opponent2v2Refunds = {};    // { accountId: elo2v2 to credit back } — opposing team only
 
   // Process each game atomically - use findOneAndUpdate to claim the game.
   // Only succeeds if eloRefunded is still not true (prevents double refund /
@@ -98,6 +98,17 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
       if (!player.accountId) continue;
 
       const change = player.elo && typeof player.elo.change === 'number' ? player.elo.change : null;
+
+      // Ranked 2v2: the stored change is on the 2v2 ladder (elo2v2), and only
+      // the opposing team is refunded, like the counters below. The banned
+      // player's teammate keeps their result.
+      if (game.gameType === '2v2') {
+        if (player.team !== bannedTeam && change !== null && change < 0) {
+          opponent2v2Refunds[player.accountId] = (opponent2v2Refunds[player.accountId] || 0) + Math.abs(change);
+          totalRefunded += Math.abs(change);
+          gamesProcessed++;
+        }
+      } else
 
       // ELO refund — selection UNCHANGED (only players who actually LOST ELO),
       // but the AMOUNT is re-derived onto the live scale before it is credited.
@@ -204,6 +215,7 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
     ...Object.keys(opponentTieAdjust),
     ...Object.keys(opponent2v2LossAdjust),
     ...Object.keys(opponent2v2TieAdjust),
+    ...Object.keys(opponent2v2Refunds),
   ]);
 
   const applyPromises = [];
@@ -266,6 +278,19 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
         }
       }
 
+      // --- Ranked 2v2 refund: atomic add onto elo2v2. ---
+      const refund2v2 = opponent2v2Refunds[opponentAccountId] || 0;
+      if (refund2v2 > 0) {
+        try {
+          await User.updateOne(
+            { _id: opponentAccountId, elo2v2: { $ne: null } },
+            { $inc: { elo2v2: refund2v2 } },
+          );
+        } catch (e) {
+          console.error('[eloRefunds] 2v2 refund failed for', opponentAccountId, '-', e?.message || e);
+        }
+      }
+
       // --- Win/loss reversal (new): undo the voided game's recorded duel
       //     counters via an atomic $max/$subtract (race-safe; clamped at 0).
       //     Best-effort so a counter hiccup on one opponent can never reject the
@@ -311,13 +336,14 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
     team2v2LossesReversed: Object.values(opponent2v2LossAdjust).reduce((a, b) => a + b, 0),
     team2v2TiesReversed: Object.values(opponent2v2TieAdjust).reduce((a, b) => a + b, 0),
     refundDetails: opponentRefunds, // { accountId: refundAmount }
+    refundDetails2v2: opponent2v2Refunds, // { accountId: elo2v2 refundAmount }
   };
 }
 
 /**
  * Refund ELO to opponents who lost ELO playing against a banned user (perm ban).
  * Refunds ALL ranked_duel and 2v2 games the banned user participated in
- * (2v2 = win/loss counter reversal only; no ELO is recorded there).
+ * (2v2: elo2v2 and win/loss counters, opposing team only).
  *
  * @param {string} bannedUserId - The MongoDB _id of the banned user
  * @param {string} bannedUsername - The username of the banned user

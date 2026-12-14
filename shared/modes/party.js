@@ -2,6 +2,12 @@ import { effectiveTimePerRound, NO_TIMER_SECONDS, usesPanorama } from './catalog
 import { defaultRegion, islandOption, isRegionOf, playChoice, quizOf } from './client.js';
 import { poolSize, raceRounds } from './rounds.js';
 
+// A quiz can use a race in parties while keeping points for solo games.
+export function partyQuizOf(id) {
+  const spec = quizOf(id);
+  return spec?.partyRace ? { ...spec, race: true } : spec;
+}
+
 // A team update advances the accepted board revision. Guest access is
 // broadcast separately at the same revision, so check both values too.
 export function partyExtrasApplied(room, acceptedRevision, { team, allowGuests }) {
@@ -14,7 +20,7 @@ export function partyExtrasApplied(room, acceptedRevision, { team, allowGuests }
 
 // Once the server shortens an untimed round, the kit shows its countdown.
 export function canEndQuizRound(game, serverNow) {
-  const spec = quizOf(game.mode);
+  const spec = partyQuizOf(game.mode);
   return !!spec && !spec.race && game.host && !game.public && game.state === 'guess'
     && game.timePerRound === NO_TIMER_SECONDS * 1000 && game.nextEvtTime > serverNow + 120_000;
 }
@@ -52,10 +58,16 @@ export function partyLengths(spec, eligible) {
   }));
 }
 
+// Only the World board filters out small nations. Keep the options count
+// and the server's shuffled board on the same set of countries.
+export function partyCountryRounds({ mode, region, islands }, rng) {
+  return raceRounds({ mode, region, micro: region !== 'all' || islands, rng });
+}
+
 export function resolveQuizOptions(saved, patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return { error: 'badPatch' };
   const { mode } = patch;
-  const spec = typeof mode === 'string' && quizOf(mode);
+  const spec = typeof mode === 'string' && partyQuizOf(mode);
   if (!spec?.enabled) return { error: 'badMode' };
   if (saved && saved.mode !== mode) return { error: 'wrongPreference' };
   const { region = saved?.region ?? defaultRegion(mode) } = patch;
@@ -68,7 +80,7 @@ export function resolveQuizOptions(saved, patch) {
   if (patch.islands !== undefined && patch.islands !== islands) return { error: 'badIslands' };
 
   const eligible = spec.race && spec.pool !== 'board'
-    ? raceRounds({ mode, region, micro: islands, rng: () => 0 }).length
+    ? partyCountryRounds({ mode, region, islands }, () => 0).length
     : poolSize({ mode, region });
   const lengths = partyLengths(spec, eligible);
   if (!lengths.length) return { error: 'emptyBoard' };

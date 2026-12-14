@@ -217,13 +217,8 @@ describe('the accent scope in globals.scss', () => {
     }
   });
 
-  it('covers the shop PLATE, which .shop cannot reach', () => {
-    // ui/Modal's dialog node is an ANCESTOR of .shop, and it carries the two
-    // biggest surfaces in the storefront: the opaque panel fill and the 2px
-    // --primary frame. A custom property declared on .shop cannot travel up to
-    // it, so it has to be named here in its own right. The :has() is what keeps
-    // the tint off every other dialog ui/Modal renders.
-    expect(SCOPE[1]).toContain('.modal:has(>.modal-content>.shop)');
+  it('scopes the shop shell accent to the fullscreen variant', () => {
+    expect(SCOPE[1]).toContain('.modal-backdrop .modal.shopFullscreen');
   });
 
   it('is the ONLY place in the stylesheet that reads --acc*', () => {

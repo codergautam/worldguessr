@@ -44,12 +44,13 @@ export function hubBoard(mode, region, islands) {
 // `history`: the run's round records (lat/long, guessLat/guessLong, points,
 // timeTaken, xpEarned, and the quiz fields from quizRoundFields). The caller
 // adds the session secret.
-export function runBody({ spec, region, history }) {
+export function runBody({ spec, region, history, race }) {
   return {
     official: true,
     location: 'all',
     mode: spec.id,
     region: spec.supportsRegion ? region : undefined,
+    ...(race && { race }),
     rounds: history.map((h) => ({
       lat: h.guessLat, long: h.guessLong, actualLat: h.lat, actualLong: h.long, panoId: null,
       usedHint: !!h.usedHint, maxDist: 20000, roundTime: h.timeTaken, xp: h.xpEarned, points: h.points,

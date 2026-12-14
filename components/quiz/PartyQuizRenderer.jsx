@@ -1,18 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Clock, QuizGame, QuizRace } from '@mapfinder/quiz-kit';
-import { quizOf, fmtBest } from '@/shared/modes/client';
-import { canEndQuizRound } from '@/shared/modes/party';
+import { finishTime, fmtRaceTime } from '@/shared/modes/client';
+import { canEndQuizRound, partyQuizOf } from '@/shared/modes/party';
 import compass from '@/public/loader.webp';
 import { standings } from '@/shared/modes/partyRaceStandings';
 
 const CLOCK_SLOT = '\u001f';
-const finishTime = (mode, ms) => `${fmtBest(mode, ms)}.${String(Math.floor(ms % 1000)).padStart(3, '0')}`;
 function clockText(t, key, arg, clock) {
   const [before, after] = t(key, { [arg]: CLOCK_SLOT }).split(CLOCK_SLOT);
   return <>{before}{clock}{after}</>;
 }
 
-function Countdown({ deadline, timeOffset, t, note }) {
+function Countdown({ deadline, timeOffset, t }) {
   const remaining = () => Math.max(1, Math.ceil((deadline - Date.now() - timeOffset) / 1000));
   const [seconds, setSeconds] = useState(remaining);
   useEffect(() => {
@@ -28,16 +27,13 @@ function Countdown({ deadline, timeOffset, t, note }) {
   }, [deadline, timeOffset]);
   return (
     <div className="wg-quiz-countdown" role="status">
-      <div>
-        {t('gameStartingIn', { t: seconds })}
-        <span aria-hidden="true" style={{ backgroundImage: `url(${compass.src || compass})` }} />
-      </div>
-      <small>{note}</small>
+      {t('gameStartingIn', { t: seconds })}
+      <span aria-hidden="true" style={{ backgroundImage: `url(${compass.src || compass})` }} />
     </div>
   );
 }
 
-function Elapsed({ mode, startAt, timeOffset }) {
+function Elapsed({ startAt, timeOffset }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     let timer;
@@ -49,7 +45,7 @@ function Elapsed({ mode, startAt, timeOffset }) {
     tick();
     return () => clearTimeout(timer);
   }, [startAt, timeOffset]);
-  return fmtBest(mode, elapsed);
+  return fmtRaceTime(elapsed);
 }
 
 function Roster({ rows, myId, t, value }) {
@@ -194,7 +190,7 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
 }
 
 function RaceHud({ gameData, myId, timeOffset, index, total, t, onExit, onLayerChange }) {
-  const { race, state, mode, gameId, runId } = gameData;
+  const { race, state, gameId, runId } = gameData;
   const players = new Map((gameData.players || []).map(player => [player.id, player]));
   const rows = (race.standings || standings(race)).map(row => ({
     ...row, username: row.username || players.get(row.id)?.username, disconnected: players.get(row.id)?.disconnected,
@@ -203,7 +199,7 @@ function RaceHud({ gameData, myId, timeOffset, index, total, t, onExit, onLayerC
   const first = rows.find((row) => row.elapsedMs != null);
   const clock = <Clock deadline={race.deadlineAt} offset={timeOffset} suffix="s" />;
   const timeLeft = clockText(t, 'quizPartyTimeLeft', 'time', clock);
-  const value = (row) => row.elapsedMs != null ? finishTime(mode, row.elapsedMs) : row.left ? `${row.count} / ${total} · ${t('quizPartyLeft')}` : `${row.count} / ${total}`;
+  const value = (row) => row.elapsedMs != null ? finishTime(row.elapsedMs) : row.left ? `${row.count} / ${total} · ${t('quizPartyLeft')}` : `${row.count} / ${total}`;
   const [showClosing, setShowClosing] = useState(false);
   useEffect(() => {
     if (first?.elapsedMs == null || state === 'end') return undefined;
@@ -221,11 +217,11 @@ function RaceHud({ gameData, myId, timeOffset, index, total, t, onExit, onLayerC
   }
 
   if (state === 'getready') {
-    return <Countdown deadline={race.startAt} {...{ timeOffset, t }} note={t('quizPartyRaceTargets', { count: total })} />;
+    return <Countdown deadline={race.startAt} {...{ timeOffset, t }} />;
   }
 
-  const raceClock = me?.elapsedMs != null ? finishTime(mode, me.elapsedMs) : first ? timeLeft
-    : <Elapsed mode={mode} startAt={race.startAt} {...{ timeOffset }} />;
+  const raceClock = me?.elapsedMs != null ? finishTime(me.elapsedMs) : first ? timeLeft
+    : <Elapsed startAt={race.startAt} {...{ timeOffset }} />;
   return (
     <>
       <div className="mf-quiz__chip wg-quiz-race-compact">
@@ -241,7 +237,7 @@ function RaceHud({ gameData, myId, timeOffset, index, total, t, onExit, onLayerC
 }
 
 export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, blocked = false, host, send, onExit, onReview, onLayerChange }) {
-  const spec = quizOf(gameData?.mode);
+  const spec = partyQuizOf(gameData?.mode);
   if (!spec || !gameData.runId || gameData.state === 'waiting') return null;
   const { gameId, runId, mode, region, race, players, state } = gameData;
   const { t } = host;
@@ -296,7 +292,7 @@ export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, bloc
         )}
       </PartyCompanions>
     ),
-    renderBanner: () => <Countdown deadline={gameData.nextEvtTime} {...{ timeOffset, t }} note={t('quizPartyOnePin')} />,
+    renderBanner: () => <Countdown deadline={gameData.nextEvtTime} {...{ timeOffset, t }} />,
     renderEnd: () => (
       <PartyResults title={t('finalScores')} {...{ rows, myId, t, value, onExit }}
         onReview={gameData.roundHistory?.length ? onReview : undefined} />

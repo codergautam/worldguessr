@@ -714,7 +714,9 @@ export default function GameResultsScreen() {
           // teamGame duelEnd players carry score; the 2v2 shape doesn't —
           // backfill from the params roster.
           totalPoints: p.score ?? players.find((lp: any) => lp.id === p.id)?.score ?? 0,
-          elo: duelEnd && !isTeam && p.id === myId
+          // 1v1 duels and ranked 2v2 carry oldElo/newElo; unrated team games
+          // leave them out.
+          elo: duelEnd && p.id === myId && (!isTeam || typeof duelEnd.oldElo === 'number')
             ? {
                 before: duelEnd.oldElo,
                 after: duelEnd.newElo,
@@ -1382,7 +1384,7 @@ export default function GameResultsScreen() {
 
   // ── Helper: find my ELO data for duel header ─────────────
   const myEloData = useMemo(() => {
-    if (!multiplayerInfo?.isDuel) return null;
+    if (!multiplayerInfo?.isDuel && !multiplayerInfo?.team2v2) return null;
     const me = multiplayerInfo.players.find(p => p.playerId === multiplayerInfo.myId);
     return me?.elo ?? null;
   }, [multiplayerInfo]);
@@ -1648,7 +1650,7 @@ export default function GameResultsScreen() {
               myTeam={multiplayerInfo.myTeam ?? null}
             />
           )}
-          {multiplayerInfo.isDuel && myEloData && typeof myEloData.before === 'number' && typeof myEloData.after === 'number' && (
+          {(multiplayerInfo.isDuel || multiplayerInfo.team2v2) && myEloData && typeof myEloData.before === 'number' && typeof myEloData.after === 'number' && (
             <EloChangeDisplay
               oldElo={myEloData.before}
               newElo={myEloData.after}
@@ -1657,8 +1659,10 @@ export default function GameResultsScreen() {
               placement={myEloData.placement}
               // Server-computed league beats the local cutoff table. The ws
               // `elo` message stamps it into authStore right before this
-              // screen mounts, so it is the freshest tier we have.
-              serverLeague={myLeague}
+              // screen mounts, so it is the freshest tier we have. It is the
+              // 1v1 league, so ranked 2v2 resolves its own from the table.
+              serverLeague={multiplayerInfo.team2v2 ? undefined : myLeague}
+              label={multiplayerInfo.team2v2 ? t('elo2v2Rating') : undefined}
             />
           )}
           {/* Stamps receipt. Hidden during placement so the first ranked result

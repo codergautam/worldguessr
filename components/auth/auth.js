@@ -226,7 +226,7 @@ function resolveSession() {
 export function getHeaders() {
   let secret = null;
   if(session && session?.token?.secret) {
-    secret = session.secret;
+    secret = session.token.secret;
   } else {
     try {
       secret = window.localStorage.getItem("wg_secret");

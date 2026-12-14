@@ -257,13 +257,6 @@ export const getStrictFloor = () => {
   return typeof tier?.min === 'number' && Number.isFinite(tier.min) ? tier.min : Infinity;
 };
 
-// With "Avoid lower skill duels" disabled, two-minute searches include
-// Explorer. A missing Explorer tier keeps the Voyager widening floor.
-export const getMatchmakingFallbackFloor = () => {
-  const tier = Object.values(getActiveLeagues()).find((l) => l.name === 'Explorer');
-  return Number.isFinite(tier?.min) ? tier.min : getStrictFloor();
-};
-
 export const getLeagueRange = (name) => {
   const table = getActiveLeagues();
   const league = Object.values(table).find(league => league.name === name);
