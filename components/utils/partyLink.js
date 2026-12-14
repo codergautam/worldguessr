@@ -1,3 +1,6 @@
+import { getPlatform, isCrazyGamesHost } from "./getPlatform";
+import { inIframe } from "./inIframe";
+
 // Single home for party invite-link helpers. Every surface that shares a
 // lobby copies the same thing: a joinable link (not a raw code).
 
@@ -6,13 +9,16 @@
 // its SDK invite link; everywhere else a ?party= URL.
 // GameDistribution shares the code too: its zip runs on the portal's file
 // host, so a ?party= URL built from that origin opens nothing.
-// Exported so copy toasts can say "code" vs "link" to match what was shared,
-// and so the lobby offers a QR code only where there is a link to scan.
+// Exported so copy toasts can say "code" vs "link" to match what was shared.
 export const SHARES_CODE_ONLY =
   process.env.NEXT_PUBLIC_COOLMATH === "true" ||
   process.env.NEXT_PUBLIC_POKI === "true" ||
   process.env.NEXT_PUBLIC_6X === "true" ||
   process.env.NEXT_PUBLIC_GAMEDISTRIBUTION === "true";
+
+export function canShowPartyQr(inCrazyGames) {
+  return !inCrazyGames && !isCrazyGamesHost() && !inIframe() && getPlatform() === "worldguessr";
+}
 
 export function getPartyLink(code, inCrazyGames) {
   if (SHARES_CODE_ONLY) {

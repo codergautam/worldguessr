@@ -16,105 +16,158 @@
   font-size: 1rem;
 }
 
-/* ── The join QR code that the QR button opens ──────────────────────────────
-   Entrance: the white plate pops in, a green scan line runs down it and the
-   code appears behind the line, then four camera-frame corners close in round
-   it and the game code rises in under it.
-   After the entrance nothing moves on the code, so a camera can always read
-   it: black on white, with the code's own quiet margin. The only motion left
-   is round the plate (the corners and the glow breathe slowly).
-   --qr-spring and --qr-out are the site's two entrance curves (globals.scss). */
-.qrStage {
-  --qr-accent: #4ade80;
-  --qr-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --qr-out: cubic-bezier(0.22, 1, 0.36, 1);
+/* Older browsers treat a popover as an always-visible div. */
+@supports not selector(:popover-open) {
+  .qrPanel, .qrButton { display: none; }
+}
+
+.qrPanel {
+  --qr-start: translate(32%, -26%) rotate(7deg) scale(.32);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(288px, 100vw - 32px, 100svh - 72px);
+  padding: 10px 14px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: #12281c;
+  color: white;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .16), 0 8px 32px rgba(0, 0, 0, .45);
+}
+
+/* Keep the popover in the top layer while it shrinks back toward the button. */
+.qrPanel:not(:popover-open) {
+  transform: var(--qr-start);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 220ms ease-in, opacity 220ms ease-in,
+    display 220ms allow-discrete, overlay 220ms allow-discrete;
+}
+
+.qrPanel:popover-open {
+  transition: transform 360ms cubic-bezier(.22, 1, .36, 1.2), opacity 120ms ease-out;
+}
+
+@starting-style {
+  .qrPanel:popover-open { transform: var(--qr-start); }
+}
+
+/* Leave the 640px lobby clear when the panel fits beside it. */
+@media (min-width: 1152px) {
+  .qrPanel {
+    --qr-start: translate(-88%, -20%) rotate(-7deg) scale(.32);
+    max-width: calc(50vw - 352px);
+    inset-inline: calc(50% + 336px) auto;
+    margin-inline: 0;
+  }
+}
+
+.qrHeader {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 20px;
-  padding: 14px 0 2px;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
-.qrFrame {
-  position: relative;
-  width: min(100% - 28px, 300px, 44svh);
+.qrHeader button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .1);
+  color: white;
+  cursor: pointer;
 }
 
-/* The glow behind the plate. */
-.qrFrame::before {
-  content: "";
-  position: absolute;
-  inset: 8%;
-  border-radius: 24px;
-  box-shadow: 0 0 56px 14px rgba(74, 222, 128, 0.4);
-  animation: qrFade 0.6s 0.45s var(--qr-out) backwards, qrGlow 2.8s 1.05s ease-in-out infinite alternate;
-}
-
-.qrPlate {
-  position: relative;
-  overflow: hidden;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-  animation: qrPop 0.42s var(--qr-spring) backwards;
-}
+.qrHeader button:hover { background: rgba(255, 255, 255, .2); }
 
 .qrLarge {
   display: block;
   width: 100%;
   height: auto;
-  animation: qrWipe 0.55s 0.16s var(--qr-out) backwards;
+  border-radius: 10px;
 }
 
-/* The scan line that draws the code. It leaves when the code is drawn. */
-.qrScan {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 3px;
-  background: var(--qr-accent);
-  box-shadow: 0 0 14px 3px rgba(74, 222, 128, 0.8);
-  opacity: 0;
-  animation: qrScan 0.55s 0.16s var(--qr-out);
+.gameSize {
+  flex: none;
+  transition: height .26s cubic-bezier(.22, 1, .36, 1);
 }
-
-/* Four camera-frame corners, just outside the plate. */
-.qrBrackets {
-  position: absolute;
-  inset: -12px;
-  animation: qrBreathe 2.8s 1.05s ease-in-out infinite alternate;
+@keyframes settingIn {
+  from { opacity: .25; transform: translateY(4px); }
 }
-
-.qrBrackets span {
-  position: absolute;
-  width: 30px;
-  height: 30px;
-  border: 3px solid var(--qr-accent);
-  animation: qrLock 0.5s 0.5s var(--qr-spring) backwards;
+.gameRow .gameTile, .gameHeading, .gameSummary {
+  animation: settingIn .26s cubic-bezier(.22, 1, .36, 1);
 }
-
-.qrBrackets span:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 14px; --qr-from: -14px, -14px; }
-.qrBrackets span:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 14px; --qr-from: 14px, -14px; }
-.qrBrackets span:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 14px; --qr-from: -14px, 14px; }
-.qrBrackets span:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 14px; --qr-from: 14px, 14px; }
-
-/* The game code under the picture, for a friend whose camera will not read it. */
-.qrDigits {
-  animation: qrRise 0.45s 0.6s var(--qr-out) backwards;
+.gameRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5px 14px;
+  text-align: left;
 }
-
-@keyframes qrPop { from { opacity: 0; transform: scale(0.82); } }
-@keyframes qrWipe { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes qrScan { 0% { top: 0; opacity: 1; } 85% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
-@keyframes qrLock { from { opacity: 0; transform: translate(var(--qr-from)); } }
-@keyframes qrRise { from { opacity: 0; transform: translateY(8px); } }
-@keyframes qrFade { from { opacity: 0; } }
-@keyframes qrBreathe { to { transform: scale(1.03); } }
-@keyframes qrGlow { to { opacity: 0.45; } }
-
-/* A short screen: the picture alone, so it never needs a scroll. */
-@media (max-height: 520px) {
-  .qrStage { padding-top: 12px; }
-  .qrDigits { display: none; }
+.gameRow > button {
+  grid-area: 1 / 3 / 3;
+  min-height: 42px;
+}
+.gameHeading {
+  grid-area: 1 / 2;
+  overflow-wrap: anywhere;
+  font-size: 1.25rem;
+}
+.gameRow .gameTile {
+  grid-area: 1 / 1 / 3;
+  --qh-tile: 50px;
+  width: 68px;
+  height: 52px;
+}
+.gameTile {
+  --map-radius: 8px;
+  display: grid;
+  grid-template: 100% / 100%;
+  place-items: center;
+  flex: none;
+  width: var(--qh-tile);
+  height: var(--qh-tile);
+}
+.gameTile .globe {
+  width: var(--qh-tile);
+  height: var(--qh-tile);
+  border-radius: 50%;
+}
+.gameTile .street {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--map-radius);
+}
+.gameSummary {
+  grid-area: 2 / 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: rgba(255,255,255,.82);
+  font-size: .9rem;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.gameSummary span { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gameSummary svg { opacity: .72; flex: none; }
+@media (max-width: 640px) {
+  .gameRow { gap: 10px; }
+  .gameRow > button { grid-row: 1; }
+  .gameSummary { grid-column: 1 / span 3; font-size: .85rem; }
+  .gameHeading { font-size: 1.05rem; }
+  .gameRow .gameTile { grid-row: 1; --qh-tile: 34px; width: 40px; height: 36px; }
+}
+@media (max-width: 400px) {
+  .gameSummary { grid-column: 1 / -1; }
+  .gameRow > button { grid-area: 3 / 1 / 4 / -1; justify-content: center; }
 }

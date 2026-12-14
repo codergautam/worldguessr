@@ -1,17 +1,21 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import NextImage from 'next/image';
 import { useTranslation } from '@/components/useTranslations';
-import { FaLink, FaUserPlus, FaBolt, FaPlay, FaCrown, FaPen, FaEye, FaEyeSlash, FaXmark, FaShuffle, FaChevronRight, FaChevronLeft, FaLock, FaLockOpen, FaQrcode } from 'react-icons/fa6';
+import { FaLink, FaUserPlus, FaBolt, FaPlay, FaCrown, FaPen, FaEye, FaEyeSlash, FaXmark, FaShuffle, FaEarthAmericas, FaLayerGroup, FaStopwatch, FaLocationCrosshairs, FaChevronRight, FaChevronLeft, FaLock, FaLockOpen, FaQrcode } from 'react-icons/fa6';
 import { toast } from 'react-toastify';
 import UsernameWithFlag from './utils/usernameWithFlag';
 import { getLeague } from './utils/leagues';
-import { copyPartyLink, getPartyLink, SHARES_CODE_ONLY } from './utils/partyLink';
+import { canShowPartyQr, copyPartyLink, getPartyLink, SHARES_CODE_ONLY } from './utils/partyLink';
 import { asset } from '@/lib/basePath';
 import Modal from './ui/Modal';
 import QrCode from './ui/QrCode';
 import styles from '@/styles/partyLobby.module.css';
 import { quizOf, MODE_LABEL_KEYS } from './modes/quizClient';
-import { continentKey } from './utils/continentLocale';
+import { regionLabel, islandOption } from '../shared/modes/client';
+import CountryFlag from './utils/countryFlag';
+import { partyMapCountry } from '../shared/game/partyMapImage';
+import PartyGameTile from './partyGameTile';
+import nameFromCode from './utils/nameFromCode';
 
 // The one lobby card for every private pre-game screen. A party waiting room
 // and a 2v2 staging lobby are the same server object (a private waiting-state
@@ -26,7 +30,7 @@ import { continentKey } from './utils/continentLocale';
 // screen and only land here once gameData exists), so the shell may present
 // host controls; once gameData lands, only the server's `host` flag decides.
 export default function PartyLobby({ multiplayerState, handleAction, onEditOptions, openFriends, inCrazyGames, session }) {
-  const { t: text } = useTranslation("common");
+  const { t: text, lang } = useTranslation("common");
 
   // Streamer mode: mask the code on screen while keeping it copyable.
   const [codeHidden, setCodeHidden] = useState(false);
@@ -87,22 +91,14 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   // refuses inviteFriend with gameIsFull, so all three layers agree.
   const partyFull = players.length >= seatCount;
 
-  // Join by QR code: a button by the game code opens the invite link as a
-  // code a phone camera can scan. Party lobbies only, and never on a build with no
-  // link a phone can open. The link is withheld whenever a scan could not
-  // join (locked or full) and while the host hides the code (streamer mode).
-  const qrOffered = !SHARES_CODE_ONLY && host && !is2v2;
+  // Only main-site party hosts can show a QR invite. Hide it in streamer
+  // mode and whenever the party cannot accept a join.
+  const qrOffered = host && !is2v2 && canShowPartyQr(inCrazyGames);
   const qrCode = qrOffered && !pending && !codeHidden && !gameData?.locked && !partyFull ? gameData.code : null;
-  // Memoized: on CrazyGames the link comes from an SDK call.
-  const qrLink = useMemo(
-    () => (qrCode ? String(getPartyLink(qrCode, inCrazyGames)) : null),
-    [qrCode, inCrazyGames]
-  );
-  const [qrOpen, setQrOpen] = useState(false);
-  // Close the enlarged code with its link, so it cannot reopen by itself later.
-  useEffect(() => { if (!qrLink) setQrOpen(false); }, [qrLink]);
-
-  const generatingBlocked = pending || (gameData?.rounds > gameData?.generated);
+  const qrLink = qrCode ? getPartyLink(qrCode, inCrazyGames) : null;
+  const generatingBlocked = pending || !(gameData?.ready ?? (gameData?.rounds <= gameData?.generated));
+  const quiz = quizOf(gameData?.mode);
+  const enoughPlayers = (quiz ? players.filter(player => !player.disconnected) : players).length >= 2;
   const isLoggedIn = !!session?.token?.secret;
 
   // ── Intra-party team mode. All team UI is gated !is2v2 && !pending so the
@@ -135,15 +131,18 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teamFingerprint]);
 
-  // Settings chip copy: mode is shown as info only — all editing (mode,
-  // scoring, team pick, rounds, timer, map) lives in the Edit Options modal.
-  const scoringKey = (gameData?.teamScoring ?? 'closest') === 'average' ? 'scoringAverage' : 'scoringClosest';
-  // A quiz names itself first ("Flags · Team Duel · Closest").
-  const quiz = quizOf(gameData?.mode);
-  const teamLabel = teamGame ? `${text("teamDuel")} · ${text(scoringKey)}` : null;
-  const modeLabel = quiz
-    ? [text(MODE_LABEL_KEYS[quiz.id]), teamLabel].filter(Boolean).join(" · ")
-    : (teamLabel ?? text("classicMode"));
+  const mapCountry = !quiz && partyMapCountry(gameData?.map);
+  const gameRow = useRef(null);
+  useEffect(() => {
+    const row = gameRow.current;
+    if (!row) return;
+    // Keep the centered lobby steady when settings wrap onto another line.
+    const observer = new ResizeObserver(([entry]) => {
+      row.parentElement.style.height = entry.contentRect.height + 'px';
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [is2v2]);
 
   // One row renderer for the classic roster, the team columns, and the
   // defensive unassigned strip — same name/you/crown/kick furniture, plus a
@@ -227,9 +226,14 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   const timerLabel = gameData?.timePerRound >= 24 * 60 * 60 * 1000
     ? text("timerOff")
     : text("secondsShort", { secs: Math.round((gameData?.timePerRound ?? 0) / 1000) });
-  const modeSuffix = gameData?.nm && gameData?.npz ? " · NMPZ"
-    : gameData?.nm ? " · NM"
-    : gameData?.npz ? " · NPZ" : "";
+  const movement = gameData?.nm && gameData?.npz ? "NMPZ"
+    : gameData?.nm ? "NM"
+    : gameData?.npz ? "NPZ" : "";
+
+  const heading = quiz ? text(MODE_LABEL_KEYS[quiz.id]) : gameData?.displayLocation || text('allCountries');
+  const length = pending ? '' : quiz?.race
+    ? text('quizPartyRaceTargets', { count: gameData.raceCount })
+    : quiz ? text('quizPartyQuestions', { count: gameData.rounds }) : text('roundsCount', { rounds: gameData.rounds });
 
   // One source for the countdown label — it renders in two places (non-host
   // status line, host Find Match button) and must never drift between them.
@@ -240,7 +244,9 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   if (queueingLabel && !host) status = queueingLabel;
   else if (!host) status = `${text("waitingForHostToStart")}...`;
   else if (is2v2 && players.length < 2 && !teammateSearch) status = text("twovtwoSoloHint");
-  else if (!is2v2 && !pending && players.length < 2) status = text("singlePlayerNeeded");
+  else if (!is2v2 && gameData?.partyMapUnavailable) status = text('mapNotFound');
+  else if (quiz && gameData.partyQuizBlocked) status = text('quizNeedsUpdate');
+  else if (!is2v2 && !pending && !enoughPlayers) status = text("singlePlayerNeeded");
   else if (teamBlocked) status = text("teamNeedsPlayers");
   else if (!is2v2 && !pending && generatingBlocked) status = `${text("generating")}...`;
 
@@ -318,66 +324,51 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
             ><FaLink /></button>
             {qrOffered && (
               <button
-                className="party-lobby__icon-btn"
+                className={`party-lobby__icon-btn ${styles.qrButton}`}
                 aria-label={text("showQrCode")}
                 title={text("showQrCode")}
                 disabled={!qrLink}
-                onClick={() => setQrOpen(true)}
+                popoverTarget="party-qr"
               ><FaQrcode /></button>
             )}
           </div>
         </div>
 
-        {/* Party settings: labeled chips beginners can actually read, with the
-            pencil in the section header. Hidden for 2v2: matchmade games use
-            fixed standard settings, so options there would be editable lies. */}
         {!is2v2 && (
-          <div className="party-lobby__section">
-            <div className="party-lobby__section-head">
-              <span className="party-lobby__section-label">{text("settings")}</span>
+          <div className={styles.gameSize}>
+            <div ref={gameRow} className={styles.gameRow}>
+              {mapCountry ? (
+                <span key={`flag-${mapCountry}`} className={styles.gameTile} aria-hidden="true">
+                  <CountryFlag countryCode={mapCountry} marginRight="0"
+                    style={{ width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: '100%', borderRadius: 'var(--map-radius)' }} />
+                </span>
+              ) : <PartyGameTile key={quiz?.id || gameData?.map} quiz={quiz} map={gameData?.map} />}
+              <strong key={`heading-${heading}`} className={styles.gameHeading}>{pending ? '…' : heading}</strong>
               {host && (
-                <button
-                  className="party-lobby__edit-btn"
-                  disabled={generatingBlocked}
+                <button className="party-lobby__edit-btn" type="button"
+                  disabled={pending || multiplayerState.partySaving || !multiplayerState.connected}
                   onClick={onEditOptions}
                 ><FaPen /> {text("editOptions")}</button>
               )}
-            </div>
-            <div className="party-lobby__chips">
-              <div className="party-lobby__chip">
-                <span className="party-lobby__chip-label">{text("gameMode")}</span>
-                <span
-                  className="party-lobby__chip-value"
-                  title={modeLabel}
-                >
-                  {pending ? "…" : modeLabel}
-                </span>
-              </div>
-              {/* Quizzes show their region instead of a map; a quiz with no
-                  region (languages) has nothing to show here. */}
-              {(!quiz || quiz.supportsRegion) && (
-                <div className="party-lobby__chip">
-                  <span className="party-lobby__chip-label">{text(quiz ? "quizRegion" : "map")}</span>
-                  <span className="party-lobby__chip-value">
-                    {pending ? "…" : quiz
-                      ? ((gameData?.region ?? 'all') === 'all' ? text("allCountries") : text(continentKey(gameData.region)))
-                      : (gameData?.displayLocation || text("allCountries")) + modeSuffix}
-                  </span>
+              {!pending && (
+                <div className={styles.gameSummary}
+                  key={[quiz?.id, gameData.region, gameData.islands, movement, length, timerLabel, teamGame].join('|')}>
+                  {quiz?.supportsRegion && <span>
+                    <FaEarthAmericas aria-hidden="true" />
+                    {regionLabel(quiz.id, gameData.region, { t: text, countryName: c => nameFromCode(c, lang) })}
+                  </span>}
+                  {!quiz && movement && <span>{movement}</span>}
+                  <span>{quiz?.race ? <FaLocationCrosshairs aria-hidden="true" /> : <FaLayerGroup aria-hidden="true" />}{length}</span>
+                  {!quiz?.race && <span><FaStopwatch aria-hidden="true" />{timerLabel}</span>}
+                  {quiz && islandOption(quiz.id, gameData.region) && gameData.islands && <span>{text('quizIslands')}</span>}
+                  {teamGame && <span>{text("teamDuel")}</span>}
                 </div>
               )}
-              <div className="party-lobby__chip">
-                <span className="party-lobby__chip-label">{text("rounds")}</span>
-                <span className="party-lobby__chip-value">{pending ? "…" : gameData?.rounds}</span>
-              </div>
-              <div className="party-lobby__chip">
-                <span className="party-lobby__chip-label">{text("timer")}</span>
-                <span className="party-lobby__chip-value">{pending ? "…" : timerLabel}</span>
-              </div>
             </div>
           </div>
         )}
 
-        <div className="party-lobby__section">
+        <div className={`party-lobby__section${players.length > 4 ? ' party-lobby__section--large' : ''}`}>
           <div className="party-lobby__section-head">
             <span className="party-lobby__section-label">{teamGame ? text("teams") : text("players")}</span>
             {teamGame && host && (
@@ -458,9 +449,10 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
               onClick={() => handleAction("cancelTeammateSearch")}
             >{text("cancel")}</button>
           )}
-          {host && !is2v2 && players.length >= 2 && !generatingBlocked && !teamBlocked && (
+          {host && !is2v2 && enoughPlayers && !generatingBlocked && !(quiz && gameData.partyQuizBlocked) && !teamBlocked && (
             <button
               className="gameBtn g2_green_button g2_button_style party-lobby__action"
+              disabled={multiplayerState.partySaving || !multiplayerState.connected}
               onClick={() => handleAction("startGameHost")}
             ><FaPlay /> {text("startGame")}</button>
           )}
@@ -468,24 +460,17 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
         </div>
       </div>
 
-      <Modal
-        isOpen={qrOpen}
-        onClose={() => setQrOpen(false)}
-        title={text("scanToJoin")}
-      >
-        {qrLink && (
-          <div className={styles.qrStage}>
-            <div className={styles.qrFrame}>
-              <div className={styles.qrBrackets} aria-hidden="true"><span /><span /><span /><span /></div>
-              <div className={styles.qrPlate}>
-                <QrCode value={qrLink} label={text("scanToJoin")} className={styles.qrLarge} />
-                <span className={styles.qrScan} aria-hidden="true" />
-              </div>
-            </div>
-            <span className={`party-lobby__code ${styles.qrDigits}`}>{qrCode}</span>
+      {qrLink && (
+        <div id="party-qr" popover="auto" className={styles.qrPanel}>
+          <div className={styles.qrHeader}>
+            {text("scanToJoin")}
+            <button popoverTarget="party-qr" popoverTargetAction="hide" aria-label={text("close")}>
+              <FaXmark />
+            </button>
           </div>
-        )}
-      </Modal>
+          <QrCode value={qrLink} label={text("scanToJoin")} className={styles.qrLarge} />
+        </div>
+      )}
 
       <Modal
         isOpen={kickModalOpen}

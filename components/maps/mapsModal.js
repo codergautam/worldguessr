@@ -18,7 +18,8 @@ const initMakeMap = {
     edit: false,
     mapId: "",
 };
-export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions, shown, onClose, onExitComplete, session, text, customChooseMapCallback, chosenMap, showAllCountriesOption, showOptions, showTimerOption, allowBlink, hideCountryGuessrModes }) {
+export default function MapsModal({ partyPicker, gameOptions, mapModalClosing, setGameOptions, shown, onClose, onExitComplete, session, text, customChooseMapCallback, chosenMap, showAllCountriesOption, showOptions, showTimerOption, allowBlink, hideCountryGuessrModes }) {
+    const duration = partyPicker ? 300 : MAP_MODAL_ANIM_MS;
     const [makeMap, setMakeMap] = useState(initMakeMap);
     const [searchTerm, setSearchTerm] = useState("");
     const [searchResults, setSearchResults] = useState([]);
@@ -47,9 +48,9 @@ export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions
             if (exitOnceRef.current) return;
             exitOnceRef.current = true;
             onExitComplete();
-        }, MAP_MODAL_ANIM_MS);
+        }, duration);
         return () => window.clearTimeout(id);
-    }, [mapModalClosing, onExitComplete]);
+    }, [mapModalClosing, onExitComplete, duration]);
 
     // REMOVED: const { handleSearch } = useMapSearch(session, setSearchResults);
     // REMOVED: useEffect for handleSearch - MapView now handles all search logic to avoid duplicate API calls
@@ -72,22 +73,23 @@ export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions
     return (
         <Modal
             classNames={{
+                root: partyPicker ? "party-map-picker" : undefined,
                 modal: "g2_modal map-modal-full",
                 modalContainer: "map-modal-full-container",
-                modalAnimationIn: "mapModalShellIn",
-                modalAnimationOut: "mapModalShellOut",
-                overlayAnimationIn: "mapModalOverlayIn",
-                overlayAnimationOut: "mapModalOverlayOut",
+                modalAnimationIn: partyPicker ? "partyMapIn" : "mapModalShellIn",
+                modalAnimationOut: partyPicker ? "partyMapOut" : "mapModalShellOut",
+                overlayAnimationIn: partyPicker ? "partyMapCover" : "mapModalOverlayIn",
+                overlayAnimationOut: partyPicker ? "partyMapUncover" : "mapModalOverlayOut",
             }}
             styles={{
                 modal: styles.modalShell,
                 modalContainer: styles.modalContainer,
-                overlay: styles.overlayDisable // Disable library's overlay scroll behavior
+                overlay: partyPicker ? { background: "#0d2013" } : styles.overlayDisable
             }}
             open={shown && !mapModalClosing}
             onClose={onClose}
             showCloseIcon={false}
-            animationDuration={MAP_MODAL_ANIM_MS}
+            animationDuration={duration}
             blockScroll={false} // Critical: prevent library from blocking body scroll
             closeOnOverlayClick={true}
         >
@@ -102,6 +104,7 @@ export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions
                         hideCountryGuessrModes={hideCountryGuessrModes}
                         chosenMap={chosenMap}
                         close={onClose}
+                        closeLabel={partyPicker ? text("back") : undefined}
                         session={session}
                         text={text}
                         onMapClick={handleMapClick}

@@ -8,16 +8,43 @@ import { qrMatrix, qrSvgPath } from '../shared/qr/qrCode.js';
 
 async function loadPartyLink(env = {}, origin = 'https://www.worldguessr.com') {
   vi.resetModules();
-  for (const key of ['COOLMATH', 'POKI', 'DUCKMATH', '6X', 'GAMEDISTRIBUTION', 'DOMAIN']) {
+  for (const key of ['COOLMATH', 'POKI', 'DUCKMATH', '6X', 'GAMEDISTRIBUTION', 'SCHOOLGUESSR', 'DOMAIN']) {
     vi.stubEnv(`NEXT_PUBLIC_${key}`, env[`NEXT_PUBLIC_${key}`] ?? '');
   }
-  vi.stubGlobal('window', { location: { origin } });
+  vi.stubGlobal('window', { location: new URL(origin) });
   return import('../components/utils/partyLink.js');
 }
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+describe('party QR availability', () => {
+  it.each(['worldguessr.com', 'www.worldguessr.com'])('allows direct visits to %s only', async (host) => {
+    const { canShowPartyQr } = await loadPartyLink({}, `https://${host}`);
+    expect(canShowPartyQr(false)).toBe(true);
+    expect(canShowPartyQr(true)).toBe(false);
+    window.location.search = '?crazygames=true';
+    expect(canShowPartyQr(false)).toBe(false);
+    window.location.search = '';
+    window.CrazyGames = {};
+    expect(canShowPartyQr(false)).toBe(false);
+    delete window.CrazyGames;
+    window.top = {};
+    window.location.ancestorOrigins = ['https://www.coolmathgames.com'];
+    expect(canShowPartyQr(false)).toBe(false);
+  });
+
+  it.each(['COOLMATH', 'POKI', 'DUCKMATH', '6X', 'GAMEDISTRIBUTION', 'SCHOOLGUESSR'])('excludes the %s build even on the main domain', async (flag) => {
+    const { canShowPartyQr } = await loadPartyLink({ [`NEXT_PUBLIC_${flag}`]: 'true' });
+    expect(canShowPartyQr(false)).toBe(false);
+  });
+
+  it('excludes other hosts', async () => {
+    const { canShowPartyQr } = await loadPartyLink({}, 'https://portal.example');
+    expect(canShowPartyQr(false)).toBe(false);
+  });
 });
 
 describe('party invite link in the QR code', () => {
