@@ -31,7 +31,7 @@ export const TOOLS = [
   },
   {
     name: 'file_report',
-    description: 'File a moderation report from the sender against another player they shared a multiplayer game with in the last 30 days. Only works when the sender owns the reporting account. Cheating and other reports need exactly one shared game (multipleSharedGames otherwise); username reports work with any shared game.',
+    description: 'File a report from the verified owner of the reporting account. Cheating and chat require exactly one shared multiplayer game in the past 30 days. Username reports also accept older shared matches where the target used their current name.',
     input_schema: obj({
       accountId: s("The sender's own account id."),
       reportedUsername: s('Username of the reported player.'),
@@ -85,7 +85,7 @@ export const TOOLS = [
   },
   {
     name: 'escalate_to_human',
-    description: 'Hand this thread to a person and stop: anything you cannot resolve with the tools or the policy, or that needs judgment (bugs, data errors, legal or privacy requests about someone else, angry or unclear mail). The thread moves to the human queue and you will never answer it again.',
+    description: 'Hand this request to a person for a specific investigation, decision or manual action. Say what remains to be done. Ask the sender for missing details yourself when possible.',
     input_schema: obj({ reason: s('One line for the person: what is needed.'), holdingReply: { type: ['string', 'null'], description: 'Optional short reply telling the sender a person will follow up, or null for none.' } }),
   },
   {
@@ -123,15 +123,15 @@ export function makeApi({ baseUrl, key }) {
  * model is finished (reply, forward, escalate, approval asks), so nothing is
  * mailed until the model's turn is complete and validated.
  */
-export function makeExecutor({ api, inbound, dryRun, holdWrites = false }) {
+export function makeExecutor({ api, inbound, dryRun, holdWrites = false, personsThread = false }) {
   const effects = { reply: null, forward: null, escalate: null, noReply: null, approvals: [] };
   const withHeaders = (body) => ({ ...body, rawHeaders: inbound.rawHeaders });
 
   const run = async (name, input) => {
-    // Backlog: this email waited weeks, so nothing is changed until the
-    // player confirms they still want it. Checked first, so a backlog dry run
-    // drafts the same "do you still want this?" reply.
-    if (holdWrites && WRITE_TOOLS.has(name)) return { held: true, note: 'Not done. This email waited a long time: apologise for the late reply and ask whether they still want this done. It will be done when they reply yes.' };
+    const usernameReport = name === 'file_report' && input.reason === 'inappropriate_username';
+    if ((holdWrites || (personsThread && !usernameReport)) && (WRITE_TOOLS.has(name) || name === 'ask_owner_approval')) {
+      return { held: true, note: 'Nothing was done. Follow the thread instructions for pending actions.' };
+    }
     // A dry run must draft the replies the live run would send, so the model
     // is told to treat the skipped write as done rather than as a failure.
     if (dryRun && WRITE_TOOLS.has(name)) return { success: true, dryRun: true, note: 'Dry run: treat this as done. Nothing was changed.' };

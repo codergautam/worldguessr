@@ -77,29 +77,36 @@ describe('what lands in Needs reply', () => {
     mail.folders['Needs reply'].push(email(5, 'kid@gmail.com', 'earlier', { messageId: '<root@x>' }));
     const claude = scriptedClaude([[{ name: 'escalate_to_human', input: { reason: 'question', holdingReply: null } }]]);
     await makeAgent({ mail, claude, api, config, system: 'p' }).processOne(email(6, 'kid@gmail.com', 'any news?', { refs: ['<root@x>'] }));
-    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/already answered in this thread/);
+    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/previously handled/);
     expect(mail.human).toEqual([6]);
     expect(mail.sent).toEqual([]);
   });
-  it('never replies in a thread someone answered by hand, even if the model tries', async () => {
+  it('answers routine follow-ups after a staff reply without making changes', async () => {
     mail.folders.Sent.push(email(7, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<human@x>', folder: 'Sent' }));
-    await agentWith([[{ name: 'send_reply', input: { text: 'Hello again!', requestId: null } }]]).processOne(email(8, 'kid@gmail.com', 'one more thing', { refs: ['<human@x>'] }));
-    expect(mail.human).toEqual([8]);
-    expect(mail.sent).toEqual([]);
-  });
-  it('a thread the agent has already answered three times', async () => {
-    const agentSent = (n) => email(100 + n, 'support@worldguessr.com', `reply ${n}`, { messageId: `<a${n}@x>`, folder: 'Sent', headers: new Map([['x-wg-support-agent', '1']]) });
-    mail.folders.Sent.push(agentSent(1), agentSent(2));
-    const twoIn = scriptedClaude([[{ name: 'send_reply', input: { text: 'Third answer.', requestId: null } }]]);
-    await makeAgent({ mail, claude: twoIn, api, config, system: 'p' }).processOne(email(1, 'kid@gmail.com', 'but I did not cheat', { refs: ['<a1@x>', '<a2@x>'] }));
-    expect(twoIn.beta.messages.create).toHaveBeenCalled();
+    await agentWith([[
+      { name: 'schedule_deletion', input: { accountId: 'a' } },
+      { name: 'ask_owner_approval', input: { requestId: 'r1', summary: 'change' } },
+      { name: 'send_reply', input: { text: 'Appeals are on Discord.', requestId: null } },
+    ]]).processOne(email(8, 'kid@gmail.com', 'Where do I appeal?', { refs: ['<human@x>'] }));
+    expect(apiCalls).toEqual([]);
     expect(mail.human).toEqual([]);
-
-    mail.folders.Sent.push(agentSent(3));
-    const threeIn = scriptedClaude([]);
-    await makeAgent({ mail, claude: threeIn, api, config, system: 'p' }).processOne(email(2, 'kid@gmail.com', 'still not fair', { refs: ['<a1@x>', '<a2@x>', '<a3@x>'] }));
-    expect(threeIn.beta.messages.create).not.toHaveBeenCalled();
-    expect(mail.human).toEqual([2]);
+    expect(mail.sent.map((m) => m.text)).toEqual(['Appeals are on Discord.']);
+  });
+  it.each([false, true])('assesses new mail after three bot replies (backlog %s)', async (backlog) => {
+    const refs = ['<a1@x>', '<a2@x>', '<a3@x>'];
+    for (const messageId of refs) {
+      mail.folders.Sent.push(email(10, config.user, 'reply', { messageId, folder: 'Sent', headers: new Map([['x-wg-support-agent', '1']]) }));
+    }
+    const folder = backlog ? 'Needs reply' : 'INBOX';
+    const agent = agentWith([
+      [{ name: 'no_reply', input: { reason: 'thanks' } }],
+      [{ name: 'send_reply', input: { text: 'Appeals are on Discord.', requestId: null } }],
+    ], { ...config, backlog, folder });
+    await agent.processOne(email(1, 'kid@gmail.com', 'Thank you!', { refs, folder }));
+    await agent.processOne(email(2, 'kid@gmail.com', 'Where do I appeal?', { refs, folder }));
+    expect(mail.handled).toEqual([{ uid: 1, answered: false }, { uid: 2, answered: true }]);
+    expect(mail.human).toEqual([]);
+    expect(mail.sent).toHaveLength(1);
   });
   it('a long thread where a person answered early on', async () => {
     const refs = [];
@@ -111,7 +118,7 @@ describe('what lands in Needs reply', () => {
     }
     const claude = scriptedClaude([[{ name: 'escalate_to_human', input: { reason: 'q', holdingReply: null } }]]);
     await makeAgent({ mail, claude, api, config, system: 'p' }).processOne(email(9, 'kid@gmail.com', 'hello?', { refs }));
-    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/already answered in this thread/);
+    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/previously handled/);
     expect(mail.human).toEqual([9]);
   });
   it('an email that keeps failing, after three tries', async () => {
@@ -129,6 +136,14 @@ describe('what lands in Needs reply', () => {
 describe('a thread a person already answered', () => {
   beforeEach(() => {
     mail.folders.Sent.push(email(7, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<human@x>', folder: 'Sent' }));
+  });
+  it('allows a verified username report in a live staff thread but holds it in the backlog', async () => {
+    const input = { accountId: 'a', reportedUsername: 'target', reason: 'inappropriate_username', description: 'review name' };
+    for (const backlog of [false, true]) {
+      const m = email(8, 'kid@gmail.com', 'Please report that username', { refs: ['<human@x>'] });
+      await agentWith([[{ name: 'file_report', input }], [{ name: 'no_reply', input: { reason: 'done' } }]], { ...config, backlog }).processOne(m);
+    }
+    expect(apiCalls).toEqual([{ route: 'fileReport', body: { ...input, rawHeaders: signed('kid@gmail.com') } }]);
   });
   it('closes a plain thank-you without replying', async () => {
     await agentWith([[{ name: 'no_reply', input: { reason: 'thanks' } }]]).processOne(email(8, 'kid@gmail.com', 'Ok awesome!', { refs: ['<human@x>'] }));
@@ -262,12 +277,29 @@ describe('backlog run', () => {
       .processOne(email(8, 'kid@gmail.com', 'is it fixed?', { refs: ['<human@x>'], folder: 'Needs reply' }));
     expect(mail.human).toEqual([8]);
   });
-  it('a person who replied directly to an original email owns it', async () => {
+  it('files a message already answered by staff without sending again', async () => {
     mail.folders.Sent.push(email(40, 'support@worldguessr.com', 'Hi, Gautam here', { messageId: '<g@x>', refs: ['<m41@x>'], folder: 'Sent' }));
-    const claude = scriptedClaude([[{ name: 'escalate_to_human', input: { reason: 'q', holdingReply: null } }]]);
+    const claude = scriptedClaude([]);
     await makeAgent({ mail, claude, api, config, system: 'p' }).processOne(email(41, 'kid@gmail.com', 'help'));
-    expect(claude.beta.messages.create.mock.calls[0][0].messages[0].content).toMatch(/already answered in this thread/);
-    expect(mail.human).toEqual([41]);
+    expect(claude.beta.messages.create).not.toHaveBeenCalled();
+    expect(mail.handled).toEqual([{ uid: 41, answered: true }]);
+    expect(mail.human).toEqual([]);
+  });
+  it('keeps a holding reply in review if filing failed after sending', async () => {
+    mail.folders.Sent.push(email(30, config.user, 'We will check', {
+      folder: 'Sent', refs: ['<m31@x>'], headers: new Map([['x-wg-support-agent', '1'], ['x-wg-review', '1']]),
+    }));
+    await agentWith([]).processOne(email(31, 'kid@gmail.com', 'Lost streak'));
+    expect(mail.human).toEqual([31]);
+    expect(mail.sent).toEqual([]);
+  });
+  it('leaves an answered follow-up out of an unanswered backlog group', async () => {
+    const folder = 'Needs reply';
+    const first = email(1, 'kid@gmail.com', 'thanks', { folder });
+    mail.folders[folder].push(first, email(2, first.from, 'lost streak', { folder, refs: [first.messageId] }));
+    mail.folders.Sent.push(email(3, config.user, 'We will check', { folder: 'Sent', refs: ['<m2@x>'] }));
+    await agentWith([[{ name: 'no_reply', input: { reason: 'thanks' } }]], backlog).processOne(first);
+    expect(mail.handled).toEqual([{ uid: 1, answered: false }]);
   });
   it('a second backlog run leaves threads the agent already answered', async () => {
     // The real shape: an original email (no references) and our holding reply pointing back at it.
