@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateRounds, pickLanguageChoices, choicePoint, seededRng } from '../shared/modes/rounds.js';
 // The race's order comes straight from the kit (WG has no wrapper for it).
-import { raceRounds, MICRO_STATES } from '@mapfinder/quiz-kit/core';
+import { haversineKm, raceRounds, MICRO_STATES } from '@mapfinder/quiz-kit/core';
 import { QUIZ_COUNTRIES, QUIZ_COUNTRY_BY_CODE } from '../shared/modes/data/countries.js';
 import { QUIZ_LANGUAGES, QUIZ_LANGUAGE_BY_ID } from '../shared/modes/data/languages.js';
 
@@ -125,12 +125,45 @@ describe('choicePoint', () => {
 describe('raceRounds', () => {
   const GIANTS = ['US', 'CA', 'MX', 'BR', 'AR', 'RU', 'CN', 'IN', 'AU', 'JP', 'GB', 'FR', 'DE', 'IT', 'ES', 'EG', 'ZA'];
 
+  it('offers 40 small nations on World and keeps them on their continent boards', () => {
+    const standard = codes(raceRounds({ micro: false }));
+    const full = codes(raceRounds({ micro: true }));
+    const optional = [...MICRO_STATES, 'BN', 'TL', 'GM', 'DJ', 'GW', 'GQ'];
+    // The hub explains the split using the map's under-10,000 km² tier.
+    expect(optional.filter((c) => QUIZ_COUNTRY_BY_CODE[c].tier === 3)).toHaveLength(31);
+    for (const c of ['GM', 'FJ']) expect(QUIZ_COUNTRY_BY_CODE[c].tier).toBe(2);
+    expect(standard).toHaveLength(155);
+    expect(standard).toEqual(expect.arrayContaining(['ME', 'LU']));
+    expect(full).toHaveLength(195);
+    expect(full.filter((c) => !standard.includes(c)).sort()).toEqual(optional.sort());
+    for (const region of ['Asia', 'Africa']) {
+      const board = codes(raceRounds({ region, micro: true }));
+      expect(board).toEqual(expect.arrayContaining(optional.filter((c) => QUIZ_COUNTRY_BY_CODE[c].continent === region)));
+    }
+  });
+
   it('plays every country of the board once, the same way for a seed', () => {
     const a = codes(raceRounds({ rng: seededRng(1) }));
     expect(a).toEqual(codes(raceRounds({ rng: seededRng(1) })));
     expect(a).not.toEqual(codes(raceRounds({ rng: seededRng(2) })));
     expect(new Set(a).size).toBe(a.length);
     expect([...a].sort()).toEqual(codes(raceRounds({ rng: seededRng(2) })).sort());
+  });
+
+  it('keeps most consecutive World targets on the same side of the globe', () => {
+    for (const micro of [false, true]) {
+      let jumps = 0;
+      let steps = 0;
+      for (let seed = 1; seed <= 50; seed++) {
+        const order = raceRounds({ micro, rng: seededRng(seed) });
+        for (let i = 1; i < order.length; i++) {
+          const a = order[i - 1], b = order[i];
+          if (haversineKm(a.lat, a.long, b.lat, b.long) > 10000) jumps++;
+          steps++;
+        }
+      }
+      expect(jumps / steps).toBeLessThan(0.1);
+    }
   });
 
   it('starts with the countries everyone knows and ends with the hardest', () => {

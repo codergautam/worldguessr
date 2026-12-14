@@ -1,0 +1,26 @@
+--- a/package/dist/chunk-F5NYO3ED.js
++++ b/package/dist/chunk-F5NYO3ED.js
+@@ -2916,4 +2916,23 @@
+   pool = rankRace(pool, raceLevel, rng);
+   if (r === "all" && !micro) pool = pool.filter((c) => !WORLD_EXTRA_SMALL.has(c.code));
++  // Keep the shuffled difficulty sequence. Prefer the first nearby country
++  // at the same level, or the closest one if none are within 5,000 km.
++  if (mode === "countries" && r === "all") {
++    for (let i = 1; i < pool.length; i++) {
++      const prev = pool[i - 1];
++      const level = raceLevel(pool[i]);
++      let best = i, distance = Infinity;
++      for (let j = i; j < pool.length && distance > 5000; j++) {
++        const c = pool[j];
++        if (raceLevel(c) !== level) continue;
++        const km = haversineKm(prev.lat, prev.long, c.lat, c.long);
++        if (km < distance) {
++          best = j;
++          distance = km;
++        }
++      }
++      [pool[i], pool[best]] = [pool[best], pool[i]];
++    }
++  }
+   if (!pool.length) throw new Error(`raceRounds: empty pool for ${mode} / ${r}`);
+   return pool.map((c) => ({ mode: spec2.id, country: c.code, lat: c.lat, long: c.long }));

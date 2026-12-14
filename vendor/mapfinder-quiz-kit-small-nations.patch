@@ -1,0 +1,19 @@
+--- a/package/dist/chunk-F5NYO3ED.js
++++ b/package/dist/chunk-F5NYO3ED.js
+@@ -2861,4 +2861,5 @@
+ var RACE_ROSTER = new Set(UN_MEMBERS);
+ var RACE_ISLANDS = new Set(MICRO_STATES);
++var WORLD_EXTRA_SMALL = new Set(["BN", "TL", "GM", "DJ", "GW", "GQ"]);
+ // A race runs easy to hard: the giants everyone knows open it, then the
+ // countries most people can place, then the next well-known ones, then the
+@@ -2912,6 +2913,9 @@
+   }
+   pool = pool.filter((c) => !ex.has(c.code));
++  // Filter after ranking so each seed keeps the same opening and difficulty progression.
++  pool = rankRace(pool, raceLevel, rng);
++  if (r === "all" && !micro) pool = pool.filter((c) => !WORLD_EXTRA_SMALL.has(c.code));
+   if (!pool.length) throw new Error(`raceRounds: empty pool for ${mode} / ${r}`);
+-  return rankRace(pool, raceLevel, rng).map((c) => ({ mode: spec2.id, country: c.code, lat: c.lat, long: c.long }));
++  return pool.map((c) => ({ mode: spec2.id, country: c.code, lat: c.lat, long: c.long }));
+ }
+ // The random part is wider than one level, so neighbouring levels blend:
