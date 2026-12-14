@@ -145,6 +145,10 @@ class WebSocketService {
     return this.isConnected && this._everConnected && !this._dontReconnect;
   }
 
+  get checkingLiveness(): boolean {
+    return this.livenessTimeout !== null;
+  }
+
   get timeOffset(): number {
     return this._timeOffset;
   }
@@ -708,6 +712,7 @@ class WebSocketService {
       // false, the field is omitted entirely and the app stays on the classic
       // pipeline — the server treats it exactly like today's shipped builds.
       ...(TEAM_SUPPORT ? { teamSupport: true } : {}),
+      partyQuizVersion: 2,
     });
 
     // Verify-ack watchdog. A socket can OPEN cleanly (onopen fired, readyState OPEN) yet
@@ -840,6 +845,8 @@ class WebSocketService {
       // the continuous watchdog capture-and-compare this timestamp. Crucially the `t`
       // keepalive below does NOT touch it, so it can't be forged by a half-open socket.
       this._lastTimeSyncResponseAt = Date.now();
+      if (this.livenessTimeout) clearTimeout(this.livenessTimeout);
+      this.livenessTimeout = null;
     } else if (data.type === 't') {
       this.updateTimeOffsetFallback(data.t);
     }

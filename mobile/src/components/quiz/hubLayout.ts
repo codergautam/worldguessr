@@ -10,13 +10,10 @@
  *   "landscape phones").
  * - 'columns': 700 wide and 521 tall or more, and a short window from 960
  *   wide. A slim rail and the panel as a column beside it (web: "wide,
- *   compact", and "a short, wide window" for its sizes). The app keeps the
- *   column at every width from 700, the whole layout capped and centred.
+ *   compact", and "a short, wide window" for its sizes). The app caps and centres the two-column layout.
  *
- * The panel is the same in all three; only its sizes change here. One known
- * difference from web: on a phone on its side (and on a short wide window)
- * web puts the question beside Play, with the regions under both. The app
- * keeps the panel as one column there too, so the panel is written once.
+ * A phone on its side puts the question and board selector beside the
+ * play actions. Other native layouts stack the same controls.
  */
 import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 
@@ -25,6 +22,8 @@ export type Insets = { top: number; right: number; bottom: number; left: number 
 
 // The top bar above the hub: the back button (44) under 8 of padding.
 export const HUB_TOP_BAR = 52;
+export const HUB_LANDSCAPE_TOP_BAR = 44;
+export const HUB_SHORT_LANDSCAPE_H = 360;
 // The two-column layout never grows past this; it is centred beyond it.
 export const HUB_MAX_W = 1100;
 // The phone list's width cap, and the sheet's (web: max-width 560px).
@@ -124,14 +123,14 @@ export type HubLayout = {
   playRadius: number;
   actionsGap: number;
   optionH: number;
-  /** Island nations' extra touch room above and below its drawn height. */
+  /** Small nations' extra touch room above and below its drawn height. */
   optionUp: number;
   optionDown: number;
 };
 
 const clamp = (lo: number, v: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-// Island nations' box reaches 44 to touch. It may reach up only into the gap
+// Small nations' box reaches 44 to touch. It may reach up only into the gap
 // under Play, never over Play; the rest goes below it, where nothing is.
 function optionTouch(optionH: number, actionsGap: number) {
   const extra = Math.max(0, TOUCH_MIN - optionH);
@@ -241,6 +240,7 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
   }
 
   const landscape = kind === 'landscape';
+  const compactRail = landscape && height < HUB_SHORT_LANDSCAPE_H;
   // A window from 960 wide but under 521 tall (web: "a short, wide window").
   const shortWide = !landscape && height < 521;
   // web: the compact column's short block (max-height 700px)
@@ -252,12 +252,11 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
   const padL = Math.max(0, side - insets.left);
   const padR = Math.max(0, side - insets.right);
   const padBottom = landscape || shortWide ? Math.max(insets.bottom, 12) : Math.max(insets.bottom, 24);
-  const availH = Math.max(0, height - insets.top - HUB_TOP_BAR - padBottom);
+  const availH = Math.max(0, height - insets.top - (landscape ? HUB_LANDSCAPE_TOP_BAR : HUB_TOP_BAR) - padBottom);
   const bodyW = Math.max(0, Math.min(HUB_MAX_W, innerW - padL - padR));
   const colGap = landscape ? 20 : clamp(28, width * 0.04, 80);
-  // web: minmax(220px, 34vw) on its side, clamp(240px, 30vw, 300px) otherwise;
-  // never more than half the room, so the panel keeps its share
-  const railW = Math.max(0, Math.min(landscape ? Math.max(220, width * 0.34) : clamp(240, width * 0.3, 300), (bodyW - colGap) / 2));
+  // Clamp the rail so the question and both actions fit beside it in landscape.
+  const railW = Math.max(0, Math.min(landscape ? clamp(168, width * 0.34, 292) : clamp(240, width * 0.3, 300), (bodyW - colGap) / 2));
   const panelW = Math.max(0, bodyW - railW - colGap);
   // web: calc(100vh - 66px) on its side and on a short, wide window;
   // min(720px, 100vh - 124px), at least 440, or 100vh - 92px on a short
@@ -265,13 +264,13 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
   const want = landscape || shortWide ? availH : height <= 780 ? height - 92 : Math.max(440, Math.min(720, height - 124));
   const panelH = Math.max(0, Math.min(availH, want));
   // web: clamp(64px, 7vw, 108px); here from the rail, so a slim rail holds it
-  const title = landscape ? 40 : shortWide ? 48 : clamp(64, railW * 0.24, 72);
-  const railGap = landscape ? 6 : 24;
+  const title = compactRail ? 32 : landscape ? 40 : shortWide ? 48 : clamp(64, railW * 0.24, 72);
+  const railGap = compactRail ? 2 : landscape ? 6 : 24;
   // The rows share what the rail's padding, the title (at its text scale),
   // the group heads and the gaps leave.
   const titleH = title * Math.min(Math.max(1, fontScale), GAME_HUD_MAX_FONT_MULT);
   const headsH = heads * (GROUP_HEAD_H + ROW_GAP) + Math.max(0, heads - 1) * GROUP_HEAD_NEXT;
-  const fit = (availH - 2 * RAIL_PAD_V - titleH - railGap - headsH - Math.max(0, rows - 1) * ROW_GAP) / Math.max(1, rows);
+  const fit = (availH - (compactRail ? 0 : 2 * RAIL_PAD_V) - titleH - railGap - headsH - Math.max(0, rows - 1) * (compactRail ? 2 : ROW_GAP)) / Math.max(1, rows);
   const row = Math.floor(clamp(ROW_MIN, fit, ROW_MAX));
   const tile = Math.round(row * (landscape ? 0.56 : 0.46));
   const name = Math.max(18, Math.min(36, railW * 0.1, row * 0.42, (railW - tile * 1.34 - 50) / 6.6));
@@ -322,7 +321,7 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
     // a short window gives up preview height first (web: the short blocks)
     stageMin: landscape || shortCol || fontScale > 1 ? 0 : 120,
     previewCompact: landscape,
-    ask: landscape || shortCol ? 28 : 40,
+    ask: landscape && width <= 640 ? 24 : landscape || shortCol ? 28 : 40,
     lede: landscape ? 0 : shortCol ? 15 : 16,
     aboutGap: tall ? 16 : 8,
     ledeTop: tall ? 4 : -6,

@@ -16,7 +16,6 @@ import Reanimated, {
   withTiming,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import SiteBackground from '../SiteBackground';
 import { MATCHMAKING_VEIL_COLORS } from '../../styles/matchmakingBackdrop';
 import { colors, resolveLeague, t } from '../../shared';
@@ -25,7 +24,6 @@ import { spacing, fontSizes, borderRadius } from '../../styles/theme';
 import { MPPlayer } from '../../store/multiplayerStore';
 import getMyTeam from '../../shared/game/getMyTeam';
 import { GLOW_CLIP_RELIEF } from '../../shared/glowKeyframes';
-import WgWordmark from '../ui/WgWordmark';
 import PlayerName from '../PlayerName';
 import { Pressable } from '../ui/SfxPressable';
 
@@ -97,9 +95,6 @@ export default function GetReadyOverlay({
           paints, the shared root backdrop remains visible underneath. */}
       <SiteBackground style={StyleSheet.absoluteFillObject} />
       <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFillObject} />
-      <SafeAreaView style={styles.brandBar} edges={['top']} pointerEvents="none">
-        <WgWordmark size="sm" />
-      </SafeAreaView>
 
       <View style={styles.body}>
         {showMatchup && (
@@ -209,14 +204,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 9999,
-  },
-  brandBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingLeft: spacing.xl,
-    paddingTop: spacing.sm,
   },
   body: {
     width: '100%',

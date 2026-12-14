@@ -28,7 +28,7 @@ import { Pressable } from '../../src/components/ui/SfxPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { colors, t } from '../../src/shared';
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
 import { useMultiplayerStore } from '../../src/store/multiplayerStore';
@@ -87,7 +87,9 @@ export default function PartyCreateScreen() {
   const inGame = useMultiplayerStore((s) => s.inGame);
   // `mode=2v2` → create a 2v2 staging lobby instead of a party (home's 2v2
   // entry reuses this route for its instant skeleton shell).
-  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const { mode, requestId } = useLocalSearchParams<{ mode?: string; requestId?: string }>();
+  const navigation = useNavigation();
+  const quizCreateError = useMultiplayerStore((s) => s.quizCreateError);
   const sentRef = useRef(false);
 
   // Looping shimmer sweep shared by every skeleton block.
@@ -111,6 +113,10 @@ export default function PartyCreateScreen() {
   });
 
   useEffect(() => {
+    if (requestId) {
+      if (typeof requestId === 'string' && verified) useMultiplayerStore.getState().sendQuizCreate(requestId);
+      return;
+    }
     if (verified && !sentRef.current && !inGame) {
       sentRef.current = true;
       // Store action (one create path for party AND 2v2 staging lobbies) —
@@ -119,7 +125,22 @@ export default function PartyCreateScreen() {
       // skeleton shell) is shared as-is.
       useMultiplayerStore.getState().createPrivateGame(mode === '2v2' ? '2v2' : 'party');
     }
-  }, [verified, inGame, mode]);
+  }, [verified, inGame, mode, requestId]);
+
+  useEffect(() => {
+    if (!requestId || inGame) return;
+    const state = useMultiplayerStore.getState();
+    if (typeof requestId !== 'string' || (state.quizCreate?.requestId !== requestId && quizCreateError?.requestId !== requestId)) {
+      if (navigation.isFocused()) router.back();
+      return;
+    }
+    if (quizCreateError?.requestId === requestId && navigation.isFocused()) {
+      state.pushToast({ key: quizCreateError.error, toastType: 'error' });
+      router.back();
+      return;
+    }
+    return navigation.addListener('beforeRemove', () => state.cancelQuizCreate(requestId));
+  }, [requestId, inGame, navigation, quizCreateError]);
 
   // Create-shell watchdog (web home.js parity): if the server never answers
   // the create with a `game` snapshot, this skeleton would shimmer forever —
@@ -128,7 +149,7 @@ export default function PartyCreateScreen() {
   // it via the effect cleanup (inGame flips → lobby pushed, verified drops →
   // disconnect flow owns it, X press → unmount).
   useEffect(() => {
-    if (!verified || inGame) return;
+    if (requestId || !verified || inGame) return;
     const timer = setTimeout(() => {
       const s = useMultiplayerStore.getState();
       if (s.inGame || s.gameData || s.gameQueued || !s.connected) return;
@@ -144,7 +165,7 @@ export default function PartyCreateScreen() {
       router.back();
     }, WS_QUEUE_CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [verified, inGame]);
+  }, [verified, inGame, requestId]);
 
   return (
     <View style={styles.container}>

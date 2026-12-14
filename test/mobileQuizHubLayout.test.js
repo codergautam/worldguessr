@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  hubKind, hubLayout, TOUCH_MIN, HUB_TOP_BAR, HUB_MAX_W, PANEL_BLEED, RAIL_PAD_V, CLOSE_BOX,
+  hubKind, hubLayout, TOUCH_MIN, HUB_TOP_BAR, HUB_LANDSCAPE_TOP_BAR, HUB_SHORT_LANDSCAPE_H,
+  HUB_MAX_W, PANEL_BLEED, RAIL_PAD_V, CLOSE_BOX,
 } from '../mobile/src/components/quiz/hubLayout.ts';
 
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -35,14 +36,16 @@ const DEVICES = [
 ];
 
 // A lower bound for the panel's content under the stage, worked from the
-// sizes the page draws (index.tsx) for the first mode in English with a best
-// and Island nations shown: the question, its line, the best, the region
-// words (wrapped by an average glyph width), Play, its second line, the gaps
-// and the padding. What is left of the frame is the most the stage can get.
+// sizes the page draws (index.tsx) for the first mode in English with a best,
+// Island nations, and both Play actions shown. What is left of the frame is
+// the most the stage can get.
 const WORDS = ['World', 'Africa', 'Asia', 'Europe', 'North America', 'South America', 'Oceania'];
-function stageRoom(L, fontScale) {
+function stageRoom(L, fontScale, w, h) {
   const s = Math.min(fontScale, TEXT_MAX);
-  const lines = (chars, em, size) => Math.max(1, Math.ceil((chars * em * size * s) / L.panelW));
+  const landscape = L.kind === 'landscape';
+  const compactBoard = w < 400 || (L.kind === 'sheet' && h <= 700) || landscape;
+  const questionW = landscape ? L.panelW - Math.min(177, L.panelW * 0.53) - 12 : L.panelW;
+  const lines = (chars, em, size) => Math.max(1, Math.ceil((chars * em * size * s) / questionW));
   const ask = lines(18, 0.42, L.ask) * L.ask * 1.06 * s;
   const lede = L.lede ? lines(42, 0.55, L.lede) * L.lede * 1.45 * s + L.ledeTop + L.aboutGap : 0;
   const best = L.bestScore * 1.3 * s + L.aboutGap;
@@ -58,11 +61,14 @@ function stageRoom(L, fontScale) {
       x += ww;
     }
   }
-  const regions = L.regionsTop + regionRows * L.regionH;
+  const regions = compactBoard ? 44 : L.regionsTop + regionRows * L.regionH;
   const play = 2 * L.playPad + L.playText * 1.2 * s + 3;
-  const slot = L.actionsGap + L.optionH;
+  const playActions = play + 4 + 48;
+  const islandSlot = compactBoard ? 0 : L.actionsGap + L.optionH;
   const pad = L.kind === 'sheet' ? L.sheetBottom : PANEL_BLEED;
-  const content = 3 * L.gap + ask + lede + best + regions + play + slot + pad;
+  const question = ask + lede + best;
+  const content = pad + (landscape ? L.gap + Math.max(question + regions + 2, playActions)
+    : 3 * L.gap + question + regions + playActions + islandSlot);
   // the sheet's head: padding 8, the grab 5 (less 2), the gap, the head row
   const frame = L.kind === 'sheet' ? L.sheetH - (8 + 5 - 2 + 2 * L.gap + Math.max(L.headH, 40)) : L.panelH + L.bleedB;
   return frame - content;
@@ -138,7 +144,9 @@ describe('the quiz hub layout', () => {
           // the rail as drawn: its padding, the title at its text size, the
           // gap and the rows fit its height, unless the rows are at the floor
           // (then the rail scrolls)
-          const rail = 2 * RAIL_PAD_V + L.title * Math.min(fontScale, TEXT_MAX) + L.railGap + 3 * L.row + 2 * 8;
+          const compactRail = L.kind === 'landscape' && h < HUB_SHORT_LANDSCAPE_H;
+          const rail = (compactRail ? 0 : 2 * RAIL_PAD_V) + L.title * Math.min(fontScale, TEXT_MAX) + L.railGap
+            + 3 * L.row + 2 * (compactRail ? 2 : 8);
           if (L.row > TOUCH_MIN) expect(rail, 'rail').toBeLessThanOrEqual(L.availH + 0.001);
         }
         // touch targets, as drawn boxes
@@ -162,19 +170,19 @@ describe('the quiz hub layout', () => {
   it.each(DEVICES)('leaves the preview its room on %ix%i', (w, h) => {
     // the smallest phone is an SE: a status bar and no home indicator
     const insets = w === 320 ? SE : insetsFor(w, h);
-    const room = stageRoom(hubLayout({ width: w, height: h, insets, rows: 3 }), 1);
-    // about 60 or more; the smallest phone on its side keeps a small hand
-    // (one row of region words) and the smallest phone upright just fits
-    expect(room).toBeGreaterThanOrEqual(w === 568 ? 20 : w === 320 ? 0 : 60);
+    const room = stageRoom(hubLayout({ width: w, height: h, insets, rows: 3 }), 1, w, h);
+    // On the smallest sheet and the short wide stack, the controls can take
+    // most of the space. Keep a stage in the remaining tested windows.
+    expect(room).toBeGreaterThanOrEqual(w === 320 || (w >= 960 && h <= 520) ? 0 : 20);
   });
 
   it('gives up the preview on the smallest phones at 1.3x text', () => {
     for (const [w, h] of [[320, 568], [568, 320]]) {
       const insets = w === 320 ? SE : PHONE_SIDE;
       const L = hubLayout({ width: w, height: h, insets, rows: 3, fontScale: 1.3 });
-      // the preview is (almost) gone: it has no minimum, and what does not
-      // fit scrolls (568x320 by about 30px), so Play is still reached
-      expect(stageRoom(L, 1.3)).toBeLessThan(20);
+      const defaultSize = hubLayout({ width: w, height: h, insets, rows: 3 });
+      // Larger text reduces preview space while the layout can scroll to Play.
+      expect(stageRoom(L, 1.3, w, h)).toBeLessThan(stageRoom(defaultSize, 1, w, h));
       expect(L.stageMin).toBe(0);
     }
   });
@@ -212,18 +220,21 @@ describe('the quiz hub layout', () => {
     // the option's extra room goes below it, not over Play
     expect(L.optionUp).toBe(2);
     expect(L.optionDown).toBe(12);
-    // rail minmax(220px, 34vw), gap 20, the notch's inset is the side padding
+    // The rail takes 34% at these widths and the notch takes the side padding.
     expect(L.railW).toBeCloseTo(844 * 0.34);
     expect(L.colGap).toBe(20);
     expect(L.padL).toBe(0);
     expect(L.panelW).toBeCloseTo(750 - 844 * 0.34 - 20);
-    expect(L.availH).toBe(390 - HUB_TOP_BAR - 21);
+    expect(L.availH).toBe(390 - HUB_LANDSCAPE_TOP_BAR - 21);
     // the home indicator takes all of the bottom padding: no bleed under the panel
     expect(L.bleedB).toBe(0);
-    const S = hubLayout({ width: 568, height: 320, insets: NO_INSETS, rows: 3 });
-    expect(S.railW).toBe(220);
-    expect(S.padL).toBe(20);
-    expect(S.panelW).toBe(568 - 40 - 220 - 20);
+    const insets = { left: 30, right: 0, top: 24, bottom: 24 };
+    const S = hubLayout({ width: 568, height: 320, insets, rows: 4 });
+    expect(S.railW).toBeCloseTo(568 * 0.34);
+    expect(S.padL).toBe(0);
+    expect(S.panelW).toBeCloseTo(568 - insets.left - S.padR - S.railW - S.colGap);
+    expect(S.ask).toBe(24);
+    expect(S.title + S.railGap + 4 * S.row + 3 * 2).toBeLessThanOrEqual(S.availH);
   });
 
   it('keeps the panel the same through a tablet rotation', () => {

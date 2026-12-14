@@ -42,7 +42,7 @@ import GameChat from '../../src/components/multiplayer/GameChat';
 import TeamScoreline from '../../src/components/multiplayer/TeamScoreline';
 import BackButton from '../../src/components/ui/BackButton';
 import ReviewPromptModal from '../../src/components/ReviewPromptModal';
-import QuizRoundTag from '../../src/components/quiz/QuizRoundTag';
+import QuizRoundTag, { type QuizRoundInfo } from '../../src/components/quiz/QuizRoundTag';
 import { quizOf } from '@shared/modes/client';
 import { usesPanorama } from '@shared/modes/catalog';
 import { useReviewPrompt } from '../../src/hooks/useReviewPrompt';
@@ -171,7 +171,7 @@ interface RoundResult {
 
 interface LiveRoundHistoryEntry {
   round: number;
-  location: {
+  location: QuizRoundInfo & {
     lat: number;
     long: number;
     panoId?: string;
@@ -288,6 +288,10 @@ function transformLiveRounds(history: LiveRoundHistoryEntry[], myId: string): Ro
       actualLat: round.location.lat,
       actualLong: round.location.long,
       panoId: round.location.panoId,
+      mode: round.location.mode,
+      country: round.location.country,
+      lang: round.location.lang,
+      text: round.location.text,
       points: mine?.points ?? 0,
       distance,
       timeTaken: mine?.timeTaken,
@@ -414,6 +418,10 @@ export default function GameResultsScreen() {
   // state stay readable here.
   const mpHost = useMultiplayerStore((s) => s.gameData?.host);
   const mpState = useMultiplayerStore((s) => s.gameData?.state);
+  const mpRoomId = useMultiplayerStore((s) => s.gameData?.gameId);
+  const mpRunId = useMultiplayerStore((s) => s.gameData?.runId);
+  const mpMode = useMultiplayerStore((s) => s.gameData?.mode);
+  const resultIdentity = useRef({ room: mpRoomId, run: mpRunId, mode: mpMode });
 
   // Stamps receipt — SUBSCRIBED, for the same reason the league is: it lands
   // after this screen mounts (the grants sit behind the game save), so a
@@ -1253,12 +1261,14 @@ export default function GameResultsScreen() {
   const partyLobbyDismissed = useRef(false);
   useEffect(() => {
     if (!isPrivateParty && !is2v2Game) return;
-    const movedOn = isPrivateParty ? !!mpState && mpState !== 'end' : mpState === 'waiting';
+    const saved = resultIdentity.current;
+    const changed = !!mpRoomId && (mpRoomId !== saved.room || mpRunId !== saved.run || mpMode !== saved.mode);
+    const movedOn = isPrivateParty ? !!mpState && (mpState !== 'end' || changed) : mpState === 'waiting';
     if (movedOn && !partyLobbyDismissed.current) {
       partyLobbyDismissed.current = true;
       router.canGoBack() ? router.back() : dismissAllSafe();
     }
-  }, [isPrivateParty, is2v2Game, mpState, router]);
+  }, [isPrivateParty, is2v2Game, mpState, mpRoomId, mpRunId, mpMode, router]);
 
   // 2v2 Back → fresh staging lobby. Send-only: the lobby snapshot drives the
   // dismissal above (dead-game senders get restaged too — never a dead click).
@@ -1285,8 +1295,8 @@ export default function GameResultsScreen() {
     // everyone, so it gets the disband confirm). Matchmade games (1v1/2v2)
     // are over — leaving costs nothing, no confirm.
     if (isLiveMultiplayer && isPrivateParty) {
-      const stillInParty = !!useMultiplayerStore.getState().gameData;
-      if (stillInParty) {
+      const party = useMultiplayerStore.getState().gameData;
+      if (party) {
         Alert.alert(
           t('areYouSure'),
           isPartyHost
@@ -1300,6 +1310,10 @@ export default function GameResultsScreen() {
                 : t('leaveParty'),
               style: 'destructive',
               onPress: () => {
+                // A host reset can dismiss results while this alert is open.
+                const live = useMultiplayerStore.getState().gameData;
+                if (!live || live.gameId !== party.gameId || live.runId !== party.runId
+                  || live.state !== 'end' || live.host !== isPartyHost) return;
                 useMultiplayerStore.getState().leaveGame();
                 dismissAllSafe();
               },

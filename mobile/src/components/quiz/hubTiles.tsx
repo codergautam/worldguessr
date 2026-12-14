@@ -5,7 +5,7 @@
  * flag hand, the outlines), so a new mode of a known kind needs nothing here.
  * test/mobileQuizHub.test.js fails when an enabled mode's kind has no renderer.
  */
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import Svg, { Defs, FeColorMatrix, FeGaussianBlur, Filter, G, Image as SvgImage, Mask, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -73,6 +73,7 @@ function previewPool(mode: string, stimulus: string, region: string): string[] {
   const big = all.filter((c) => c.tier === 1);
   const pool = big.length >= 6 ? big : all.filter((c) => c.tier <= 2);
   const codes = shuffled((pool.length >= 3 ? pool : all).map((c) => c.code));
+  if (stimulus === 'flag' && quizOf(mode)?.race) return codes;
   const lead = codes.indexOf(seededCode(mode, stimulus));
   if (lead > 0) [codes[0], codes[lead]] = [codes[lead], codes[0]];
   return codes;
@@ -228,9 +229,21 @@ const CLOTH_STEP_MS = 320;
 const CLOTH_STAGGER_MS = (24 * 23) / (CLOTH_STRIPS - 1);
 const CLOTH_SWING = [0, -1, 0.8, -0.5, 0.25, 0];
 const CLOTH_SHADE = [0, 0.18, 0.04, 0.12, 0.03, 0];
-const CLOTH_STEPS = [0, 1, 2, 3, 4, 5];
 // CSS ease-in-out, which the kit's keyframes use for each step
 const EASE_IN_OUT = Easing.bezier(0.42, 0, 0.58, 1);
+// One native clock drives the entire flag. Sample each eased step once so
+// the strips do not need JS timers to start or advance to the next step.
+const CLOTH_MS = (CLOTH_SWING.length - 1) * CLOTH_STEP_MS + (CLOTH_STRIPS - 1) * CLOTH_STAGGER_MS;
+const clothFrames = Array.from({ length: (CLOTH_SWING.length - 1) * 8 + 1 }, (_, i) => i / 8);
+const clothCurve = (values: number[]) => clothFrames.map((frame) => {
+  const step = Math.min(Math.floor(frame), values.length - 2);
+  return values[step] + (values[step + 1] - values[step]) * EASE_IN_OUT(frame - step);
+});
+const clothShade = clothCurve(CLOTH_SHADE);
+const clothStrips = Array.from({ length: CLOTH_STRIPS }, (_, i) => ({
+  times: clothFrames.map((frame) => i * CLOTH_STAGGER_MS + frame * CLOTH_STEP_MS),
+  swing: clothCurve(CLOTH_SWING).map((s) => s * (0.2 + (0.8 * i) / (CLOTH_STRIPS - 1)) * CLOTH_AMP),
+}));
 function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
   code: string; src: number; maxW: number; maxH: number; radius: number; waveKey: number;
 }) {
@@ -238,29 +251,20 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
   const [waving, setWaving] = useState(false);
   const width = Math.min(maxW, maxH * aspect);
   const height = width / aspect;
-  // One value per strip runs through the five steps (0 to 5); its swing and
-  // its shade are read from it, so both stay in step.
-  const strips = useRef(Array.from({ length: CLOTH_STRIPS }, () => new Animated.Value(0))).current;
+  const wave = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!waveKey) return undefined;
+    wave.setValue(0);
     setWaving(true);
-    const run = Animated.stagger(CLOTH_STAGGER_MS, strips.map((v) => {
-      v.setValue(0);
-      return Animated.sequence(CLOTH_STEPS.slice(1).map((k) => Animated.timing(v, { toValue: k, duration: CLOTH_STEP_MS, easing: EASE_IN_OUT, useNativeDriver: true })));
-    }));
-    // After the strips have mounted; short, so the whole wave (1.6s plus the
-    // stagger) ends before the card leaves the front (PERIOD.flag).
-    const t = setTimeout(() => run.start(({ finished }) => {
+    const run = Animated.timing(wave, { toValue: CLOTH_MS, duration: CLOTH_MS, delay: 40, easing: Easing.linear, useNativeDriver: true });
+    run.start(({ finished }) => {
       if (finished) setWaving(false);
-    }), 40);
-    // Only the front card waves; one that moves on lies flat again.
+    });
     return () => {
-      clearTimeout(t);
       run.stop();
-      strips.forEach((v) => v.setValue(0));
       setWaving(false);
     };
-  }, [waveKey, strips]);
+  }, [waveKey, wave]);
   const uri = flagSrc(code, src);
   const stripW = width / CLOTH_STRIPS;
   return (
@@ -273,7 +277,7 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
           if (e.source.width && e.source.height) setAspect(e.source.width / e.source.height);
         }}
       />
-      {waving && strips.map((v, i) => (
+      {waving && clothStrips.map(({ times, swing }, i) => (
         <Animated.View
           key={i}
           style={{
@@ -287,11 +291,11 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
             borderBottomLeftRadius: i === 0 ? radius : 0,
             borderTopRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
             borderBottomRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
-            transform: [{ translateY: v.interpolate({ inputRange: CLOTH_STEPS, outputRange: CLOTH_SWING.map((s) => s * (0.2 + (0.8 * i) / (CLOTH_STRIPS - 1)) * CLOTH_AMP) }) }],
+            transform: [{ translateY: wave.interpolate({ inputRange: times, outputRange: swing, extrapolate: 'clamp' }) }],
           }}
         >
           <Image source={{ uri }} style={{ position: 'absolute', top: 0, left: -Math.floor(i * stripW), width, height }} contentFit="cover" />
-          <Animated.View style={[styles.clothShade, { opacity: v.interpolate({ inputRange: CLOTH_STEPS, outputRange: CLOTH_SHADE }) }]} />
+          <Animated.View style={[styles.clothShade, { opacity: wave.interpolate({ inputRange: times, outputRange: clothShade, extrapolate: 'clamp' }) }]} />
         </Animated.View>
       ))}
     </View>
@@ -384,7 +388,7 @@ function Drift({ phase, on, children }: { phase: number; on: boolean; children: 
 }
 
 /** A country outline (or a state's, from `shapes`). With a stroke, the drawing gets room for it at the edges. */
-function Outline({ code, maxW, maxH, fill, stroke, shapes = SHAPES }: { code: string; maxW: number; maxH: number; fill: string; stroke?: string; shapes?: Record<string, Shape> }) {
+export function Outline({ code, maxW, maxH, fill, stroke, shapes = SHAPES }: { code: string; maxW: number; maxH: number; fill: string; stroke?: string; shapes?: Record<string, Shape> }) {
   const shape = shapes[code];
   if (!shape) return null;
   const [x, y, vw, vh] = shape.viewBox.split(' ').map(Number);
@@ -443,7 +447,7 @@ function FlagsHand({ mode, region, on, stage, compact, onFront }: PreviewProps &
                   maxW={box.w}
                   maxH={box.h}
                   radius={8}
-                  waveKey={it.pos === 0 ? it.key : 0}
+                  waveKey={on && it.pos === 0 ? it.key : 0}
                 />
                 <Animated.View style={[styles.shade, { opacity: p.interpolate({ inputRange: POS, outputRange: [0.4, 0.4, 0, 0.4, 0.4] }) }]} />
               </View>
@@ -539,7 +543,8 @@ function roundsFor(mode: string, region: string): Round[] {
   }
 }
 
-function FlagTile({ mode, size }: TileProps) {
+function FlagTile({ mode, size, color }: TileProps) {
+  if (quizOf(mode)?.race) return <Ionicons name="earth" size={size * 0.78} color={color} />;
   return (
     <View style={styles.tileFlag}>
       <Flag code={seededCode(mode, 'flag')} src={160} maxW={size - 2} maxH={size} radius={5} />
@@ -590,7 +595,7 @@ export function HubTile(props: TileProps) {
  * eases. A new region deals a new hand. `compact`: the smaller flag hand of a
  * phone on its side.
  */
-export function HubPreview({ mode, region, on, compact = false }: { mode: string; region: string; on: boolean; compact?: boolean }) {
+export const HubPreview = memo(function HubPreview({ mode, region, on, compact = false }: { mode: string; region: string; on: boolean; compact?: boolean }) {
   const [stage, setStage] = useState<Stage | null>(null);
   const { Preview } = hubView(mode);
   return (
@@ -598,7 +603,7 @@ export function HubPreview({ mode, region, on, compact = false }: { mode: string
       {stage && <Preview key={mode} mode={mode} region={region} on={on} stage={stage} compact={compact} />}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   item: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },

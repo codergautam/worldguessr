@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, BackHandler, StyleSheet, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { bestId, type QuizRunBody } from '@shared/modes/run';
 import { defaultRegion, quizOf } from '@shared/modes/client';
@@ -19,6 +19,8 @@ import { useAuthStore } from '../../src/store/authStore';
 
 export default function QuizRunScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
+  const [focused, setFocused] = useState(() => navigation.isFocused());
   const insets = useSafeAreaInsets();
   const { mode, region, islands } = useLocalSearchParams<{ mode: string; region?: string; islands?: string }>();
   const secret = useAuthStore((s) => s.secret);
@@ -43,39 +45,43 @@ export default function QuizRunScreen() {
     ]);
   }, [router, ended]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       leave();
       return true;
     });
-    return () => sub.remove();
-  }, [leave]);
+    return () => { sub.remove(); setFocused(false); };
+  }, [leave]));
 
   const onRun = useCallback((body: QuizRunBody) => {
-    if (!secret) return;
+    if (!secret || !navigation.isFocused()) return;
     // The server's own caps (api/storeGame.js): 20 a round, 500 a game.
     const xp = Math.min(500, body.rounds.reduce((sum, r) => sum + Math.min(20, Math.floor((r.points || 0) / 50)), 0));
     api.storeGame(secret, body)
       .then(() => useAuthStore.getState().applyGameResult({ xp, gamesPlayed: 1 }))
       .catch(() => {});
-  }, [secret]);
+  }, [navigation, secret]);
 
   // A new best is saved and kept in this screen too, so a page that the OS
   // reloads gets the new record, not the one read at mount.
   const onBest = useCallback((m: string, total: number, board?: string) => {
+    if (!navigation.isFocused()) return;
     saveBest(m, total, board);
     setBests((b) => (b ? { ...b, [bestId(m, board)]: total } : b));
-  }, []);
+  }, [navigation]);
 
   const onExit = useCallback(() => router.back(), [router]);
   const onRunEnd = useCallback(() => {
+    if (!navigation.isFocused()) return;
     setEnded(true);
     markGameFinished();
-  }, []);
+  }, [navigation]);
   const onPlayAgain = useCallback(() => {
+    if (!navigation.isFocused()) return Promise.resolve();
     setEnded(false);
     return runGameInterstitial('singleplayer');
-  }, []);
+  }, [navigation]);
   const onReady = useCallback(() => setEnded(false), []);
 
   // An unknown mode (a bad link) still gets the way back.
@@ -83,7 +89,7 @@ export default function QuizRunScreen() {
 
   return (
     <View style={styles.fill}>
-      {known && bests && (
+      {focused && known && bests && (
         <QuizWebView
           mode={mode}
           region={region || defaultRegion(mode)}

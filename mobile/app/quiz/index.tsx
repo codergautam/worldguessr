@@ -10,7 +10,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated, BackHandler, Easing, Modal, PanResponder, ScrollView, StyleSheet, Text, View, useWindowDimensions,
+  Alert, Animated, BackHandler, Easing, Modal, PanResponder, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions,
   type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -19,6 +19,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { bestId, hubBoard } from '@shared/modes/run';
+import { QUIZ_PARTIES } from '@shared/modes/catalog';
 import {
   HUB_GROUPS, HUB_ORDER, HUB_LAUNCH_MS, MODE_LABEL_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf,
   defaultRegion, flagSrc, hubAskKeys, isRegionOf, manyRegions, islandOption, playChoice, regionLabel, regionStoreKey, regionsOf,
@@ -27,14 +28,16 @@ import SiteBackground from '../../src/components/SiteBackground';
 import BackButton from '../../src/components/ui/BackButton';
 import WgWordmark from '../../src/components/ui/WgWordmark';
 import { Pressable } from '../../src/components/ui/SfxPressable';
-import { HubPreview, HubTile } from '../../src/components/quiz/hubTiles';
-import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
+import { HubPreview, HubTile, Outline } from '../../src/components/quiz/hubTiles';
+import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, HUB_SHORT_LANDSCAPE_H, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
 import { colors, getCurrentLanguage, t } from '../../src/shared';
 import { nameFromCode } from '../../src/shared/data/countryHelpers';
 import { haptics } from '../../src/services/haptics';
 import { runGameInterstitial } from '../../src/services/ads';
 import { readBests, readHubChoices, saveIslands, saveRegion, type QuizBests } from '../../src/services/quizStore';
 import { useSiteAccent } from '../../src/store/siteBackgroundStore';
+import { useMultiplayerStore, type PartyQuizOptions } from '../../src/store/multiplayerStore';
+import { wsService } from '../../src/services/websocket';
 import { spacing } from '../../src/styles/theme';
 import { GAME_HUD_MAX_FONT_MULT } from '../../src/styles/webType';
 
@@ -45,8 +48,8 @@ const EASE_SPRING = Easing.bezier(0.3, 1.3, 0.5, 1);
 const EASE_CARD = Easing.bezier(0.22, 0.9, 0.28, 1);
 const EASE_AWAY = Easing.bezier(0.4, 0, 0.9, 0.6);
 const EASE_IN = Easing.bezier(0.55, 0, 1, 0.45);
-// Back has a longer exit than Play.
-const EXIT_MS = 560;
+const EASE_LAUNCH = Easing.bezier(0.42, 0, 0.58, 1);
+const RULE_WIDTH = 64;
 // A slot or a text block that grows or folds (web: 0.32s var(--qh-ease-out)).
 const FOLD_MS = 320;
 
@@ -70,59 +73,51 @@ function channels(color: string): Rgb {
 const mix = (base: Rgb, over: Rgb, a: number): Rgb => base.map((c, i) => Math.round(c * (1 - a) + over[i] * a)) as Rgb;
 const rgb = (c: Rgb, a = 1) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 
-// Back plays the entrance in reverse; Play is a launch: the rail leaves and the
-// sheet (or the panel) swells into the round.
-type Phase = 'in' | 'leaving' | 'launch';
+// Entrances run once per mount. Resetting the shared exit values on return
+// reveals the settled hub under the outgoing round.
 type Move = { ms: number; delay: number; easing?: typeof EASE_LIST };
-const listIn = (delay: number): Move => ({ ms: 450, delay, easing: EASE_LIST });
+const listIn = (delay: number): Move => ({ ms: 550, delay, easing: EASE_LIST });
 
 /** A part of the page: in from the left (web's quizHubSlideIn), out the same way. */
-function Slide({ shown, from = -28, to = -36, enter, exit, style, children, ...rest }: ViewProps & {
-  shown: boolean; from?: number; to?: number; enter: Move; exit: Move; style?: StyleProp<ViewStyle>;
+function Slide({ from = -28, to = -36, enter, exit, style, children, ...rest }: ViewProps & {
+  from?: number; to?: number; enter: Move; exit: Animated.Value; style?: StyleProp<ViewStyle>;
 }) {
   const v = useRef(new Animated.Value(0)).current;
-  const move = shown ? enter : exit;
   useEffect(() => {
     const anim = Animated.timing(v, {
-      toValue: shown ? 1 : 0,
-      duration: move.ms,
-      delay: move.delay,
-      easing: move.easing ?? (shown ? EASE_OUT : EASE_IN),
+      toValue: 1,
+      duration: enter.ms,
+      delay: enter.delay,
+      easing: enter.easing ?? EASE_OUT,
       useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
-  }, [v, shown, move.ms, move.delay, move.easing]);
+  }, [v, enter.ms, enter.delay, enter.easing]);
   return (
     <Animated.View
       {...rest}
-      style={[style, { opacity: v, transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [shown ? from : to, 0] }) }] }]}
+      style={[style, {
+        opacity: Animated.multiply(v, Animated.subtract(1, exit)),
+        transform: [{ translateX: Animated.add(
+          v.interpolate({ inputRange: [0, 1], outputRange: [from, 0] }),
+          Animated.multiply(exit, to),
+        ) }],
+      }]}
     >
       {children}
     </Animated.View>
   );
 }
 
-/**
- * The panel beside the rail: it lands last (web's quizHubCardIn), drops away
- * on Back (quizHubCardOut) and swells into the round on Play (quizHubLaunch).
- */
-function PanelCard({ phase, launch, style, children }: { phase: Phase; launch: Animated.Value; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+/** The panel beside the rail (web: quizHubCardIn and quizHubLaunch). */
+function PanelCard({ launch, style, children }: { launch: Animated.Value; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
   const v = useRef(new Animated.Value(0)).current;
-  const shown = phase === 'in';
   useEffect(() => {
-    // The launch has its own swell; after it the card waits out of sight, so
-    // the page's entrance on return lands it again.
-    if (phase === 'launch') {
-      const id = setTimeout(() => v.setValue(0), HUB_LAUNCH_MS);
-      return () => clearTimeout(id);
-    }
-    const anim = Animated.timing(v, shown
-      ? { toValue: 1, duration: 750, delay: 180, easing: EASE_CARD, useNativeDriver: true }
-      : { toValue: 0, duration: 300, easing: EASE_IN, useNativeDriver: true });
+    const anim = Animated.timing(v, { toValue: 1, duration: 480, delay: 40, easing: EASE_CARD, useNativeDriver: true });
     anim.start();
     return () => anim.stop();
-  }, [v, phase, shown]);
+  }, [v]);
   return (
     <Animated.View
       style={[style, {
@@ -134,7 +129,7 @@ function PanelCard({ phase, launch, style, children }: { phase: Phase; launch: A
         style={[styles.flex, {
           opacity: v,
           transform: [
-            { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [shown ? 34 : 28, 0] }) },
+            { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [34, 0] }) },
             { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
           ],
         }]}
@@ -258,7 +253,7 @@ function EaseHeight({ style, children }: { style?: StyleProp<ViewStyle>; childre
   };
   return (
     <Animated.View style={[styles.easeClip, measured && { height: h }]}>
-      <View style={[style, styles.easeRoom]} onLayout={onLayout}>{children}</View>
+      <View style={[style, styles.easeRoom, measured && styles.easeMeasure]} onLayout={onLayout}>{children}</View>
     </Animated.View>
   );
 }
@@ -282,6 +277,24 @@ function FadeIn({ ms = 350, delay = 0, rise = 0, style, children }: {
   );
 }
 
+function SmallNationsInfo() {
+  return (
+    <View style={styles.smallInfo}>
+      <Text style={styles.smallText}>{t('quizSmallNationsInfo')}</Text>
+      <View style={styles.smallExamples}>
+        {['GM', 'FJ'].map((code) => (
+          <View key={code} style={styles.smallExample}>
+            <View style={styles.exampleMap}><Outline code={code} maxW={106} maxH={56} fill="#72e695" /></View>
+            <Text style={styles.smallText}>{nameFromCode(code, getCurrentLanguage())}</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={styles.smallText}>{t('quizSmallNationsShape')}</Text>
+      <Text style={styles.smallText}>{t('quizSmallNationsChoice')}</Text>
+    </View>
+  );
+}
+
 export default function QuizHubScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -301,13 +314,20 @@ export default function QuizHubScreen() {
   const region = regionFor(mode);
   const [open, setOpen] = useState(false);
   const [previewMounted, setPreviewMounted] = useState(false);
-  const [phase, setPhase] = useState<Phase>('in');
+  const [launching, setLaunching] = useState(false);
   // The hub stays mounted under a run (freezeOnBlur is off): its previews
   // stop while it is not the focused screen.
   const [focused, setFocused] = useState(true);
   const launch = useRef(new Animated.Value(0)).current;
-  const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const railExit = useRef(new Animated.Value(0)).current;
   const launchingRef = useRef(false);
+  const partyQuizVersion = useMultiplayerStore((s) => s.partyQuizVersion);
+  const partyPending = useMultiplayerStore((s) => !!(s.quizCreate || s.partyJoin));
+  const partyBusy = useMultiplayerStore((s) => s.inGame || !!s.gameQueued || s.awaitingPartyReplay || s.rejoiningGame);
+  const [smallInfoOpen, setSmallInfoOpen] = useState(false);
+  const [friendsBoard, setFriendsBoard] = useState<PartyQuizOptions | null>(null);
+  const restorePartySheet = useRef(false);
+  const partyEnabled = QUIZ_PARTIES && partyQuizVersion === 2;
   const spec = quizOf(mode);
 
   // The layout and every size in it come from the window (hubLayout.ts), so
@@ -317,13 +337,18 @@ export default function QuizHubScreen() {
     [width, height, insets, fontScale],
   );
   const sheet = L.kind === 'sheet';
-  const countryPicker = sheet && manyRegions(mode);
+  const actionsBeside = L.kind === 'landscape';
+  const compactRail = actionsBeside && height < HUB_SHORT_LANDSCAPE_H;
+  const compactBoard = width < 400 || (sheet && height <= 700) || (height <= 520 && width < 960);
+  const countryPicker = manyRegions(mode);
+  const askSize = actionsBeside && countryPicker && width <= 640 ? 20 : L.ask;
+  const boardPicker = !!spec?.supportsRegion && (compactBoard || (sheet && countryPicker));
   const [picking, setPicking] = useState(false);
   const pickerY = useRef(new Animated.Value(0)).current;
   const pickerHeight = height - insets.top - 56;
   useEffect(() => {
-    if (!open || !countryPicker) setPicking(false);
-  }, [open, countryPicker]);
+    if (!focused || !boardPicker || (sheet && !open)) setPicking(false);
+  }, [focused, open, boardPicker, sheet]);
   const closedY = L.sheetH + 24;
   const closedYRef = useRef(closedY);
   closedYRef.current = closedY;
@@ -389,23 +414,25 @@ export default function QuizHubScreen() {
       rule.on.setValue(1);
       return;
     }
-    // layout values (left, top, width): not for the native driver
+    // Move and scale the rule without laying out the region row on every frame.
     Animated.parallel([
-      Animated.timing(rule.x, { toValue: at.x, duration: 500, easing: EASE_SPRING, useNativeDriver: false }),
-      Animated.timing(rule.y, { toValue: at.y + at.h, duration: 500, easing: EASE_SPRING, useNativeDriver: false }),
-      Animated.timing(rule.w, { toValue: at.w, duration: 350, easing: EASE_OUT, useNativeDriver: false }),
+      Animated.timing(rule.x, { toValue: at.x, duration: 500, easing: EASE_SPRING, useNativeDriver: true }),
+      Animated.timing(rule.y, { toValue: at.y + at.h, duration: 500, easing: EASE_SPRING, useNativeDriver: true }),
+      Animated.timing(rule.w, { toValue: at.w, duration: 350, easing: EASE_OUT, useNativeDriver: true }),
     ]).start();
   }, [rule]);
   useEffect(() => placeRule(false), [region, placeRule]);
 
-  // Back from a run: the page plays its entrance again, the sheet is shut and
-  // the run's new best is on the row.
+  // Return to the settled list with the sheet shut and the new best on the row.
   useFocusEffect(useCallback(() => {
     launchingRef.current = false;
-    sheetP.setValue(1);
+    const restore = restorePartySheet.current;
+    restorePartySheet.current = false;
+    sheetP.setValue(restore ? 0 : 1);
     launch.setValue(0);
-    setOpen(false);
-    setPhase('in');
+    setOpen(restore);
+    railExit.setValue(0);
+    setLaunching(false);
     setFocused(true);
     readBests().then(setBests);
     readHubChoices().then((c) => {
@@ -414,9 +441,12 @@ export default function QuizHubScreen() {
     });
     return () => {
       setFocused(false);
-      if (exitTimer.current) clearTimeout(exitTimer.current);
+      setFriendsBoard(null);
+      launchingRef.current = false;
+      launch.stopAnimation();
+      railExit.stopAnimation();
     };
-  }, [sheetP, launch]));
+  }, [sheetP, launch, railExit]));
 
   // ---- the plate ----
   const rows = useRef<Record<string, { y: number; h: number }>>({});
@@ -459,7 +489,7 @@ export default function QuizHubScreen() {
     setPanelFits(panelBox.current.content <= panelBox.current.frame + 0.5);
   };
   const showMode = (id: string) => {
-    if (phase !== 'in') return;
+    if (launchingRef.current) return;
     if (sheet) {
       haptics.light();
       panelRef.current?.scrollTo({ y: 0, animated: false });
@@ -473,28 +503,27 @@ export default function QuizHubScreen() {
       haptics.selection();
     }
     setMode(id);
+    setPicking(false);
     setPreviewMounted(true);
   };
   const closeSheet = useCallback(() => {
     setOpen(false);
   }, []);
-  // Back closes the sheet; with no sheet it plays the page's exit, then leaves.
+  // The navigator handles the fade back home.
   const back = useCallback(() => {
-    if (open) {
-      closeSheet();
-      return;
-    }
-    if (phase !== 'in') return;
-    setPhase('leaving');
-    exitTimer.current = setTimeout(() => router.back(), EXIT_MS);
-  }, [open, phase, closeSheet, router]);
-  useEffect(() => {
+    if (launchingRef.current) return;
+    if (friendsBoard) setFriendsBoard(null);
+    else if (picking) setPicking(false);
+    else if (open) closeSheet();
+    else router.back();
+  }, [friendsBoard, picking, open, closeSheet, router]);
+  useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       back();
       return true;
     });
     return () => sub.remove();
-  }, [back]);
+  }, [back]));
   const pan = useMemo(() => {
     const settle = () => Animated.timing(sheetP, { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }).start();
     return PanResponder.create({
@@ -525,7 +554,7 @@ export default function QuizHubScreen() {
     return own ? own[1] : t(keys[keys.length - 1]);
   };
   // A race's best is for the whole world only (a continent run never sets
-  // one), and for the board the Island nations check picks: the longer board
+  // one), and for the board the small nations check picks: the longer board
   // has its own; States shows the chosen country's. Same as web's QuizzesPage.
   const bestOf = (id: string) => {
     const board = hubBoard(id, regionFor(id), islands);
@@ -540,50 +569,68 @@ export default function QuizHubScreen() {
     return s && s !== key ? s : null;
   };
   const play = async () => {
-    if (launchingRef.current || !spec) return;
+    if (launchingRef.current || useMultiplayerStore.getState().quizCreate || !spec) return;
     launchingRef.current = true;
     haptics.medium();
     // Never navigate underneath a full-screen ad (as Singleplayer on home), and
     // never show one while the sheet is still closing: the sheet stays up
     // under the ad and goes with the push.
     await runGameInterstitial('singleplayer').catch(() => {});
-    // Island states join the full board only (playChoice, as on web).
+    if (!launchingRef.current) return;
+    // Small nations join the full board only (playChoice, as on web).
     const choice = playChoice(mode, region, islands);
     const go = () => router.push({
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      pathname: '/quiz/[mode]' as any,
+      pathname: '/quiz/[mode]',
       params: { mode, region: choice.region, islands: choice.islands ? '1' : '0' },
     });
-    // The launch: the rail leaves and the sheet swells into the round. The
-    // page is put back when the screen has focus again.
-    setPhase('launch');
-    Animated.timing(launch, { toValue: 1, duration: HUB_LAUNCH_MS, easing: EASE_IN, useNativeDriver: true }).start();
-    exitTimer.current = setTimeout(go, HUB_LAUNCH_MS);
+    setLaunching(true);
+    Animated.timing(railExit, { toValue: 1, duration: 300, easing: EASE_IN, useNativeDriver: true }).start();
+    Animated.timing(launch, { toValue: 1, duration: HUB_LAUNCH_MS, easing: EASE_LAUNCH, useNativeDriver: true }).start(({ finished }) => {
+      if (finished && launchingRef.current) go();
+    });
   };
 
-  // Each part's way out (web: styles/quiz.css, "exits"). Leaving goes bottom-up.
-  const shown = phase === 'in';
-  const n = HUB_ORDER.length;
-  const rowExit = (i: number): Move => (phase === 'launch' ? { ms: 300, delay: 0 } : { ms: 260, delay: 80 + Math.min(n - 1 - i, 5) * 35 });
+  const playWithFriends = () => {
+    if (!focused || launchingRef.current || !partyEnabled || partyPending || partyBusy || !spec) return;
+    setFriendsBoard({ mode, ...playChoice(mode, region, islands), lengthChoice: 'default' });
+  };
+
+  const enterWithFriends = (action: 'create' | 'join') => {
+    if (!focused || !friendsBoard || launchingRef.current) return;
+    const state = useMultiplayerStore.getState();
+    if (state.inGame || state.gameQueued || state.awaitingPartyReplay || state.rejoiningGame || state.partyJoin || state.quizCreate) return;
+    if (!state.connected && !state.connecting && !wsService.isConnected) {
+      Alert.alert(t('multiplayerNotConnected'), t('notConnectedReopenApp'), [{ text: t('ok') }]);
+      return;
+    }
+    const requestId = action === 'create' ? state.requestQuizCreate(friendsBoard) : null;
+    if (action === 'create' && !requestId) return;
+    restorePartySheet.current = sheet && open;
+    setFriendsBoard(null);
+    haptics.medium();
+    if (requestId) router.push({ pathname: '/party/create', params: { requestId } });
+    else router.push({ pathname: '/party/join', params: { fromQuiz: '1' } });
+  };
+
   // The preview moves only while it can be seen: its sheet open, or its
   // panel beside the rail, and never under a run (web: on = shown && !busy).
-  const previewOn = shown && focused && (!sheet || open);
+  const previewOn = !launching && focused && (!sheet || open);
 
   // ---- the rail: the title and the rows (the same in every layout) ----
   const rail = (
     <>
-      <Slide shown={shown} enter={listIn(0)} exit={phase === 'launch' ? { ms: 300, delay: 0 } : { ms: 260, delay: 220 }}>
+      <Slide enter={listIn(0)} exit={railExit}>
         {/* one line: a long word in another language gets smaller, it never breaks */}
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.title, { fontSize: L.title, lineHeight: L.title }]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.title, { fontSize: L.title * 0.8, lineHeight: L.title }]}>
           {t('quizModes')}
         </Text>
       </Slide>
-      <View style={!sheet ? styles.modesSide : undefined} onLayout={(e) => setListW(e.nativeEvent.layout.width)}>
+      <View style={!sheet ? [styles.modesSide, compactRail && styles.compactModes] : undefined} onLayout={(e) => setListW(e.nativeEvent.layout.width)}>
         <Animated.View
           pointerEvents="none"
           style={[styles.marker, { height: markerH, opacity: sheet ? 0 : 1, transform: [{ translateY: markerY }] }]}
         >
-          <Slide shown={shown} from={0} enter={{ ms: 400, delay: 200 }} exit={rowExit(HUB_ORDER.indexOf(mode))} style={styles.flex}>
+          <Slide from={0} enter={{ ms: 300, delay: 60 }} exit={railExit} style={styles.flex}>
             <View style={[styles.markerPlate, { borderColor: accent.primary, borderRadius: L.rowRadius }]}>
               <LinearGradient colors={tones.plate} start={{ x: 0.35, y: 0 }} end={{ x: 0.65, y: 1 }} style={StyleSheet.absoluteFillObject} />
             </View>
@@ -592,7 +639,7 @@ export default function QuizHubScreen() {
         {HUB_GROUPS.map((group, g) => (
           <Fragment key={group ?? 'all'}>
             {group && (
-              <Slide shown={shown} enter={listIn(20 + Math.min(g, 10) * 35)} exit={rowExit(g)}>
+              <Slide enter={listIn(20 + Math.min(g, 10) * 50)} exit={railExit}>
                 <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.groupHead, g > 0 && styles.groupHeadNext]}>
                   {t(groupKey(group))}
                 </Text>
@@ -609,9 +656,8 @@ export default function QuizHubScreen() {
               return (
                 <Slide
                   key={id}
-                  shown={shown}
-                  enter={listIn(40 + Math.min(i, 10) * 35)}
-                  exit={rowExit(i)}
+                  enter={listIn(40 + Math.min(i, 10) * 50)}
+                  exit={railExit}
                   onLayout={(e) => {
                     rows.current[id] = { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height };
                     if (on) placeMarker(true);
@@ -704,9 +750,12 @@ export default function QuizHubScreen() {
         pointerEvents="none"
         style={[styles.regionRule, {
           opacity: rule.on,
-          left: Animated.add(rule.x, L.regionPad),
-          top: Animated.subtract(rule.y, L.regionH > 36 ? 7 : 5),
-          width: Animated.subtract(rule.w, L.regionPad * 2),
+          // Scale about the centre of the word, excluding its horizontal padding.
+          transform: [
+            { translateX: Animated.add(rule.x, Animated.multiply(Animated.subtract(rule.w, RULE_WIDTH), 0.5)) },
+            { translateY: Animated.subtract(rule.y, L.regionH > 36 ? 7 : 5) },
+            { scaleX: Animated.divide(Animated.subtract(rule.w, L.regionPad * 2), RULE_WIDTH) },
+          ],
         }]}
       />
     </>
@@ -716,12 +765,152 @@ export default function QuizHubScreen() {
     <Pressable
       sfx="ui"
       onPress={play}
+      disabled={partyPending}
       accessibilityRole="button"
       style={({ pressed }) => [styles.play, { paddingVertical: L.playPad, borderRadius: L.playRadius }, pressed && styles.pressed]}
     >
       <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.playText, { fontSize: L.playText, lineHeight: L.playText * 1.2 }]}>{t('quizPlay')}</Text>
       <Ionicons name="play" size={L.playText * 0.75} color={colors.white} />
     </Pressable>
+  );
+  const playActions = (
+    <View style={styles.actions}>
+      {playButton}
+      {partyEnabled && (
+        <Pressable
+          sfx="ui"
+          onPress={playWithFriends}
+          disabled={partyPending || partyBusy || launching}
+          accessibilityRole="button"
+          accessibilityLabel={t('quizPlayWithFriends')}
+          style={({ pressed }) => [styles.partyPlay, pressed && styles.pressed]}
+        >
+          <Ionicons name="people-outline" size={16} color={SOFT} />
+          <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} numberOfLines={actionsBeside ? 2 : compactBoard ? 1 : undefined}
+            adjustsFontSizeToFit={compactBoard && !actionsBeside} minimumFontScale={0.75}
+            style={[styles.partyPlayText, actionsBeside && styles.partyPlayTextLandscape]}>
+            {t(actionsBeside && width <= 640 ? 'quizFriendsShort' : 'quizPlayWithFriends')}
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  );
+
+  const panelQuestion = (
+      <EaseHeight>
+        {/* Beside the rail a newly shown mode's text fades up (web:
+            .quizzesPage__aboutMode); the sheet opens on it as it is. */}
+        <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }]}>
+          {/* a new region's line (States: each country has its own) fades in (web: .quizzesPage__ask--swap) */}
+          <FadeIn key={hubAsk(mode)} ms={220} delay={100}>
+            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} textBreakStrategy={actionsBeside ? 'balanced' : undefined}
+              android_hyphenationFrequency={actionsBeside ? 'normal' : undefined} style={[styles.ask, { fontSize: askSize * 0.85, lineHeight: askSize }]}>
+              {hubAsk(mode)}
+            </Text>
+          </FadeIn>
+          {L.lede > 0 && tagline(mode) && (
+            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.lede, { marginTop: L.ledeTop, fontSize: L.lede, lineHeight: L.lede * 1.45 }]}>
+              {tagline(mode)}
+            </Text>
+          )}
+          {bestOf(mode) > 0 && (
+            // fades in when it comes back (web: quizzesPage__best--swap)
+            <FadeIn key={hubBoard(mode, region, islands) ?? 'best'}>
+              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sheetBest, { fontSize: L.best }]}>
+                {bestPre}<Text style={[styles.sheetBestScore, { fontSize: L.bestScore }]}>{fmtBest(mode, bestOf(mode))}</Text>
+                {L.bestMax && shownMax ? <Text style={[styles.sheetBestOf, { fontSize: L.best - 1 }]}> / {shownMax.toLocaleString()}</Text> : null}{bestPost}
+              </Text>
+            </FadeIn>
+          )}
+        </FadeIn>
+      </EaseHeight>
+  );
+  const panelRegions = (
+    <>
+      {spec?.supportsRegion && (boardPicker ? (
+        <Pressable accessibilityRole="button" onPress={() => {
+          pickerY.setValue(pickerHeight);
+          setPicking(true);
+        }} style={[styles.country, compactBoard ? styles.compactBoard : styles.selectedCountry, actionsBeside && styles.landscapeBoard]}>
+          {countryPicker && !compactBoard && <Text style={styles.countryLabel}>{t('country')}</Text>}
+          {countryPicker && <Image source={{ uri: flagSrc(region, 80) }} style={styles.countryFlag} contentFit="contain" />}
+          {actionsBeside ? (
+            <View style={styles.landscapeBoardLabel}>
+              <Text numberOfLines={2} style={[styles.countryName, styles.landscapeBoardText]}>{regionName(region)}</Text>
+              {islandsShown && islands && <Text style={[styles.countryName, styles.landscapeBoardText]}>{t('quizIslands')}</Text>}
+            </View>
+          ) : (
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.countryName}>
+              {regionName(region)}{compactBoard && islandsShown && islands ? ` · ${t('quizIslands')}` : ''}
+            </Text>
+          )}
+          <Ionicons name="chevron-up" size={18} color={colors.white} />
+        </Pressable>
+      ) : L.regionsWrap ? (
+        // The words wrap. The padding holds the outer rows' touch room inside
+        // the box (a touch never reaches past it); the margins cancel it.
+        <View style={[styles.regions, { marginLeft: -L.regionPad, marginTop: L.regionsTop - L.regionSlop, marginBottom: -L.regionSlop, paddingVertical: L.regionSlop }]}>
+          {regionWords}
+        </View>
+      ) : (
+        <View style={{ marginLeft: -L.regionPad, marginVertical: -L.regionSlop }}>
+          <ScrollView
+            ref={regionsRowRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            onLayout={(e) => { regionsRowW.current = e.nativeEvent.layout.width; }}
+            style={styles.regionsRow}
+            contentContainerStyle={{ paddingVertical: L.regionSlop }}
+          >
+            {regionWords}
+          </ScrollView>
+        </View>
+      ))}
+
+      {!compactBoard && (!sheet || keepIslandSpace) && (
+        <Animated.View
+          pointerEvents={islandsShown ? 'box-none' : 'none'}
+          accessibilityElementsHidden={!islandsShown}
+          importantForAccessibility={islandsShown ? 'auto' : 'no-hide-descendants'}
+          style={[styles.second, {
+            height: sheet ? L.optionH : islandsSlot.interpolate({ inputRange: [0, 1], outputRange: [0, L.optionH] }),
+            marginTop: sheet ? L.actionsGap - L.gap : islandsSlot.interpolate({ inputRange: [0, 1], outputRange: [-L.gap, L.actionsGap - L.gap] }),
+          }]}
+        >
+          {/* always mounted, so it eases out and back (web: is-gone) */}
+          <Animated.View style={{ flexDirection: 'row', alignItems: 'center', opacity: islandsOn, transform: [{ translateY: islandsOn.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}>
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                setIslands(!islands);
+                saveIslands(!islands);
+              }}
+              accessibilityRole="switch"
+              disabled={!islandsShown}
+              accessibilityState={{ checked: islands }}
+              // A real 44 box (a touch never reaches past its parent); the
+              // margins keep the drawn option where it was. It reaches up
+              // only into the gap under Play, never over Play.
+              style={({ pressed }) => [styles.option, {
+                height: L.optionH + L.optionUp + L.optionDown,
+                paddingTop: L.optionUp,
+                paddingBottom: L.optionDown,
+                marginTop: -L.optionUp,
+                marginBottom: -L.optionDown,
+              }, pressed && styles.pressed]}
+            >
+              <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
+              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.optionText, { fontSize: L.optionH < 36 ? 14 : 16 }]}>{t('quizIncludeSmallNations')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('quizSmallNationsTitle')}
+              disabled={!islandsShown} onPress={() => setSmallInfoOpen(true)}
+              style={styles.closeBox}>
+              <Ionicons name="information-circle-outline" size={21} color={SOFT} />
+            </Pressable>
+          </Animated.View>
+        </Animated.View>
+      )}
+    </>
   );
 
   // ---- the panel: the shown mode (the same in every layout) ----
@@ -750,122 +939,29 @@ export default function QuizHubScreen() {
         {(!sheet || previewMounted) && <HubPreview mode={mode} region={region} on={previewOn} compact={L.previewCompact} />}
       </View>
 
-      <EaseHeight>
-        {/* Beside the rail a newly shown mode's text fades up (web:
-            .quizzesPage__aboutMode); the sheet opens on it as it is. */}
-        <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }]}>
-          {/* a new region's line (States: each country has its own) fades in (web: .quizzesPage__ask--swap) */}
-          <FadeIn key={hubAsk(mode)} ms={220} delay={100}>
-            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.ask, { fontSize: L.ask, lineHeight: L.ask * 1.06 }]}>
-              {hubAsk(mode)}
-            </Text>
-          </FadeIn>
-          {L.lede > 0 && tagline(mode) && (
-            <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.lede, { marginTop: L.ledeTop, fontSize: L.lede, lineHeight: L.lede * 1.45 }]}>
-              {tagline(mode)}
-            </Text>
-          )}
-          {bestOf(mode) > 0 && (
-            // fades in when it comes back (web: quizzesPage__best--swap)
-            <FadeIn key={hubBoard(mode, region, islands) ?? 'best'}>
-              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sheetBest, { fontSize: L.best }]}>
-                {bestPre}<Text style={[styles.sheetBestScore, { fontSize: L.bestScore }]}>{fmtBest(mode, bestOf(mode))}</Text>
-                {L.bestMax && shownMax ? <Text style={[styles.sheetBestOf, { fontSize: L.best - 1 }]}> / {shownMax.toLocaleString()}</Text> : null}{bestPost}
-              </Text>
-            </FadeIn>
-          )}
-        </FadeIn>
-      </EaseHeight>
-
-      {sheet && playButton}
-
-      {spec.supportsRegion && (countryPicker ? (
-        <Pressable accessibilityRole="button" onPress={() => {
-          pickerY.setValue(pickerHeight);
-          setPicking(true);
-        }} style={[styles.country, styles.selectedCountry]}>
-          <Text style={styles.countryLabel}>{t('country')}</Text>
-          <Image source={{ uri: flagSrc(region, 80) }} style={styles.countryFlag} contentFit="contain" />
-          <Text style={styles.countryName}>{regionName(region)}</Text>
-          <Ionicons name="chevron-up" size={18} color={colors.white} />
-        </Pressable>
-      ) : L.regionsWrap ? (
-        // The words wrap. The padding holds the outer rows' touch room inside
-        // the box (a touch never reaches past it); the margins cancel it.
-        <View style={[styles.regions, { marginLeft: -L.regionPad, marginTop: L.regionsTop - L.regionSlop, marginBottom: -L.regionSlop, paddingVertical: L.regionSlop }]}>
-          {regionWords}
+      {actionsBeside ? (
+        <View style={styles.landscapeSetup}>
+          <View style={styles.landscapeQuestion}>
+            {panelQuestion}
+            {panelRegions}
+          </View>
+          <View style={{ width: Math.min(177, L.panelW * 0.53) }}>{playActions}</View>
         </View>
-      ) : (
-        <View style={{ marginLeft: -L.regionPad, marginVertical: -L.regionSlop }}>
-          <ScrollView
-            ref={regionsRowRef}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            onLayout={(e) => { regionsRowW.current = e.nativeEvent.layout.width; }}
-            style={styles.regionsRow}
-            contentContainerStyle={{ paddingVertical: L.regionSlop }}
-          >
-            {regionWords}
-          </ScrollView>
-        </View>
-      ))}
-
-      {(!sheet || keepIslandSpace) && <View style={[styles.actions, { gap: L.actionsGap }, sheet && { marginTop: L.actionsGap - L.gap }]}>
-        {!sheet && playButton}
-        {/* Play's second line: a race's Island nations. The slot's margin
-            cancels the column's gap when it is shut. */}
-        <Animated.View
-          pointerEvents={islandsShown ? 'box-none' : 'none'}
-          accessibilityElementsHidden={!islandsShown}
-          importantForAccessibility={islandsShown ? 'auto' : 'no-hide-descendants'}
-          style={[styles.second, {
-            height: sheet ? L.optionH : islandsSlot.interpolate({ inputRange: [0, 1], outputRange: [0, L.optionH] }),
-            marginTop: sheet ? 0 : islandsSlot.interpolate({ inputRange: [0, 1], outputRange: [-L.actionsGap, 0] }),
-          }]}
-        >
-          {/* always mounted, so it eases out and back (web: is-gone) */}
-          <Animated.View style={{ opacity: islandsOn, transform: [{ translateY: islandsOn.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}>
-            <Pressable
-              onPress={() => {
-                haptics.selection();
-                setIslands(!islands);
-                saveIslands(!islands);
-              }}
-              accessibilityRole="switch"
-              disabled={!islandsShown}
-              accessibilityState={{ checked: islands }}
-              // A real 44 box (a touch never reaches past its parent); the
-              // margins keep the drawn option where it was. It reaches up
-              // only into the gap under Play, never over Play.
-              style={({ pressed }) => [styles.option, {
-                height: L.optionH + L.optionUp + L.optionDown,
-                paddingTop: L.optionUp,
-                paddingBottom: L.optionDown,
-                marginTop: -L.optionUp,
-                marginBottom: -L.optionDown,
-              }, pressed && styles.pressed]}
-            >
-              <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
-              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.optionText, { fontSize: L.optionH < 36 ? 14 : 16 }]}>{t('quizIslands')}</Text>
-            </Pressable>
-          </Animated.View>
-        </Animated.View>
-      </View>}
+      ) : <>{panelQuestion}{playActions}{panelRegions}</>}
     </ScrollView>
   );
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} pointerEvents={launching ? 'none' : 'auto'}>
       <SiteBackground style={StyleSheet.absoluteFillObject} />
       <View style={styles.darkOverlay} />
       {!sheet && <LinearGradient colors={['rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.6)']} style={StyleSheet.absoluteFillObject} />}
       {/* The home menu's own wash (home.tsx); beside the rail it lies on the rail's side, as on web. */}
       <Slide
-        shown={shown}
         from={-60}
         to={-60}
         enter={{ ms: 600, delay: 0 }}
-        exit={phase === 'launch' ? { ms: HUB_LAUNCH_MS, delay: 0 } : { ms: 300, delay: 240 }}
+        exit={launch}
         style={L.washW == null ? StyleSheet.absoluteFillObject : [styles.washSide, { width: L.washW }]}
         pointerEvents="none"
       >
@@ -884,7 +980,7 @@ export default function QuizHubScreen() {
       </Slide>
 
       <SafeAreaView style={styles.flex} edges={['top', 'left', 'right']}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, actionsBeside && styles.landscapeTopBar]}>
           <BackButton onPress={back} />
           <WgWordmark size="sm" style={styles.wordmark} />
         </View>
@@ -901,13 +997,13 @@ export default function QuizHubScreen() {
             <View style={[styles.body, { gap: L.colGap }]}>
               <ScrollView
                 style={[styles.railSide, { width: L.railW + 2 * PANEL_BLEED }]}
-                contentContainerStyle={[styles.railSideBody, { gap: L.railGap }]}
+                contentContainerStyle={[styles.railSideBody, { gap: L.railGap }, compactRail && styles.compactRailBody]}
                 showsVerticalScrollIndicator={false}
               >
                 {rail}
               </ScrollView>
               {/* never taller than the body, whatever the top bar measures */}
-              <PanelCard phase={phase} launch={launch} style={[styles.flex, { height: L.panelH, maxHeight: '100%' }]}>
+              <PanelCard launch={launch} style={[styles.flex, styles.panelColumn, { height: L.panelH, maxHeight: '100%' }]}>
                 {panel}
               </PanelCard>
             </View>
@@ -915,43 +1011,99 @@ export default function QuizHubScreen() {
         )}
       </SafeAreaView>
 
+      {smallInfoOpen && (
+        <Modal supportedOrientations={['portrait', 'landscape']} transparent animationType="fade" onRequestClose={() => setSmallInfoOpen(false)}>
+          <SafeAreaView style={styles.friendsDock}>
+            <Pressable sfx="none" style={styles.pickerBackdrop} accessibilityLabel={t('close')} onPress={() => setSmallInfoOpen(false)} />
+            <View style={[styles.smallNationsDialog, { maxWidth: Math.min(width - 32, 360), maxHeight: '92%', paddingTop: 12 }]} accessibilityViewIsModal>
+              <View style={styles.sheetHead}>
+                <Text accessibilityRole="header" style={styles.sheetName}>{t('quizSmallNationsTitle')}</Text>
+                <Pressable style={styles.closeBox} accessibilityRole="button" accessibilityLabel={t('close')} onPress={() => setSmallInfoOpen(false)}>
+                  <Ionicons name="close" size={22} color={colors.white} />
+                </Pressable>
+              </View>
+              <ScrollView><SmallNationsInfo /></ScrollView>
+            </View>
+          </SafeAreaView>
+        </Modal>
+      )}
+      <Modal supportedOrientations={['portrait', 'landscape']} visible={!!friendsBoard} transparent animationType="fade" onRequestClose={() => setFriendsBoard(null)}>
+        <View style={[styles.friendsDock, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16,
+          paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+          <Pressable sfx="none" style={styles.friendsBackdrop} accessibilityLabel={t('close')} onPress={() => setFriendsBoard(null)} />
+          <View style={styles.friendsDialog} accessibilityViewIsModal>
+            <View style={styles.sheetHead}>
+              <Text accessibilityRole="header" style={[styles.sheetName, styles.friendsTitle]}>{t('quizPlayWithFriends')}</Text>
+              <Pressable style={styles.closeBox} accessibilityRole="button" accessibilityLabel={t('close')} onPress={() => setFriendsBoard(null)}>
+                <View style={styles.close}><Ionicons name="close" size={21} color={colors.white} /></View>
+              </Pressable>
+            </View>
+            <Pressable accessibilityRole="button" disabled={partyPending || partyBusy || partyQuizVersion !== 2}
+              style={({ pressed }) => [styles.friendsChoice, styles.friendsCreate, partyQuizVersion !== 2 && styles.friendsChoiceDisabled, pressed && styles.pressed]}
+              onPress={() => enterWithFriends('create')}>
+              <Text style={styles.friendsChoiceText}>{t('createGame')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={partyPending || partyBusy}
+              style={({ pressed }) => [styles.friendsChoice, pressed && styles.pressed]} onPress={() => enterWithFriends('join')}>
+              <Text style={styles.friendsChoiceText}>{t('joinGame')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+      {boardPicker && picking && (
+        <Modal supportedOrientations={['portrait', 'landscape']} transparent animationType="none" onRequestClose={() => setPicking(false)}
+          onShow={() => Animated.timing(pickerY, { toValue: 0, duration: 420, easing: EASE_CARD, useNativeDriver: true }).start()}>
+          <View style={styles.pickerDock}>
+            <FadeIn ms={240} style={styles.pickerBackdrop}>
+              <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t('close')} onPress={() => setPicking(false)} />
+            </FadeIn>
+            <Animated.View style={[styles.picker, { maxHeight: pickerHeight, transform: [{ translateY: pickerY }] }]}>
+              <View style={styles.sheetHead}>
+                <Text style={styles.sheetName}>{t(countryPicker ? 'country' : 'quizRegion')}</Text>
+                <Pressable style={styles.closeBox} accessibilityLabel={t('close')} onPress={() => setPicking(false)}>
+                  <View style={styles.close}><Ionicons name="close" size={22} color={colors.white} /></View>
+                </Pressable>
+              </View>
+              <ScrollView contentContainerStyle={[styles.choices, { paddingBottom: 32 + insets.bottom }]}>
+                {regionsOf(mode).map((r) => (
+                  <Pressable key={r} accessibilityRole="button" accessibilityState={{ selected: region === r }}
+                    onPress={() => chooseRegion(r)}
+                    style={[styles.country, actionsBeside && styles.landscapePickerItem,
+                      { width: actionsBeside ? '33.333%' : !compactBoard && L.panelW >= 380 ? '50%' : '100%' }, region === r && styles.selectedCountry]}>
+                    {countryPicker && <Image source={{ uri: flagSrc(r, 80) }} style={styles.countryFlag} contentFit="contain" />}
+                    <Text numberOfLines={actionsBeside ? 2 : undefined}
+                      style={[styles.countryName, actionsBeside && styles.landscapeBoardText]}>{regionName(r)}</Text>
+                    {region === r && <Ionicons name="checkmark" size={18} color="#56d364" style={{ marginLeft: 'auto' }} />}
+                  </Pressable>
+                ))}
+                {compactBoard && islandsShown && <Pressable accessibilityRole="switch" accessibilityState={{ checked: islands }}
+                  onPress={() => {
+                    haptics.selection();
+                    setIslands(!islands);
+                    saveIslands(!islands);
+                    setPicking(false);
+                  }} style={[styles.country, { width: '100%' }]}>
+                  <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
+                  <Text style={styles.countryName}>{t('quizIncludeSmallNations')}</Text>
+                </Pressable>}
+                {compactBoard && islandsShown && <SmallNationsInfo />}
+              </ScrollView>
+            </Animated.View>
+          </View>
+        </Modal>
+      )}
       {sheet && (
-        <>
+        <Animated.View
+          pointerEvents="box-none"
+          needsOffscreenAlphaCompositing={launching}
+          style={[StyleSheet.absoluteFillObject, { opacity: Animated.subtract(1, launch) }]}
+        >
           <Animated.View
             pointerEvents={open ? 'auto' : 'none'}
             style={[styles.scrim, { opacity: sheetP.interpolate({ inputRange: [0, 1], outputRange: [1, 0], extrapolate: 'clamp' }) }]}
           >
             <Pressable style={styles.flex} sfx="none" onPress={closeSheet} accessibilityLabel={t('close')} />
           </Animated.View>
-          {countryPicker && picking && (
-            <Modal transparent animationType="none" onRequestClose={() => setPicking(false)}
-              onShow={() => Animated.timing(pickerY, { toValue: 0, duration: 420, easing: EASE_CARD, useNativeDriver: true }).start()}>
-              <View style={styles.pickerDock}>
-                <FadeIn ms={240} style={styles.pickerBackdrop}>
-                  <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t('close')} onPress={() => setPicking(false)} />
-                </FadeIn>
-                <Animated.View style={[styles.picker, { maxHeight: pickerHeight, transform: [{ translateY: pickerY }] }]}>
-                  <View style={styles.sheetHead}>
-                    <Text style={styles.sheetName}>{t('country')}</Text>
-                    <Pressable style={styles.closeBox} accessibilityLabel={t('close')} onPress={() => setPicking(false)}>
-                      <View style={styles.close}><Ionicons name="close" size={22} color={colors.white} /></View>
-                    </Pressable>
-                  </View>
-                  <ScrollView contentContainerStyle={[styles.choices, { paddingBottom: 32 + insets.bottom }]}>
-                    {regionsOf(mode).map((r) => (
-                      <Pressable key={r} accessibilityRole="button" accessibilityState={{ selected: region === r }}
-                        onPress={() => chooseRegion(r)}
-                        style={[styles.country, { width: L.panelW >= 380 ? '50%' : '100%' }, region === r && styles.selectedCountry]}>
-                        <Image source={{ uri: flagSrc(r, 80) }} style={styles.countryFlag} contentFit="contain" />
-                        <Text style={styles.countryName}>{regionName(r)}</Text>
-                        {region === r && <Ionicons name="checkmark" size={18} color="#56d364" style={{ marginLeft: 'auto' }} />}
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </Animated.View>
-              </View>
-            </Modal>
-          )}
           <View style={styles.sheetDock} pointerEvents="box-none">
             <Animated.View
               {...(panelFits ? pan.panHandlers : null)}
@@ -959,11 +1111,7 @@ export default function QuizHubScreen() {
               accessibilityViewIsModal={open}
               style={[styles.sheetShadow, {
                 height: L.sheetH,
-                opacity: launch.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-                transform: [
-                  { translateY: sheetP.interpolate({ inputRange: [0, 1], outputRange: [0, closedY], extrapolate: 'clamp' }) },
-                  { scale: launch.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) },
-                ],
+                transform: [{ translateY: sheetP.interpolate({ inputRange: [0, 1], outputRange: [0, closedY], extrapolate: 'clamp' }) }],
               }]}
             >
               {spec && (
@@ -994,7 +1142,7 @@ export default function QuizHubScreen() {
               )}
             </Animated.View>
           </View>
-        </>
+        </Animated.View>
       )}
     </View>
   );
@@ -1005,6 +1153,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   easeClip: { overflow: 'hidden', margin: -SHADOW_ROOM },
   easeRoom: { padding: SHADOW_ROOM },
+  easeMeasure: { position: 'absolute', left: 0, right: 0, top: 0 },
   darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.5)' },
   washSide: { position: 'absolute', top: 0, bottom: 0, left: 0 },
   topBar: {
@@ -1015,22 +1164,26 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
   },
   wordmark: { marginTop: 2 },
+  landscapeTopBar: { paddingTop: 0 },
 
   rail: { width: '100%', maxWidth: 680, alignSelf: 'center' },
   // Two columns: the rail and the panel, centred on the screen and in its height.
   body: { flex: 1, width: '100%', maxWidth: HUB_MAX_W, alignSelf: 'center', flexDirection: 'row', alignItems: 'center' },
   // the plate's shadow keeps its room at the rail's sides
-  railSide: { alignSelf: 'stretch', marginHorizontal: -PANEL_BLEED },
+  railSide: { alignSelf: 'stretch', flexGrow: 0, flexShrink: 0, marginHorizontal: -PANEL_BLEED },
   railSideBody: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: PANEL_BLEED, paddingVertical: RAIL_PAD_V },
+  compactRailBody: { paddingVertical: 0 },
+  panelColumn: { minWidth: 0 },
   title: {
     marginLeft: 2,
     color: colors.white,
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     textShadowColor: 'rgba(0, 0, 0, 0.45)',
     textShadowOffset: { width: 2, height: 3 },
     textShadowRadius: 6,
   },
   modesSide: { gap: 8 },
+  compactModes: { gap: 2 },
   groupHead: {
     height: GROUP_HEAD_H,
     paddingLeft: 12,
@@ -1117,7 +1270,7 @@ const styles = StyleSheet.create({
   about: { alignItems: 'flex-start' },
   ask: {
     color: colors.white,
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     textShadowColor: 'rgba(0, 0, 0, 0.45)',
     textShadowOffset: { width: 0, height: 4 },
     textShadowRadius: 12,
@@ -1135,6 +1288,13 @@ const styles = StyleSheet.create({
   picker: { width: '100%', maxWidth: 560, backgroundColor: SHEET_BG, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 16, paddingHorizontal: 18, gap: 12 },
   choices: { flexDirection: 'row', flexWrap: 'wrap' },
   country: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
+  compactBoard: { minHeight: 44, justifyContent: 'center' },
+  landscapeBoard: { justifyContent: 'flex-start', paddingHorizontal: 0, marginTop: 2 },
+  landscapeBoardLabel: { flexShrink: 1, minWidth: 0 },
+  landscapeBoardText: { fontSize: 13 },
+  landscapePickerItem: { minHeight: 44, paddingHorizontal: 6, gap: 4 },
+  landscapeSetup: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  landscapeQuestion: { flex: 1, minWidth: 0 },
   selectedCountry: { backgroundColor: 'rgba(255, 255, 255, 0.09)' },
   countryLabel: { color: DIM, fontFamily: 'Lexend-Medium', fontSize: 14, marginRight: 'auto' },
   countryFlag: { width: 26, height: 18 },
@@ -1142,9 +1302,23 @@ const styles = StyleSheet.create({
   region: { justifyContent: 'center' },
   regionText: { color: 'rgba(255, 255, 255, 0.72)', fontFamily: 'Lexend-Medium' },
   regionTextOn: { color: colors.white },
-  regionRule: { position: 'absolute', height: 3, borderRadius: 2, backgroundColor: colors.white },
-  // Play fills the row (the map page's green button); a small line under it
+  regionRule: { position: 'absolute', top: 0, left: 0, width: RULE_WIDTH, height: 3, borderRadius: 2, backgroundColor: colors.white },
   actions: { alignItems: 'center' },
+  partyPlay: { minHeight: Platform.OS === 'android' ? 48 : 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  partyPlayTextLandscape: { fontSize: 13 },
+  partyPlayText: { color: SOFT, fontFamily: 'Lexend-Medium', fontSize: 14, flexShrink: 1 },
+  friendsDock: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  smallNationsDialog: { width: '100%', maxWidth: 360, paddingHorizontal: 16, paddingBottom: 12, borderRadius: 18, backgroundColor: SHEET_BG },
+  friendsBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(3, 9, 4, 0.62)' },
+  friendsDialog: { width: '100%', maxWidth: 360, padding: 20, borderRadius: 26, backgroundColor: '#0d2013', elevation: 12, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 24, shadowOffset: { width: 0, height: 10 } },
+  friendsTitle: { color: colors.white, fontSize: 22 },
+  friendsChoice: {
+    minHeight: 54, justifyContent: 'center', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 12,
+    borderRadius: 18, backgroundColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  friendsCreate: { marginTop: 18, marginBottom: 12, backgroundColor: '#237a42', borderWidth: 2, borderColor: '#329455' },
+  friendsChoiceDisabled: { opacity: 0.45 },
+  friendsChoiceText: { color: colors.white, fontFamily: 'Lexend-SemiBold', fontSize: 18, textAlign: 'center' },
   play: {
     alignSelf: 'stretch',
     flexDirection: 'row',
@@ -1166,5 +1340,10 @@ const styles = StyleSheet.create({
   // Play's second slot; its option can reach past it while the slot folds
   second: { alignSelf: 'stretch', alignItems: 'center' },
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10 },
+  smallInfo: { width: '100%', gap: 12, paddingVertical: 10 },
+  smallText: { color: SOFT, fontFamily: 'Lexend', fontSize: 14, lineHeight: 21 },
+  smallExamples: { flexDirection: 'row', justifyContent: 'space-evenly' },
+  smallExample: { alignItems: 'center', gap: 4 },
+  exampleMap: { height: 56, justifyContent: 'center' },
   optionText: { color: SOFT, fontFamily: 'Lexend-Medium' },
 });

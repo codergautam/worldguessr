@@ -29,6 +29,7 @@ import { Pressable } from '../../src/components/ui/SfxPressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { colors, t } from '../../src/shared';
 import { haptics } from '../../src/services/haptics';
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
@@ -36,21 +37,18 @@ import { useMultiplayerStore } from '../../src/store/multiplayerStore';
 import { dismissAllSafe } from '../../src/utils/navigation';
 
 export default function PartyJoinScreen() {
+  const router = useRouter();
+  const { fromQuiz } = useLocalSearchParams<{ fromQuiz?: string }>();
   // Landscape is height-bound: the auto-focused number pad covers most of a short
   // viewport, so the content is made scrollable and the input/button are compacted.
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
   const inputRef = useRef<TextInput>(null);
-  const joinTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [code, setCode] = useState('');
-  const [joining, setJoining] = useState(false);
+  const joining = useMultiplayerStore((s) => !!s.partyJoin);
 
   const joinPrivateGame = useMultiplayerStore((s) => s.joinPrivateGame);
   const joinError = useMultiplayerStore((s) => s.joinError);
-  // Set when a join bounced off the server's login gate: PartyLoginGate is
-  // raising the login sheet over this screen, so the attempt is resolved even
-  // though there is deliberately no error text to show.
-  const pendingLoginJoin = useMultiplayerStore((s) => s.pendingLoginJoin);
 
   // Auto-focus input
   useEffect(() => {
@@ -65,29 +63,15 @@ export default function PartyJoinScreen() {
     }
   }, [code]);
 
-  // The attempt resolved without a game: either a plain error, or the login
-  // gate (which shows a sheet instead of an error). Re-enable the button.
-  useEffect(() => {
-    if (joinError || pendingLoginJoin) {
-      setJoining(false);
-      if (joinTimeoutRef.current) clearTimeout(joinTimeoutRef.current);
-    }
-  }, [joinError, pendingLoginJoin]);
-
-  // Clear the safety timeout on unmount (success navigates away before it fires).
-  useEffect(() => () => {
-    if (joinTimeoutRef.current) clearTimeout(joinTimeoutRef.current);
-  }, []);
-
   const handleJoin = () => {
     if (code.length !== 6) return;
     haptics.medium(); // committing to join a party
-    setJoining(true);
-    joinPrivateGame(code);
-    // Safety net: if the server never answers (dropped packet / silent drop),
-    // re-enable the button instead of spinning forever.
-    if (joinTimeoutRef.current) clearTimeout(joinTimeoutRef.current);
-    joinTimeoutRef.current = setTimeout(() => setJoining(false), 5000);
+    if (!joinPrivateGame(code)) useMultiplayerStore.setState({ joinError: t('errorOccurredTryAgain') });
+  };
+
+  const close = () => {
+    if (fromQuiz === '1' && router.canGoBack()) router.back();
+    else dismissAllSafe();
   };
 
   return (
@@ -104,7 +88,7 @@ export default function PartyJoinScreen() {
       />
       <SafeAreaView style={styles.flex} edges={['top', 'bottom', 'left', 'right']}>
         <View style={styles.header}>
-          <Pressable onPress={() => dismissAllSafe()} style={styles.backBtn}>
+          <Pressable onPress={close} style={styles.backBtn}>
             <Ionicons name="close" size={24} color={colors.white} />
           </Pressable>
           <Text style={styles.headerTitle}>{t('joinGame')}</Text>

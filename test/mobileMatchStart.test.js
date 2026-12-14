@@ -3,6 +3,10 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { leaveConfirmation } from '../shared/game/leaveConfirmation.js';
+import { usesPanorama } from '../shared/modes/catalog.js';
+import { quizOf } from '../shared/modes/client.js';
+import { canEndQuizRound } from '../shared/modes/party.js';
 
 const require = createRequire(import.meta.url);
 const ts = require('../mobile/node_modules/typescript');
@@ -59,12 +63,14 @@ function screenHarness(file, options = {}) {
   const store = Object.assign((selector) => selector(state), { getState: () => state });
   const fixedStore = (values) => (selector) => selector(values);
   const theme = new Proxy({}, { get: () => 8 });
-  const navigation = { addListener: () => noop, isFocused: () => true };
+  const navigation = { addListener: vi.fn(() => noop), isFocused: () => true };
+  const alert = vi.fn();
   const mocks = {
     react,
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': {
-      View: 'View', Text: 'Text',
+      View: 'View', Text: 'Text', Alert: { alert },
+      AppState: { currentState: 'active', addEventListener: () => ({ remove: noop }) },
       StyleSheet: { create: (styles) => styles, absoluteFill: {}, absoluteFillObject: {} },
       useWindowDimensions: () => dimensions,
       Animated: {
@@ -93,29 +99,36 @@ function screenHarness(file, options = {}) {
       SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
     },
     'expo-router': {
-      useRouter: () => ({ back: noop }), useNavigation: () => navigation,
+      useRouter: () => ({ back: noop, push: options.push }), useNavigation: () => navigation, useFocusEffect: noop,
       useLocalSearchParams: () => ({ id: 'multiplayer' }),
     },
     'expo-image': { Image: 'ExpoImage' },
     'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle' },
     'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
+    SfxPressable: { Pressable: 'Pressable' },
     shared: { colors: theme, t: (key) => key, localeString: 'en' },
     theme: { spacing: theme, fontSizes: theme, borderRadius: theme },
     responsive: { isTabletSize: () => false, gameUiScale: () => 1 },
     multiplayerStore: { useMultiplayerStore: store },
+    navigation: { dismissAllSafe: noop },
+    rejoinHold: { rejoinPending: () => false, leaveWhenSettled: (fn) => fn() },
     authStore: { useAuthStore: fixedStore({ isAuthenticated: true }) },
     settingsStore: { useSettingsStore: fixedStore({ language: 'en' }) },
     onboardingStore: { useOnboardingStore: fixedStore({ worldStreak: 0 }) },
-    websocket: { wsService: { getTimeOffset: () => options.timeOffset ?? 0 } },
+    websocket: { wsService: { getTimeOffset: () => options.timeOffset ?? 0, ...options.ws } },
     sound: { playSfx: noop, preloadSfx: noop, stopSfx: noop },
     seenLocations: { markSeenLoc: noop },
     repeatGuard: { isOfficialMapSlug: () => false },
+    catalog: { usesPanorama },
+    client: { quizOf },
+    party: { canEndQuizRound },
+    leaveConfirmation: { leaveConfirmation },
     useCountryGuesserGame: {
       __esModule: true, default: () => ({}), subModeFromDefaultMode: () => null,
     },
     GameSurface: {
-      __esModule: true, default: 'GameSurface', getExpandedMapHeight: () => 300,
-      useMapRowHudClearance: () => ({ rowClearRight: 0 }),
+      __esModule: true, default: 'GameSurface', getExpandedMapHeight: (w, h) => h * (w > h ? 0.6 : 0.65),
+      useMapRowHudClearance: () => ({ rowClearRight: 0, rowDrop: 0 }),
     },
     DuelHUD: { __esModule: true, default: 'DuelHUD', BAR_WIDTH: 300, BAR_MAX_FRACTION: 0.45 },
     getMyTeam: { __esModule: true, default: () => undefined },
@@ -140,8 +153,12 @@ function screenHarness(file, options = {}) {
     },
   }, { filename });
   return {
-    state, dimensions,
-    render: (props = {}) => { cursor = 0; return loadedModule.exports.default(props); },
+    state, dimensions, alert, navigation,
+    render: (props = {}) => {
+      cursor = 0;
+      const tree = loadedModule.exports.default(props);
+      return tree.type?.name === 'GameScreen' ? tree.type(tree.props) : tree;
+    },
     renderChildFirstFrame: (node) => {
       cells.length = 0;
       cursor = 0;
@@ -175,9 +192,9 @@ function gameHarness(overrides = {}) {
   return screenHarness('game/[id].tsx', {
     timeOffset: 200,
     state: {
-      gameQueued: false, inGame: true,
+      gameQueued: false, inGame: true, leaveGame: vi.fn(), resetGame: vi.fn(),
       gameData: {
-        code: 'test', state: 'getready', curRound: 1, rounds: 5,
+        code: 'test', gameId: 'match', state: 'getready', curRound: 1, rounds: 5,
         nextEvtTime: Date.now() + 2900, public: true, duel: false,
         players: [{ id: 'me', username: 'Player' }, { id: 'other', username: 'Opponent' }],
         myId: 'me', locations: [], ...overrides,
@@ -191,6 +208,121 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-09-05T12:00:00Z'));
 });
 afterEach(() => vi.useRealTimers());
+
+it('selects the quiz route before mounting any panorama screen', () => {
+  const screen = gameHarness({ mode: 'capitals', public: false, runId: 'quiz-run' });
+  expect(screen.render().type.name).toBe('QuizPartyRoute');
+});
+
+describe('multiplayer back', () => {
+  it.each([
+    [{ duel: true }, 'leaveDuelWarning', 'leaveGame'],
+    [{ duel: true, team2v2: true, state: 'guess', joinedInProgress: true }, 'leaveDuelWarning', 'leaveGame'],
+    [{ state: 'guess' }, 'leaveMatchWarning', 'leaveGame'],
+    [{ public: false, host: true }, 'endMatchWarning', 'resetGame'],
+    [{ public: false, host: false }, 'leavePartyWarning', 'leaveGame'],
+    [{ public: false, host: true, state: 'waiting' }, 'disbandPartyWarning', 'leaveGame'],
+    [{ public: false, host: true, state: 'waiting', players: [{ id: 'me' }] }, 'leavePartySoloWarning', 'leaveGame'],
+    [{ public: false, host: false, mode: 'capitals', runId: 'quiz' }, 'leavePartyWarning', 'leaveGame'],
+  ])('prompts once on tap and Android back for %o', (game, warning, action) => {
+    const screen = gameHarness(game);
+    const route = screen.render();
+    const tree = game.mode ? screen.renderChildFirstFrame(route) : route;
+    screen.flushEffects();
+    const tap = game.mode ? tree.props.onLeave : game.state === 'waiting'
+      ? nodes(tree, 'MultiplayerLobby')[0].props.onLeave
+      : nodes(tree, 'BackButton')[0].props.onPress;
+    tap();
+    expect(screen.alert).toHaveBeenCalledTimes(1);
+    expect(screen.alert.mock.calls[0][1]).toBe(warning);
+    expect(screen.alert.mock.calls[0][2][0].style).toBe('cancel');
+    const preventDefault = vi.fn();
+    const [, back] = screen.navigation.addListener.mock.calls.find(([name]) => name === 'beforeRemove');
+    back({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(screen.alert).toHaveBeenCalledTimes(2);
+    expect(screen.alert.mock.calls[1][1]).toBe(warning);
+    expect(screen.state.leaveGame).not.toHaveBeenCalled();
+    expect(screen.state.resetGame).not.toHaveBeenCalled();
+    screen.alert.mock.calls[1][2][1].onPress();
+    expect(screen.state[action]).toHaveBeenCalledOnce();
+    screen.unmount();
+  });
+
+  it.each([
+    ['waiting', { state: 'getready' }],
+    ['guess', { state: 'waiting' }],
+    ['guess', { gameId: 'new-room' }],
+    ['guess', { runId: 'new-run' }],
+    ['guess', { host: false }],
+  ])('ignores stale confirmation from %s after %o', (state, update) => {
+    const screen = gameHarness({ public: false, host: true, state });
+    const tree = screen.render();
+    if (state === 'waiting') nodes(tree, 'MultiplayerLobby')[0].props.onLeave();
+    else nodes(tree, 'BackButton')[0].props.onPress();
+    screen.state.gameData = { ...screen.state.gameData, ...update };
+    screen.alert.mock.calls[0][2][1].onPress();
+    expect(screen.state.leaveGame).not.toHaveBeenCalled();
+    expect(screen.state.resetGame).not.toHaveBeenCalled();
+  });
+
+  it('checks the current host and round before passing an end request from the quiz to the server', () => {
+    const send = vi.fn();
+    const game = {
+      mode: 'capitals', gameId: 'room', runId: 'run', ready: true, host: true, public: false, state: 'guess',
+      myId: 'me', players: [{ id: 'me', final: true }], curRound: 2,
+      timePerRound: 86_400_000, nextEvtTime: Date.now() + 86_400_000,
+    };
+    const screen = screenHarness('../src/components/quiz/QuizPartyGame.tsx', {
+      state: { gameData: game, verified: true }, ws: { isVerified: true, send, timeOffset: 0 },
+    });
+    const { onPartyIntent } = nodes(screen.render({ focused: true }), 'QuizWebView')[0].props;
+    const end = () => onPartyIntent('room', 'run', { type: 'forceEndRound', runId: 'run', round: 2 });
+    for (const change of [{ host: false }, { public: true }, { runId: 'next' }, { curRound: 3 }, { mode: 'states' }, { timePerRound: 30_000 }]) {
+      screen.state.gameData = { ...game, ...change };
+      end();
+    }
+    expect(send).not.toHaveBeenCalled();
+    screen.state.gameData = game;
+    end();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'forceEndRound', gameId: 'room', runId: 'run', expectedPhase: 'guess', round: 2,
+    }));
+  });
+
+  it('opens a finished quiz for review without leaving the party or replaying a stale request', () => {
+    const push = vi.fn();
+    const game = {
+      mode: 'shapes', gameId: 'room', runId: 'run', host: false, state: 'end',
+      myId: 'me', players: [{ id: 'me', score: 4500 }],
+      roundHistory: [{ round: 1, location: { mode: 'shapes', country: 'FR' }, players: {} }],
+    };
+    const screen = screenHarness('../src/components/quiz/QuizPartyGame.tsx', { state: { gameData: game }, push });
+    const { onPartyIntent } = nodes(screen.render({ focused: true }), 'QuizWebView')[0].props;
+    const review = () => onPartyIntent('room', 'run', { type: 'reviewRounds', runId: 'run' });
+    review();
+    expect(push).toHaveBeenCalledWith({
+      pathname: '/game/results',
+      params: expect.objectContaining({ fromHistory: 'true', multiplayer: 'true', myId: 'me', rounds: JSON.stringify(game.roundHistory) }),
+    });
+    screen.state.gameData = { ...game, state: 'waiting' };
+    review();
+    screen.state.gameData = { ...game, runId: 'next' };
+    review();
+    expect(push).toHaveBeenCalledOnce();
+  });
+
+  it.each([null, 'run'])('keeps Back on the quiz screen with run ID %s', (runId) => {
+    const screen = screenHarness('../src/components/quiz/QuizPartyGame.tsx', {
+      state: { gameData: { mode: 'capitals', state: 'getready', runId } },
+    });
+    const onLeave = vi.fn();
+    const tree = screen.render({ focused: true, onLeave });
+    expect(nodes(tree, 'BackButton')).toHaveLength(1);
+    nodes(tree, 'BackButton')[0].props.onPress();
+    expect(onLeave).toHaveBeenCalledOnce();
+  });
+});
 
 describe('mobile match intro layering', () => {
   function pathTo(node, type, parents = []) {
@@ -242,6 +374,7 @@ describe('mobile match intro layering', () => {
     expect(pano.props.showInitialLoader).toBe(false);
     expect(opacityOf(pathTo(tree, 'StreetViewWebView'))).toBe(0);
     expect(opacityOf(pathTo(tree, cover))).toBe(1);
+    expect(opacityOf(pathTo(tree, 'BackButton'))).toBe(1);
     // A stale/in-flight scene fade must not expose the native WebView itself.
     for (const node of pathTo(tree, 'StreetViewWebView')) {
       for (const style of [node.props?.style].flat(Infinity)) style?.opacity?.setValue?.(1);
@@ -285,6 +418,7 @@ describe('mobile match intro layering', () => {
     expect(nodes(tree, 'GetReadyOverlay')).toHaveLength(0);
     expect(nodes(tree, 'GameLoadingOverlay')).toHaveLength(0);
     expect(opacityOf(pathTo(tree, 'StreetViewWebView'))).toBe(1);
+    expect(opacityOf(pathTo(tree, 'BackButton'))).toBe(1);
     screen.unmount();
   });
 
@@ -295,6 +429,26 @@ describe('mobile match intro layering', () => {
     expect(nodes(tree, 'GameLoadingOverlay')[0].props.countdown).toBeUndefined();
     expect(opacityOf(pathTo(tree, 'GameLoadingOverlay'))).toBe(1);
     expect(opacityOf(pathTo(tree, 'StreetViewWebView'))).toBe(0);
+    screen.unmount();
+  });
+
+  it.each([false, true])('keeps compact landscape Guess controls clear of Back and reload (2v2=%s)', (team2v2) => {
+    const screen = mountGame({ duel: true, state: 'guess', team2v2 });
+    Object.assign(screen.dimensions, { width: 568, height: 320 });
+    nodes(screen.render(), 'StreetViewWebView')[0].props.onLoad();
+    renderWithEffects(screen);
+    vi.advanceTimersByTime(400);
+    screen.finishAnimations();
+    const game = renderWithEffects(screen);
+    const guess = nodes(game, 'Pressable').find((p) => nodes(p, 'Text').some((t) => t.props.children === 'guess'));
+    guess.props.onPress();
+    const tree = screen.render();
+    const flatten = (node) => Object.assign({}, ...[node.props.style].flat(Infinity));
+    const back = flatten(pathTo(tree, 'BackButton').at(-2));
+    const reload = flatten(pathTo(tree, 'ReloadButton').at(-2));
+    const row = nodes(tree, 'AnimatedView').map(flatten).find((s) => s.zIndex === 1500 && s.flexDirection === 'row');
+    expect(row.paddingLeft ?? row.paddingHorizontal).toBeGreaterThan(back.paddingLeft + 44);
+    expect(row.paddingRight ?? row.paddingHorizontal).toBeGreaterThan(reload.paddingRight + 44);
     screen.unmount();
   });
 

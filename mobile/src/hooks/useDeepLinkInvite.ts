@@ -22,6 +22,7 @@ import { useEffect, useRef } from 'react';
 import * as Linking from 'expo-linking';
 import { router, useRootNavigationState } from 'expo-router';
 import { useMultiplayerStore } from '../store/multiplayerStore';
+import { confirmPartyEntry } from '../services/partyEntry';
 
 // Web serves localized copies under a language prefix (pages/en.js, fr.js, ...).
 // Strip a leading locale segment so `/fr/daily` routes the same as `/daily`.
@@ -106,7 +107,7 @@ export function useDeepLinkInvite() {
   const navState = useRootNavigationState();
   const navReady = !!navState?.key; // root navigator mounted (false during cold start)
   const verified = useMultiplayerStore((s) => s.verified);
-  const inGame = useMultiplayerStore((s) => s.inGame);
+  const waitingForReplay = useMultiplayerStore((s) => s.rejoiningGame || s.awaitingPartyReplay);
 
   const pendingPartyRef = useRef<string | null>(null);
   const pendingNavRef = useRef<NavRoute | null>(null);
@@ -117,8 +118,8 @@ export function useDeepLinkInvite() {
   // isn't the join form, which is where an inline error would otherwise show).
   const joinParty = (code: string): boolean => {
     const st = useMultiplayerStore.getState();
-    if (st.verified && !st.inGame) {
-      st.joinPrivateGame(code, true);
+    if (st.verified && !st.rejoiningGame && !st.awaitingPartyReplay) {
+      confirmPartyEntry(code, (fromGameId) => st.joinPrivateGame(code, true, fromGameId));
       return true;
     }
     return false;
@@ -159,12 +160,12 @@ export function useDeepLinkInvite() {
 
   // Socket became ready (and we're free) — consume a stashed party invite.
   useEffect(() => {
-    if (verified && !inGame && pendingPartyRef.current) {
+    if (verified && !waitingForReplay && pendingPartyRef.current) {
       const code = pendingPartyRef.current;
       pendingPartyRef.current = null;
-      useMultiplayerStore.getState().joinPrivateGame(code, true); // viaLink — toast on failure
+      joinParty(code);
     }
-  }, [verified, inGame]);
+  }, [verified, waitingForReplay]);
 
   // Navigator became ready — consume a stashed navigation (cold-start link).
   useEffect(() => {

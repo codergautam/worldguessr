@@ -1,5 +1,5 @@
 /**
- * A drop in a Street View game or lobby keeps that screen for a short time, so
+ * A drop in a game or lobby keeps that screen for a short time, so
  * a network blip that the server's rejoin heals does not send the player home
  * and back in. The game is torn down only when the rejoin fails. Web parity:
  * components/multiplayer/MultiplayerProvider.js (HOLD_MS, socketDropped).
@@ -40,7 +40,7 @@ function giveUp(key: 'connectionLostRecov' | 'rejoinFailed') {
   // The game already went another way (the player's own exit, a shutdown).
   if (!state.inGame) return;
   wsService.setInGame(false);
-  useMultiplayerStore.setState({ inGame: false, gameData: null, emotes: [], ...queueTeardownState });
+  useMultiplayerStore.setState({ inGame: false, gameData: null, emotes: [], rejoiningGame: false, partyOptionsPending: null, ...queueTeardownState });
   state.pushToast({ key, toastType: key === 'rejoinFailed' ? 'info' : 'error' });
 }
 
@@ -72,13 +72,13 @@ export function holdGame(): boolean {
     if (!hold.deadline) armDeadline();
     return true;
   }
-  // Street View games only (web): a quiz round locks an answer on one tap, and
-  // a tap with no socket would be lost. A matchmaking queue is never restored.
+  // A matchmaking queue is never restored.
   if (!state.inGame || !state.gameData || state.gameQueued) return false;
-  if (!usesPanorama((state.gameData as { mode?: string }).mode)) return false;
+  if (!usesPanorama(state.gameData.mode) && state.partyQuizVersion !== 2) return false;
   // The retry keeps the full budget, as it does after a teardown.
   wsService.setInGame(false);
   hold = { deadline: null, replay: null };
+  useMultiplayerStore.setState({ rejoiningGame: true });
   armDeadline();
   return true;
 }
@@ -146,11 +146,12 @@ export function holdMessage(data: any): Place[] {
     // while we were away) starts from nothing, as a rejoin after a teardown.
     const loc = (gd: any) => gd?.locations?.[data.curRound - 1];
     if (!was || was.state !== data.state || was.curRound !== data.curRound || was.code !== data.code
+      || was.gameId !== data.gameId || was.mode !== data.mode || was.runId !== data.runId || was.configRevision !== data.configRevision
       || loc(was)?.lat !== loc(data)?.lat || loc(was)?.long !== loc(data)?.long) {
       data.rejoinFresh = true;
       return [];
     }
-    if (!waiting || data.state !== 'guess' || waiting.code !== data.code || waiting.place.round !== data.curRound) return [];
+    if (!usesPanorama(data.mode) || !waiting || data.state !== 'guess' || waiting.code !== data.code || waiting.place.round !== data.curRound) return [];
     // The replay carries the pin the server last saw. Put the held one on it,
     // so the screen keeps the pin the player placed.
     if (Array.isArray(data.players)) {

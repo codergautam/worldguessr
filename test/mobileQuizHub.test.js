@@ -32,6 +32,25 @@ describe('the mobile quiz hub', () => {
     expect(src).not.toMatch(/sheetY|wasOpen/);
   });
 
+  it('matches the web panel and row entrance timings and uses the shared launch duration', () => {
+    const hub = read('mobile/app/quiz/index.tsx');
+    const css = read('styles/quiz.css');
+    const [, duration, delay] = css.match(/quizHubCardIn ([\d.]+)s var\(--qh-ease-card\) ([\d.]+)s/);
+    const [, row] = css.match(/quizHubSlideIn (\d+)ms/);
+    expect(hub).toContain(`duration: ${duration * 1000}, delay: ${delay * 1000}, easing: EASE_CARD`);
+    expect(hub).toContain(`ms: ${row}, delay, easing: EASE_LIST`);
+    expect(hub).toMatch(/Animated\.timing\(launch, .*duration: HUB_LAUNCH_MS, .*useNativeDriver: true/);
+  });
+
+  it('keeps region selection on the native driver without folding the World option on continents', () => {
+    const hub = read('mobile/app/quiz/index.tsx');
+    const moves = hub.match(/Animated\.timing\(rule\.\w+, .*/g);
+    expect(moves).toHaveLength(3);
+    for (const move of moves) expect(move).toContain('useNativeDriver: true');
+    expect(hub).toContain("const keepIslandSpace = islandOption(mode, 'all')");
+    expect(hub).toMatch(/Animated\.timing\(islandsSlot, \{ toValue: keepIslandSpace/);
+  });
+
   it('the run screen and the page speak the same messages', () => {
     const host = read('mobile/src/components/quiz/QuizWebView.tsx');
     const page = read('embed/quizEntry.jsx');

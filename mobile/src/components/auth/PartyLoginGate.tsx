@@ -33,8 +33,8 @@ export default function PartyLoginGate() {
   useEffect(() => {
     if (pending && !hadPending.current && !useAuthStore.getState().isAuthenticated) {
       copyRef.current = {
-        title: t('signInToPlay2v2'),
-        subtitle: pending.hostName
+        title: t(pending.kind === 'party' ? 'signInToJoinParty' : 'signInToPlay2v2'),
+        subtitle: pending.kind === 'party' ? '' : pending.hostName
           ? t('linkGoogle2v2InvitedDesc', { name: pending.hostName })
           : t('linkGoogle2v2Desc'),
       };
