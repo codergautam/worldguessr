@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { send, alert } = vi.hoisted(() => ({ send: vi.fn(() => true), alert: vi.fn() }));
+const { send, alert, refreshSeat, skipNextRejoin } = vi.hoisted(() => ({ refreshSeat: vi.fn(), skipNextRejoin: vi.fn(), send: vi.fn(() => true), alert: vi.fn() }));
 vi.mock('../mobile/node_modules/react-native/index.js', () => ({ Alert: { alert } }));
-vi.mock('../mobile/src/services/websocket', () => ({ wsService: { send, isVerified: true } }));
+vi.mock('../mobile/src/services/websocket', () => ({ wsService: { send, refreshSeat, skipNextRejoin, isVerified: true } }));
 vi.mock('../mobile/src/services/websocketConfig', () => ({ WS_QUEUE_CONFIRM_TIMEOUT_MS: 8000 }));
 vi.mock('../mobile/src/store/authStore', () => ({}));
 vi.mock('../mobile/src/shared/emotes', () => ({}));
@@ -26,6 +26,70 @@ beforeEach(() => {
   vi.clearAllMocks();
   store.setState(store.getInitialState(), true);
   receive({ type: 'verify', partyQuizVersion: 2 });
+});
+
+describe('mobile party join cancellation', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('does not send a join during a replacement socket handshake', () => {
+    store.setState({ verified: false });
+    expect(store.getState().joinPrivateGame('123456')).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    receive({ type: 'verify', partyQuizVersion: 2 });
+    expect(store.getState().joinPrivateGame('123456')).toBe(true);
+    receive({ ...room, requestId: store.getState().partyJoin.requestId });
+  });
+
+  it.each(['123456', '654321'])('ignores the expired seat while retrying %s', code => {
+    store.getState().joinPrivateGame('123456');
+    const first = store.getState().partyJoin;
+    vi.advanceTimersByTime(8100);
+    expect(store.getState().partyJoin).toBeNull();
+    expect(store.getState().joinPrivateGame(code)).toBe(true);
+    const retry = store.getState().partyJoin;
+    receive({ ...room, requestId: first.requestId });
+    receive(roster);
+    receive({ type: 'gameJoinError', requestId: first.requestId, error: 'Game is full' });
+    expect(store.getState()).toMatchObject({ inGame: false, partyJoin: retry });
+    expect(send.mock.calls[1][0]).toEqual({ type: 'leaveGame' });
+    receive({ ...room, code, requestId: retry.requestId });
+    expect(store.getState()).toMatchObject({ inGame: true, partyJoin: null, gameData: { code } });
+  });
+
+  it('only cancels the join owned by the departing screen and skips a disconnected seat', () => {
+    const state = store.getState();
+    state.joinPrivateGame('123456');
+    const { requestId } = store.getState().partyJoin;
+    state.cancelPartyJoin('other');
+    expect(send).toHaveBeenCalledOnce();
+    send.mockReturnValueOnce(false);
+    state.cancelPartyJoin(requestId);
+    expect(skipNextRejoin).toHaveBeenCalledOnce();
+    receive({ ...room, requestId });
+    vi.advanceTimersByTime(9000);
+    expect(store.getState()).toMatchObject({ inGame: false, partyJoin: null, joinError: null });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces a legacy socket that cannot identify a cancelled reply', () => {
+    receive({ type: 'verify' });
+    store.getState().joinPrivateGame('123456');
+    expect(send.mock.calls[0][0].requestId).toBeUndefined();
+    vi.advanceTimersByTime(8100);
+    expect(skipNextRejoin).toHaveBeenCalledOnce();
+    expect(refreshSeat).toHaveBeenCalledOnce();
+  });
+
+  it('resolves a timed-out switch from the server without leaving the original room', () => {
+    receive(room);
+    store.getState().joinPrivateGame('654321', true, room.gameId);
+    vi.advanceTimersByTime(8100);
+    expect(refreshSeat).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalledWith({ type: 'leaveGame' });
+    receive({ ...room, code: '654321', gameId: 'next' });
+    expect(store.getState().gameData.gameId).toBe('next');
+  });
 });
 
 describe('mobile party entry', () => {

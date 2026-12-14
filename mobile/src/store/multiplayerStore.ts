@@ -807,6 +807,7 @@ interface MultiplayerState {
    * (toast vs. inline). See the gameJoinError handler.
    */
   joinPrivateGame: (code: string, viaLink?: boolean, fromGameId?: string) => boolean;
+  cancelPartyJoin: (requestId: string) => void;
   leaveGame: () => void;
   resetGame: () => void;
   reset: () => void;
@@ -1332,6 +1333,26 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   acceptGameInvite: (code, invitedById, fromGameId) => requestPartyJoin(code, true, fromGameId, invitedById),
   joinPrivateGame: (code, viaLink = false, fromGameId) => requestPartyJoin(code, viaLink, fromGameId),
 
+  cancelPartyJoin: (requestId) => {
+    const state = get();
+    if (state.partyJoin?.requestId !== requestId) return;
+    clearPartyJoinTimer();
+    set({ partyJoin: null, lobbyIntent: null, enteringGameCode: false });
+    if (state.inGame || state.partyJoin.fromGameId) {
+      // A switch may have committed. Ask which seat we own without abandoning either.
+      wsService.refreshSeat();
+    } else if (!state.gameQueued) {
+      // Older servers do not echo request IDs. Retire that socket so its
+      // delayed success cannot claim the next attempt, even for the same code.
+      if (state.partyQuizVersion !== 2) {
+        wsService.skipNextRejoin();
+        wsService.refreshSeat();
+      } else if (!wsService.send({ type: 'leaveGame' })) {
+        wsService.skipNextRejoin();
+      }
+    }
+  },
+
   clearPendingLoginJoin: () => set({ pendingLoginJoin: null }),
 
   // Leave the current game: tell the server (so it clears player.gameId, freeing
@@ -1537,6 +1558,8 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       // Only a seat snapshot can open a room. A cancelled creation can still
       // be followed by an untagged roster broadcast for that room.
       if (data.myId == null && (!state.gameData || data.gameId !== state.gameData.gameId)) return;
+      if (typeof data.requestId === 'string' && data.requestId.startsWith('party-join-')
+        && data.requestId !== state.partyJoin?.requestId) return;
       const request = state.quizCreate;
       if (typeof data.requestId === 'string' && data.requestId.startsWith('quiz-create-')
         && (data.requestId !== request?.requestId || request?.status !== 'sent')) return;
@@ -2373,7 +2396,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
 
 function requestPartyJoin(code: string, viaLink: boolean, fromGameId?: string, invitedById?: string) {
   const state = useMultiplayerStore.getState();
-  if (state.partyJoin || state.quizCreate || state.rejoiningGame || state.awaitingPartyReplay || wsService.checkingLiveness || !wsService.isVerified
+  if (!state.verified || state.partyJoin || state.quizCreate || state.rejoiningGame || state.awaitingPartyReplay || wsService.checkingLiveness || !wsService.isVerified
     || (fromGameId && fromGameId !== state.gameData?.gameId)) return false;
   const requestId = `party-join-${Date.now()}-${++nextPartyJoin}`;
   const sent = wsService.send({
@@ -2386,8 +2409,7 @@ function requestPartyJoin(code: string, viaLink: boolean, fromGameId?: string, i
   partyJoinTimer = setTimeout(() => {
     const live = useMultiplayerStore.getState();
     if (live.partyJoin?.requestId !== requestId) return;
-    clearPartyJoinTimer();
-    useMultiplayerStore.setState({ partyJoin: null, lobbyIntent: null });
+    live.cancelPartyJoin(requestId);
     if (viaLink) live.pushToast({ key: 'errorOccurredTryAgain', toastType: 'error' });
     else useMultiplayerStore.setState({ joinError: t('errorOccurredTryAgain') });
   }, WS_QUEUE_CONFIRM_TIMEOUT_MS);

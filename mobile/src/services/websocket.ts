@@ -302,6 +302,13 @@ class WebSocketService {
     this._inGame = value;
   }
 
+  refreshSeat(): void {
+    // A reconnect already in progress will replay the current seat itself.
+    if (this.isVerified) {
+      void this.connect(this._secret, true, { isReconnect: true });
+    }
+  }
+
   /** See _skipRejoin. Cleared by the next verify reply. */
   skipNextRejoin(): void {
     this._skipRejoin = true;

@@ -29,7 +29,7 @@ import { Pressable } from '../../src/components/ui/SfxPressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { colors, t } from '../../src/shared';
 import { haptics } from '../../src/services/haptics';
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
@@ -38,6 +38,11 @@ import { dismissAllSafe } from '../../src/utils/navigation';
 
 export default function PartyJoinScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
+  const ownJoin = useRef<string | null>(null);
+  useEffect(() => navigation.addListener('beforeRemove', () => {
+    if (ownJoin.current) useMultiplayerStore.getState().cancelPartyJoin(ownJoin.current);
+  }), [navigation]);
   const { fromQuiz } = useLocalSearchParams<{ fromQuiz?: string }>();
   // Landscape is height-bound: the auto-focused number pad covers most of a short
   // viewport, so the content is made scrollable and the input/button are compacted.
@@ -45,6 +50,7 @@ export default function PartyJoinScreen() {
   const isLandscape = width > height;
   const inputRef = useRef<TextInput>(null);
   const [code, setCode] = useState('');
+  const verified = useMultiplayerStore((s) => s.verified);
   const joining = useMultiplayerStore((s) => !!s.partyJoin);
 
   const joinPrivateGame = useMultiplayerStore((s) => s.joinPrivateGame);
@@ -66,7 +72,8 @@ export default function PartyJoinScreen() {
   const handleJoin = () => {
     if (code.length !== 6) return;
     haptics.medium(); // committing to join a party
-    if (!joinPrivateGame(code)) useMultiplayerStore.setState({ joinError: t('errorOccurredTryAgain') });
+    if (joinPrivateGame(code)) ownJoin.current = useMultiplayerStore.getState().partyJoin?.requestId ?? null;
+    else useMultiplayerStore.setState({ joinError: t('errorOccurredTryAgain') });
   };
 
   const close = () => {
@@ -125,11 +132,11 @@ export default function PartyJoinScreen() {
               style={({ pressed }) => [
                 styles.joinBtn,
                 isLandscape && styles.joinBtnLandscape,
-                code.length !== 6 && styles.joinBtnDisabled,
+                (!verified || code.length !== 6) && styles.joinBtnDisabled,
                 pressed && code.length === 6 && { opacity: 0.85 },
               ]}
               onPress={handleJoin}
-              disabled={code.length !== 6 || joining}
+              disabled={!verified || code.length !== 6 || joining}
             >
               {joining ? (
                 <ActivityIndicator color={colors.white} />
