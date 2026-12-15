@@ -173,8 +173,8 @@ export default function BlinkVeil({ blink, hasGuess, mapOpen = false }: { blink:
 
 const styles = StyleSheet.create({
   tint: { backgroundColor: Platform.OS === 'android' ? 'rgba(0,0,0,0.75)' : 'rgba(0,0,0,0.4)' },
-  center: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
-  upper: { ...StyleSheet.absoluteFillObject, alignItems: 'center', paddingHorizontal: 16 },
+  center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  upper: { ...StyleSheet.absoluteFill, alignItems: 'center', paddingHorizontal: 16 },
   text: {
     color: colors.white,
     // Web: .blink-center__digit/__prompt are font-weight 900 Lexend.

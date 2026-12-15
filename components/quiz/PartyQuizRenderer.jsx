@@ -8,7 +8,7 @@ import { standings } from '@/shared/modes/partyRaceStandings';
 const CLOCK_SLOT = '\u001f';
 function clockText(t, key, arg, clock) {
   const [before, after] = t(key, { [arg]: CLOCK_SLOT }).split(CLOCK_SLOT);
-  return <>{before}{clock}{after}</>;
+  return <><span className="wg-quiz-time-label">{before}</span>{clock}<span className="wg-quiz-time-label">{after}</span></>;
 }
 
 function Countdown({ deadline, timeOffset, t }) {
@@ -114,7 +114,7 @@ function EndRoundButton({ gameData, timeOffset, send, blocked, t }) {
   );
 }
 
-function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, raceTotal, raceClock, children }) {
+function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, raceTotal, raceClock, raceClockLabel, children }) {
   const dialog = useRef(null);
   const report = useRef(onLayerChange);
   useEffect(() => { report.current = onLayerChange; }, [onLayerChange]);
@@ -126,9 +126,8 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
   const active = rows.filter(row => row.id === myId || (!row.left && !row.disconnected));
   const locked = rows.filter(row => row.final).length;
   const other = active.find(row => row.id !== myId && row.final) || active.find(row => row.id !== myId);
-  // Keep the leaders in rank order and reserve the last visible row for me.
-  const leaders = active.slice(0, 3);
-  if (me && !leaders.includes(me)) leaders[2] = me;
+  const leaders = active.slice(0, 5);
+  if (me && !leaders.includes(me)) leaders.push(me);
   const companions = raceTotal ? leaders.map(row => ({
     id: row.id, name: row.username, rank: row.rank, count: row.count, total: raceTotal,
   })) : [{
@@ -136,13 +135,12 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
     count: locked, total: rows.length,
   }];
   const standingsLabel = t('quizPartyStandings');
-  const progressLabel = ({ count, total }) => raceTotal ? `${count} / ${total}` : t('quizPartyLockCount', { count, total });
-  const buttonLabel = companions.map(companion => `${companion.name} · ${progressLabel(companion)}`).join(' · ');
   return (
     <div className={`wg-quiz-companions${raceTotal ? ' wg-quiz-companions--race' : ''}`} data-blocks-map="">
       <button
         type="button" className="mf-plate mf-num wg-quiz-race-standings__button"
-        aria-label={`${buttonLabel} · ${standingsLabel}`}
+        aria-haspopup="dialog"
+        aria-label={raceTotal ? undefined : `${companions[0].name} · ${t('quizPartyLockCount', { count: locked, total: rows.length })} · ${standingsLabel}`}
         onClick={() => {
           dialog.current.showModal();
           report.current?.(true);
@@ -151,8 +149,15 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
       >
         {raceTotal ? (
           <span className="wg-quiz-race-head">
-            <span>{standingsLabel}</span>
-            <span className="mf-num">{raceClock}</span>
+            <span className="wg-quiz-race-title">{standingsLabel}</span>
+            {me?.rank != null && (
+              <span className="wg-quiz-race-compact"><small>{t('quizPartyPlace')}</small>#{me.rank}</span>
+            )}
+            <span className="wg-quiz-race-compact">
+              <small>{t('quizPartyFound')}</small>
+              {me?.count ?? 0} / {raceTotal}
+            </span>
+            <span className="mf-num"><small>{raceClockLabel}</small><span>{raceClock}</span></span>
             <span className="wg-quiz-companions__chevron" aria-hidden="true" />
           </span>
         ) : <svg className="wg-quiz-companions__people" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -189,7 +194,7 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
   );
 }
 
-function RaceHud({ gameData, myId, timeOffset, index, total, t, onExit, onLayerChange }) {
+function RaceHud({ gameData, myId, timeOffset, total, t, onExit, onLayerChange }) {
   const { race, state, gameId, runId } = gameData;
   const players = new Map((gameData.players || []).map(player => [player.id, player]));
   const rows = (race.standings || standings(race)).map(row => ({
@@ -220,17 +225,12 @@ function RaceHud({ gameData, myId, timeOffset, index, total, t, onExit, onLayerC
     return <Countdown deadline={race.startAt} {...{ timeOffset, t }} />;
   }
 
-  const raceClock = me?.elapsedMs != null ? finishTime(me.elapsedMs) : first ? timeLeft
+  const raceClock = me?.elapsedMs != null ? fmtRaceTime(me.elapsedMs) : first ? timeLeft
     : <Elapsed startAt={race.startAt} {...{ timeOffset }} />;
+  const raceClockLabel = t(first && me?.elapsedMs == null ? 'quizPartyRemaining' : 'time');
   return (
     <>
-      <div className="mf-quiz__chip wg-quiz-race-compact">
-        <div className="mf-chip mf-quiz-chip">
-          <span className="mf-quiz-chip__count mf-num">{index} / {total}</span>
-          <span className="mf-quiz-chip__row mf-num">{raceClock}</span>
-        </div>
-      </div>
-      <PartyCompanions {...{ rows, myId, t, value, gameId, runId, onLayerChange, raceClock }} raceTotal={total} />
+      <PartyCompanions {...{ rows, myId, t, value, gameId, runId, onLayerChange, raceClock, raceClockLabel }} raceTotal={total} />
       {showClosing && first && <div className="wg-quiz-closing mf-plate" role="status">{t('quizPartyFinished', { name: first.username })} · {timeLeft}</div>}
     </>
   );
@@ -239,7 +239,7 @@ function RaceHud({ gameData, myId, timeOffset, index, total, t, onExit, onLayerC
 export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, blocked = false, host, send, onExit, onReview, onLayerChange }) {
   const spec = partyQuizOf(gameData?.mode);
   if (!spec || !gameData.runId || gameData.state === 'waiting') return null;
-  const { gameId, runId, mode, region, race, players, state } = gameData;
+  const { gameId, runId, mode, region, race, state } = gameData;
   const { t } = host;
   const key = `${gameId}:${runId}`;
   const sendGame = (msg) => {
@@ -269,11 +269,30 @@ export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, bloc
       blocked,
       canPick,
       sendPick: (index, choice) => canPick() && race.order[index] === choice && sendGame({ type: 'racePick', index, choice }),
-      renderStatus: (index) => <RaceHud {...{ gameData, myId, timeOffset, index, total, t, onExit, onLayerChange }} />,
+      renderStatus: () => <RaceHud {...{ gameData, myId, timeOffset, total, t, onExit, onLayerChange }} />,
     };
     return <div className="wg-quiz-stage wg-quiz-party-stage"><QuizRace {...host} key={key} {...{ mode, region }} islands={gameData.islands} party={controller} /></div>;
   }
 
+  return <ScoredParty key={key} {...{ gameData, myId, timeOffset, blocked, host, sendGame, onExit, onReview, onLayerChange }} />;
+}
+
+function ScoredParty({ gameData: live, myId, timeOffset, blocked, host, sendGame, onExit, onReview, onLayerChange }) {
+  // The kit removes the controls on reveal. Keep the last complete prompt
+  // during its exit, while sendGame already rejects input for the ended round.
+  const [prompt, setPrompt] = useState(null);
+  useEffect(() => {
+    if (live.state === 'guess') setPrompt(live);
+  }, [live]);
+  const exiting = live.state !== 'guess' && !!prompt;
+  useEffect(() => {
+    if (!exiting) return;
+    const timer = setTimeout(() => setPrompt(null), 240);
+    return () => clearTimeout(timer);
+  }, [exiting]);
+  const gameData = exiting ? prompt : live;
+  const { gameId, runId, mode, region, players, state } = gameData;
+  const { t } = host;
   const source = state === 'end' ? gameData.finalPlayers || players : players;
   const rows = [...(source || [])].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
     .map((p, _, sorted) => ({ ...p, rank: sorted.findIndex(row => (row.score ?? 0) === (p.score ?? 0)) + 1 }));
@@ -298,5 +317,9 @@ export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, bloc
         onReview={gameData.roundHistory?.length ? onReview : undefined} />
     ),
   };
-  return <div className="wg-quiz-stage wg-quiz-party-stage"><QuizGame {...host} key={key} {...{ mode, region, mp }} /></div>;
+  return (
+    <div className="wg-quiz-stage wg-quiz-party-stage" data-prompt-exit={exiting || undefined} inert={exiting}>
+      <QuizGame {...host} {...{ mode, region, mp }} />
+    </div>
+  );
 }

@@ -321,8 +321,8 @@ export default function PartyModal({ editField, onClose, ws, setWs, multiplayerE
                     </div>
                 </>}
                 <div ref={settings} className={styles.settings}>
-                    {enabled && (room?.partyQuizBlocked || (quiz && room?.teamGame)) && (
-                        <p className={styles.notice}>{text(room?.partyQuizBlocked ? 'quizNeedsUpdate' : 'quizTeamNotice')}</p>
+                    {enabled && room?.partyQuizBlocked && (
+                        <p className={styles.notice}>{text('quizNeedsUpdate')}</p>
                     )}
                     {!quiz && (
                         <button ref={focusFor('map')} className={styles.map} onClick={() => setSelectCountryModalShown(true)}>
@@ -349,7 +349,7 @@ export default function PartyModal({ editField, onClose, ws, setWs, multiplayerE
                             </span>
                         </label>
                     )}
-                    {active && <Fragment key={localMode}>
+                    {active && quiz.pool !== 'board' && <Fragment key={localMode}>
                         <Segments focusRef={focusFor('rounds')} label={labels.label} value={count}
                             choices={board.lengths.map(({ count }) => [count, labels.option(count, board.eligible)])}
                             onChange={n => patchBoard({ lengthChoice: board.lengths.find(l => l.count === n).choice })} />

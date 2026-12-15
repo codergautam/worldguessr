@@ -1,16 +1,10 @@
 import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { partyMapImage, partyMapCountry, partyMapHint, PARTY_STREET_IMAGE } from '../shared/game/partyMapImage.js';
+import { partyMapImage, partyMapCountry, PARTY_STREET_IMAGE } from '../shared/game/partyMapImage.js';
 import { applyRaceFrame, buildRaceOrder, partyQuizLabels, resolveQuizOptions } from '../shared/modes/party.js';
 import { QUIZ_IDS, quizOf, regionsOf } from '../shared/modes/client.js';
 import { prepareQuizOptions } from '../ws/partyOptions.js';
 import { raceRounds, seededRng } from '../shared/modes/rounds.js';
-
-it('explains where rounds take place for the selected map', () => {
-  expect(partyMapHint('all')).toBe('partyWorldHint');
-  expect(partyMapHint('BR')).toBe('partyCountryHint');
-  expect(partyMapHint('br')).toBe('partyCommunityHint');
-});
 
 it('keeps the street photo for the game and flags only official country maps', () => {
   expect(partyMapImage('all')).toBe('/world-tile.jpg');

@@ -30,7 +30,7 @@ const widenNode = nodes.find((node) => node.type === 'BlockStatement'
   && node.body[0]?.type === 'VariableDeclaration'
   && node.body[0].declarations[0]?.id.name === 'now'
   && node.body[1]?.type === 'ForOfStatement'
-  && text(node).includes('queueData.window = half'));
+  && text(node).includes('queueData.window = windowFor(waited)'));
 if (!rangeNode || !widenNode) throw new Error('Production matchmaking range adapter or widening pass was not found');
 
 const JOINED_AT = 1_770_000_000_000;
@@ -84,9 +84,10 @@ describe('production ranked search range', () => {
   it.each([false, true])('sends the opening update without resetting the queue or preference with strict=%s', (strict) => {
     const h = harness();
     const send = vi.fn();
+    const [min, max] = h.range(HIGH_RATING, 19_999, strict);
     const queue = {
       duel: true, guest: false, rating: HIGH_RATING, strict,
-      queueTime: JOINED_AT, window: windowFor(19_999),
+      queueTime: JOINED_AT, window: windowFor(19_999), min, max,
     };
     h.env.players.set('waiting', { send });
     h.env.playersInQueue.set('waiting', queue);
@@ -101,6 +102,23 @@ describe('production ranked search range', () => {
     expect(h.env.playersInQueue.get('waiting')).toBe(queue);
     expect(queue.queueTime).toBe(JOINED_AT);
     expect(queue.strict).toBe(strict);
+  });
+
+  it('sends the wider range when the league lock lifts without a window step', () => {
+    const h = harness();
+    const send = vi.fn();
+    const [min, max] = h.range(900, 10_000, false);
+    expect([min, max]).toEqual([789, 999]);
+    h.env.players.set('explorer', { send });
+    h.env.playersInQueue.set('explorer', {
+      duel: true, guest: false, rating: 900, strict: false,
+      queueTime: JOINED_AT, window: windowFor(10_000), min, max,
+    });
+    h.tick(14_999);
+    expect(send).not.toHaveBeenCalled();
+    h.tick(15_000);
+    expect(windowFor(15_000)).toBe(windowFor(14_999));
+    expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'publicDuelRange', range: [750, 1050] });
   });
 
   it('opens Trekker searches at 20 seconds too', () => {

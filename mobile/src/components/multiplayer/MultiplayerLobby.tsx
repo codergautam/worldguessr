@@ -63,7 +63,7 @@ interface MultiplayerLobbyProps {
   /**
    * 2v2 rescue link ("Have a game code? Join a party"). Owned by the unified
    * screen too: it is a deliberate leave that must clear that screen's
-   * beforeRemove/teardown guards before it navigates (see [id].tsx).
+   * removal/teardown guards before it navigates (see [id].tsx).
    */
   onJoinWithCode: () => void;
   /**
@@ -555,13 +555,15 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
           )}
         </View>
         <View style={styles.settingsMeta}>
-          {detailItems.map(({ field, label, ...item }) => label ? (
-            <Pressable key={field} style={styles.settingsMetaItem} disabled={!editable}
-              accessibilityRole={editable ? 'button' : 'text'} onPress={() => openEditor(field)}>
+          {detailItems.map(({ field, label, ...item }) => {
+            if (!label) return null;
+            const canEdit = editable && !(field === 'rounds' && quiz?.pool === 'board');
+            return <Pressable key={field} style={styles.settingsMetaItem} disabled={!canEdit}
+              accessibilityRole={canEdit ? 'button' : 'text'} onPress={() => openEditor(field)}>
               {'icon' in item && <Ionicons name={item.icon} size={14} color="rgba(255,255,255,0.65)" />}
               <Text style={styles.settingsPreviewText}>{label}</Text>
-            </Pressable>
-          ) : null)}
+            </Pressable>;
+          })}
         </View>
       </View>
     );
@@ -569,7 +571,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
 
   return (
     <View style={styles.container}>
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       <View style={styles.darkOverlay} />
       <LinearGradient
         colors={[
@@ -577,7 +579,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
           'rgba(20, 65, 25, 0.6)',
           'rgba(0, 0, 0, 0.7)',
         ]}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
       <View
         style={[
@@ -621,7 +623,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
             friend's code keep tapping 2v2 and landing here instead of the
             join screen. Navigation + leave are owned by the unified screen
             (onJoinWithCode): both guards that can stomp this exit — the
-            beforeRemove listener and the ownerless-teardown effect — live
+            removal guard and the ownerless-teardown effect — live
             there, and only there can the leave be flagged as deliberate. */}
         {is2v2 && !teammateSearch && playerCount < 2 && (
           <Pressable
@@ -1059,7 +1061,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0a1a0c' },
-  darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  darkOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',

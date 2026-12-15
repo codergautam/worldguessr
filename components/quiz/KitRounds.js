@@ -12,6 +12,8 @@ import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useTranslation } from '@/components/useTranslations';
 import { asset } from '@/lib/basePath';
+import sendEvent from '../utils/sendEvent';
+import { partyQuizAnalytics, soloQuizAnalytics } from '../../shared/modes/quizAnalytics';
 import { countriesUrlFor, flagSrc, isFindMode } from '@/shared/modes/client';
 import nameFromCode from '../utils/nameFromCode';
 import { getSfxVolume } from '../utils/audio';
@@ -89,6 +91,10 @@ function useHost(session, mode) {
 // over the screen, so the planet only turns and the run waits for its Play.
 export function SoloRound({ mode, region, islands, session, standby = false, onExit, onPlayAgainSp }) {
   const host = useHost(session, mode);
+  const [analytics] = useState(() => soloQuizAnalytics(sendEvent, { mode, region, islands }));
+  useEffect(() => {
+    if (!standby) analytics.start();
+  }, [standby, analytics]);
   const Run = isFindMode(mode) ? QuizFind : QuizGame;
   // Play Again during the ad: one ad per press, and no restart once the
   // player has left the run (Back under the ad).
@@ -99,12 +105,16 @@ export function SoloRound({ mode, region, islands, session, standby = false, onE
     return () => { mountedRef.current = false; };
   }, []);
   const playAgain = (restart) => {
-    if (!onPlayAgainSp) return restart();
+    const resume = () => {
+      restart();
+      analytics.replay();
+    };
+    if (!onPlayAgainSp) return resume();
     if (adPendingRef.current) return;
     adPendingRef.current = true;
     onPlayAgainSp(() => {
       adPendingRef.current = false;
-      if (mountedRef.current) restart();
+      if (mountedRef.current) resume();
     });
   };
   return (
@@ -116,16 +126,20 @@ export function SoloRound({ mode, region, islands, session, standby = false, onE
       standby={standby}
       renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} result={result} />}
       onExit={onExit}
+      onRunEnd={analytics.finish}
       onPlayAgain={playAgain}
     />
   );
 }
+
+const trackParty = partyQuizAnalytics(sendEvent);
 
 // The quiz owns standings and host controls. The web app owns the socket
 // and its full round-by-round review map.
 export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, options, backBtnPressed, reviewBackRef, blocked }) {
   const gd = multiplayerState?.inGame ? multiplayerState.gameData : null;
   const host = useHost(session, gd?.mode);
+  useEffect(() => { trackParty(gd); }, [gd]);
   const [reviewRun, setReviewRun] = useState(null);
   const reviewing = gd?.state === 'end' && !!gd.runId && reviewRun === gd.runId;
   // Both Back buttons close the breakdown. Only Back on standings can leave the party.

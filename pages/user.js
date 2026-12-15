@@ -365,7 +365,7 @@ export default function UserProfilePage() {
           z-index: 0;
           overflow-x: hidden;
           overflow-y: auto !important;
-          padding: 20px;
+          padding: clamp(8px, 1.4vh, 20px) 2vw;
           box-sizing: border-box;
           font-family: "Lexend", "Lexend Fallback", sans-serif;
         }
@@ -399,6 +399,7 @@ export default function UserProfilePage() {
           var(--profile-bg, var(--site-bg));
           background-size: cover;
           background-position: center;
+          filter: blur(3px);
           pointer-events: none;
           z-index: -1;
         }
@@ -542,7 +543,7 @@ export default function UserProfilePage() {
 
         @media (max-width: 768px) {
           .user-profile-page {
-            padding: 15px;
+            padding: 2.5vw;
           }
 
           .back-button-container {

@@ -247,7 +247,7 @@ export default function CountryButtons({
       ]}
       pointerEvents="box-none"
     >
-      <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFillObject} pointerEvents="none" />
+      <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} pointerEvents="none" />
       <Text
         style={[
           styles.prompt,

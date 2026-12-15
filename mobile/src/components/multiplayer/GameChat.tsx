@@ -26,6 +26,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { Pressable } from '../ui/SfxPressable';
 import Animated, {
   Easing,
@@ -149,7 +150,7 @@ export default function GameChat({
   useEffect(() => {
     setTeamChannel(teamCapable && is2v2);
   }, [teamCapable, is2v2]);
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
 
   useEffect(() => {
     if (!open || hidden) return;
@@ -432,7 +433,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Lexend-SemiBold',
   },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 1300,
     // Bottom-anchor the panel as flex content so the KAV's keyboard padding
     // actually lifts it (see the render comment).

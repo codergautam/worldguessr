@@ -31,6 +31,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, View, Text, StyleSheet } from 'react-native';
+import type { ViewInstance } from 'react-native';
 import { Pressable } from '../ui/SfxPressable';
 import StampMark from '../shop/StampMark';
 import Animated, {
@@ -169,7 +170,7 @@ export default function StampsEarnedDisplay({
   // Android back, the screen-reader escape gesture, or any tap outside it.
   const [open, setOpen] = useState(false);
   const [tooltipAnchor, setTooltipAnchor] = useState<TooltipAnchor | null>(null);
-  const anchorRef = useRef<View>(null);
+  const anchorRef = useRef<ViewInstance>(null);
   const reveal = useSharedValue(0);
   useEffect(() => {
     reveal.value = withTiming(open ? 1 : 0, { duration: 160, easing: Easing.out(Easing.cubic) });

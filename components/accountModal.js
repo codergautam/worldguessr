@@ -44,36 +44,8 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
     const [receivedRequests, setReceivedRequests] = useState([]);
     const [selectedGame, setSelectedGame] = useState(null);
     const [showingGameAnalysis, setShowingGameAnalysis] = useState(false);
-    // Lazy initializer: defaulting to false made the touch-specific paddings
-    // snap in one frame after the modal opened on phones/tablets. Safe to
-    // read window here — AccountModal is dynamic({ ssr: false }) and only
-    // mounts on user action, so no server render exists to mismatch.
-    const [isTouchDevice, setIsTouchDevice] = useState(() =>
-        typeof window !== 'undefined' && (
-            (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-            || 'ontouchstart' in window
-            || navigator.maxTouchPoints > 0
-        )
-    );
     const [copiedLink, setCopiedLink] = useState(false);
     const bodyRef = useRef(null);
-
-    // Detect touch devices (mobile and iPad)
-    useEffect(() => {
-        const checkTouchDevice = () => {
-            const hasCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-            const isTouchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-            setIsTouchDevice(hasCoarsePointer || isTouchCapable);
-        };
-
-        checkTouchDevice();
-        const mediaQuery = window.matchMedia('(pointer: coarse)');
-        mediaQuery.addListener(checkTouchDevice);
-
-        return () => {
-            mediaQuery.removeListener(checkTouchDevice);
-        };
-    }, []);
 
     // Use session data for instant display, then fetch fresh data
     useEffect(() => {
@@ -123,6 +95,7 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
 
     if (!eloData) return null;
 
+    const dashboard = accountModalPage === "profile" || accountModalPage === "elo";
     const navigationItems = [
         { key: "profile", label: text("profile"), icon: "👤" },
         { key: "history", label: text("history"), icon: "📜" },
@@ -247,18 +220,14 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
                         <div className="account-modal-background"></div>
 
                         {/* Main content */}
-                        <div className="account-modal-content" style={{
+                        <div className="account-modal-content" data-dashboard={dashboard} style={{
                             display: 'flex',
                             flexDirection: 'column',
                             height: '100%',
                             overflow: 'hidden'
                         }}>
                             {/* Header with prominent close button */}
-                            <div className="account-modal-header" style={{
-                                // Make header more compact on touch devices
-                                padding: isTouchDevice ? '10px 20px' : undefined,
-                                minHeight: isTouchDevice ? '50px' : undefined
-                            }}>
+                            <div className="account-modal-header">
                                 <h1 className="account-modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                         {/* The truncation that used to sit on .account-modal-title (where a
                                             flex container made it inert) lives here, on the real text box,
@@ -308,7 +277,7 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
                                                 }}
                                                 title={text("copyProfileLink") || "Copy profile link"}
                                                 style={{
-                                                    marginLeft: '10px',
+                                                    order: -1,
                                                     background: 'rgba(255,255,255,0.1)',
                                                     border: 'none',
                                                     borderRadius: '6px',
@@ -376,21 +345,15 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
                             </div>
 
                             {/* Navigation */}
-                            <div className="account-modal-nav-container" style={{
-                                // Make navigation more compact on touch devices
-                                padding: isTouchDevice ? '5px 0' : undefined
-                            }}>
+                            <div className="account-modal-nav-container">
                                 <nav className="account-modal-nav">
                                     {navigationItems.map((item) => (
                                         <button
                                             key={item.key}
+                                            aria-label={item.label}
+                                            aria-pressed={accountModalPage === item.key}
                                             className={`account-nav-item ${accountModalPage === item.key ? 'active' : ''}`}
                                             onClick={() => setAccountModalPage(item.key)}
-                                            style={{
-                                                // Make nav buttons more compact on touch devices
-                                                padding: isTouchDevice ? '8px 12px' : undefined,
-                                                fontSize: isTouchDevice ? '0.9rem' : undefined
-                                            }}
                                         >
                                             <span className="nav-icon">{item.icon}</span>
                                             <span className="nav-label">{item.label}</span>
@@ -408,23 +371,21 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
                                 WebkitOverflowScrolling: 'touch',
                                 touchAction: 'pan-y pinch-zoom',
                                 overscrollBehavior: 'contain',
-                                scrollbarGutter: 'stable',
+                                scrollbarGutter: dashboard ? 'auto' : 'stable',
                                 flex: '1 1 auto',
                                 minHeight: 0,
                                 minWidth: 0,
                                 boxSizing: 'border-box'
                                 // Removed: transform, willChange - these cause flickering with backdrop-filter
                             }}>
-                                <div style={{
+                                <div className="account-tab-content" key={accountModalPage} style={{
                                     width: '100%',
                                     overflowY: 'visible',
                                     overflowX: 'hidden',
-                                    // Only apply large minHeight for pages that can have lots of content (history, profile, elo, moderation)
-                                    // For friends tabs (list, add, sent, received), use natural height to prevent unnecessary scroll space
-                                    minHeight: (accountModalPage === 'history' || accountModalPage === 'profile' || accountModalPage === 'elo' || accountModalPage === 'moderation')
+                                    minHeight: dashboard ? undefined : (accountModalPage === 'history' || accountModalPage === 'moderation')
                                         ? 'calc(100vh + 1px)'
-                                        : 'calc(100% + 1px)', // Minimal height for iOS scroll to work
-                                    paddingBottom: '40px'
+                                        : 'calc(100% + 1px)',
+                                    paddingBottom: dashboard ? 0 : '40px'
                                 }}>
                                     {renderContent()}
                                 </div>

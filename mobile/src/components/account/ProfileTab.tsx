@@ -1,3 +1,6 @@
+import { ProfileDashboard, ProfileScore } from './ProfileDashboard';
+import { ProgressionGraph } from './ProgressionGraph';
+import { formatPlayTime, joinedAgo } from '@shared/profile/series';
 import { useState, useEffect } from 'react';
 import {
   View,
@@ -16,15 +19,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { t, validateUsername, USERNAME_MAX_LENGTH, USERNAME_LEN } from '../../shared';
 import { api } from '../../services/api';
 import {
-  GlassCard,
-  ProgressionGraph,
-  msToTime,
   sharedStyles,
   ProgressionEntry,
 } from './shared';
 import CountryFlag from '../CountryFlag';
 
 interface ProfileTabProps {
+  playTimeSeconds?: number | null;
   profileData: {
     username?: string;
     totalXp?: number;
@@ -91,6 +92,7 @@ interface ExistingRequest {
 
 export default function ProfileTab({
   profileData,
+  playTimeSeconds,
   isOwnProfile,
   secret,
   onLogout,
@@ -113,10 +115,6 @@ export default function ProfileTab({
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   if (!profileData) return null;
-
-  const joinedAgo = profileData.createdAt
-    ? msToTime(Date.now() - new Date(profileData.createdAt).getTime())
-    : null;
 
   const gamesCount = profileData.gamesLen ?? profileData.gamesPlayed ?? 0;
 
@@ -236,177 +234,115 @@ export default function ProfileTab({
 
   return (
     <View style={{ gap: 20 }}>
-      {/* Stats Card */}
-      <GlassCard>
-        {joinedAgo && (
-          <>
-            <View style={sharedStyles.statRow}>
-              <Ionicons name="time-outline" size={16} color="rgba(255,255,255,0.8)" style={sharedStyles.statIcon} />
-              {/* Match web's compact treatment: tenure copy and identity mark
-                  share one wrapping metadata row. */}
-              <View style={styles.joinedCopy}>
-                <Text style={sharedStyles.statText}>{t('joined', { t: joinedAgo })}</Text>
-                {isOg && (
-                  <Pressable
-                    style={[styles.ogBadge, ogCardOpen && styles.ogBadgeOpen]}
-                    onPress={() => setOgCardOpen((v) => !v)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`OG — ${t('ogBadgeLabel')}`}
-                    accessibilityState={{ expanded: ogCardOpen }}
-                  >
-                    <Ionicons name="star" size={11} color="#ffd700" />
-                    <Text style={styles.ogBadgeText}>OG</Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
-
-            {isOg && ogCardOpen && (
-              <View style={styles.ogCard}>
-                {joinedMonth && (
-                  <View style={styles.ogCardRow}>
-                    <Text style={styles.ogCardRowLabel}>{t('ogCardJoined')}</Text>
-                    <Text style={styles.ogCardRowValue}>{joinedMonth}</Text>
-                  </View>
-                )}
-                {hasSeason0Final && (
-                  <View style={styles.ogCardRow}>
-                    <Text style={styles.ogCardRowLabel}>{t('ogCardFinal')}</Text>
-                    <Text style={styles.ogCardRowValue}>{Math.round(finalRaw).toLocaleString()}</Text>
-                  </View>
-                )}
-                {hasSeason0Rank && (
-                  <View style={styles.ogCardRow}>
-                    <Text style={styles.ogCardRowLabel}>{t('ogCardRank')}</Text>
-                    <Text style={styles.ogCardRowValue}>#{Math.round(rankRaw).toLocaleString()}</Text>
-                  </View>
-                )}
-                {hasSeasonPeak && (
-                  <View style={styles.ogCardRow}>
-                    <Text style={styles.ogCardRowLabel}>{t('ogCardPeak')}</Text>
-                    <Text style={styles.ogCardRowValue}>{Math.round(peakRaw).toLocaleString()}</Text>
-                  </View>
-                )}
-                {seasonPeakLeague && (
-                  <View style={styles.ogCardRow}>
-                    <Text style={styles.ogCardRowLabel}>{t('ogCardPeakLeague')}</Text>
-                    <Text style={styles.ogCardRowValue}>{seasonPeakLeague}</Text>
-                  </View>
-                )}
-                <Text style={styles.ogCardNote}>{t('ogBadgeNote')}</Text>
+      <ProfileDashboard chart={
+        <ProgressionGraph isPublic={viewingPublicProfile} data={progression} loading={progressionLoading} mode="xp" onChartTouch={onScrollEnable} />
+      }>
+        <ProfileScore value={profileData.totalXp ?? 0} unit={t('xp')} />
+        <View style={styles.facts}>
+          <Fact icon="time-outline" label={t('profileJoined')} value={joinedAgo(profileData.createdAt, t)} />
+          <Fact icon="game-controller" label={t('profileGames')} value={gamesCount.toLocaleString()} />
+          <Fact icon="hourglass-outline" label={t('profileTime')} value={formatPlayTime(playTimeSeconds, t)} />
+          {viewingPublicProfile && profileData.profileViews != null && (
+            <Fact icon="people" label={t('profileViews')} value={profileData.profileViews.toLocaleString()} />
+          )}
+        </View>
+        {isOg && (
+          <Pressable
+            style={[styles.ogBadge, ogCardOpen && styles.ogBadgeOpen]}
+            onPress={() => setOgCardOpen((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={`OG — ${t('ogBadgeLabel')}`}
+            accessibilityState={{ expanded: ogCardOpen }}
+          >
+            <Ionicons name="star" size={11} color="#ffd700" />
+            <Text style={styles.ogBadgeText}>OG</Text>
+          </Pressable>
+        )}
+        {isOg && ogCardOpen && (
+          <View style={styles.ogCard}>
+            {joinedMonth && (
+              <View style={styles.ogCardRow}>
+                <Text style={styles.ogCardRowLabel}>{t('ogCardJoined')}</Text>
+                <Text style={styles.ogCardRowValue}>{joinedMonth}</Text>
               </View>
             )}
-          </>
-        )}
-
-        <View style={sharedStyles.statRow}>
-          <Ionicons name="star" size={16} color="#ffd700" style={sharedStyles.statIcon} />
-          <Text style={sharedStyles.statText}>{(profileData.totalXp || 0).toLocaleString()} {t('xp')}</Text>
-        </View>
-
-        <View style={sharedStyles.statRow}>
-          <Ionicons name="game-controller" size={16} color="rgba(255,255,255,0.8)" style={sharedStyles.statIcon} />
-          <Text style={sharedStyles.statText}>{t('gamesPlayedLabel', { count: gamesCount.toLocaleString() })}</Text>
-        </View>
-
-        {viewingPublicProfile && profileData.profileViews != null && (
-          <View style={sharedStyles.statRow}>
-            <Ionicons name="people" size={16} color="rgba(255,255,255,0.8)" style={sharedStyles.statIcon} />
-            <Text style={sharedStyles.statText}>{t('profileViewsLabel', { count: profileData.profileViews.toLocaleString() })}</Text>
+            {hasSeason0Final && (
+              <View style={styles.ogCardRow}>
+                <Text style={styles.ogCardRowLabel}>{t('ogCardFinal')}</Text>
+                <Text style={styles.ogCardRowValue}>{Math.round(finalRaw).toLocaleString()}</Text>
+              </View>
+            )}
+            {hasSeason0Rank && (
+              <View style={styles.ogCardRow}>
+                <Text style={styles.ogCardRowLabel}>{t('ogCardRank')}</Text>
+                <Text style={styles.ogCardRowValue}>#{Math.round(rankRaw).toLocaleString()}</Text>
+              </View>
+            )}
+            {hasSeasonPeak && (
+              <View style={styles.ogCardRow}>
+                <Text style={styles.ogCardRowLabel}>{t('ogCardPeak')}</Text>
+                <Text style={styles.ogCardRowValue}>{Math.round(peakRaw).toLocaleString()}</Text>
+              </View>
+            )}
+            {seasonPeakLeague && (
+              <View style={styles.ogCardRow}>
+                <Text style={styles.ogCardRowLabel}>{t('ogCardPeakLeague')}</Text>
+                <Text style={styles.ogCardRowValue}>{seasonPeakLeague}</Text>
+              </View>
+            )}
+            <Text style={styles.ogCardNote}>{t('ogBadgeNote')}</Text>
           </View>
         )}
-
-        {/* Own profile action buttons */}
         {isOwnProfile && (
-          <View style={{ gap: 12, marginTop: 10 }}>
-            {/* Forced Name Change Warning */}
-            {profileData.pendingNameChange && (
+          <View style={styles.actions}>
+            {(profileData.pendingNameChange || profileData.canChangeUsername) && (
               <Pressable
-                style={({ pressed }) => [
-                  styles.orangeButton,
-                  pressed && { opacity: 0.8 },
-                  changingName && { opacity: 0.6 },
-                ]}
+                style={[styles.edit, profileData.pendingNameChange && { backgroundColor: '#bd6216' }]}
                 onPress={handleChangeName}
                 disabled={changingName}
               >
-                {changingName ? (
-                  <ActivityIndicator color="#fff" size="small" />
-                ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Ionicons name="warning" size={18} color="#fff" />
-                    <Text style={sharedStyles.actionButtonText}>{t('changeNameRequired')}</Text>
-                  </View>
+                {changingName ? <ActivityIndicator color="white" /> : (
+                  <>
+                    <Ionicons name={profileData.pendingNameChange ? 'warning' : 'pencil'} size={17} color="white" />
+                    <Text style={styles.editLabel} adjustsFontSizeToFit numberOfLines={2}>
+                      {t(profileData.pendingNameChange ? 'changeNameRequired' : 'changeName')}
+                    </Text>
+                  </>
                 )}
               </Pressable>
             )}
-
-            {/* Normal Change Name Button */}
-            {!profileData.pendingNameChange && profileData.canChangeUsername && (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.greenButton,
-                  pressed && { opacity: 0.8 },
-                  changingName && { opacity: 0.6 },
-                ]}
-                onPress={handleChangeName}
-                disabled={changingName}
-              >
-                {changingName ? (
-                  <ActivityIndicator color="#fff" size="small" />
-                ) : (
-                  <Text style={sharedStyles.actionButtonText}>{t('changeName')}</Text>
-                )}
-              </Pressable>
-            )}
-
-            {/* Recent change warning */}
-            {!profileData.pendingNameChange && profileData.recentChange && (
-              <View style={styles.warningCard}>
-                <Text style={styles.warningText}>
-                  {t('recentChange')}
-                </Text>
-              </View>
-            )}
-
-            {/* Name change cooldown warning */}
-            {!profileData.pendingNameChange && !profileData.canChangeUsername && profileData.daysUntilNameChange != null && profileData.daysUntilNameChange > 0 && (
-              <View style={styles.warningCard}>
-                <Text style={styles.warningText}>
-                  {t('nameChangeCooldown', { days: profileData.daysUntilNameChange })}
-                </Text>
-              </View>
-            )}
-
-            {/* Change Country Flag Button */}
-            <Pressable
-              style={({ pressed }) => [
-                styles.blueButton,
-                pressed && { opacity: 0.8 },
-              ]}
-              onPress={onChangeFlag}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                {profileData.countryCode && (
-                  <CountryFlag countryCode={profileData.countryCode} size={20} />
-                )}
-                <Text style={sharedStyles.actionButtonText}>
-                  {t(profileData.countryCode ? 'changeFlag' : 'setFlag')}
-                </Text>
-              </View>
+            <Pressable style={styles.edit} onPress={onChangeFlag}>
+              {profileData.countryCode ? <CountryFlag countryCode={profileData.countryCode} size={20} />
+                : <Ionicons name="flag" size={17} color="white" />}
+              <Text style={styles.editLabel} adjustsFontSizeToFit numberOfLines={2}>
+                {t(profileData.countryCode ? 'changeFlag' : 'setFlag')}
+              </Text>
             </Pressable>
           </View>
         )}
-      </GlassCard>
+      </ProfileDashboard>
+      {isOwnProfile && (
+        <>
+          {/* Recent change warning */}
+          {!profileData.pendingNameChange && profileData.recentChange && (
+            <View style={styles.warningCard}>
+              <Text style={styles.warningText}>
+                {t('recentChange')}
+              </Text>
+            </View>
+          )}
 
-      {/* XP Progression Graph */}
-      <ProgressionGraph
-        data={progression}
-        loading={progressionLoading}
-        mode="xp"
-        onChartTouch={onScrollEnable}
-      />
+          {/* Name change cooldown warning */}
+          {!profileData.pendingNameChange && !profileData.canChangeUsername && profileData.daysUntilNameChange != null && profileData.daysUntilNameChange > 0 && (
+            <View style={styles.warningCard}>
+              <Text style={styles.warningText}>
+                {t('nameChangeCooldown', { days: profileData.daysUntilNameChange })}
+              </Text>
+            </View>
+          )}
 
+        </>
+      )}
       {/* Logout Button (own profile only) */}
       {isOwnProfile && (
         <Pressable
@@ -578,17 +514,21 @@ export default function ProfileTab({
   );
 }
 
+function Fact({ icon, label, value }: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string }) {
+  return (
+    <View style={styles.fact}>
+      <Ionicons name={icon} size={22} color="white" />
+      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.value}>{value}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  // Mirrors web's .account-profile-joined-copy + .s1-badges--compact. The join
-  // copy leads; OG is small identity punctuation that wraps with it.
-  joinedCopy: {
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
-  },
+  facts: { width: '96%', maxWidth: 540, gap: 16 },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  label: { color: '#fff', fontSize: 16, fontFamily: 'Lexend-Medium', flex: 1 },
+  value: { color: '#fff', fontSize: 17, fontFamily: 'Lexend-Bold', textAlign: 'right', maxWidth: '50%' },
   ogBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -650,42 +590,13 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: 'Lexend-Regular',
   },
-  greenButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 20,
-    backgroundColor: '#28a745',
-    alignItems: 'center',
-    shadowColor: '#28a745',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 3,
+  actions: { flexDirection: 'row', gap: 10, width: '100%', maxWidth: 580 },
+  edit: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    minHeight: 44, padding: 6, borderRadius: 15, borderWidth: 1, borderColor: '#7dde85',
+    backgroundColor: '#238337',
   },
-  orangeButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 20,
-    backgroundColor: '#e67e22',
-    alignItems: 'center',
-    shadowColor: '#e67e22',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  blueButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 20,
-    backgroundColor: '#2196F3',
-    alignItems: 'center',
-    shadowColor: '#2196F3',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 3,
-  },
+  editLabel: { flexShrink: 1, fontFamily: 'Lexend-Bold', fontSize: 14, color: 'white', textAlign: 'center' },
   logoutButton: {
     paddingVertical: 10,
     paddingHorizontal: 18,

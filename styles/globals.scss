@@ -859,21 +859,28 @@ body:has(.map-launch) .navbar {
     animation: nav_bg_fade_in 0.3s ease-in-out;
 }
 
-// Match the shorter handoff in navSlideOutThen when the wash stays.
-.g2_nav_ui.g2_keep_wash.g2_slide_out {
-    animation-duration: 150ms;
-}
-body:has(.g2_keep_wash.g2_slide_out) :is(.home__footer, .community_banner, .hudCorner--leaving, .navbar .friendBtn) {
-    transition-duration: 150ms;
-}
-
-// Between menus with the same gradient, only the contents slide away.
+// Between menus with the same gradient, only the contents slide away. They
+// travel the column's width, as far as they go riding the column out of the
+// other menus, so both exits move at the same speed.
 @media (min-width: 700px) and (min-height: 601px) {
     .g2_nav_ui.g2_keep_wash {
+        --g2-nav-travel: max(30vw, 440px);
         animation: none;
     }
     .g2_nav_ui.g2_keep_wash.g2_slide_out > * {
-        animation: nav_slide_out 150ms ease-in forwards;
+        animation: nav_slide_out_wash 0.3s ease-in-out forwards;
+    }
+}
+@media (min-width: 700px) and (min-height: 601px) and (max-aspect-ratio: 1/1.5),
+       (min-width: 700px) and (min-height: 601px) and (min-aspect-ratio: 3/1) {
+    .g2_nav_ui.g2_keep_wash {
+        --g2-nav-travel: 100vw;
+    }
+}
+@keyframes nav_slide_out_wash {
+    to {
+        transform: translateX(calc(-1 * var(--g2-nav-travel)));
+        opacity: 0;
     }
 }
 

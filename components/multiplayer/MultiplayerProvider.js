@@ -295,6 +295,18 @@ export function MultiplayerProvider({ children }) {
     return false;
   }, []);
 
+  // Measure the visible session across routes, including menus and queues.
+  useEffect(() => {
+    if (!ws || !multiplayerState.verified) return;
+    const report = () => sendMessage({ type: "pong", visible: document.visibilityState === "visible" });
+    const timer = setInterval(() => { if (!document.hidden) report(); }, 30000);
+    document.addEventListener("visibilitychange", report);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", report);
+    };
+  }, [ws, multiplayerState.verified, sendMessage]);
+
   // Connect / reconnect loop. Runs whenever ws is null and we're not already
   // connecting (which mirrors the prior in-Home logic). Lives in the provider
   // so route changes between pages don't tear down the connection.
@@ -448,6 +460,8 @@ export function MultiplayerProvider({ children }) {
       }
 
       if (data.type === "verify") {
+        // A guest can log in on the same socket without verified changing.
+        if (socket === wsRef.current) sendMessage({ type: "pong", visible: document.visibilityState === "visible" });
         setPartyLoginSupported(data.partyLoginSupported === true);
         setPartyQuizVersion(data.partyQuizVersion ?? 0);
         skipRejoinRef.current = false;

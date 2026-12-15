@@ -1,0 +1,12 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -3535,7 +3535,7 @@
+     const poly = countries ? countries.countryAt(p.lat, p.lng) : p.country;
+     const picked = poly && poly === code ? poly : p.disc ?? poly;
+-    if (!picked || !pool.has(picked)) {
++    if (!picked) {
+       setSplash({ key, lat: p.lat, lng: p.lng });
+-      const near = picked || [...islandSet].find((c) => {
++      const near = [...islandSet].find((c) => {
+         const at2 = pool.get(c);
+         return haversineKm(p.lat, p.lng, at2.lat, at2.long) <= discKm;

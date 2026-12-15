@@ -13,6 +13,7 @@ import {
   Alert, Animated, BackHandler, Easing, Modal, PanResponder, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions,
   type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -33,6 +34,7 @@ import { HubPreview, HubTile } from '../../src/components/quiz/hubTiles';
 import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, HUB_SHORT_LANDSCAPE_H, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
 import { colors, getCurrentLanguage, t } from '../../src/shared';
 import { nameFromCode } from '../../src/shared/data/countryHelpers';
+import { logEvent } from '../../src/services/analytics';
 import { haptics } from '../../src/services/haptics';
 import { runGameInterstitial } from '../../src/services/ads';
 import { readBests, readHubChoices, saveIslands, saveRegion, type QuizBests } from '../../src/services/quizStore';
@@ -329,7 +331,22 @@ export default function QuizHubScreen() {
   const boardPicker = !!spec?.supportsRegion && (compactBoard || (sheet && countryPicker));
   const [picking, setPicking] = useState(false);
   const pickerY = useRef(new Animated.Value(0)).current;
+  const pickerFade = useRef(new Animated.Value(0)).current;
   const pickerHeight = height - insets.top - 56;
+  // The picker slides back down and its backdrop fades (web: .is-closing)
+  // before it unmounts.
+  const pickerClosing = useRef(false);
+  const closePicker = useCallback(() => {
+    if (pickerClosing.current) return;
+    pickerClosing.current = true;
+    Animated.parallel([
+      Animated.timing(pickerY, { toValue: pickerHeight, duration: 280, easing: EASE_IN, useNativeDriver: true }),
+      Animated.timing(pickerFade, { toValue: 0, duration: 280, easing: Easing.ease, useNativeDriver: true }),
+    ]).start(() => {
+      pickerClosing.current = false;
+      setPicking(false);
+    });
+  }, [pickerY, pickerFade, pickerHeight]);
   useEffect(() => {
     if (!focused || !boardPicker || (sheet && !open)) setPicking(false);
   }, [focused, open, boardPicker, sheet]);
@@ -384,7 +401,7 @@ export default function QuizHubScreen() {
   regionRef.current = region;
   // Where the words are one row that scrolls, the chosen one is brought to
   // the middle (web: the same scroll in QuizzesPage's rule effect).
-  const regionsRowRef = useRef<ScrollView>(null);
+  const regionsRowRef = useRef<ScrollViewInstance>(null);
   const regionsRowW = useRef(0);
   const placeRule = useCallback((jump: boolean) => {
     const word = regionAt.current[regionRef.current];
@@ -409,6 +426,7 @@ export default function QuizHubScreen() {
 
   // Return to the settled list with the sheet shut and the new best on the row.
   useFocusEffect(useCallback(() => {
+    void logEvent('quiz_hub_view');
     launchingRef.current = false;
     const restore = restorePartySheet.current;
     restorePartySheet.current = false;
@@ -465,7 +483,7 @@ export default function QuizHubScreen() {
   // Whether the panel's content fits its frame. Then it does not scroll and
   // a swipe down anywhere on the sheet closes it; otherwise only the head
   // takes that swipe, so it never fights the scroll.
-  const panelRef = useRef<ScrollView>(null);
+  const panelRef = useRef<ScrollViewInstance>(null);
   const panelBox = useRef({ frame: 0, content: 0 });
   const [panelFits, setPanelFits] = useState(true);
   const measurePanel = (k: 'frame' | 'content', h: number) => {
@@ -497,10 +515,10 @@ export default function QuizHubScreen() {
   const back = useCallback(() => {
     if (launchingRef.current) return;
     if (friendsBoard) setFriendsBoard(null);
-    else if (picking) setPicking(false);
+    else if (picking) closePicker();
     else if (open) closeSheet();
     else router.back();
-  }, [friendsBoard, picking, open, closeSheet, router]);
+  }, [friendsBoard, picking, open, closeSheet, closePicker, router]);
   useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       back();
@@ -616,7 +634,7 @@ export default function QuizHubScreen() {
         >
           <Slide from={0} enter={{ ms: 300, delay: 60 }} exit={railExit} style={styles.flex}>
             <View style={[styles.markerPlate, { borderColor: accent.primary, borderRadius: L.rowRadius }]}>
-              <LinearGradient colors={tones.plate} start={{ x: 0.35, y: 0 }} end={{ x: 0.65, y: 1 }} style={StyleSheet.absoluteFillObject} />
+              <LinearGradient colors={tones.plate} start={{ x: 0.35, y: 0 }} end={{ x: 0.65, y: 1 }} style={StyleSheet.absoluteFill} />
             </View>
           </Slide>
         </Animated.View>
@@ -698,7 +716,7 @@ export default function QuizHubScreen() {
     haptics.selection();
     setRegions((prev) => ({ ...prev, [regionStoreKey(mode)]: r }));
     saveRegion(mode, r);
-    setPicking(false);
+    closePicker();
   };
   const boardRegions = regionsOf(mode);
   const regionButtons = boardRegions.map((r, i) => (
@@ -769,7 +787,7 @@ export default function QuizHubScreen() {
           accessibilityLabel={t('quizPlayWithFriends')}
           style={({ pressed }) => [styles.partyPlay, pressed && styles.pressed]}
         >
-          <Ionicons name="people-outline" size={16} color={SOFT} />
+          <Ionicons name="people-outline" size={actionsBeside ? 16 : 18} color={SOFT} />
           <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} numberOfLines={actionsBeside ? 2 : compactBoard ? 1 : undefined}
             adjustsFontSizeToFit={compactBoard && !actionsBeside} minimumFontScale={0.75}
             style={[styles.partyPlayText, actionsBeside && styles.partyPlayTextLandscape]}>
@@ -784,7 +802,7 @@ export default function QuizHubScreen() {
       <EaseHeight>
         {/* Beside the rail a newly shown mode's text fades up (web:
             .quizzesPage__aboutMode); the sheet opens on it as it is. */}
-        <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }, stacked && { alignItems: 'center' }]}>
+        <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }, stacked && { alignItems: 'center' }, !actionsBeside && { paddingBottom: L.gap }]}>
           {/* a new region's line (States: each country has its own) fades in (web: .quizzesPage__ask--swap) */}
           <FadeIn key={hubAsk(mode)} ms={220} delay={100}>
             <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} textBreakStrategy={actionsBeside ? 'balanced' : undefined}
@@ -814,6 +832,7 @@ export default function QuizHubScreen() {
       {spec?.supportsRegion && (boardPicker ? (
         <Pressable accessibilityRole="button" onPress={() => {
           pickerY.setValue(pickerHeight);
+          pickerFade.setValue(0);
           setPicking(true);
         }} style={[styles.country, compactBoard ? styles.compactBoard : styles.selectedCountry, actionsBeside && styles.landscapeBoard]}>
           {countryPicker && !compactBoard && <Text style={styles.countryLabel}>{t('country')}</Text>}
@@ -937,29 +956,29 @@ export default function QuizHubScreen() {
 
   return (
     <View style={styles.container} pointerEvents={launching ? 'none' : 'auto'}>
-      <SiteBackground style={StyleSheet.absoluteFillObject} />
+      <SiteBackground style={StyleSheet.absoluteFill} />
       <View style={styles.darkOverlay} />
-      {!sheet && <LinearGradient colors={['rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.6)']} style={StyleSheet.absoluteFillObject} />}
+      {!sheet && <LinearGradient colors={['rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.6)']} style={StyleSheet.absoluteFill} />}
       {/* The home menu's own wash (home.tsx); beside the rail it lies on the rail's side, as on web. */}
       <Slide
         from={-60}
         to={-60}
         enter={{ ms: 600, delay: 0 }}
         exit={launch}
-        style={L.washW == null ? StyleSheet.absoluteFillObject : [styles.washSide, { width: L.washW }]}
+        style={L.washW == null ? StyleSheet.absoluteFill : [styles.washSide, { width: L.washW }]}
         pointerEvents="none"
       >
         <LinearGradient
           colors={tones.base}
           start={{ x: 0, y: 0 }}
           end={L.washW == null ? { x: 0, y: 1 } : { x: 1, y: 0 }}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
         <LinearGradient
           colors={tones.highlight}
           start={{ x: 0.5 - half * dx / washWidth, y: 0.5 - half * dy / height }}
           end={{ x: 0.5, y: 0.5 }}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
       </Slide>
 
@@ -1020,16 +1039,19 @@ export default function QuizHubScreen() {
         </View>
       </Modal>
       {boardPicker && picking && (
-        <Modal supportedOrientations={['portrait', 'landscape']} transparent animationType="none" onRequestClose={() => setPicking(false)}
-          onShow={() => Animated.timing(pickerY, { toValue: 0, duration: 420, easing: EASE_CARD, useNativeDriver: true }).start()}>
+        <Modal supportedOrientations={['portrait', 'landscape']} transparent animationType="none" onRequestClose={closePicker}
+          onShow={() => Animated.parallel([
+            Animated.timing(pickerY, { toValue: 0, duration: 420, easing: EASE_CARD, useNativeDriver: true }),
+            Animated.timing(pickerFade, { toValue: 1, duration: 240, easing: EASE_OUT, useNativeDriver: true }),
+          ]).start()}>
           <View style={styles.pickerDock}>
-            <FadeIn ms={240} style={styles.pickerBackdrop}>
-              <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t('close')} onPress={() => setPicking(false)} />
-            </FadeIn>
+            <Animated.View style={[styles.pickerBackdrop, { opacity: pickerFade }]}>
+              <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t('close')} onPress={closePicker} />
+            </Animated.View>
             <Animated.View style={[styles.picker, { maxHeight: pickerHeight, transform: [{ translateY: pickerY }] }]}>
               <View style={styles.sheetHead}>
                 <Text style={styles.sheetName}>{t(countryPicker ? 'country' : 'quizRegion')}</Text>
-                <Pressable style={styles.closeBox} accessibilityLabel={t('close')} onPress={() => setPicking(false)}>
+                <Pressable style={styles.closeBox} accessibilityLabel={t('close')} onPress={closePicker}>
                   <View style={styles.close}><Ionicons name="close" size={22} color={colors.white} /></View>
                 </Pressable>
               </View>
@@ -1050,7 +1072,7 @@ export default function QuizHubScreen() {
                     haptics.selection();
                     setIslands(!islands);
                     saveIslands(!islands);
-                    setPicking(false);
+                    closePicker();
                   }} style={[styles.country, { width: '100%' }]}>
                   <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
                   <Text style={styles.countryName}>{t('quizIncludeSmallNations')}</Text>
@@ -1065,7 +1087,7 @@ export default function QuizHubScreen() {
         <Animated.View
           pointerEvents="box-none"
           needsOffscreenAlphaCompositing={launching}
-          style={[StyleSheet.absoluteFillObject, { opacity: Animated.subtract(1, launch) }]}
+          style={[StyleSheet.absoluteFill, { opacity: Animated.subtract(1, launch) }]}
         >
           <Animated.View
             pointerEvents={open ? 'auto' : 'none'}
@@ -1123,7 +1145,7 @@ const styles = StyleSheet.create({
   easeClip: { overflow: 'hidden', margin: -SHADOW_ROOM },
   easeRoom: { padding: SHADOW_ROOM },
   easeMeasure: { position: 'absolute', left: 0, right: 0, top: 0 },
-  darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.5)' },
+  darkOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.5)' },
   washSide: { position: 'absolute', top: 0, bottom: 0, left: 0 },
   topBar: {
     flexDirection: 'row',
@@ -1199,8 +1221,8 @@ const styles = StyleSheet.create({
   summary: { marginTop: 5, fontFamily: 'Lexend', color: 'rgba(255, 255, 255, 0.76)' },
   rowDivider: { position: 'absolute', top: 0, left: 12, right: 12, height: 1, backgroundColor: 'rgba(255, 255, 255, 0.15)' },
 
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(3, 9, 4, 0.62)' },
-  sheetDock: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'flex-end' },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(3, 9, 4, 0.62)' },
+  sheetDock: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'flex-end' },
   sheetShadow: {
     width: '100%',
     maxWidth: 560,
@@ -1255,7 +1277,7 @@ const styles = StyleSheet.create({
   centerRegions: { justifyContent: 'center' },
   regionsRow: { flexGrow: 0 },
   pickerDock: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
-  pickerBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.65)' },
+  pickerBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.65)' },
   picker: { width: '100%', maxWidth: 560, backgroundColor: SHEET_BG, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 16, paddingHorizontal: 18, gap: 12 },
   choices: { flexDirection: 'row', flexWrap: 'wrap' },
   country: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
@@ -1277,9 +1299,9 @@ const styles = StyleSheet.create({
   actions: { alignItems: 'center' },
   partyPlay: { minHeight: Platform.OS === 'android' ? 48 : 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   partyPlayTextLandscape: { fontSize: 13 },
-  partyPlayText: { color: SOFT, fontFamily: 'Lexend-Medium', fontSize: 14, flexShrink: 1 },
+  partyPlayText: { color: SOFT, fontFamily: 'Lexend-Medium', fontSize: 16, flexShrink: 1 },
   friendsDock: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  friendsBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(3, 9, 4, 0.62)' },
+  friendsBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(3, 9, 4, 0.62)' },
   friendsDialog: { width: '100%', maxWidth: 360, padding: 20, borderRadius: 26, backgroundColor: '#0d2013', elevation: 12, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 24, shadowOffset: { width: 0, height: 10 } },
   friendsTitle: { color: colors.white, fontSize: 22 },
   friendsChoice: {

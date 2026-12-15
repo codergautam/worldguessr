@@ -56,6 +56,7 @@ import {
 // timer callback reaches the uncaughtException handler below, which exits the
 // process and ends the game for every connected player. See ws/safeTimers.js.
 import { safeInterval } from './safeTimers.js';
+import { recordVisibility, closePlayTime, drainPlayTime } from './playTime.js';
 import { createHeartbeat, HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
 import { canJoinUnrankedRound, UNRANKED_ROUND_TIME_MS } from './unrankedMatchmaking.js';
 import { startLeagueConfigRefresh } from '../serverUtils/loadLeagueConfig.js';
@@ -408,9 +409,8 @@ function ownsEmote(player, emoteDef) {
 function rangeForRatingV2(rating, waitedMs, strict = false) {
   const r = Number.isFinite(rating) ? rating : ENTRY_RATING;
   const league = getLeague(r);
-  // Voyager+ searches widen at one minute with either setting. The enabled
-  // setting always keeps its Voyager floor; disabling it adds Explorer at two
-  // minutes. Resolve both floors from the active table for the display.
+  // The enabled setting always keeps its floor STRICT_GRACE_ELO under the
+  // Voyager line, resolved from the active table for the display.
   //
   // The tier BELOW is handed over for the other half of the boundary grace: this
   // player can be paired down to its ceiling minus the grace, so their band has
@@ -772,16 +772,22 @@ function stop(reason) {
   }
 }
 
-process.on('SIGTERM', () => {
-  stop('SIGTERM');
-  process.exit(0);
-});
+// Give partial play-time writes a bounded window. Take the game snapshot
+// last so no live game can advance between the snapshot and process exit.
+let stopping = false;
+async function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  try {
+    await Promise.race([drainPlayTime(), new Promise(resolve => setTimeout(resolve, 500))]);
+  } finally {
+    stop(signal);
+    process.exit(0);
+  }
+}
 
-process.on('SIGINT', () => {
-  stop('SIGINT');
-  process.exit(0);
-});
-
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 process.on('uncaughtException', (err) => {
   console.error('Uncaught exception', err, currentDate());
@@ -1332,9 +1338,8 @@ app.ws('/wg', {
         return;
       }
       if (json.type === "pong") {
-        // Legacy keepalive — old web bundles and the mobile app still send
-        // this every 10s. Nothing reads it (liveness uses the timeSync
-        // round-trip); swallow it early instead of walking the whole chain.
+        // Legacy pongs without visibility are ignored.
+        if (dbEnabled && !stopping) recordVisibility(ws, player.accountId, json.visible, receivedAt);
         return;
       }
       if (json.type === 'partyLogin') {
@@ -2655,7 +2660,7 @@ app.ws('/wg', {
           // Guests can't enter 2v2 staging lobbies (they couldn't queue from
           // one anyway — queue2v2Members re-checks). Party/team lobbies stay
           // open to guests: intra-party team games are deliberately allowed.
-          if (game.is2v2Lobby && !player.accountId) {
+          if (game.is2v2Lobby && !player.accountId && !BOTS_INSTANT) {
             joinError('Link your Google account to play 2v2', {
               // Additive + backwards compatible: old bundles ignore unknown
               // fields and keep matching on the error string above (do NOT
@@ -3027,6 +3032,7 @@ app.ws('/wg', {
     // removePlayer below are exactly the kind of surface that grows edges.
     try {
     heartbeat.remove(ws);
+    closePlayTime(ws);
     const connectionDuration = ws.connectTime ? Date.now() - ws.connectTime : 0;
     const durationSeconds = (connectionDuration / 1000).toFixed(1);
 
@@ -4188,10 +4194,12 @@ try {
           // would kill the widen pass for everyone else still queued.
           if (!player) continue;
           if (queueData.guest || !queueData.duel) continue;
-          const half = windowFor(now - queueData.queueTime);
-          if (half === queueData.window) continue; // unchanged — don't spam the client
-          queueData.window = half;
-          const range = rangeForRatingV2(queueData.rating, now - queueData.queueTime, queueData.strict);
+          const waited = now - queueData.queueTime;
+          const range = rangeForRatingV2(queueData.rating, waited, queueData.strict);
+          // Compared on the range, not the window: the league lock lifts at
+          // LEAGUE_LOCK_MS without a window step, and only the range shows it.
+          if (range[0] === queueData.min && range[1] === queueData.max) continue; // unchanged — don't spam the client
+          queueData.window = windowFor(waited);
           queueData.min = range[0];
           queueData.max = range[1];
           player.send({

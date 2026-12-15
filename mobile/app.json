@@ -187,7 +187,15 @@
           ]
         }
       ],
-      "@react-native-firebase/app",
+      [
+        "@react-native-firebase/app",
+        {
+          "ios": {
+            "disableSPM": true
+          }
+        }
+      ],
+      "./plugins/withFirebaseConfigure",
       [
         "@react-native-google-signin/google-signin",
         {

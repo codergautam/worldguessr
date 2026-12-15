@@ -461,7 +461,7 @@ export default function ReviewPromptModal({ visible, onRate, onDismiss }: Props)
 
 const styles = StyleSheet.create({
   root: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 10000,
     elevation: 10000,
   },

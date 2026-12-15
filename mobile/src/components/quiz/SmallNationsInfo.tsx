@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   sheetName: { flex: 1, color: SOFT, fontFamily: 'Lexend-SemiBold', fontSize: 19 },
   closeBox: { width: CLOSE_BOX, height: CLOSE_BOX, margin: (40 - CLOSE_BOX) / 2, alignItems: 'center', justifyContent: 'center' },
-  pickerBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.65)' },
+  pickerBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.65)' },
   friendsDock: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   smallNationsDialog: { width: '100%', maxWidth: 360, paddingHorizontal: 16, paddingBottom: 12, borderRadius: 18, backgroundColor: 'rgb(12, 14, 13)' },
   smallInfo: { width: '100%', gap: 12, paddingVertical: 10 },

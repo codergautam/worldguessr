@@ -202,11 +202,11 @@ export default function MapDetailView({
             {/* A flag cropped to the banner loses its stars: the whole flag
                 is shown, over a faint blurred copy of itself (web's glow;
                 the banner's own edge keeps the light inside). */}
-            <Image source={{ uri: flagGlowUrl }} style={[StyleSheet.absoluteFillObject, styles.flagGlow]} resizeMode="cover" blurRadius={24} />
+            <Image source={{ uri: flagGlowUrl }} style={[StyleSheet.absoluteFill, styles.flagGlow]} resizeMode="cover" blurRadius={24} />
             <Image source={{ uri: flagUrl }} style={styles.flag} resizeMode="contain" />
           </>
         ) : streetViewLocation ? (
-          <Animated.View style={[StyleSheet.absoluteFillObject, { opacity: svBannerOpacity }]}>
+          <Animated.View style={[StyleSheet.absoluteFill, { opacity: svBannerOpacity }]}>
             <StreetViewWebView
               lat={streetViewLocation.lat}
               long={streetViewLocation.long}
@@ -220,7 +220,7 @@ export default function MapDetailView({
             />
           </Animated.View>
         ) : (
-          <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,30,15,0.6)' }]} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,30,15,0.6)' }]} />
         )}
         <LinearGradient
           colors={['transparent', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.9)']}

@@ -255,12 +255,12 @@ function NameGlowHalo({
 
 const styles = StyleSheet.create({
   haloRoot: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     overflow: 'visible',
   },
   // The expanded wrapper contains the shadow before its opacity is composited.
   animatedLayerRoom: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     top: -GLOW_CLIP_RELIEF,
     right: -GLOW_CLIP_RELIEF,
     bottom: -GLOW_CLIP_RELIEF,
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
   // The wrapper already owns the expanded bounds. Padding returns this Text's
   // content box to the real name's exact width, height and baseline.
   animatedLayerText: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     padding: GLOW_CLIP_RELIEF,
     overflow: 'visible',
   },
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
   // the growth as padding: content width, baseline, ellipsis and PlayerName's
   // measured box remain identical while the shadow gets real pixels to paint.
   haloPaintRoom: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     top: -GLOW_CLIP_RELIEF,
     right: -GLOW_CLIP_RELIEF,
     bottom: -GLOW_CLIP_RELIEF,

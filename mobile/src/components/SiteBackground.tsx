@@ -116,7 +116,7 @@ export default function SiteBackground({
       }
       onLoad={() => { if (remote) seenUrls.add(remote); }}
       onError={() => { if (remote) setFailedUrl(remote); }}
-      style={style ?? StyleSheet.absoluteFillObject}
+      style={style ?? StyleSheet.absoluteFill}
       imageStyle={imageStyle}
     >
       {children}

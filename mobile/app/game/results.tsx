@@ -1232,7 +1232,7 @@ export default function GameResultsScreen() {
     // cannot save the replace either: expo-router 6's Stack applies
     // filterSingular only to PUSH/NAVIGATE actions (StackClient.js), so on
     // REPLACE it is silently ignored. Safe for SP: no unmount path calls
-    // leaveGame, beforeRemove passes through unfocused, and the location pool
+    // leaveGame, the removal guard passes unfocused removals through, and the location pool
     // is module-level.
     if (resetRootStackTo(rootNavRef, 'game/[id]', replayParams)) return;
     // Fallback (stack not in the expected shape): DISMISS-THEN-PUSH.
@@ -2641,7 +2641,7 @@ export default function GameResultsScreen() {
               mapType={mapType}
               lang={language}
               onOpenMaps={({ lat, lng, panoId }) => openInGoogleMaps(lat, lng, panoId)}
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
               rounds={resultsRounds}
               activeRound={activeRound}
               isDuel={!!multiplayerInfo?.isDuel}
@@ -2720,7 +2720,7 @@ export default function GameResultsScreen() {
         mapType={mapType}
         lang={language}
         onOpenMaps={({ lat, lng, panoId }) => openInGoogleMaps(lat, lng, panoId)}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         rounds={resultsRounds}
         activeRound={activeRound}
         isDuel={!!multiplayerInfo?.isDuel}

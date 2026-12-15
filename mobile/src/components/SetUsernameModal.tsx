@@ -234,12 +234,12 @@ const styles = StyleSheet.create({
   // Full-screen in-tree overlay. Mounted last at the app root, with a very high
   // zIndex/elevation so it paints above every sibling (tabs, sheets, banners).
   root: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 20000,
     elevation: 20000,
   },
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.62)',
   },
   overlay: {

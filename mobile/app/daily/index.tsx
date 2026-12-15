@@ -728,7 +728,7 @@ const styles = StyleSheet.create({
   // it, the meta tip sheet is absolutely positioned over it (DailyMetaSheet).
   bannerSlot: { width: '100%' },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 3000,
     elevation: 80,
   },

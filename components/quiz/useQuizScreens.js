@@ -17,7 +17,7 @@ import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 import { QuizIntro, LandingIntro } from './QuizAbout';
 import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingForBoard, landingKey } from '../../shared/modes/landings.js';
 
-// The round screens (kit + globe) load client-side; until then the screen is
+// Solo rounds (kit + globe) load client-side; until then the screen is
 // already the kit's starfield, so the first frame is space, not a blank. A
 // board mode (Languages) has no space: its first frame is its own dimmed
 // backdrop. next/dynamic gives a loader no props, so the round's render
@@ -45,7 +45,10 @@ function SpaceFallback({ mode = fallbackMode } = {}) {
   );
 }
 const SoloRound = dynamic(() => import('./KitRounds').then((m) => m.SoloRound), { ssr: false, loading: SpaceFallback });
-const PartyRound = dynamic(() => import('./KitRounds').then((m) => m.PartyRound), { ssr: false, loading: SpaceFallback });
+const PartyRound = dynamic(() => import('./KitRounds').then((m) => m.PartyRound), {
+  ssr: false,
+  loading: () => <div className="wg-quiz-stage wg-quiz-party-stage" />,
+});
 
 // The intro's fade-out (styles/quiz.css .quizLanding--leaving).
 const INTRO_OUT_MS = 220;
@@ -310,8 +313,6 @@ export function useQuizScreens({
       );
     },
     renderParty({ multiplayerState, ws, timeOffset, backBtnPressed, blocked }) {
-      fallbackMode = multiplayerState?.gameData?.mode;
-      fallbackInstant = true;
       return (
         <PartyRound
           reviewBackRef={reviewBackRef}

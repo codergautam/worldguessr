@@ -23,6 +23,8 @@ export const ATTRIBUTION_KEYS = [...CAMPAIGN_KEYS, ...CLICK_ID_KEYS];
 export const FIRST_TOUCH_KEY = 'wg_first_touch';
 export const LAST_TOUCH_KEY = 'wg_last_touch';
 
+const NEW_PLAYER_ROUNDS_KEY = 'wg_new_player_rounds';
+const RECENT_CLICKS_KEY = 'wg_recent_paid_landings';
 const MAX_VALUE = 200;
 const MAX_PATH = 200;
 // GA4 user property values are cut at 36 characters.
@@ -118,31 +120,103 @@ function writeTouch(key, touch) {
   }
 }
 
+// Arm only on the first visit. Keep progress separate from signup data and
+// across game screens/reloads, including when a guest creates an account.
+function knownBrowser() {
+  const storage = window.localStorage;
+  return readTouch(LAST_TOUCH_KEY) || storage.getItem('onboarding') === 'done' || storage.getItem('wg_secret');
+}
+
+export function recordAnsweredRound(prev, phase, answered) {
+  const soloReveal = prev === 'soloPlay' && phase === 'soloReveal';
+  const multiplayerReveal = prev === 'guess' && (phase === 'getready' || phase === 'end');
+  if (!answered || !(soloReveal || multiplayerReveal)) return;
+  if (typeof window === 'undefined' || process.env.NEXT_PUBLIC_6X === 'true' || typeof window.gtag !== 'function') return;
+  const progress = readTouch(NEW_PLAYER_ROUNDS_KEY);
+  if (!progress || !(progress.until > Date.now()) || !Number.isInteger(progress.count)
+      || progress.count < 0 || progress.count >= 5) return;
+  progress.count++;
+  if (!writeTouch(NEW_PLAYER_ROUNDS_KEY, progress) || progress.count !== 5) return;
+  try { window.gtag('event', 'new_player_five_rounds', {}); } catch (e) { /* analytics only */ }
+}
+
+// Measure tagged arrivals, not GA4's inherited session campaign. "Returning"
+// means a known browser, including players from before first-touch tracking.
+// Never add raw IDs to the event payload. A braid can be shared by different clicks, so only suppress
+// recent repeats of it, while still ignoring reloads and history navigation.
+function trackPaidLanding(touch, previousFirst, search) {
+  const key = CLICK_ID_KEYS.find((name) => touch[name]);
+  if (!key || typeof window.gtag !== 'function') return;
+  try {
+    const navigation = window.performance?.getEntriesByType?.('navigation')[0]?.type;
+    if (navigation === 'reload' || navigation === 'back_forward') return;
+    // Signup fields are capped. Two different clicks can share that prefix.
+    const id = new URLSearchParams(search).get(key).replace(CONTROL_RE, '').trim();
+    if (id.length > 2048) return;
+    const previousLast = readTouch(LAST_TOUCH_KEY);
+    // A bookmarked link can predate the deduplication cache.
+    if (key === 'gclid' && (previousFirst?.gclid === id || previousLast?.gclid === id)) return;
+    const returning = previousFirst || knownBrowser();
+    const now = Date.now();
+    const recent = readTouch(RECENT_CLICKS_KEY)?.entries;
+    const entries = Array.isArray(recent) ? recent.filter((entry) =>
+      now - entry?.at < (entry?.key === 'gclid' ? 30 * DAY_MS : 30 * 60 * 1000)
+    ) : [];
+    if (entries.some((entry) => entry.key === key && entry.id === id)) return;
+    entries.push({ key, id, at: now });
+    if (!writeTouch(RECENT_CLICKS_KEY, { entries: entries.slice(-16) })) return;
+    window.gtag('event', returning ? 'paid_landing_returning' : 'paid_landing_new', {
+      click_id_type: key, non_interaction: true,
+    });
+  } catch (e) { /* Storage or analytics unavailable: skip rather than guess. */ }
+}
+
 // This page load's touch, for a browser that refuses storage: the best first
 // touch an account created in this session can carry.
 let pageTouch = null;
 
 export function captureAttribution() {
   if (typeof window === 'undefined' || process.env.NEXT_PUBLIC_6X === 'true') return;
-  let touch;
+  let search, touch;
   try {
-    touch = touchFromLocation(window.location.search, window.location.pathname, document.referrer, Date.now());
+    search = window.location.search;
+    touch = touchFromLocation(search, window.location.pathname, document.referrer, Date.now());
   } catch (e) {
     return;
   }
+  // A speculative load may never be opened. Keep the original landing URL,
+  // but only read/write attribution and queue events when the page is used.
+  if (document.prerendering) {
+    document.addEventListener('prerenderingchange', () => {
+      touch.landed_at = new Date().toISOString();
+      recordLanding(touch, search);
+    }, { once: true });
+    return;
+  }
+  recordLanding(touch, search);
+}
+
+function recordLanding(touch, search) {
   pageTouch = touch;
-  let first = readTouch(FIRST_TOUCH_KEY);
+  const previousFirst = readTouch(FIRST_TOUCH_KEY);
+  let first = previousFirst;
   if (!first) {
     // No storage, no record: then also no user properties, because GA4 keeps
     // the LAST value set and a guess would overwrite the real first touch.
     if (!writeTouch(FIRST_TOUCH_KEY, touch)) return;
     first = touch;
+    try {
+      if (typeof window.gtag === 'function' && !knownBrowser()) {
+        writeTouch(NEW_PLAYER_ROUNDS_KEY, { count: 0, until: Date.now() + DAY_MS });
+      }
+    } catch (e) { /* Can't establish eligibility without storage. */ }
   }
-  if (hasCampaignData(touch)) writeTouch(LAST_TOUCH_KEY, touch);
   const props = firstTouchUserProperties(first);
   if (Object.keys(props).length && typeof window.gtag === 'function') {
     try { window.gtag('set', 'user_properties', props); } catch (e) { /* analytics only */ }
   }
+  trackPaidLanding(touch, previousFirst, search);
+  if (hasCampaignData(touch)) writeTouch(LAST_TOUCH_KEY, touch);
 }
 
 // The record to send with account creation, or null.

@@ -606,19 +606,19 @@ export const HubPreview = memo(function HubPreview({ mode, region, on, compact =
 });
 
 const styles = StyleSheet.create({
-  item: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  item: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   flagCard: {
     shadowColor: colors.black,
     shadowOffset: { width: 0, height: 16 },
     shadowOpacity: 0.55,
     shadowRadius: 14,
   },
-  shade: { ...StyleSheet.absoluteFillObject, borderRadius: 8, backgroundColor: colors.black },
+  shade: { ...StyleSheet.absoluteFill, borderRadius: 8, backgroundColor: colors.black },
   // a strip's fold in shadow as it swings (web: the kit's mf-cloth__strip::after)
-  clothShade: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.black },
+  clothShade: { ...StyleSheet.absoluteFill, backgroundColor: colors.black },
   halo: { position: 'absolute', transform: [{ scale: HALO_SCALE }] },
   filled: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     shadowColor: colors.black,
     shadowOffset: { width: 0, height: 14 },
     shadowOpacity: 0.55,

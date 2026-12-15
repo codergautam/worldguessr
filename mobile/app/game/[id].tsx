@@ -10,8 +10,8 @@ import {
   Easing,
   Platform,
   Alert,
-  InteractionManager,
 } from 'react-native';
+import { runAfterInteractions } from '../../src/utils/afterInteractions';
 // MP buttons deliberately keep the default click — web opts the Guess button
 // out of click_2 only OUTSIDE multiplayer (the MP reveal lags the press).
 import { Pressable } from '../../src/components/ui/SfxPressable';
@@ -21,7 +21,7 @@ import Reanimated, {
   ReduceMotion,
 } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter, useNavigation, usePreventRemove } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -481,11 +481,16 @@ function QuizPartyRoute() {
     setFocused(true);
     return () => setFocused(false);
   }, []));
-  useEffect(() => navigation.addListener('beforeRemove', (e) => {
-    if (leftRef.current || !navigation.isFocused() || !useMultiplayerStore.getState().inGame) return;
-    e.preventDefault();
+  // Every removal is held and re-checked here; removals that should pass are repeated.
+  const [guardRemoval, setGuardRemoval] = useState(true);
+  usePreventRemove(guardRemoval, ({ repeat }) => {
+    if (leftRef.current || !navigation.isFocused() || !useMultiplayerStore.getState().inGame) {
+      setGuardRemoval(false);
+      repeat();
+      return;
+    }
     handleBack();
-  }), [navigation, handleBack]);
+  });
   return <QuizPartyGame focused={focused} onLeave={handleBack} closeLayerRef={closeLayerRef} />;
 }
 
@@ -599,7 +604,7 @@ function GameScreen() {
   // game down (useWebSocket.onDisconnect) → !inGame → this pops us home, where we
   // keep reconnecting (yellow WsIndicator).
   //
-  // Guard on focus (same as the beforeRemove listener below): when /game/results
+  // Guard on focus (same as the removal guard below): when /game/results
   // is pushed on top, THIS screen stays mounted but unfocused. A server gameShutdown
   // for a party/private game (the public&&end sticky guard in the store doesn't apply)
   // flips inGame false and would otherwise fire dismissAllSafe from underneath results,
@@ -636,7 +641,7 @@ function GameScreen() {
   // wipe leaves gameQueued set), poll the LIVE focus flag and go home the
   // moment it reads focused. Runs only while gameData is null, fires ONCE
   // per exposure, and is idempotent through dismissAllSafe. It does not
-  // touch leftRef: the beforeRemove guard already lets the removal through
+  // touch leftRef: the removal guard already lets the removal through
   // whenever inGame is false, and a stale leftRef would skip a later leave
   // confirm on a screen that went on to host a game. The root stack is
   // anchored on (tabs) (app/_layout.tsx unstable_settings), so there is
@@ -921,11 +926,10 @@ function GameScreen() {
   // so a new round can never start with the map hidden.
   const [mpPanoShown, setMpPanoShown] = useState(false);
 
-  // Let the cover mount before creating the WebView. Countdown animations
-  // must use isInteraction:false so they don't hold this preload until zero.
+  // Let the cover mount before creating the WebView.
   const [canMountStreetView, setCanMountStreetView] = useState(false);
   useEffect(() => {
-    const handle = InteractionManager.runAfterInteractions(() => {
+    const handle = runAfterInteractions(() => {
       setCanMountStreetView(true);
     });
     return () => handle.cancel();
@@ -2238,7 +2242,7 @@ function GameScreen() {
   }, [gameState, router, secret, isSingleplayer, currentMapSlug, currentMapName]);
 
   // Tracks an intentional, user-initiated leave (visible back button) so the
-  // beforeRemove guard below lets it through instead of re-prompting / re-routing.
+  // removal guard below lets it through instead of re-prompting / re-routing.
   const leftRef = useRef(false);
 
   const handleQuit = () => {
@@ -2254,7 +2258,7 @@ function GameScreen() {
   // 2v2 rescue link ("Have a game code? Join a party"): a DELIBERATE leave
   // that lands on the join screen instead of home. Owned here because BOTH
   // guards that can stomp it belong to this screen:
-  // 1. beforeRemove (below) intercepts the replace while inGame is still true
+  // 1. The removal guard (below) intercepts the replace while inGame is still true
   //    and hands it to handleLeave, whose doLeave dismisses to home. Mark
   //    leftRef FIRST, exactly like the visible back button does. (This is what
   //    sent the tap home: the lobby used to navigate on its own and could not
@@ -2271,48 +2275,50 @@ function GameScreen() {
   const handleJoinWithCode = useCallback(() => {
     leftRef.current = true;
     router.replace('/party/join');
-    InteractionManager.runAfterInteractions(() => {
+    runAfterInteractions(() => {
       leaveWhenSettled(() => useMultiplayerStore.getState().leaveGame());
     });
   }, [router]);
 
   // Guard Android hardware-back / edge-swipe so an accidental gesture can't
   // silently discard a game. gestureEnabled:false only stops the iOS JS swipe;
-  // the Android system back still fires beforeRemove and would pop us to home.
-  useEffect(() => {
-    const confirmLeave = (onLeave: () => void) => {
-      Alert.alert(
-        t('leaveGameTitle'),
-        t('leaveGameMessage'),
-        [
-          { text: t('cancel'), style: 'cancel' },
-          { text: t('leaveGameConfirm'), style: 'destructive', onPress: onLeave },
-        ],
-      );
+  // the Android system back would still pop us to home. Every removal is held
+  // and re-checked here; removals that should pass are repeated.
+  const [guardRemoval, setGuardRemoval] = useState(true);
+  usePreventRemove(guardRemoval, ({ repeat }) => {
+    const letThrough = () => {
+      setGuardRemoval(false);
+      repeat();
     };
-    const sub = navigation.addListener('beforeRemove', (e: any) => {
-      if (leftRef.current) return; // a visible button already initiated the leave — allow it
-      // When a game ends we push /game/results ON TOP (this screen stays mounted
-      // but unfocused); a later dismissAll from results must pass straight
-      // through, so only intercept while this is the focused screen.
-      if (!navigation.isFocused()) return;
-      if (isMultiplayer) {
-        // If the server already tore the game down (gameShutdown → inGame false),
-        // let the removal proceed; only intercept while still in a game.
-        if (!useMultiplayerStore.getState().inGame) return;
-        e.preventDefault();
-        handleLeave();
-        return;
-      }
-      // Singleplayer: confirm, then leave.
-      e.preventDefault();
-      confirmLeave(() => {
-        leftRef.current = true;
-        dismissAllSafe();
-      });
-    });
-    return sub;
-  }, [isMultiplayer, navigation, handleLeave]);
+    if (leftRef.current) return letThrough(); // a visible button already initiated the leave — allow it
+    // When a game ends we push /game/results ON TOP (this screen stays mounted
+    // but unfocused); a later dismissAll from results must pass straight
+    // through, so only intercept while this is the focused screen.
+    if (!navigation.isFocused()) return letThrough();
+    if (isMultiplayer) {
+      // If the server already tore the game down (gameShutdown → inGame false),
+      // let the removal proceed; only intercept while still in a game.
+      if (!useMultiplayerStore.getState().inGame) return letThrough();
+      handleLeave();
+      return;
+    }
+    // Singleplayer: confirm, then leave.
+    Alert.alert(
+      t('leaveGameTitle'),
+      t('leaveGameMessage'),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('leaveGameConfirm'),
+          style: 'destructive',
+          onPress: () => {
+            leftRef.current = true;
+            dismissAllSafe();
+          },
+        },
+      ],
+    );
+  });
 
   const handleMapSelect = useCallback((slug: string, name: string) => {
     const wasCountryGuesserMode = countryGuesserSubMode !== null;
@@ -2666,8 +2672,8 @@ function GameScreen() {
   if (isMultiplayer && !gameData) {
     return (
       <View style={styles.container}>
-        <SiteBackground style={StyleSheet.absoluteFillObject} />
-        <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFillObject} />
+        <SiteBackground style={StyleSheet.absoluteFill} />
+        <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFill} />
         {/* Never a dead end. The watchdog above goes home on its own the
             moment this is the focused screen; the button is for the case
             nothing else fires. Same slot as every other cover's back button. */}
@@ -2747,13 +2753,13 @@ function GameScreen() {
       ) : (
       <View style={styles.container}>
       <Animated.View
-        style={[StyleSheet.absoluteFillObject, { opacity: sceneOpacity }]}
+        style={[StyleSheet.absoluteFill, { opacity: sceneOpacity }]}
         pointerEvents={scenePointerEvents}
       >
         {/* Street View - FULLSCREEN */}
         {/* Hide the initial loader; later rounds keep the outgoing pano visible
             while their replacement loads in the WebView's second slot. */}
-        <View style={[StyleSheet.absoluteFillObject, { opacity: hasLoadedPanorama.current && !mpInitialGetReady ? 1 : 0 }]}>
+        <View style={[StyleSheet.absoluteFill, { opacity: hasLoadedPanorama.current && !mpInitialGetReady ? 1 : 0 }]}>
           {currentLocation && canMountStreetView && (
             <StreetViewWebView
               ref={mpStreetViewRef}
@@ -3005,7 +3011,7 @@ function GameScreen() {
             ends. No onLoad — the live pano's loading state machine must not
             hear about this instance. */}
         {mpPanoShown && showMapResult && mapActualLocation && (
-          <View style={[StyleSheet.absoluteFillObject, { zIndex: 500 }]}>
+          <View style={[StyleSheet.absoluteFill, { zIndex: 500 }]}>
             <StreetViewWebView
               lat={mapActualLocation.lat}
               long={mapActualLocation.long}
@@ -3323,7 +3329,7 @@ function GameScreen() {
           above it would swallow the warning in every ranked duel. */}
       {showDuelMatchupIntro && gameData && (
         <Animated.View
-          style={[StyleSheet.absoluteFillObject, { zIndex: ROUND1_COVER_Z_INDEX, opacity: showLoadingBanner ? 1 : loadingOpacity }]}
+          style={[StyleSheet.absoluteFill, { zIndex: ROUND1_COVER_Z_INDEX, opacity: showLoadingBanner ? 1 : loadingOpacity }]}
           pointerEvents={showLoadingBanner ? 'auto' : 'none'}
         >
           <GetReadyOverlay

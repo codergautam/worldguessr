@@ -57,7 +57,7 @@ function SkeletonBlock({
     >
       <Animated.View
         style={[
-          StyleSheet.absoluteFillObject,
+          StyleSheet.absoluteFill,
           { transform: [{ translateX: shimmer }] },
         ]}
       >
@@ -65,7 +65,7 @@ function SkeletonBlock({
           colors={['transparent', 'rgba(255,255,255,0.18)', 'transparent']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
       </Animated.View>
     </View>
@@ -139,7 +139,9 @@ export default function PartyCreateScreen() {
       router.back();
       return;
     }
-    return navigation.addListener('beforeRemove', () => state.cancelQuizCreate(requestId));
+    const unsubscribe = navigation.addListener('removed', () => state.cancelQuizCreate(requestId));
+    // Effect cleanup runs before `removed` fires, so unsubscribe a microtask later.
+    return () => queueMicrotask(unsubscribe);
   }, [requestId, inGame, navigation, quizCreateError]);
 
   // Create-shell watchdog (web home.js parity): if the server never answers
@@ -169,7 +171,7 @@ export default function PartyCreateScreen() {
 
   return (
     <View style={styles.container}>
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       <View style={styles.darkOverlay} />
       <LinearGradient
         colors={[
@@ -177,7 +179,7 @@ export default function PartyCreateScreen() {
           'rgba(20, 65, 25, 0.6)',
           'rgba(0, 0, 0, 0.7)',
         ]}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
 
       <View
@@ -243,7 +245,7 @@ export default function PartyCreateScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0a1a0c' },
-  darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  darkOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',

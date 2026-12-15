@@ -18,6 +18,7 @@ import {
   regionsOf, defaultRegion, isRegionOf, flagSrc, manyRegions, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys,
 } from '../../shared/modes/client.js';
 import { bestId, bestBoards, hubBoard } from '../../shared/modes/run.js';
+import sendEvent from '../utils/sendEvent';
 import nameFromCode from '../utils/nameFromCode';
 import { hubView } from './hubPreviews';
 import { SmallNationsDialog, SmallNationsInfo } from './SmallNationsInfo';
@@ -45,7 +46,7 @@ const matches = (q) => typeof window !== 'undefined' && !!window.matchMedia?.(q)
 const ROW_MAX = GROUPED ? 64 : 96;
 const ROW_MIN = 42;
 // Keep overflow hidden until both the wash and last row have settled.
-const ENTRANCE_MS = Math.max(600, 450 + 40 + Math.min(ORDER.length - 1, 10) * 35);
+const ENTRANCE_MS = Math.max(600, 550 + 40 + Math.min(ORDER.length - 1, 10) * 50);
 // The open sheet's mode for this tab, so a reload can bring the sheet back.
 const SHEET_KEY = 'wg_quiz_sheet';
 function sheetStore(id) {
@@ -95,6 +96,9 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
   // The previews deal a random hand, so they are not in the server's HTML.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    if (mounted) sendEvent('quiz_hub_view');
+  }, [mounted]);
   const narrow = useMatch(SHEET_QUERY);
   const stacked = useMatch(STACKED_QUERY);
   const open = sheet && narrow;
@@ -155,7 +159,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
     };
     fromHistory(restore);
     const onPop = () => {
-      if (activeDialog.current?.open) activeDialog.current.close();
+      if (activeDialog.current?.open) closeDialog(activeDialog.current);
       else fromHistory(null);
     };
     window.addEventListener('popstate', onPop);
@@ -192,6 +196,25 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
   };
   const leavePicker = () => {
     if (historyOk && !starting.current && window.history.state?.wgQuizDialog) window.history.back();
+  };
+  // The region picker slides back down (.is-closing) before it closes; the
+  // other dialogs close at once.
+  const closeDialog = (dialog) => {
+    if (!dialog?.open || dialog.classList.contains('is-closing')) return;
+    if (dialog !== pickerRef.current) {
+      dialog.close();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      dialog.removeEventListener('animationend', onEnd);
+      dialog.classList.remove('is-closing');
+      dialog.close();
+    };
+    const onEnd = (e) => { if (e.target === dialog) done(); };
+    const timer = setTimeout(done, 400);
+    dialog.addEventListener('animationend', onEnd);
+    dialog.classList.add('is-closing');
   };
 
   // One region for every map quiz (Flags and Shapes), so a row can start its
@@ -363,7 +386,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
     if (!backRef) return undefined;
     backRef.current = () => {
       if (activeDialog.current?.open) {
-        activeDialog.current.close();
+        closeDialog(activeDialog.current);
         return true;
       }
       if (!openRef.current) return false;
@@ -527,7 +550,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
       aria-pressed={islands} inert={!showIslands || undefined} onClick={() => {
         if (busy) return;
         setIslands(!islands);
-        pickerRef.current?.close();
+        closeDialog(pickerRef.current);
       }}>
       {islands ? <IoCheckbox aria-hidden="true" /> : <IoSquareOutline aria-hidden="true" />}
       {text('quizIncludeSmallNations')}
@@ -696,17 +719,18 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
                 <IoChevronUp aria-hidden="true" />
               </button>
               <dialog ref={pickerRef} className="quizzesPage__picker" aria-label={pickerLabel} onClose={leavePicker}
-                onClick={(e) => { if (e.target === e.currentTarget) pickerRef.current.close(); }}>
+                onCancel={(e) => { e.preventDefault(); closeDialog(e.currentTarget); }}
+                onClick={(e) => { if (e.target === e.currentTarget) closeDialog(pickerRef.current); }}>
                 <div>
                   <div className="quizzesPage__shead">
                     <span className="quizzesPage__sname">{pickerLabel}</span>
-                    <button type="button" className="quizzesPage__close" aria-label={text('close')} onClick={() => pickerRef.current.close()}><IoClose /></button>
+                    <button type="button" className="quizzesPage__close" aria-label={text('close')} onClick={() => closeDialog(pickerRef.current)}><IoClose /></button>
                   </div>
                   <div className="quizzesPage__choices">
                     {regionsOf(mode).map((r) => (
                       <button type="button" key={r} aria-pressed={region === r} onClick={() => {
                         setRegion(r);
-                        pickerRef.current.close();
+                        closeDialog(pickerRef.current);
                       }}>
                         {quiz.regions && <img src={flagSrc(r, 80)} alt="" />}
                         {regionName(r)}

@@ -154,6 +154,72 @@ describe('captureAttribution', () => {
     delete process.env.NEXT_PUBLIC_6X;
   });
 
+  it('counts mixed reveals but skips timeouts, restored results and mode switches', async () => {
+    const { mod, gtag } = await load({ search: PAID });
+    mod.captureAttribution();
+    const round = mod.recordAnsweredRound;
+    round('soloPlay', 'soloReveal', false);
+    round('guess', 'getready', false);
+    round('soloReveal', 'soloReveal', true);
+    round('getready', 'end', true);
+    round('guess', 'soloReveal', true);
+    round('soloPlay', 'soloReveal', true);
+    round('guess', 'getready', true);
+    round('guess', 'end', true);
+    round('soloPlay', 'soloReveal', true);
+    expect(gtag).not.toHaveBeenCalledWith('event', 'new_player_five_rounds', {});
+    round('guess', 'getready', true);
+    expect(gtag).toHaveBeenCalledWith('event', 'new_player_five_rounds', {});
+  });
+
+  it('counts five answered rounds once for a new guest across reloads and sign-in', async () => {
+    const first = await load({ search: PAID });
+    first.mod.captureAttribution();
+    for (let i = 0; i < 3; i++) first.mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+    first.storage.setItem('onboarding', 'done');
+    first.storage.setItem('wg_secret', 'signed-in');
+    const next = await load({ storage: first.storage });
+    next.mod.captureAttribution();
+    next.mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+    expect(next.gtag).not.toHaveBeenCalledWith('event', 'new_player_five_rounds', expect.anything());
+    next.mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+    expect(next.gtag).toHaveBeenCalledWith('event', 'new_player_five_rounds', {});
+    next.mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+    expect(next.gtag.mock.calls.filter(([cmd]) => cmd === 'event')).toHaveLength(1);
+    const later = await load({ storage: first.storage });
+    later.mod.captureAttribution();
+    for (let i = 0; i < 5; i++) later.mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+    expect(later.gtag.mock.calls.filter(([cmd]) => cmd === 'event')).toHaveLength(0);
+  });
+
+  it('counts an organic guest without requiring a signup or click id', async () => {
+    const { mod, gtag } = await load();
+    mod.captureAttribution();
+    for (let i = 0; i < 5; i++) mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+    expect(gtag).toHaveBeenCalledExactlyOnceWith('event', 'new_player_five_rounds', {});
+  });
+
+  it.each([{ onboarding: 'done' }, { wg_secret: 'existing' }, { [FIRST_TOUCH_KEY]: '{}' },
+    { [LAST_TOUCH_KEY]: '{"gclid":"old"}' }])('does not qualify an existing browser %o', async prior => {
+    const { mod, gtag } = await load({ storage: fakeStorage(prior) });
+    mod.captureAttribution();
+    for (let i = 0; i < 5; i++) mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+    expect(gtag).not.toHaveBeenCalled();
+  });
+
+  it('expires the five-round goal after 24 hours even across another landing', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const { mod, gtag } = await load();
+      mod.captureAttribution();
+      for (let i = 0; i < 4; i++) mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+      clock.mockReturnValue(NOW + 86400000);
+      mod.captureAttribution();
+      for (let i = 0; i < 5; i++) mod.recordAnsweredRound('soloPlay', 'soloReveal', true);
+      expect(gtag).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); }
+  });
+
   it('writes the first touch once and sets the GA4 user properties', async () => {
     const { mod, gtag, storage } = await load({ search: PAID });
     mod.captureAttribution();
@@ -162,6 +228,104 @@ describe('captureAttribution', () => {
     expect(JSON.parse(storage.map.get(LAST_TOUCH_KEY)).gclid).toBe('abc123');
     expect(gtag).toHaveBeenCalledWith('set', 'user_properties', { first_utm_source: 'google', first_utm_campaign: 'search-spain' });
     expect(mod.getFirstTouch().utm_campaign).toBe('search-spain');
+  });
+
+  it('counts tagged arrivals once and keeps the signup attribution after a second click', async () => {
+    const storage = fakeStorage();
+    async function visit(search, type = 'navigate') {
+      const { mod, gtag } = await load({ search, storage });
+      window.performance = { getEntriesByType: () => [{ type }] };
+      mod.captureAttribution();
+      return gtag.mock.calls.filter(([cmd]) => cmd === 'event');
+    }
+    expect(await visit(PAID)).toEqual([['event', 'paid_landing_new', {
+      click_id_type: 'gclid', non_interaction: true,
+    }]]);
+    expect(await visit(PAID, 'reload')).toEqual([]);
+    expect(await visit('')).toEqual([]);
+    expect(await visit('?utm_source=newsletter')).toEqual([]);
+    expect(await visit('?gclid=abc123')).toEqual([]);
+    expect(await visit('?gclid=another')).toEqual([['event', 'paid_landing_returning', {
+      click_id_type: 'gclid', non_interaction: true,
+    }]]);
+    expect(await visit(PAID, 'back_forward')).toEqual([]);
+    expect(JSON.parse(storage.map.get(FIRST_TOUCH_KEY)).gclid).toBe('abc123');
+  });
+
+  it('waits for prerender activation and keeps the original URL across rewrites', async () => {
+    const { mod, gtag, storage } = await load({ search: '?gclid=original' });
+    document.prerendering = true;
+    document.addEventListener = vi.fn();
+    mod.captureAttribution();
+    expect(storage.map.size).toBe(0);
+    expect(gtag).not.toHaveBeenCalled();
+    expect(document.addEventListener).toHaveBeenCalledWith('prerenderingchange', expect.any(Function), { once: true });
+    window.location.search = '';
+    document.prerendering = false;
+    document.addEventListener.mock.calls[0][1]();
+    expect(mod.getFirstTouch().gclid).toBe('original');
+    expect(gtag).toHaveBeenCalledWith('event', 'paid_landing_new', expect.any(Object));
+  });
+
+  it('recognizes a prior campaign visit when first-touch storage is missing', async () => {
+    const storage = fakeStorage({ [LAST_TOUCH_KEY]: JSON.stringify({ gclid: 'old' }) });
+    const { mod, gtag } = await load({ storage, search: '?gclid=different' });
+    mod.captureAttribution();
+    expect(gtag).toHaveBeenCalledWith('event', 'paid_landing_returning', expect.any(Object));
+  });
+
+  it('distinguishes long click IDs while keeping signup fields capped', async () => {
+    const prefix = 'x'.repeat(200);
+    const first = await load({ search: '?gclid=' + prefix + 'a' });
+    first.mod.captureAttribution();
+    expect(first.mod.getFirstTouch().gclid).toBe(prefix);
+    const next = await load({ storage: first.storage, search: '?gclid=' + prefix + 'b' });
+    next.mod.captureAttribution();
+    next.mod.captureAttribution();
+    expect(next.gtag).toHaveBeenCalledTimes(1);
+    expect(next.gtag).toHaveBeenCalledWith('event', 'paid_landing_returning', expect.any(Object));
+  });
+
+  it('ignores a bookmarked click already recorded before rollout', async () => {
+    const storage = fakeStorage({
+      [FIRST_TOUCH_KEY]: JSON.stringify({ landing_path: '/' }),
+      [LAST_TOUCH_KEY]: JSON.stringify({ gclid: 'old' }),
+    });
+    const { mod, gtag } = await load({ search: '?gclid=old', storage });
+    mod.captureAttribution();
+    expect(gtag).not.toHaveBeenCalled();
+  });
+
+  it('allows a later arrival with a shared braid but suppresses an immediate repeat', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const { mod, gtag } = await load({ search: '?gbraid=shared' });
+      mod.captureAttribution();
+      mod.captureAttribution();
+      expect(gtag).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(NOW + 31 * 60 * 1000);
+      mod.captureAttribution();
+      expect(gtag).toHaveBeenCalledTimes(2);
+      expect(gtag).toHaveBeenLastCalledWith('event', 'paid_landing_returning', expect.any(Object));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each(['gbraid', 'wbraid'])('recognizes an organic visitor returning via %s', async (key) => {
+    const { mod, storage } = await load();
+    mod.captureAttribution();
+    const next = await load({ storage, search: '?' + key + '=opaque' });
+    next.mod.captureAttribution();
+    expect(next.gtag).toHaveBeenCalledWith('event', 'paid_landing_returning', {
+      click_id_type: key, non_interaction: true,
+    });
+  });
+
+  it.each([{ onboarding: 'done' }, { wg_secret: 'existing' }])('recognizes pre-tracking browsers %o', async (prior) => {
+    const { mod, gtag } = await load({ storage: fakeStorage(prior), search: '?gclid=first' });
+    mod.captureAttribution();
+    expect(gtag).toHaveBeenCalledWith('event', 'paid_landing_returning', expect.any(Object));
   });
 
   it('never overwrites the first touch; last touch moves only with campaign data', async () => {

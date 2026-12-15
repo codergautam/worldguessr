@@ -1,6 +1,8 @@
+import { formatWinRate, visibleStreak } from "../shared/profile/series";
+import { ProfileScore } from "./profileScore";
 import { useTranslation } from '@/components/useTranslations'
 import { getActiveLeagues, resolveLeague } from "./utils/leagues";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import XPGraph from "./XPGraph";
 
 export { resolveLeague };
@@ -18,13 +20,14 @@ const RIBBONS = [
 ];
 
 // Rolls the shown number from its last value to the new one.
-function useCountUp(target) {
+function AnimatedRating({ target, unit }) {
     const [shown, setShown] = useState(target);
     const last = useRef(target);
 
     useEffect(() => {
         const from = last.current;
-        if (typeof target !== 'number' || typeof from !== 'number') {
+        if (from === target) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             last.current = target;
             setShown(target);
             return;
@@ -42,31 +45,35 @@ function useCountUp(target) {
         return () => cancelAnimationFrame(frame);
     }, [target]);
 
-    return shown;
+    return <ProfileScore value={target} shown={shown} unit={unit} />;
 }
 
 // The league badges, evenly spaced on one bar that fills up to the player's rating.
 function LeagueTrack({ leagues, current, rating, nextLabel }) {
     const [hovered, setHovered] = useState(null);
-    const index = leagues.findIndex(league => league.name === current.name);
+    const index = Math.max(0, leagues.findIndex(league => league.name === current.name));
     const next = leagues[index + 1];
-    // Never under 8%, so the first points in a league still show on the bar.
     const within = next
         ? Math.min(1, Math.max(0.08, (rating - leagues[index].min) / (next.min - leagues[index].min)))
         : 0;
 
+    // Peak at each threshold, then ease to the precise rating.
+    const travel = index === 0 ? 0 : next ? 600 : 800;
+
     return (
-        <div className="elo-track" role="list" style={{ '--count': leagues.length }}>
-            <div className={`elo-bar elo-track-line${next ? '' : ' elo-track-line--full'}`}
+        <div className="elo-track" role="list" style={{ '--count': leagues.length, '--travel': `${travel}ms` }}>
+            <div className="elo-bar elo-track-line"
                  style={{ '--index': index, '--within': within }}
                  title={nextLabel || undefined}>
                 <i />
             </div>
-            {leagues.map(league => {
+            {leagues.map((league, position) => {
                 const isCurrent = league.name === current.name;
                 const isLegend = league.name === LEGEND_NAME;
                 return (
                     <div key={league.name} role="listitem" aria-current={isCurrent}
+                         className={position <= index ? 'elo-reached' : undefined}
+                         style={{ '--arrival': `${position * travel / Math.max(index, 1)}ms` }}
                          onMouseEnter={() => setHovered(league.name)}
                          onMouseLeave={() => setHovered(null)}>
                         <div
@@ -95,20 +102,33 @@ function LeagueTrack({ leagues, current, rating, nextLabel }) {
     );
 }
 
-// The rank on a ribbon. The ribbon is as wide as its text; that width is
-// measured and set as a number, so it glides to its new size when the rank changes.
+function WinStreak({ streak }) {
+    const { t } = useTranslation("common");
+    const [best, setBest] = useState(false);
+    const record = <>🏆 {t('bestWinStreak')} <strong>{streak.best}</strong></>;
+    if (!streak.current) return <span className="elo-streak">{record}</span>;
+    return (
+        <button type="button" className="elo-streak" aria-pressed={best}
+                aria-label={`${t('winStreak')} ${streak.current}, ${t('bestStreakLabel')} ${streak.best}`}
+                onPointerEnter={e => { if (e.pointerType === 'mouse') setBest(true); }}
+                onPointerLeave={e => { if (e.pointerType === 'mouse') setBest(false); }}
+                onClick={() => setBest(value => !value)}
+                onBlur={() => setBest(false)}>
+            <span hidden={best}>🔥 <strong>{streak.current}</strong> {t('winStreak')}</span>
+            <span hidden={!best}>{record}</span>
+        </button>
+    );
+}
+
 function RankRibbon({ rank, label, team }) {
     const ribbon = RIBBONS.find(step => rank <= step.upTo) || RIBBONS[RIBBONS.length - 1];
-    const content = useRef(null);
-    const [width, setWidth] = useState(null);
-    useLayoutEffect(() => setWidth(content.current.offsetWidth), [rank, label]);
-
+    const number = rank.toLocaleString();
     return (
         <div className="elo-ribbon">
-            <div style={{ '--ribbon-top': ribbon.top, '--ribbon-bottom': ribbon.bottom, color: ribbon.text, width: width ?? undefined }}>
-                <div ref={content}>
+            <div style={{ '--ribbon-top': ribbon.top, '--ribbon-bottom': ribbon.bottom, color: ribbon.text, '--characters': number.length + 1 }}>
+                <div>
                     <span>{label}</span>
-                    <strong key={team} className="elo-rise">#{rank.toLocaleString()}</strong>
+                    <strong key={team} className="elo-rise">#{number}</strong>
                 </div>
             </div>
         </div>
@@ -121,7 +141,6 @@ export default function EloView({ eloData, session, isPublic = false, username =
 
     const rating = team ? eloData?.elo2v2 : eloData?.elo;
     const rated = typeof rating === 'number';
-    const shownRating = useCountUp(rated ? rating : null);
     if (!eloData) return null;
 
     const rank = team ? eloData.rank2v2 : eloData.rank;
@@ -134,81 +153,64 @@ export default function EloView({ eloData, session, isPublic = false, username =
     // override when one is installed, else the v2 table.
     const leagues = Object.values(getActiveLeagues());
     const next = leagues[leagues.findIndex(league => league.name === current.name) + 1];
-    // The badge's emoji and colour come from the active table.
-    const tier = leagues.find(league => league.name === current.name) || current;
 
     const wins = (team ? eloData.team2v2_wins : eloData.duels_wins) || 0;
     const losses = (team ? eloData.team2v2_losses : eloData.duels_losses) || 0;
     // Ties are left out: the win rate is wins against losses only.
     const games = wins + losses;
-    const winRate = games > 0 ? `${Math.round(1000 * wins / games) / 10}%` : null;
+    const streak = visibleStreak(team ? eloData.winStreak2v2 : eloData.winStreak);
 
     return (
-        <div className="elo-view">
-            <div className="elo-switch" data-team={team}>
-                {[false, true].map(value => (
-                    <button key={String(value)} type="button" aria-pressed={team === value}
-                            onClick={() => setTeam(value)}>
-                        {value ? '2v2' : '1v1'}
-                    </button>
-                ))}
-            </div>
-
-            <div>
-                {/* The rating, the record, and the rank ribbon. */}
-                <div className="elo-card elo-banner" style={{ '--aura': team ? 'transparent' : tier.color }}>
-                    {rated ? (
-                        <div className="elo-rating-slot">
-                            <div className="elo-rating">
-                                {/* The hidden copy holds the number's final width, so
-                                    nothing beside it twitches while the number rolls. */}
-                                <span className="elo-rating-number">
-                                    <span>{shownRating ?? rating}</span>
-                                    <span aria-hidden="true">{rating}</span>
-                                </span>
-                                <small>{text('elo')}</small>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="elo-unrated elo-rise">{text('eloUnrated2v2')}</div>
-                    )}
-
-                    <div className="elo-banner-record">
-                        {/* W and L are the players' own words for a win and a loss, in every language. */}
-                        <div className="elo-versus">
-                            <strong key={`w${team}`} className="elo-rise" title={text('eloWins')}>{wins} W</strong>
-                            <div>
-                                <i style={{ flexGrow: games ? wins / games : 0 }} />
-                                <i style={{ flexGrow: games ? losses / games : 0 }} />
-                            </div>
-                            <strong key={`l${team}`} className="elo-rise" title={text('eloLosses')}>{losses} L</strong>
-                        </div>
-                        {winRate && (
-                            <div key={`rate${team}`} className="elo-winrate elo-rise">{text('win_rate')} <strong>{winRate}</strong></div>
-                        )}
-                    </div>
-
-                    {/* The rank hangs from the card's top corner as a ribbon. It stays
-                        in place when the switch flips; only its number changes. */}
-                    {rated && rank > 0 && (
-                        <RankRibbon rank={rank} label={text('globalRank')} team={team} />
-                    )}
+        <div className="player-dashboard">
+            <div className="player-summary elo-summary">
+                <div className="elo-switch" data-team={team}>
+                    {[false, true].map(value => (
+                        <button key={String(value)} type="button" aria-pressed={team === value}
+                                onClick={() => setTeam(value)}>
+                            {value ? '2v2' : '1v1'}
+                        </button>
+                    ))}
                 </div>
 
-                {/* Stays mounted so it can fold away and back when the switch flips. */}
-                <div className="elo-leagues" data-folded={team} aria-hidden={team}>
-                    {/* A plain wrapper folds to zero height; the card's own padding cannot. */}
+                {rated ? (
+                    <AnimatedRating target={rating} unit={text('elo')} />
+                ) : (
+                    <div className="elo-unrated elo-rise">{text('eloUnrated2v2')}</div>
+                )}
+
+                <div className="elo-banner-record">
+                    {/* W and L are the players' own words for a win and a loss, in every language. */}
+                    <div className="elo-versus">
+                        <strong key={`w${team}`} className="elo-rise" title={text('eloWins')}>{wins} W</strong>
+                        <div>
+                            <i style={{ flexGrow: games ? wins / games : 0 }} />
+                            <i style={{ flexGrow: games ? losses / games : 0 }} />
+                        </div>
+                        <strong key={`l${team}`} className="elo-rise" title={text('eloLosses')}>{losses} L</strong>
+                    </div>
+                    <div key={`rate${team}`} className="elo-record-stats elo-rise">
+                        <span className="elo-winrate">
+                            {text(streak ? 'shortWinRate' : 'win_rate')} <strong>{formatWinRate(wins, losses)}</strong>
+                        </span>
+                        {streak && <WinStreak streak={streak} />}
+                    </div>
+                </div>
+
+                {/* The rank hangs from the card's top corner as a ribbon. It stays
+                    in place when the switch flips; only its number changes. */}
+                {rated && rank > 0 && (
+                    <RankRibbon rank={rank} label={text('globalRank')} team={team} />
+                )}
+
+                <div className="elo-leagues" data-folded={team} aria-hidden={team} aria-label={text('leagues')}>
                     <div>
-                        <div className="elo-card">
-                            <h2>{text('leagues')}</h2>
-                            <LeagueTrack leagues={leagues} current={current} rating={eloData.elo}
-                                         nextLabel={next && text('eloToNext', { points: next.min - eloData.elo, league: next.name })} />
-                        </div>
+                        <LeagueTrack leagues={leagues} current={current} rating={eloData.elo}
+                            nextLabel={next && text('eloToNext', { points: next.min - eloData.elo, league: next.name })} />
                     </div>
                 </div>
             </div>
 
-            {rated && <XPGraph session={session} mode="elo" isPublic={isPublic} username={username} team={team} />}
+            <XPGraph session={session} mode="elo" isPublic={isPublic} username={username} team={team} />
         </div>
     );
 }

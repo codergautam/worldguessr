@@ -10,7 +10,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { type WebViewMessageEvent } from 'react-native-webview';
+import { WebView, type WebViewHandle } from '../ui/WebView';
 import { EMBED_HTML } from '../../generated/embedHtml';
 import { playSfx, toGain } from '../../services/sound';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -37,7 +38,7 @@ interface LatLng {
 interface Props {
   /** Which map the bundle should render: live in-game map, or all-rounds results. */
   route?: 'map' | 'results';
-  /** Extra container style (e.g. StyleSheet.absoluteFillObject for the results screen). */
+  /** Extra container style (e.g. StyleSheet.absoluteFill for the results screen). */
   style?: StyleProp<ViewStyle>;
 
   // ── results map (route='results') ─────────────────────────────────────────
@@ -145,7 +146,7 @@ export default function EmbeddedMap({
   guessPoints,
   hintCircle,
 }: Props) {
-  const webRef = useRef<WebView>(null);
+  const webRef = useRef<WebViewHandle>(null);
   const readyRef = useRef(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
 
@@ -381,7 +382,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#aadaff' },
   webview: { flex: 1, backgroundColor: '#aadaff' },
   loading: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#aadaff',

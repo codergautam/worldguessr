@@ -798,7 +798,7 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
             handle is the deliberate close, except on the username step (the
             lock-in), where nothing closes: Back / Android back only. Web
             parity: LoginModal hides its X on that step. */}
-        <Pressable sfx="none" style={StyleSheet.absoluteFillObject} onPress={locked || step !== 'email' ? undefined : onClose} />
+        <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={locked || step !== 'email' ? undefined : onClose} />
       </Animated.View>
       {/* behavior="padding" on BOTH platforms: with edgeToEdgeEnabled the
           Android window never resizes for the keyboard (adjustResize is dead
@@ -859,7 +859,7 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
 const styles = StyleSheet.create({
   ...loginStyleDefs,
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.62)',
   },
   // Pins the sheet slot to the screen bottom; the keyboard lift translates it

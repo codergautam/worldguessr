@@ -64,6 +64,7 @@ function screenHarness(file, options = {}) {
   const fixedStore = (values) => (selector) => selector(values);
   const theme = new Proxy({}, { get: () => 8 });
   const navigation = { addListener: vi.fn(() => noop), isFocused: () => true };
+  const preventRemove = vi.fn();
   const alert = vi.fn();
   const mocks = {
     react,
@@ -86,11 +87,11 @@ function screenHarness(file, options = {}) {
       },
       Easing: { out: (value) => value, cubic: noop, quad: noop },
       Platform: { OS: 'android', select: (values) => values.android },
-      InteractionManager: { runAfterInteractions: (callback) => {
-        callback();
-        return { cancel: noop };
-      } },
     },
+    afterInteractions: { runAfterInteractions: (callback) => {
+      callback();
+      return { cancel: noop };
+    } },
     'react-native-reanimated': {
       __esModule: true, default: { View: 'ReanimatedView' },
       FadeIn: entrance, FadeInDown: entrance, FadeOut: entrance, ReduceMotion: { Never: 'never' },
@@ -100,6 +101,7 @@ function screenHarness(file, options = {}) {
     },
     'expo-router': {
       useRouter: () => ({ back: noop, push: options.push }), useNavigation: () => navigation, useFocusEffect: noop,
+      usePreventRemove: preventRemove,
       Redirect: 'Redirect', useLocalSearchParams: () => options.params ?? { id: 'multiplayer' },
     },
     'expo-image': { Image: 'ExpoImage' },
@@ -147,14 +149,14 @@ function screenHarness(file, options = {}) {
   }
   const loadedModule = { exports: {} };
   runInNewContext(compiled.get(filename), {
-    module: loadedModule, exports: loadedModule.exports, Date, performance, setTimeout, clearTimeout, setInterval, clearInterval,
+    module: loadedModule, exports: loadedModule.exports, Date, performance, setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
     require: (specifier) => {
       const name = specifier.split('/').at(-1);
       return mocks[specifier] ?? mocks[name] ?? { __esModule: true, default: name };
     },
   }, { filename });
   return {
-    state, dimensions, alert, navigation, exports: loadedModule.exports,
+    state, dimensions, alert, navigation, preventRemove, exports: loadedModule.exports,
     render: (props = {}) => {
       cursor = 0;
       const tree = loadedModule.exports[options.exportName ?? "default"](props);
@@ -406,10 +408,11 @@ describe('multiplayer back', () => {
     expect(screen.alert).toHaveBeenCalledTimes(1);
     expect(screen.alert.mock.calls[0][1]).toBe(warning);
     expect(screen.alert.mock.calls[0][2][0].style).toBe('cancel');
-    const preventDefault = vi.fn();
-    const [, back] = screen.navigation.addListener.mock.calls.find(([name]) => name === 'beforeRemove');
-    back({ preventDefault });
-    expect(preventDefault).toHaveBeenCalledOnce();
+    const repeat = vi.fn();
+    const [guarding, back] = screen.preventRemove.mock.calls.at(-1);
+    expect(guarding).toBe(true);
+    back({ data: { action: { type: 'GO_BACK' } }, repeat });
+    expect(repeat).not.toHaveBeenCalled();
     expect(screen.alert).toHaveBeenCalledTimes(2);
     expect(screen.alert.mock.calls[1][1]).toBe(warning);
     expect(screen.state.leaveGame).not.toHaveBeenCalled();

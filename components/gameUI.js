@@ -18,6 +18,7 @@ import countryCoordinates from "../public/countryCoordinates.json";
 import ClueBanner from "./clueBanner";
 import ExplanationModal from "./explanationModal";
 import sendEvent from "./utils/sendEvent";
+import { recordAnsweredRound } from "./utils/attribution";
 import { playSfx, preloadSfx, stopSfx } from "./utils/audio";
 import BannerAd from "./bannerAd";
 import { adSlotComing } from "./utils/adArm";
@@ -1292,6 +1293,17 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // between-rounds answer, 'end' shows the final-round answer. (Round-1
   // getready is unreachable here — prev state is never 'guess' before it.)
   const mpStateForSfx = multiplayerState?.inGame ? multiplayerState?.gameData?.state : null;
+  // Count only the transition to an answered reveal, never a restored
+  // answer screen, repeated button press or unanswered timeout.
+  const phase = multiplayerState?.inGame ? mpStateForSfx : (showAnswer ? 'soloReveal' : 'soloPlay');
+  const answered = !!(countryGuesser ? guessedCountryCode : pinPoint);
+  const previousPhase = useRef(phase);
+  useEffect(() => {
+    const prev = previousPhase.current;
+    previousPhase.current = phase;
+    recordAnsweredRound(prev, phase, answered);
+  }, [phase, answered]);
+
   const prevMpStateForSfxRef = useRef(null);
   useEffect(() => {
     const prev = prevMpStateForSfxRef.current;

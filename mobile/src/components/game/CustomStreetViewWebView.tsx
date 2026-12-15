@@ -27,7 +27,7 @@ import {
   useState,
 } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { WebView, type WebViewHandle } from '../ui/WebView';
 import { SV_EMBED_HTML } from '../../generated/svEmbedHtml';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@shared/embed/protocol';
 import { colors } from '../../shared';
@@ -90,7 +90,7 @@ function CustomStreetViewWebView(
   }: CustomStreetViewWebViewProps,
   ref: React.Ref<StreetViewHandle>,
 ) {
-  const webRef = useRef<WebView>(null);
+  const webRef = useRef<WebViewHandle>(null);
   const readyRef = useRef(false);
   // Everything the page needs to render the current round, sent whole on every
   // push — the page shallow-merges, so full snapshots keep revival trivial.
@@ -307,7 +307,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1a1a2e',
   },
   loader: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#1a1a2e',

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { profileHistory } from '../serverUtils/profileHistory.js';
 import User, { USERNAME_COLLATION } from '../models/User.js';
 import { getLeague } from '../components/utils/leagues.js';
 import { clampRating, RATING_FLOOR } from '../components/utils/eloSystem.js';
@@ -43,26 +44,18 @@ export default async function handler(req, res) {
     let user;
     let foundBySecret = false;
 
-    // The explicit keys are load-bearing, exactly like crazyAuth's: a keyless
-    // .cache() hashes the query into an internal key nothing can name, so
-    // setElo() had NO way to invalidate these after a ranked game — every
-    // surface fetching here read a stale rating for up to 120s while the ws
-    // push showed the new one. serverUtils/userEloCaches.js clears all three.
-    if(secret && typeof secret === 'string') {
-      // Prevent NoSQL injection - secret must be a string
-      user = await User.findOne({ secret }).cache(120, `eloRank_secret_${secret}`);
+    // Read the record and its history version together. A cached account
+    // can predate the game save even after a successful rating write. Keep
+    // schema defaults for legacy accounts missing ELO or a duel counter.
+    const fields = 'banned pendingNameChange playTimeSince playTimeMs totalGamesPlayed elo elo2v2 ratedGames ratedGames2v2 ' +
+      'duels_wins duels_losses duels_tied team2v2_wins team2v2_losses team2v2_tied';
+    if (secret && typeof secret === 'string') {
+      user = await User.findOne({ secret }).select(fields);
       if (user) foundBySecret = true;
-    } else if(id && typeof id === 'string' && mongoose.Types.ObjectId.isValid(id)) {
-      // Preferred lookup: the account id never changes, unlike the username
-      // (renames + forum-name normalization make name lookups ambiguous)
-      // Lowercased key: isValid() accepts UPPERCASE hex too, and the clear
-      // side derives its key from _id.toString(), which is always lowercase.
-      user = await User.findById(id).cache(120, `eloRank_id_${id.toLowerCase()}`);
-    } else if(username && typeof username === 'string') {
-      // Prevent NoSQL injection - username must be a string
-      // Lowercased key: USERNAME_COLLATION (strength 2) makes this lookup
-      // case-insensitive, so every casing must share ONE clearable entry.
-      user = await User.findOne({ username: username }).collation(USERNAME_COLLATION).cache(120, `eloRank_name_${username.toLowerCase()}`);
+    } else if (id && typeof id === 'string' && mongoose.Types.ObjectId.isValid(id)) {
+      user = await User.findById(id).select(fields);
+    } else if (username && typeof username === 'string') {
+      user = await User.findOne({ username }).collation(USERNAME_COLLATION).select(fields);
     }
 
     if (!user) {
@@ -74,15 +67,22 @@ export default async function handler(req, res) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    const rank = await computeEloRank(user.elo);
     const elo2v2 = Number.isFinite(user.elo2v2) ? user.elo2v2 : null;
-    const rank2v2 = elo2v2 != null ? await computeElo2v2Rank(elo2v2) : null;
+    const [rank, rank2v2, history] = await Promise.all([
+      computeEloRank(user.elo),
+      elo2v2 != null ? computeElo2v2Rank(elo2v2) : null,
+      profileHistory(user).catch(error => {
+        console.error('Error reading profile history:', error.message);
+        return { playTimeSeconds: null, winStreak: null, winStreak2v2: null };
+      }),
+    ]);
 
     // Return the user's elo and rank
     return res.status(200).json({
       id: user._id,
       elo: user.elo,
       rank,
+      ...history,
       league: getLeague(user.elo),
       duels_wins: user.duels_wins,
       duels_losses: user.duels_losses,

@@ -131,6 +131,7 @@ const CustomStreetView = dynamic(() => import("./streetview/customStreetView"), 
 // import getTimeString, { getMaintenanceDate } from "./maintenanceTime";
 // import MaintenanceBanner from "./MaintenanceBanner";
 import BannerAd from "./bannerAd";
+import { findAdType } from "./bannerAdPlaywire";
 import useAdFree from "@/lib/adFree";
 import GameDistributionBanner from "./bannerAdGameDistribution";
 import PlaygamaBanner from "./bannerAdPlaygama";
@@ -216,6 +217,57 @@ const CG_POSTER = { src: "/country-guesser/intro-p15-1908.webp", srcSet: "/count
 const CG_POSTER_OUT_MS = 700;
 const CG_PAINT_GRACE_MS = 2500;
 
+
+// Measure the empty slot before mounting either SDK. Keep the placeholder
+// in place while blocked so removing the creative can't cause a resize loop.
+function HomeBanner({ width, height, gameDistribution = false, signedIn }) {
+    const slot = useRef(null);
+    const [clear, setClear] = useState(false);
+    const types = gameDistribution || height < 510 ? HOME_AD_TYPES_SHORT : HOME_AD_TYPES_TALL;
+    const vertThresh = width < 600 ? 0.28 : 0.5;
+    const size = types[findAdType(width, height, types, vertThresh)];
+
+    useLayoutEffect(() => {
+        if (!slot.current) {
+            setClear(false);
+            return;
+        }
+        const home = document.querySelector(".home__content");
+        const controls = document.querySelectorAll(".home__menu, .home__footer .footer_btns, .community_banner, .hudCorner");
+        const check = () => {
+            const ad = slot.current.getBoundingClientRect();
+            setClear(!Array.from(controls).some(control => {
+                const rect = control.getBoundingClientRect();
+                if (!rect.width || !rect.height) return false;
+                // Use the resting position even during the slide-in animation.
+                const animated = control.closest(".home__footer") || control;
+                const transform = getComputedStyle(animated).transform;
+                const { m41: dx, m42: dy } = transform === "none" ? { m41: 0, m42: 0 } : new DOMMatrix(transform);
+                return rect.left - dx < ad.right + 8 && rect.right - dx > ad.left - 8 &&
+                    rect.top - dy < ad.bottom + 8 && rect.bottom - dy > ad.top - 8;
+            }));
+        };
+        check();
+        const observer = new ResizeObserver(check);
+        controls.forEach(control => observer.observe(control));
+        observer.observe(slot.current);
+        home?.addEventListener("scroll", check);
+        return () => {
+            observer.disconnect();
+            home?.removeEventListener("scroll", check);
+        };
+    }, [width, height, size, signedIn]);
+
+    if (!size) return null;
+    const props = { types, screenW: width, screenH: height, vertThresh };
+    return (
+        <div ref={slot} className="home_ad" style={{ display: "flex", width: size[0], height: size[1], visibility: clear ? "visible" : "hidden" }}>
+            {clear && (gameDistribution
+                ? <GameDistributionBanner id="gd-banner-home" {...props} />
+                : <BannerAd selectorId="pw-home-ad" showAdvertisementText={false} {...props} />)}
+        </div>
+    );
+}
 
 export default function Home({ initialScreen, dailyBootstrap, initialLocation = null } = {}) {
 
@@ -1187,7 +1239,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             setNavSlideOut(false); // Reset for next use
             setCornerLeaving(false);
             action();
-        }, keepWash ? 150 : 300);
+        }, 300);
     };
 
     // Forum SSO. On top-level web, go straight into DiscourseConnect:
@@ -6339,11 +6391,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     the slot unmounts (out of the DOM, not hidden; RAMP reclaims
                     the unit on the next spaAds declare). */}
                 {!adFree && screen === 'home' && onboardingCompleted === true && !inCrazyGames && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION &&
-                    <div className="home_ad">
-                        <BannerAd
-                            selectorId="pw-home-ad"
-                            showAdvertisementText={false} screenH={height} types={height < 510 ? HOME_AD_TYPES_SHORT : HOME_AD_TYPES_TALL} screenW={width} vertThresh={width < 600 ? 0.28 : 0.5} />
-                    </div>
+                    <HomeBanner width={width} height={height} signedIn={!!session?.token?.secret} />
                 }
                 {/* One continuous multiplayer slot, not a queue copy. This
                     condition stays true across queue → paired waiting → GameUI,
@@ -6357,11 +6405,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     </div>
                 }
                 {inGameDistribution && screen === 'home' && onboardingCompleted === true && (
-                    <div className="home_ad">
-                        <GameDistributionBanner
-                            id="gd-banner-home"
-                            screenH={height} types={[[300, 250]]} screenW={width} vertThresh={width < 600 ? 0.28 : 0.5} />
-                    </div>
+                    <HomeBanner width={width} height={height} signedIn={!!session?.token?.secret} gameDistribution />
                 )}
                 {/* Playgama's banner is an SDK page overlay, so there is no
                     wrapper div and no size map — same mount gates as the GD

@@ -241,7 +241,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
 const styles = StyleSheet.create({
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     // Above GameSurface's loading overlay (z 2000) so the welcome screen
     // shows immediately, even while the first panorama is still painting.
     // Below the always-visible login/join-party toolbar (z 2100) so those
@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
     elevation: 60,
   },
   tintScrim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.62)',
   },
   scrollWrap: {

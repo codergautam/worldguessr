@@ -59,8 +59,8 @@ if (typeof window !== 'undefined') {
   __errorTrackingCleanup = installErrorTracking();
   // Before hydration: page effects rewrite the URL (pages/map.js, the
   // ?code= sign-in return) and child effects run before ours, so a later
-  // read could miss the campaign params. One storage read and at most two
-  // small writes, no network.
+  // read could miss the campaign params. Tagged landings queue their event
+  // through the same gtag stub as the first-touch properties.
   captureAttribution();
   // Fast Refresh / HMR: tear down so edits to errorTracking.js take effect
   // without a full page reload, and so we don't leak listeners across reloads.

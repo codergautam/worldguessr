@@ -215,6 +215,8 @@ const gameSchema = new mongoose.Schema({
   // Moderation - tracks if ELO has been refunded for this game (to prevent double refunds on re-ban)
   eloRefunded: { type: Boolean, default: false },
   eloRefundedAt: { type: Date, default: null },
+  // The offender's teammate keeps their result when the other side is refunded.
+  refundOffenderTeam: { type: String, select: false },
   // Tracks if the opponents' duel WIN/LOSS counters were reconciled for this
   // refunded game (so a cheater's games don't drag down victims' win rate).
   // Separate from eloRefunded so historical refunds can be backfilled exactly

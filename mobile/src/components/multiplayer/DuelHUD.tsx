@@ -496,7 +496,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   hpTextWrap: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

@@ -103,8 +103,8 @@ describe('the quiz hub layout', () => {
     const tallish = hubLayout({ width: 1024, height: 701, insets: TABLET, rows: 3 });
     expect(tallish).toMatchObject({ ask: 40, lede: 16, playPad: 16, playText: 24, stageMin: 120 });
     // from 781 tall: more air in the text block
-    expect(hubLayout({ width: 1024, height: 780, insets: TABLET, rows: 3 })).toMatchObject({ aboutGap: 8, ledeTop: -6, regionsTop: 0 });
-    expect(hubLayout({ width: 1024, height: 781, insets: TABLET, rows: 3 })).toMatchObject({ aboutGap: 16, ledeTop: 4, regionsTop: 12 });
+    expect(hubLayout({ width: 1024, height: 780, insets: TABLET, rows: 3 })).toMatchObject({ aboutGap: 8, ledeTop: -6, regionsTop: -4 });
+    expect(hubLayout({ width: 1024, height: 781, insets: TABLET, rows: 3 })).toMatchObject({ aboutGap: 16, ledeTop: 4, regionsTop: -4 });
     // a slim rail (280 or less) leaves the record to the panel
     expect(hubLayout({ width: 933, height: 1000, insets: NO_INSETS, rows: 3 }).railW).toBeCloseTo(279.9);
     expect(hubLayout({ width: 933, height: 1000, insets: NO_INSETS, rows: 3 }).rowRecord).toBe(false);
@@ -126,7 +126,7 @@ describe('the quiz hub layout', () => {
       for (const fontScale of [1, 1.3]) {
         const L = hubLayout({ width: w, height: h, insets, rows: 3, fontScale });
         for (const [k, v] of Object.entries(L)) {
-          if (typeof v === 'number' && !['ledeTop', 'tipDeg'].includes(k)) expect(v, k).toBeGreaterThanOrEqual(0);
+          if (typeof v === 'number' && !['ledeTop', 'regionsTop', 'tipDeg'].includes(k)) expect(v, k).toBeGreaterThanOrEqual(0);
         }
         const innerW = w - insets.left - insets.right;
         if (L.kind === 'sheet') {
@@ -191,9 +191,9 @@ describe('the quiz hub layout', () => {
     const L = hubLayout({ width: 375, height: 812, insets: PHONE_UP, rows: 4 });
     expect(L).toMatchObject({
       padH: 16, title: 56, railGap: 12, row: 97, tile: 62, name: 24, gap: 12, lede: 16, region: 14,
-      playPad: 16, playText: 24, sheetH: 680, headH: 40, stageMin: 120, regionH: 40, optionH: 40,
+      playPad: 16, playText: 24, sheetH: 680, headH: 40, stageMin: 120, regionH: 34, optionH: 40,
       rowRecord: true, rowRecordAway: false,
-      aboutGap: 8, ledeTop: -6, regionsTop: 0, regionsWrap: true, bestMax: true, previewCompact: false,
+      aboutGap: 8, ledeTop: -6, regionsTop: -4, regionsWrap: true, bestMax: true, previewCompact: false,
       rowRadius: 16, tipScale: 1, tipDeg: 0, nudge: 0, nameFont: 'Lexend-SemiBold',
     });
     expect(L.ask).toBeCloseTo(33);

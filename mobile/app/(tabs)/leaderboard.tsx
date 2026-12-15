@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useLayoutEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -80,7 +80,9 @@ export default function LeaderboardScreen() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const session = isAuthenticated && user?.username ? { username: user.username } : null;
 
+  const requestId = useRef(0);
   const fetchLeaderboard = useCallback(async () => {
+    const id = ++requestId.current;
     setError(false);
     try {
       const response = await api.leaderboard({
@@ -90,20 +92,24 @@ export default function LeaderboardScreen() {
         pastDay: mode !== 'elo2v2' && timePeriod === 'daily',
         includeInactive: showInactive && mode !== 'xp' && timePeriod === 'allTime',
       });
-      setData(response);
+      if (id === requestId.current) setData(response);
     } catch (e) {
+      if (id !== requestId.current) return;
       console.error('Failed to fetch leaderboard:', e);
       setError(true);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [mode, timePeriod, session?.username, showInactive]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setLoading(true);
     fetchLeaderboard();
-  }, [mode, timePeriod, session?.username, showInactive]);
+    return () => { requestId.current++; };
+  }, [fetchLeaderboard]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -254,7 +260,7 @@ export default function LeaderboardScreen() {
   return (
     <View style={styles.container}>
       {/* Background Image */}
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
 
       {/* Dark overlay matching web: rgba(0,0,0,0.9) → rgba(20,26,57,0.8) → rgba(0,0,0,0.9) */}
       <LinearGradient
@@ -265,7 +271,7 @@ export default function LeaderboardScreen() {
         ]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
 
       <SafeAreaView style={styles.safeArea} edges={['top']}>

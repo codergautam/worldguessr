@@ -501,6 +501,7 @@ class WebSocketService {
   }
 
   private handleAppStateChange = (nextState: AppStateStatus) => {
+    if (this.isConnected) this.send({ type: 'pong', visible: nextState === 'active' });
     if (nextState === 'active') {
       const bgMs = this._backgroundedAt ? Date.now() - this._backgroundedAt : 0;
       this._backgroundedAt = 0;
@@ -746,7 +747,7 @@ class WebSocketService {
 
     // Start pong heartbeat — ported from home.js:2349-2358
     this.pongInterval = setInterval(() => {
-      this.send({ type: 'pong' });
+      this.send({ type: 'pong', visible: AppState.currentState === 'active' });
     }, PONG_INTERVAL_MS);
 
     // Start time sync — ported from home.js:1114-1123. The reply cadence (TIME_SYNC_INTERVAL_MS,
@@ -864,6 +865,7 @@ class WebSocketService {
       // This socket is fully established — record it (the verify-ack timer
       // capture-compares _lastVerifyAt) and disarm that timer.
       this._lastVerifyAt = Date.now();
+      this.send({ type: 'pong', visible: AppState.currentState === 'active' });
       this._skipRejoin = false;
       if (this.verifyAckTimeout) {
         clearTimeout(this.verifyAckTimeout);

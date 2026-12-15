@@ -51,8 +51,9 @@ const fabricCheck = hook.slice(hook.indexOf('function isFabricInstance('));
 function frameFor(instance, node) {
   return evaluate(`${fabricCheck}\nmodule.exports = ${frameSource}`, {
     instance, node, process: { env: { NODE_ENV: 'production' } },
-    isFabricPublicInstance: fabric.isPublicInstance, useNativePropsInFabric: true,
-    ReactNativeFeatureFlags: { cxxNativeAnimatedEnabled: () => false },
+    isFabricPublicInstance: fabric.isPublicInstance,
+    ReactNativeFeatureFlags: { cxxNativeAnimatedEnabled: () => false, shouldUseSetNativePropsInFabric: () => true },
+    NativeAnimatedHelper: { isNativeDriverForced: () => false }, warnOnce: () => {},
     scheduleUpdate: vi.fn(), timerRef: { current: null }, setTimeout: () => 1, clearTimeout: () => {},
   });
 }

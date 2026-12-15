@@ -113,7 +113,7 @@ export default function InviteFriendsModal({ visible, onClose }: InviteFriendsMo
       supportedOrientations={['portrait', 'landscape']}
     >
       <View style={styles.backdrop}>
-        <Pressable sfx="none" style={StyleSheet.absoluteFillObject} onPress={onClose} />
+        <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={onClose} />
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.header}>

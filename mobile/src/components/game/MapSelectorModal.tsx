@@ -13,6 +13,7 @@ import {
   useWindowDimensions,
   BackHandler,
 } from 'react-native';
+import type { ScrollViewInstance, ViewInstance } from 'react-native';
 import Reanimated, { Easing, FadeIn, useAnimatedStyle, withTiming, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 import { Pressable } from '../ui/SfxPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -277,7 +278,7 @@ export default function MapSelectorModal({
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const scrollOffsetRef = useRef(0);
   // Search bar's y inside the scroll content (it's a direct child, so
   // onLayout.y IS the scroll target). Used to pin it to the top on focus.
@@ -296,8 +297,8 @@ export default function MapSelectorModal({
   const [openDropdown, setOpenDropdown] = useState<'game' | 'map' | 'comms' | 'streetView' | null>(null);
   const gameOpen = openDropdown === 'game';
   const initialField = partyGame?.initialField;
-  const target = useRef<View>(null);
-  const content = useRef<View>(null);
+  const target = useRef<ViewInstance>(null);
+  const content = useRef<ViewInstance>(null);
   const scrollToTarget = () => {
     if (!target.current || !content.current) return;
     target.current.measureLayout(content.current, (_, y) => {
@@ -665,7 +666,7 @@ export default function MapSelectorModal({
               colors={['#1a4423', '#245734']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
             />
             <Ionicons name="globe-outline" size={24} color="#fff" />
             <Text style={styles.allCountriesText}>{t('world')}</Text>
@@ -772,7 +773,7 @@ export default function MapSelectorModal({
       <Animated.View
         style={[styles.backdrop, { opacity: backdropAnim.interpolate({ inputRange: [0, 1], outputRange: [0, onSave ? 0.62 : 0.5] }) }]}
       >
-        {!onSave && <Pressable sfx="none" style={StyleSheet.absoluteFillObject} onPress={animateClose} />}
+        {!onSave && <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={animateClose} />}
       </Animated.View>
 
       {/* Sheet */}
@@ -1181,11 +1182,11 @@ export default function MapSelectorModal({
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 100,
   },
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: '#000',
   },
   sheet: {

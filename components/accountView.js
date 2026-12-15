@@ -1,9 +1,9 @@
-import msToTime from "./msToTime";
+import { ProfileScore } from "./profileScore";
 import { useTranslation } from '@/components/useTranslations'
-import { getLeague, leagues } from "./utils/leagues";
+import { formatPlayTime, joinedAgo } from "../shared/profile/series";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { FaClock, FaGamepad, FaGlobe, FaStar, FaEye, FaUsers, FaTriangleExclamation } from "react-icons/fa6";
+import { FaClock, FaHourglassHalf, FaPen, FaGamepad, FaGlobe, FaUsers, FaTriangleExclamation } from "react-icons/fa6";
 import XPGraph from "./XPGraph";
 import PendingNameChangeModal from "./pendingNameChangeModal";
 import CountrySelectorModal from "./countrySelectorModal";
@@ -12,7 +12,7 @@ import { fetchWithFallback } from "./utils/retryFetch";
 import Season0Badges from "./season0Badges";
 
 export default function AccountView({ accountData, setAccountData, eloData, session, setSession, isPublic = false, username = null, viewingPublicProfile = false, ws = null }) {
-    const { t: text } = useTranslation("common");
+    const { t: text, lang } = useTranslation("common");
     const [showForcedNameChangeModal, setShowForcedNameChangeModal] = useState(false);
     const [showCountrySelector, setShowCountrySelector] = useState(false);
     const [currentCountry, setCurrentCountry] = useState(null);
@@ -93,134 +93,61 @@ export default function AccountView({ accountData, setAccountData, eloData, sess
 
     };
 
-    const containerStyle = {
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flexStart',
-        textAlign: "left",
-        color: '#fff',
-        fontFamily: '"Lexend", "Lexend Fallback", sans-serif',
-        paddingBottom: '20px',
-        boxSizing: 'border-box',
-        borderRadius: '10px',
-        gap: "16px"
-    };
-
-    const profileCardStyle = {
-        background: 'rgba(255, 255, 255, 0.1)',
-        borderRadius: '20px',
-        padding: '30px',
-        // No backdropFilter: this card lives inside the scrollable account-modal
-        // body, where backdrop-filter blur causes white flicker artifacts during
-        // scroll (same reason it was removed from .account-modal-body). The body
-        // backdrop is a near-uniform dark gradient, so the blur added nothing.
-        border: '1px solid rgba(255, 255, 255, 0.1)',
-        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
-    };
-
-    const titleStyle = {
-        fontSize: '48px',
-        fontWeight: 'bold',
-        textShadow: '2px 2px 4px rgba(0,0,0,0.2)',
-        marginBottom: '20px'
-    };
-
-    const textStyle = {
-        fontSize: '20px',
-        letterSpacing: '0.5px',
-        marginBottom: '15px',
-        display: 'flex',
-        alignItems: 'center'
-    };
-
-    const iconStyle = {
-        marginRight: '12px',
-        fontSize: '20px',
-        width: '24px'
-    };
-
-    const warningStyle = {
-        ...textStyle,
-        color: '#ffc107',
-        background: 'rgba(255, 193, 7, 0.1)',
-        padding: '10px 15px',
-        borderRadius: '10px',
-        border: '1px solid rgba(255, 193, 7, 0.3)'
-    };
+    const rows = [
+        [FaClock, text('profileJoined'), joinedAgo(accountData.createdAt, text)],
+        [FaGamepad, text('profileGames'), (accountData.gamesLen || accountData.gamesPlayed || 0).toLocaleString(lang)],
+        [FaHourglassHalf, text('profileTime'), formatPlayTime(eloData?.playTimeSeconds, text)],
+    ];
+    if (viewingPublicProfile && accountData.profileViews != null) {
+        rows.push([FaUsers, text('profileViews'), accountData.profileViews.toLocaleString(lang)]);
+    }
 
     return (
-        <div style={containerStyle}>
-            <div style={profileCardStyle}>
-                <div style={textStyle}>
-                    <FaClock style={iconStyle} />
-                    <span className="account-profile-joined-copy">
-                        <span>{text("joined", { t: msToTime(Date.now() - new Date(accountData.createdAt).getTime()) })}</span>
-                        <Season0Badges profileData={accountData} text={text} variant="compact" />
-                    </span>
+        <div className="player-dashboard">
+            <div className="player-summary xp-summary">
+                <ProfileScore value={accountData.totalXp} unit="XP" />
+                <div className="player-facts">
+                    {rows.map(([Icon, label, value]) => (
+                        <div key={label}>
+                            <Icon aria-hidden="true" />
+                            <span>{label}</span>
+                            <strong>{value}</strong>
+                        </div>
+                    ))}
                 </div>
+                <Season0Badges profileData={accountData} text={text} variant="compact" />
+                {!isPublic && <div className="player-edit">
+                    {isForcedNameChange ? (
+                        // Forced name change - always show button, ignore cooldowns
+                        <button
+                            type="button"
+                            className="account-profile-action account-profile-action--required"
+                            onClick={changeName}
+                        >
+                            <FaTriangleExclamation aria-hidden="true" />
+                            {text("changeName")} ({text("required") || "Required"})
+                        </button>
+                    ) : accountData.canChangeUsername ? (
+                        <button
+                            type="button"
+                            className="account-profile-action"
+                            onClick={changeName}
+                        >
+                            <FaPen aria-hidden="true" /> {text("changeName")}
+                        </button>
+                    ) : accountData.recentChange ? (
+                        <div className="player-warning">
+                            <FaTriangleExclamation aria-hidden="true" />
+                            {text("recentChange")}
+                        </div>
+                    ) : null}
 
-                {accountData.lastLogin && viewingPublicProfile && false && (
-                    <div style={textStyle}>
-                        <FaEye style={iconStyle} />
-                        {text("lastSeen")}: {msToTime(Date.now() - new Date(accountData.lastLogin).getTime())} {text("ago")}
-                    </div>
-                )}
-                <div style={textStyle}>
-                    <FaStar style={{ ...iconStyle }} />
-                    {accountData.totalXp} XP
-                </div>
-
-                <div style={textStyle}>
-                    <FaGamepad style={iconStyle} />
-                    {text("gamesPlayed", { games: accountData.gamesLen || accountData.gamesPlayed || 0 })}
-                </div>
-
-                {viewingPublicProfile && accountData.profileViews !== undefined && (
-                    <div style={textStyle}>
-                        <FaUsers style={iconStyle} />
-                        {text("profileViews") || "Profile Views"}: {accountData.profileViews.toLocaleString()}
-                    </div>
-                )}
-
-                {/* change name button - hidden in public view */}
-                {!isPublic && (
-                    <>
-                        {isForcedNameChange ? (
-                            // Forced name change - always show button, ignore cooldowns
-                            <button
-                                type="button"
-                                className="account-profile-action account-profile-action--required"
-                                onClick={changeName}
-                            >
-                                <FaTriangleExclamation aria-hidden="true" />
-                                {text("changeName")} ({text("required") || "Required"})
-                            </button>
-                        ) : accountData.canChangeUsername ? (
-                            <button
-                                type="button"
-                                className="account-profile-action"
-                                onClick={changeName}
-                            >
-                                {text("changeName")}
-                            </button>
-                        ) : accountData.recentChange ? (
-                            <div style={warningStyle}>
-                                <i className="fas fa-exclamation-triangle" style={iconStyle}></i>
-                                {text("recentChange")}
-                            </div>
-                        ) : null}
-
-                        {!isForcedNameChange && accountData.daysUntilNameChange > 0 && (
-                            <div style={warningStyle}>
-                                <i className="fas fa-exclamation-triangle" style={iconStyle}></i>
-                                {text("nameChangeCooldown", { days: accountData.daysUntilNameChange })}
-                            </div>
-                        )}
-                    </>
-                )}
-
-                {/* Change country flag button - hidden in public view */}
-                {!isPublic && (
+                    {!isForcedNameChange && accountData.daysUntilNameChange > 0 && (
+                        <div className="player-warning">
+                            <FaTriangleExclamation aria-hidden="true" />
+                            {text("nameChangeCooldown", { days: accountData.daysUntilNameChange })}
+                        </div>
+                    )}
                     <button
                         type="button"
                         className="account-profile-action"
@@ -231,9 +158,8 @@ export default function AccountView({ accountData, setAccountData, eloData, sess
                             : <><FaGlobe aria-hidden="true" />{text("setFlag") || "Set Flag"}</>
                         }
                     </button>
-                )}
+                </div>}
             </div>
-
             <XPGraph session={session} isPublic={isPublic} username={username} />
 
             {/* Forced Name Change Modal - use portal to escape parent container's backdrop-filter */}

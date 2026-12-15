@@ -60,7 +60,7 @@ export default function GameLoadingOverlay({
       style={[styles.overlay, showCountdown && styles.overlayOnRoot, { opacity }]}
       pointerEvents={interactive ? 'auto' : 'none'}
     >
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       {/* Countdown mode is a CONTINUATION OF THE QUEUE SCREEN, so it wears the
           queue's exact veil (shared constant — identical pixels are what make
           the 300ms route cross-fade invisible). Plain loading/error modes are
@@ -68,7 +68,7 @@ export default function GameLoadingOverlay({
       {showCountdown ? (
         <LinearGradient
           colors={MATCHMAKING_VEIL_COLORS}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
       ) : (
         <View style={styles.dim} />
@@ -112,7 +112,7 @@ export default function GameLoadingOverlay({
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 2000,
     backgroundColor: colors.background,
   },
@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   dim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)',
   },
   // Mirrors GameSurface's `topLeft` so the loading back button sits exactly where

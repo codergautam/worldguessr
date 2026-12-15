@@ -7,6 +7,7 @@ import {
   Animated,
   Easing,
 } from 'react-native';
+import type { ScrollViewInstance, ViewInstance } from 'react-native';
 import { Pressable } from '../ui/SfxPressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { MapItem } from '../../services/api';
@@ -44,7 +45,7 @@ function MapSection({
   onHeartMap?: (map: MapItem) => void;
   heartingMapId?: string;
   numCols: number;
-  scrollRef?: React.RefObject<ScrollView | null>;
+  scrollRef?: React.RefObject<ScrollViewInstance | null>;
   scrollOffsetRef?: React.RefObject<number>;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -65,7 +66,7 @@ function MapSection({
   const extraRows = Math.ceil(extraMaps.length / numCols);
   const extraHeight = extraRows * TILE_HEIGHT + (extraRows - 1) * GAP + GAP;
 
-  const sectionRef = useRef<View>(null);
+  const sectionRef = useRef<ViewInstance>(null);
   const scrollAnimValue = useRef(new Animated.Value(0)).current;
 
   const toggleExpand = () => {

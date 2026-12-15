@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import Game from '../models/Game.js';
+import { teamForAccount } from './profileHistory.js';
 import UserStats from '../models/UserStats.js';
 import { leagues, getActiveLeagues } from '../components/utils/leagues.js';
 import { convertDelta } from '../components/utils/ratingConversion.js';
@@ -70,7 +71,14 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
   for (const gameMongoId of gameMongoIds) {
     const game = await Game.findOneAndUpdate(
       { _id: gameMongoId, eloRefunded: { $ne: true } },
-      { eloRefunded: true, eloRefundedAt: new Date(), winLossAdjusted: true, winLossAdjustedBy: 'live' },
+      [{ $set: {
+        eloRefunded: true, eloRefundedAt: '$$NOW', winLossAdjusted: true, winLossAdjustedBy: 'live',
+        refundOffenderTeam: { $cond: [
+          { $eq: ['$gameType', '2v2'] },
+          teamForAccount(bannedAccountId),
+          '$$REMOVE',
+        ] },
+      } }],
       { new: false }, // Return the original document before update
     );
 

@@ -611,7 +611,7 @@ export default function HomeScreen() {
       if (path.startsWith('/game/results')) {
         // Play-again burst: swap results + the finished game for the queue in
         // ONE reset, so home never paints between them (resetRootStackTo).
-        // The game screen beneath results is unfocused, so its beforeRemove
+        // The game screen beneath results is unfocused, so its removal guard
         // lets the removal through and its dismiss guards stay quiet.
         if (resetRootStackTo(rootNavRef, 'queue')) return;
         // Fallback (stack not in the expected shape): unwind, then queue.
@@ -628,7 +628,7 @@ export default function HomeScreen() {
           }
         }, 0);
       } else if (path.startsWith('/game/')) {
-        // Stage-2 enter from the staging lobby. [id].tsx's beforeRemove guard
+        // Stage-2 enter from the staging lobby. [id].tsx's removal guard
         // passes (inGame already false) and its !inGame dismiss effect is
         // gated on !gameQueued, so this replace is the only navigation.
         router.replace('/queue');
@@ -1632,14 +1632,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#0a1a0c',
   },
   backgroundImage: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   darkOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.6)',
   },
   gradientOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   content: {
     flex: 1,
@@ -1884,7 +1884,7 @@ const styles = StyleSheet.create({
   },
   // Moderation popup
   modPopupOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.8)',
     justifyContent: 'center',
     alignItems: 'center',

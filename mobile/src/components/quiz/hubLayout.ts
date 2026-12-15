@@ -171,7 +171,7 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
     const short = height <= 700;
     const padH = big ? 40 : 16;
     const sheetH = Math.max(0, short ? height - insets.top - 56 : Math.min(height - insets.top - 64, 680));
-    const regionH = 40;
+    const regionH = 34;
     const optionH = 40;
     const actionsGap = 4;
     return {
@@ -219,14 +219,15 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
       lede: short ? 15 : 16,
       aboutGap: 8,
       ledeTop: -6,
-      regionsTop: 0,
+      // web: close under the friends line (narrow rules)
+      regionsTop: -4,
       best: 16,
       bestScore: 21,
       bestMax: true,
       // small phones: the regions still fit two rows (web: max-width 375px)
-      region: width <= 340 ? 13 : width <= 375 ? 14 : 15,
+      region: width <= 340 ? 13 : 14,
       regionH,
-      regionPad: width <= 340 ? 6 : 9,
+      regionPad: width <= 340 ? 6 : 8,
       // only the outer rows can use it: wrapped rows touch
       regionSlop: Math.ceil((TOUCH_MIN - regionH) / 2),
       regionsWrap: true,
@@ -274,7 +275,7 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
   const row = Math.floor(clamp(ROW_MIN, fit, ROW_MAX));
   const tile = Math.round(row * (landscape ? 0.56 : 0.46));
   const name = Math.max(18, Math.min(36, railW * 0.1, row * 0.42, (railW - tile * 1.34 - 50) / 6.6));
-  const regionH = landscape ? 34 : 40;
+  const regionH = 34;
   const optionH = landscape ? 30 : shortWide ? 36 : 40;
   const actionsGap = landscape ? 2 : 4;
   return {
@@ -325,14 +326,15 @@ export function hubLayout({ width, height, insets, rows, heads = 0, fontScale = 
     lede: landscape ? 0 : shortCol ? 15 : 16,
     aboutGap: tall ? 16 : 8,
     ledeTop: tall ? 4 : -6,
-    regionsTop: tall ? 12 : 0,
+    // web: close under the friends line where the panel is a column
+    regionsTop: landscape ? 0 : -4,
     best: landscape ? 13 : 16,
     bestScore: landscape ? 17 : 21,
     // web: the question's column is narrow on a phone on its side
     bestMax: !landscape,
-    region: landscape ? 14 : 15,
+    region: 14,
     regionH,
-    regionPad: landscape ? 10 : 9,
+    regionPad: landscape ? 10 : 8,
     regionSlop: Math.ceil((TOUCH_MIN - regionH) / 2),
     // web: one row to swipe on a phone on its side; a second row would cost
     // the carousel its height

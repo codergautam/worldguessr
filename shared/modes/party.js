@@ -43,7 +43,7 @@ export function partyQuizLabels(t, mode, region) {
 // The client and server use the same preferences. Convert seconds to ms once.
 function lengthPresets(spec) {
   if (!spec.race) return [5, 10, 20];
-  return spec.pool === 'board' ? [10, 20] : [10, 25, 50, 100];
+  return spec.pool === 'board' ? [] : [10, 25, 50, 100];
 }
 
 export function partyLengths(spec, eligible) {
@@ -87,6 +87,8 @@ export function resolveQuizOptions(saved, patch) {
 
   const initial = mode === 'countries' && region === 'all' ? 100 : lengths.at(-1).count;
   let { lengthChoice = saved?.lengthChoice ?? 'default' } = patch;
+  // Older States clients and saved preferences may still request a partial board.
+  if (spec.pool === 'board' && [10, 20].includes(lengthChoice)) lengthChoice = 'all';
   if (!spec.race && lengthChoice === eligible && eligible < 20) {
     lengthChoice = lengths.at(-1).choice;
   }

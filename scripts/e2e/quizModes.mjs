@@ -208,7 +208,8 @@ async function raceParties(a, b, old, restart) {
   old.send({ type: 'joinPrivateGame', gameCode: code, requestId: 'legacy' });
   assert.equal((await incompatible).error, QUIZ_SENTENCE);
 
-  await a.edit({ mode: 'states', lengthChoice: 20 });
+  // An older host can still request ten, but both players get all of Italy.
+  await a.edit({ mode: 'states', region: 'IT', lengthChoice: 10 });
   await b.join(a, 'join-states');
   await roster(a, 2);
   await startWith(a, b);
@@ -216,7 +217,7 @@ async function raceParties(a, b, old, restart) {
   assert.equal(raceCount, 20);
   assert.equal(order.length, 20);
   assert.equal(new Set(order).size, 20);
-  assert.ok(order.every(target => target.startsWith('US-')));
+  assert.ok(order.every(target => target.startsWith('IT-')));
   assert.deepEqual(b.game.race.order, order);
   const aId = a.game.myId;
   const bId = b.game.myId;
@@ -274,13 +275,13 @@ async function raceParties(a, b, old, restart) {
   assert.deepEqual(a.game.race.standings, standings);
 
   await a.reset();
-  const fullStates = await a.edit({ mode: 'states', lengthChoice: 'all' });
+  const fullStates = await a.edit({ mode: 'states', region: 'US' });
   assert.equal(fullStates.raceCount, 50);
   await startWith(a, b);
   assert.equal(a.game.race.raceCount, 50);
   assert.equal(a.game.race.order.length, 50);
   assert.equal(new Set(a.game.race.order).size, 50);
-  assert.ok(order.every(target => a.game.race.order.includes(target)));
+  assert.ok(a.game.race.order.every(target => target.startsWith('US-')));
   assert.deepEqual(b.game.race.order, a.game.race.order);
 
   const fortyNinth = b.message('raceProgress', frame => frame.changes.some(row => row.id === aId && row.count === 49));

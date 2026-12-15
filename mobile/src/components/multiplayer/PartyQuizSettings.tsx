@@ -98,7 +98,7 @@ export function PartyQuizOptions({ draft, onChange, initialField }: { initialFie
           ))}</View>}
         </>
       )}
-      <View style={styles.row}>
+      {spec.pool !== 'board' && <View style={styles.row}>
         <Text style={styles.label}>{labels.label}</Text>
         <View style={styles.choices}>{lengths.map(({ count: value, choice }) => (
           <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: value === count }}
@@ -107,7 +107,7 @@ export function PartyQuizOptions({ draft, onChange, initialField }: { initialFie
             <Text style={styles.choiceText}>{labels.option(value, resolved.eligible)}</Text>
           </Pressable>
         ))}</View>
-      </View>
+      </View>}
       {islandOption(mode, draft.region) && (
         <View style={styles.islands}>
           <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: draft.worldIslands }} style={styles.islands}

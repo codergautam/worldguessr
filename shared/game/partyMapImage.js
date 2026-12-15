@@ -14,11 +14,6 @@ export function partyMapImage(map, quizId, region) {
   return map === 'all' ? '/world-tile.jpg' : PARTY_STREET_IMAGE;
 }
 
-export function partyMapHint(map) {
-  if (!map || map === 'all') return 'partyWorldHint';
-  return partyMapCountry(map) ? 'partyCountryHint' : 'partyCommunityHint';
-}
-
 // Community slugs can also be two characters. Only official maps send uppercase codes.
 export function partyMapCountry(map) {
   return typeof map === 'string' && /^[A-Z]{2}$/.test(map) ? map : null;

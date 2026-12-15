@@ -125,21 +125,16 @@ test('restart shifts live clocks, preserves confirmed progress and rejects picks
   assert.equal(acceptPick(replay, 'a', { runId: race.runId, index: 0, choice: 'US' }, startAt), replay);
 });
 
-test('US States defaults to all 50 and supports a shorter race', () => {
-  const full = prepareQuizOptions(undefined, { mode: 'states', region: 'US' });
-  const short = prepareQuizOptions(full.preference, { mode: 'states', lengthChoice: 20 });
-  assert.equal(short.active.raceCount, 20);
-  assert.equal(short.order.length, 20);
-  assert.equal(new Set(short.order).size, 20);
-
-  assert.equal(full.active.raceCount, 50);
-  assert.equal(full.order.length, 50);
-  assert.equal(new Set(full.order).size, 50);
-  assert.ok(short.order.every(target => full.order.includes(target)));
-
-  const outsideShort = full.order.find(target => !short.order.includes(target));
-  const race = setup(short.order);
-  assert.equal(acceptPick(race, 'a', { runId: race.runId, index: 0, choice: outsideShort }, startAt), race);
+test('States always uses the full board, including older saved and submitted lengths', () => {
+  for (const lengthChoice of [10, 20]) {
+    const us = prepareQuizOptions(undefined, { mode: 'states', region: 'US', lengthChoice });
+    assert.equal(us.active.raceCount, 50);
+    assert.equal(new Set(us.order).size, 50);
+    const brazil = prepareQuizOptions({ ...us.preference, lengthChoice }, { mode: 'states', region: 'BR' });
+    assert.equal(brazil.preference.lengthChoice, 'all');
+    assert.equal(brazil.active.raceCount, 27);
+    assert.equal(new Set(brazil.order).size, 27);
+  }
 });
 
 test('each States race uses every eligible board code and the full World respects islands', () => {
@@ -147,6 +142,7 @@ test('each States race uses every eligible board code and the full World respect
   for (const [region, size] of Object.entries(boardSizes)) {
     const race = prepareQuizOptions(undefined, { mode: 'states', region, lengthChoice: 'default' });
     assert.equal(race.error, undefined, region);
+    assert.deepEqual(race.lengths, [{ count: size, choice: 'all' }], region);
     assert.equal(race.active.raceCount, size, region);
     assert.equal(new Set(race.order).size, size, region);
     assert.ok(race.order.every(code => code.startsWith(region + '-')), region);

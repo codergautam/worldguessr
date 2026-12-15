@@ -101,7 +101,7 @@ function ErrorFallback({ onReset, onGoHome }: FallbackProps) {
     >
       <ImageBackground
         source={STREET2}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         resizeMode="cover"
         fadeDuration={0}
       />
@@ -143,12 +143,12 @@ function ErrorFallback({ onReset, onGoHome }: FallbackProps) {
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 5000,
     backgroundColor: colors.background,
   },
   dim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)',
   },
   safe: {

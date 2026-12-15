@@ -235,7 +235,7 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
 
   const canEdit = host && !pending && !multiplayerState.partySaving && multiplayerState.connected;
   const titleField = quiz ? 'game' : 'map';
-  const shortcut = (field, content, tile = false) => canEdit ? (
+  const shortcut = (field, content, tile = false) => canEdit && !(field === 'rounds' && quiz?.pool === 'board') ? (
     <button type="button" className={styles.shortcut} onClick={() => onEditOptions(field)}
       aria-label={tile ? heading : undefined} tabIndex={tile ? -1 : undefined}>
       {content}

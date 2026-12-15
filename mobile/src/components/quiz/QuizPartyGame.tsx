@@ -6,7 +6,6 @@ import { canEndQuizRound, partyQuizOf } from '@shared/modes/party';
 import { useMultiplayerStore } from '../../store/multiplayerStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { wsService } from '../../services/websocket';
-import { colors } from '../../shared';
 import GameChat from '../multiplayer/GameChat';
 import EmoteReactions from '../multiplayer/EmoteReactions';
 import BackButton from '../ui/BackButton';
@@ -146,6 +145,6 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: colors.black },
+  fill: { flex: 1 },
   actions: { position: 'absolute' },
 });

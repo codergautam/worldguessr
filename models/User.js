@@ -148,6 +148,10 @@ const userSchema = new mongoose.Schema({
     type: Number,
     default: 0,
   },
+  // Saved games before playTimeSince supply the historical baseline.
+  playTimeSince: Date,
+  playTimeUntil: Date,
+  playTimeMs: Number,
   lastLogin: {
     type: Date,
     default: Date.now

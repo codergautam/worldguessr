@@ -71,6 +71,12 @@ describe('party quiz kit rendering', () => {
     expect(renderScored('capitals', { players: [{ id: 'me', final: true }] })).toContain('Party roster');
   });
 
+  it('does not offer hints in the scored multiplayer renderer', () => {
+    const html = renderScored('shapes');
+    expect(html).toContain('mf-guess');
+    expect(html).not.toMatch(/mf-hint|quizPartyHintCost/);
+  });
+
   it('uses the race countdown, live standings and finish times for Shapes', () => {
     const seats = [{ id: 'me', username: 'Maya', count: 1 }, { id: 'other', username: 'Leo', count: 0 }];
     const race = { runId: 'run', order: ['FR', 'JP'], seats, progress: { me: 1 }, startAt: Date.now(), deadlineAt: Date.now() + 60_000 };
@@ -78,9 +84,16 @@ describe('party quiz kit rendering', () => {
     expectCountdownOnly(scored({ ...room, state: 'getready' }));
     const html = scored(room);
     expect(html).toContain('mf-quiz--race');
-    expect(html).toContain('1 / 2');
+    const header = html.split('wg-quiz-race-head')[1].split('wg-quiz-companions__entries')[0];
+    expect(header).toMatch(/quizPartyStandings.*quizPartyPlace<.*#1.*quizPartyFound<.*1 \/ 2.*>time<.*0:00/);
+    const closing = scored({ ...room, race: { ...race, standings: [{ ...seats[1], elapsedMs: 6000, rank: 1 }, { ...seats[0], rank: 2 }] } });
+    expect(closing).toMatch(/quizPartyPlace<.*#2.*quizPartyRemaining</);
+    expect(html).not.toContain('mf-quiz__chip');
     expect(html).not.toMatch(/wg-quiz-party-guess|wg-quiz-party-end-round|quizPartyHintCost/);
     const standings = [{ ...seats[0], count: 2, rank: 1, elapsedMs: 63456 }, { ...seats[1], rank: 2 }];
+    const finished = scored({ ...room, race: { ...race, standings } });
+    expect(finished.split('</button>')[0]).toMatch(/>1:03</);
+    expect(finished).toContain('1:03.456');
     expect(scored({ ...room, state: 'end', race: { ...race, standings } })).toContain('1:03.456');
   });
 
@@ -127,7 +140,18 @@ describe('party quiz kit rendering', () => {
       { id: 'second', username: 'Rosa', count: 8, elapsedMs: null },
       { id: 'third-place', username: 'Ali', count: 7, elapsedMs: null },
     );
-    expect(preview(renderRace({ ...short, state: 'guess' }))).toMatch(/Jules.*Rosa.*is-me.*#4.*Maya/);
+    const inTopFive = preview(renderRace({ ...short, state: 'guess' }));
+    expect(inTopFive).toMatch(/Jules.*Rosa.*Ali.*is-me.*#4.*Maya.*Sandra/);
+    expect(inTopFive.match(/Maya/g)).toHaveLength(1);
+    expect(inTopFive).not.toContain('Lukas');
+    players.push(
+      { id: 'fourth', username: 'Jin', count: 6, elapsedMs: null },
+      { id: 'fifth', username: 'Aria', count: 6, elapsedMs: null },
+      { id: 'sixth', username: 'Zoe', count: 6, elapsedMs: null },
+    );
+    const outsideTopFive = preview(renderRace({ ...short, state: 'guess' }));
+    expect(outsideTopFive).toMatch(/Jules.*Rosa.*Ali.*Jin.*Aria.*is-me.*#7.*Maya/);
+    expect(outsideTopFive).not.toContain('Zoe');
     expect(playing).toContain('3 / 20');
     expect(playing).toMatch(/#2.*Sandra.*#3.*Lukas/);
     expectCountdownOnly(renderRace({ order: all, raceCount: 50, runId: 'race-2', state: 'getready' }));

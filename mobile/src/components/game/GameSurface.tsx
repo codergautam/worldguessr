@@ -10,7 +10,6 @@ import {
 import {
   Animated,
   Easing,
-  InteractionManager,
   LayoutChangeEvent,
   Platform,
   StyleSheet,
@@ -18,6 +17,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { runAfterInteractions } from '../../utils/afterInteractions';
 import { Pressable } from '../ui/SfxPressable';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -345,7 +345,7 @@ function GameSurface(
   // the WebView then mounts behind it and the overlay fades out once it loads.
   const [canMountStreetView, setCanMountStreetView] = useState(false);
   useEffect(() => {
-    const handle = InteractionManager.runAfterInteractions(() => {
+    const handle = runAfterInteractions(() => {
       setCanMountStreetView(true);
     });
     return () => handle.cancel();
@@ -843,11 +843,11 @@ function GameSurface(
   return (
     <View style={styles.root} onLayout={onRootLayout}>
       <Animated.View
-        style={[StyleSheet.absoluteFillObject, { opacity: sceneOpacity }]}
+        style={[StyleSheet.absoluteFill, { opacity: sceneOpacity }]}
         pointerEvents={scenePointerEvents}
       >
         {/* Street view */}
-        <View style={StyleSheet.absoluteFillObject}>
+        <View style={StyleSheet.absoluteFill}>
           {location && canMountStreetView && (
             <StreetViewWebView
               ref={streetViewRef}

@@ -89,7 +89,7 @@
     cursor: pointer;
     font-size: 20px;
     font-weight: bold;
-    transition: all 0.3s ease;
+    transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
     box-shadow: 0 4px 15px rgba(220, 53, 69, 0.4);
     position: relative;
     z-index: 1000;
@@ -158,7 +158,7 @@
     border-radius: 25px;
     color: white;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 500;
@@ -490,4 +490,77 @@
 
 .account-modal-p-container {
     height: auto !important;
+}
+
+/* The header stays in place when the active tab changes. */
+.account-modal-content {
+    padding: clamp(6px, 1.4vh, 16px) clamp(10px, 2.5vw, 20px);
+    gap: clamp(8px, 1.6vh, 16px);
+}
+.account-modal-container { background-color: rgba(3, 18, 16, .45); }
+.account-modal-content[data-dashboard="true"] .account-modal-body {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+    background: transparent;
+}
+.account-modal-content .account-modal-header {
+    flex: none;
+    margin: 0;
+    padding: 0;
+    gap: 8px;
+    border: 0;
+}
+.account-modal-content .account-modal-title { font-size: clamp(17px, 3.3vw, 36px); }
+.account-modal-title button { justify-content: center; min-width: 34px; height: 34px; }
+.account-modal-content .shop-header-actions { gap: clamp(6px, 2vw, 16px); }
+.account-modal-content .wallet__chip { padding: 4px 10px; gap: 6px; }
+.account-modal-content .wallet .stampMark { width: 30px; height: 30px; }
+.account-modal-content .wallet__value { font-size: 20px; }
+.account-modal-content .account-modal-close {
+    --close-size: clamp(40px, 4vw, 46px);
+    min-width: var(--close-size);
+    width: var(--close-size);
+    height: var(--close-size);
+}
+.account-modal-content .account-modal-nav-container { flex: none; margin: 0; padding: 0; }
+.account-modal-content .account-modal-nav { padding: 0; overflow: visible; }
+.account-modal-content .account-nav-item {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    padding: 0 2px;
+    height: clamp(40px, 5.25vw, 52px);
+    font-size: clamp(12px, 1.85vw, 18px);
+    border-radius: 15px;
+    background-color: rgba(48, 85, 75, .6);
+}
+.account-modal-content .account-nav-item:hover { background-color: rgba(72, 112, 100, .75); }
+.account-modal-content .account-nav-item.active {
+    border-color: #68ce68;
+    background-color: #248d36;
+    box-shadow: inset 0 0 12px #8aff8233, 0 3px 12px #0003;
+}
+.account-modal-content .profile-actions { margin: 0; padding: 10px 0; }
+@media (max-width: 679px) {
+    .account-modal-content .account-nav-item { flex-direction: column; height: 50px; gap: 3px; position: relative; }
+    .account-modal-content .nav-label { display: block; font-size: clamp(9px, 2.45vw, 12px); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .account-modal-content .nav-badge { position: absolute; top: -3px; right: -2px; }
+    .account-modal-content .wallet__chip { padding: 4px 6px; gap: 3px; }
+    .account-modal-content .wallet .stampMark { width: 22px; height: 22px; }
+    .account-modal-content .wallet__value { font-size: 16px; }
+}
+@media (max-height: 540px) {
+    .account-modal-content .account-modal-title { font-size: 23px; }
+    .account-modal-content .account-nav-item { height: 40px; }
+    .account-modal-content .account-modal-close { width: 40px; height: 40px; min-width: 40px; }
+}
+@media (max-width: 355px) {
+    .account-modal-content .nav-label { display: none; }
+    .account-modal-content .nav-icon { font-size: 17px; }
+    .account-modal-content .account-nav-item { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .account-modal-content .account-nav-item, .account-modal-close { transition: none; }
 }

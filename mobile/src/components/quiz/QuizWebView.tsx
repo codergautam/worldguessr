@@ -6,10 +6,13 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
-import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { type WebViewMessageEvent } from 'react-native-webview';
+import { WebView, type WebViewHandle } from '../ui/WebView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QUIZ_EMBED_HTML } from '../../generated/quizEmbedHtml';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@shared/embed/protocol';
+import { partyQuizAnalytics, soloQuizAnalytics } from '@shared/modes/quizAnalytics';
+import { logEvent } from '../../services/analytics';
 import type { QuizRunBody } from '@shared/modes/run';
 import { Pressable } from '../ui/SfxPressable';
 import { colors, t } from '../../shared';
@@ -47,14 +50,20 @@ interface PartyProps {
   onExit: (gameId: string, runId: string) => void;
 }
 
+const trackParty = partyQuizAnalytics(logEvent);
+
 export default function QuizWebView(props: SoloProps | PartyProps) {
   const { party } = props;
-  const webRef = useRef<WebView>(null);
+  const webRef = useRef<WebViewHandle>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   // A retry remounts the WebView.
   const [attempt, setAttempt] = useState(0);
   const attemptRef = useRef(0);
   const readyRef = useRef(false);
+  const solo = useRef<ReturnType<typeof soloQuizAnalytics> | null>(null);
+  useEffect(() => {
+    if (status === 'ready' && party) trackParty(party.gameData);
+  }, [status, party]);
   const openLayer = useRef<{ gameId: string; runId: string } | null>(null);
   const language = useSettingsStore((s) => s.language);
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
@@ -137,7 +146,11 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         ? { party: current.party }
         : { mode: current.mode, region: current.region, islands: current.islands, bests: current.bests };
       send({ type: INBOUND.INIT, props: { ...init, ...liveSettings } });
-      if (!current.party) current.onReady?.();
+      if (!current.party) {
+        solo.current = soloQuizAnalytics(logEvent, current);
+        solo.current.start();
+        current.onReady?.();
+      }
       return;
     }
     if (!readyRef.current) return;
@@ -160,11 +173,14 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         if (msg.body && Array.isArray(msg.body.rounds)) onRun(msg.body);
         break;
       case OUTBOUND.QUIZ_RUN_END:
+        solo.current?.finish();
         onRunEnd();
         break;
       case OUTBOUND.QUIZ_PLAY_AGAIN:
         onPlayAgain().catch(() => {}).then(() => {
-          if (attempt === attemptRef.current && readyRef.current) send({ type: INBOUND.QUIZ_RESUME });
+          if (attempt !== attemptRef.current || !readyRef.current || !webRef.current) return;
+          send({ type: INBOUND.QUIZ_RESUME });
+          solo.current?.replay();
         });
         break;
       case OUTBOUND.QUIZ_EXIT:
@@ -205,7 +221,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         // memory): load it again; the new page gets INIT and starts a new run.
         onContentProcessDidTerminate={() => { if (attempt === attemptRef.current) revive(); }}
         onRenderProcessGone={() => { if (attempt === attemptRef.current) revive(); }}
-        style={styles.web}
+        style={[styles.web, party && styles.partyWeb]}
         scrollEnabled={false}
         bounces={false}
         overScrollMode="never"
@@ -230,9 +246,11 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
 }
 
 const styles = StyleSheet.create({
-  fill: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.black },
+  fill: StyleSheet.absoluteFill,
   web: { flex: 1, backgroundColor: colors.black },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.black, gap: 16 },
+  // Let the game route's photo show through until the embedded globe fades in.
+  partyWeb: { backgroundColor: 'transparent' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
   failText: { color: colors.white, fontFamily: 'Lexend-Medium', fontSize: 16 },
   retry: { paddingVertical: 10, paddingHorizontal: 22, borderRadius: 12, backgroundColor: colors.primary },
   retryText: { color: colors.white, fontFamily: 'Lexend-SemiBold', fontSize: 16 },

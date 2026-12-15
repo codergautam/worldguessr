@@ -4,7 +4,8 @@ import { Stack, usePathname, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { StyleSheet, View, ActivityIndicator, InteractionManager } from 'react-native';
+import { StyleSheet, View, ActivityIndicator } from 'react-native';
+import { runAfterInteractions } from '../src/utils/afterInteractions';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFonts } from 'expo-font';
 import { JockeyOne_400Regular } from '@expo-google-fonts/jockey-one';
@@ -138,7 +139,7 @@ export default function RootLayout() {
   // during the first navigation wave can steal the exact frames the user sees,
   // so let the entrance interaction complete before waking them up.
   useEffect(() => {
-    const task = InteractionManager.runAfterInteractions(() => {
+    const task = runAfterInteractions(() => {
       initAnalytics();
       startQueueAnalytics();
       initAds().then(() => preloadInterstitial());
@@ -152,7 +153,7 @@ export default function RootLayout() {
   // root layout owns the one-time start + lifecycle wiring.
   useEffect(() => {
     if (!settingsLoaded) return;
-    const task = InteractionManager.runAfterInteractions(() => initSoundSystem());
+    const task = runAfterInteractions(() => initSoundSystem());
     return () => task.cancel();
   }, [settingsLoaded]);
 
@@ -203,10 +204,10 @@ export default function RootLayout() {
           never fades the outgoing screen on a push, so this layer is always
           covered there. One extra image view; the bitmap is expo-image's
           shared cached decode, and every screen above it stays opaque. */}
-      <SiteBackground style={StyleSheet.absoluteFillObject} />
+      <SiteBackground style={StyleSheet.absoluteFill} />
       <LinearGradient
         colors={MATCHMAKING_VEIL_COLORS}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
       <SafeAreaProvider>

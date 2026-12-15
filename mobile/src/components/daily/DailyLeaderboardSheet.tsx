@@ -101,7 +101,7 @@ export default function DailyLeaderboardSheet({ visible, date, userData, isLogge
       supportedOrientations={['portrait', 'landscape']}
     >
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFillObject} onPress={onClose} sfx="none" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} sfx="none" />
         <View style={styles.sheetShadow}>
           <View style={styles.sheet}>
             <View style={styles.handle} />

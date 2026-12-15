@@ -542,6 +542,9 @@ export const api = {
       /** Rated-game count — drives the v2 K-factor schedule. */
       ratedGames?: number;
       duels_wins: number;
+      playTimeSeconds?: number | null;
+      winStreak?: { current: number; best: number } | null;
+      winStreak2v2?: { current: number; best: number } | null;
       duels_losses: number;
       duels_tied: number;
       win_rate: number;
@@ -558,6 +561,7 @@ export const api = {
 
   userProgression: async (identifier: { username: string } | { userId: string }) => {
     return fetchApi<{
+      ratingScaleV2?: boolean;
       progression: Array<{
         timestamp: string;
         totalXp: number;

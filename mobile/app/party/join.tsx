@@ -24,6 +24,7 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import SiteBackground from '../../src/components/SiteBackground';
 import { Pressable } from '../../src/components/ui/SfxPressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -40,15 +41,19 @@ export default function PartyJoinScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const ownJoin = useRef<string | null>(null);
-  useEffect(() => navigation.addListener('beforeRemove', () => {
-    if (ownJoin.current) useMultiplayerStore.getState().cancelPartyJoin(ownJoin.current);
-  }), [navigation]);
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('removed', () => {
+      if (ownJoin.current) useMultiplayerStore.getState().cancelPartyJoin(ownJoin.current);
+    });
+    // Effect cleanup runs before `removed` fires, so unsubscribe a microtask later.
+    return () => queueMicrotask(unsubscribe);
+  }, [navigation]);
   const { fromQuiz } = useLocalSearchParams<{ fromQuiz?: string }>();
   // Landscape is height-bound: the auto-focused number pad covers most of a short
   // viewport, so the content is made scrollable and the input/button are compacted.
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const [code, setCode] = useState('');
   const verified = useMultiplayerStore((s) => s.verified);
   const joining = useMultiplayerStore((s) => !!s.partyJoin);
@@ -83,7 +88,7 @@ export default function PartyJoinScreen() {
 
   return (
     <View style={styles.container}>
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       <View style={styles.darkOverlay} />
       <LinearGradient
         colors={[
@@ -91,7 +96,7 @@ export default function PartyJoinScreen() {
           'rgba(20, 65, 25, 0.6)',
           'rgba(0, 0, 0, 0.7)',
         ]}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
       <SafeAreaView style={styles.flex} edges={['top', 'bottom', 'left', 'right']}>
         <View style={styles.header}>
@@ -153,7 +158,7 @@ export default function PartyJoinScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0a1a0c' },
-  darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  darkOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',

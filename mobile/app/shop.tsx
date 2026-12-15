@@ -100,7 +100,7 @@ import {
   StyleSheet,
   Text,
   type ViewStyle,
-  type ViewToken,
+  type ListViewToken,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -731,7 +731,7 @@ export default function ShopScreen() {
   const onViewableItemsChanged = useRef(({
     viewableItems,
   }: {
-    viewableItems: Array<ViewToken<ShopSection>>;
+    viewableItems: Array<ListViewToken & { item: ShopSection }>;
   }) => {
     // A chip tap owns the highlight until the reader takes the list back. This
     // prevents a long animated jump from lighting each shelf it passes.
@@ -1398,7 +1398,7 @@ export default function ShopScreen() {
             <View style={styles.notice}>
               <Text style={styles.noticeText}>{t('shopEmpty')}</Text>
             </View>
-          ) : null}
+          ) : undefined}
         />
       </SafeAreaView>
     </View>

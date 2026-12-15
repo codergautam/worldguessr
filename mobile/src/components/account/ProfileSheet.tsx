@@ -120,7 +120,7 @@ export default function ProfileSheet({ visible, username, onClose }: ProfileShee
     >
       <View style={styles.root}>
         <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
-          <Pressable sfx="none" style={StyleSheet.absoluteFillObject} onPress={animateClose} />
+          <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={animateClose} />
         </Animated.View>
         {/* Shadow and clip are split across two views: overflow:hidden (needed to
             round ProfileView's full-bleed background) would clip the iOS shadow
@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)',
   },
   sheetShadow: {

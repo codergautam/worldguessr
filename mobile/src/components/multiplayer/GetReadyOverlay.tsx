@@ -93,8 +93,8 @@ export default function GetReadyOverlay({
     <View style={styles.overlay}>
       {/* The parent hides Street View while it preloads. Until this image
           paints, the shared root backdrop remains visible underneath. */}
-      <SiteBackground style={StyleSheet.absoluteFillObject} />
-      <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFillObject} />
+      <SiteBackground style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFill} />
 
       <View style={styles.body}>
         {showMatchup && (
@@ -200,7 +200,7 @@ function Countdown({ seconds }: { seconds: number }) {
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 9999,

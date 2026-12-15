@@ -25,7 +25,7 @@ import SiteBackground from '../src/components/SiteBackground';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter, useNavigation } from 'expo-router';
+import { useRouter, useNavigation, usePreventRemove } from 'expo-router';
 import { colors, t } from '../src/shared';
 import { spacing, fontSizes, borderRadius } from '../src/styles/theme';
 import { wsService } from '../src/services/websocket';
@@ -370,7 +370,7 @@ export default function QueueScreen() {
   };
 
   // Match found → home.tsx owns navigating into /game/multiplayer. Mark this
-  // screen exited so the beforeRemove cleanup below won't send leaveQueue when
+  // screen exited so the removal cleanup below won't send leaveQueue when
   // the queue screen is later torn down underneath the game.
   useEffect(() => {
     if (inGame && gameState) {
@@ -406,33 +406,44 @@ export default function QueueScreen() {
   // stays put (binding ruling: backing out restores the staging-lobby card,
   // never home). Letting the pop proceed here produced a home flash followed
   // by the restored lobby snapshot yanking the user straight back in.
+  //
+  // Removal prevention updates a render late, so the callback re-reads the
+  // store and repeats any removal the queued 2v2 must not block.
+  const queued2v2 = useMultiplayerStore((s) => s.gameQueued === '2v2' && !s.inGame && !s.gameData);
+  const [removalReleased, setRemovalReleased] = useState(false);
+  usePreventRemove(queued2v2 && !removalReleased, ({ repeat }) => {
+    const s = useMultiplayerStore.getState();
+    // A game/lobby snapshot already landed → this removal is nav-owner
+    // driven (match found / lobby restore / auto-demotion), not a user
+    // cancel. Let it pass FIRST: the demotion burst can flush both its
+    // messages in one commit, leaving gameQueued '2v2' AND inGame true —
+    // intercepting that replace would leaveQueue the auto stage-1 requeue
+    // the user never asked to leave.
+    if (s.inGame || s.gameData) exitedRef.current = true;
+    if (exitedRef.current || s.gameQueued !== '2v2') {
+      setRemovalReleased(true);
+      repeat();
+      return;
+    }
+    // 2v2: the gesture must behave exactly like the X — a cancel REQUEST
+    // that stays put (ruling: backing out restores the lobby, never home).
+    setCancelling(true);
+    wsService.send({ type: 'leaveQueue' });
+  });
   useEffect(() => {
-    const unsubscribe = navigation.addListener('beforeRemove', (e: any) => {
+    const unsubscribe = navigation.addListener('removed', () => {
       if (exitedRef.current) return;
       const s = useMultiplayerStore.getState();
-      // A game/lobby snapshot already landed → this removal is nav-owner
-      // driven (match found / lobby restore / auto-demotion), not a user
-      // cancel. Let it pass FIRST: the demotion burst can flush both its
-      // messages in one commit, leaving gameQueued '2v2' AND inGame true —
-      // intercepting that replace would leaveQueue the auto stage-1 requeue
-      // the user never asked to leave.
       if (s.inGame || s.gameData) {
         exitedRef.current = true;
-        return;
-      }
-      // 2v2: the gesture must behave exactly like the X — a cancel REQUEST
-      // that stays put (ruling: backing out restores the lobby, never home).
-      if (s.gameQueued === '2v2') {
-        e.preventDefault();
-        setCancelling(true);
-        wsService.send({ type: 'leaveQueue' });
         return;
       }
       exitedRef.current = true;
       wsService.send({ type: 'leaveQueue' });
       useMultiplayerStore.setState({ ...queueTeardownState });
     });
-    return unsubscribe;
+    // Effect cleanup runs before `removed` fires, so unsubscribe a microtask later.
+    return () => queueMicrotask(unsubscribe);
   }, [navigation]);
 
   const handleCancel = () => {
@@ -580,13 +591,13 @@ export default function QueueScreen() {
 
   return (
     <View style={styles.container}>
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       {/* Shared with GetReadyOverlay + GameLoadingOverlay's countdown mode:
           identical backdrops are what make the queue→getready route fade
           seamless. Never inline these colors again. */}
       <LinearGradient
         colors={MATCHMAKING_VEIL_COLORS}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
 
       <SafeAreaView style={styles.topBar} edges={['top']} pointerEvents="box-none">

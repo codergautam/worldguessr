@@ -74,7 +74,7 @@ export function PurchaseCardCelebration({ trigger }: { trigger: number }) {
 
 const styles = StyleSheet.create({
   cardFrame: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 20,
     borderWidth: 2,
     borderColor: '#F6C453',
@@ -86,7 +86,7 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   shineClip: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     borderRadius: 14,
     overflow: 'hidden',
   },

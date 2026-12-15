@@ -48,6 +48,7 @@ function harness() {
     isQuizMode, PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE, serverQuizVersion: PARTY_QUIZ_VERSION,
     currentDate: () => '', uuidv4: () => 'upgraded', json: {}, setCorsHeaders: vi.fn(),
     User: { updateOne: () => Promise.resolve() },
+    dbEnabled: true, stopping: false, recordVisibility: vi.fn(), closePlayTime: vi.fn(),
   };
   env.heartbeat = createHeartbeat(env.players, env.getActivePlayerCount);
   for (const name of ['matchesIpBan', 'queueJoinRateLimited']) {
@@ -185,6 +186,23 @@ describe('web party options confirmation', () => {
 });
 
 describe('queue socket ownership', () => {
+  it('tracks visibility for the verified socket only and closes its timer on disconnect', () => {
+    const h = harness();
+    const p = h.addPlayer('player');
+    const socket = p.ws;
+    const pong = new TextEncoder().encode('{"type":"pong","visible":true,"accountId":"other"}');
+    p.verified = false;
+    h.message(socket, pong, false);
+    p.verified = true;
+    h.message({ id: p.id }, pong, false);
+    expect(h.env.recordVisibility).not.toHaveBeenCalled();
+    h.message(socket, pong, false);
+    expect(h.env.recordVisibility).toHaveBeenCalledWith(socket, p.accountId, true, expect.any(Number));
+    h.close(socket, 1000, null);
+    expect(h.env.closePlayTime).toHaveBeenCalledWith(socket);
+    expect(h.env.console.error).not.toHaveBeenCalled();
+  });
+
   it('applies the same ranked exit check only after accepting a valid destination', () => {
     const h = harness();
     const player = h.addPlayer('ranked');

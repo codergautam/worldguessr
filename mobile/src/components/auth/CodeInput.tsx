@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, TextInput } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import Reanimated, {
   Easing,
   useAnimatedStyle,
@@ -115,7 +116,7 @@ export default function CodeInput({
   length = 6,
   label,
 }: CodeInputProps) {
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const [focused, setFocused] = useState(false);
   const shakeX = useSharedValue(0);
 
@@ -223,7 +224,7 @@ const styles = StyleSheet.create({
     backgroundColor: INK,
   },
   hiddenInput: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     opacity: 0,
     color: 'transparent',
     fontSize: 16,
