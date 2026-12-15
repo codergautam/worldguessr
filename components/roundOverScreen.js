@@ -1,3 +1,4 @@
+import { isPokiBuild } from "./utils/poki";
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { Marker, Popup, Polyline, useMap } from 'react-leaflet';
@@ -1214,7 +1215,7 @@ const GameSummary = ({
                           <div>
                             <strong>{text("roundNo", { r: index + 1 })}</strong><br />
                             {text("actualLocation")}
-                            <div style={{ marginTop: '8px' }}>
+                            {!isPokiBuild && <div style={{ marginTop: '8px' }}>
                               <button
                                 onClick={() => openInGoogleMaps(round.lat, round.long, round.panoId)}
                                 style={{
@@ -1229,7 +1230,7 @@ const GameSummary = ({
                               >
                                 🗺️ {text("openInMaps")}
                               </button>
-                            </div>
+                            </div>}
                           </div>
                         </Popup>
                       </Marker>
@@ -1757,7 +1758,7 @@ const GameSummary = ({
                                   ⏱️ {formatTime(myTime)}
                                 </span>
                               )}
-                              {typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
+                              {!isPokiBuild && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
                                 <button
                                   className="gmaps-icon"
                                   onClick={(e) => {
@@ -1859,7 +1860,7 @@ const GameSummary = ({
                                 ⏱️ {formatTime(myData?.timeTaken || round.timeTaken)}
                               </span>
                             )}
-                            {typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
+                            {!isPokiBuild && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
                               <button
                                 className="gmaps-icon"
                                 onClick={(e) => {
@@ -2059,14 +2060,14 @@ const GameSummary = ({
                           {text("distance")}: {formatDistance(distance)}
                         </div>
                       )}
-                      <div className="popup-actions">
+                      {!isPokiBuild && <div className="popup-actions">
                         <button
                           className="popup-btn gmaps"
                           onClick={() => openInGoogleMaps(round.lat, round.long, round.panoId)}
                         >
                           📍 {text("openInMaps")}
                         </button>
-                      </div>
+                      </div>}
                     </div>
                   </Popup>
                 </Marker>
@@ -2386,7 +2387,7 @@ const GameSummary = ({
                         >
                           {round.points} {text("pts")}
                         </span>
-                        {!isMobile && (
+                        {!isPokiBuild && !isMobile && (
                           <button
                             className="gmaps-icon"
                             onClick={(e) => {

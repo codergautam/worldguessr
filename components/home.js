@@ -1,3 +1,4 @@
+import { isPokiBuild, reportPokiGameplay } from "./utils/poki";
 import HeadContent from "@/components/headContent";
 import AboutPanel from "@/components/aboutPanel";
 import { ABOUT_HOME, ABOUT_DAILY } from "@/lib/aboutContent";
@@ -455,7 +456,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     };
 
     let googleLogin = null;
-    if (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) {
+    if (!isPokiBuild && process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) {
         // eslint-disable-next-line react-hooks/rules-of-hooks
         googleLogin = useGoogleLogin({
             onSuccess: tokenResponse => {
@@ -2827,26 +2828,25 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 (screen === "daily" && dailyPhase === "game") ||
                 (multiplayerState?.inGame && multiplayerState?.gameData?.state === "guess");
 
-            if (portalGameplayRef.current === isInGameplay) return;
+            // Next Round clears showAnswer before the commercial resolves.
+            // Defer starts until the loading cover drops, but always allow stops.
+            if (window.poki && (!isInGameplay || !loading)) {
+                try { reportPokiGameplay(window.PokiSDK, isInGameplay); } catch (e) { }
+            }
+            if (!inCrazyGames || portalGameplayRef.current === isInGameplay) return;
             portalGameplayRef.current = isInGameplay;
 
             if (isInGameplay) {
                 try {
                     window.CrazyGames.SDK.game.gameplayStart();
                 } catch (e) { }
-                try {
-                    if (window.poki) window.PokiSDK.gameplayStart();
-                } catch (e) { }
             } else {
                 try {
                     window.CrazyGames.SDK.game.gameplayStop();
                 } catch (e) { }
-                try {
-                    if (window.poki) window.PokiSDK.gameplayStop();
-                } catch (e) { }
             }
         }
-    }, [screen, inCrazyGames, singlePlayerRound, onboarding, showAnswer, dailyPhase, multiplayerState?.inGame, multiplayerState?.gameData?.state])
+    }, [screen, inCrazyGames, singlePlayerRound, onboarding, showAnswer, dailyPhase, multiplayerState?.inGame, multiplayerState?.gameData?.state, loading])
 
     useEffect(() => {
         // Wait for verified (not just connected) to ensure verify message was received by server
@@ -3945,7 +3945,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 // window.poki is only set after PokiSDK.init() resolves; the SDK
                 // self-throttles ad frequency and resolves immediately on no-fill.
                 if (window.poki && window.PokiSDK) {
-                    window.PokiSDK.commercialBreak().then(() => adFinished()).catch(() => adFinished());
+                    window.PokiSDK.commercialBreak().then(adFinished, adFinished);
                 } else {
                     adFinished();
                 }
@@ -4209,7 +4209,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     extent: null,
                 }))
 
-                if (["getready", "guess"].includes(prevState)) {
+                if (!isPokiBuild && ["getready", "guess"].includes(prevState)) {
                     crazyMidgame()
                 }
             } else {

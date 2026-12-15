@@ -3240,6 +3240,14 @@ body:has(.g2_slide_out) .navbar .friendBtn {
     display: none;
 }
 
+/* Poki's rewarded hint: Poki requires rewarded buttons to never be green. */
+.hintBtn.hintBtn--rewarded,
+.hintBtn.hintBtn--rewarded:hover {
+    background: rgba(18, 22, 30, 0.85);
+    border-color: rgba(255, 255, 255, 0.3);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
+}
+
 @keyframes spin {
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }

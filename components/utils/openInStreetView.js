@@ -1,3 +1,4 @@
+import { isPokiBuild } from "./poki";
 import { NO_EXTERNAL_LINKS } from "./externalLinks";
 import { isBaiduPanoId, permalink as baiduPermalink } from "../china/baidu";
 
@@ -28,6 +29,7 @@ export function streetViewUrl({ lat, lng, panoId, heading } = {}) {
   // ChinaGuessr (temporary): Baidu panos are recognised by id shape, so every
   // caller (reveal banner, results, stored history) links to Baidu Maps
   // without a provider field threaded through.
+  if (isPokiBuild) return null;
   if (panoId && isBaiduPanoId(panoId)) return baiduPermalink(panoId);
   const hasCoords = typeof lat === "number" && typeof lng === "number";
   if (!hasCoords && !panoId) return null;

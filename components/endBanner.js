@@ -1,3 +1,4 @@
+import { isPokiBuild } from "./utils/poki";
 import { useEffect, useMemo, useRef, useState } from "react";
 import calcPoints, { findDistance, pickBestTeamGuessIds } from "./calcPoints";
 import { useTranslation } from '@/components/useTranslations'
@@ -475,9 +476,9 @@ export default function EndBanner({ countryStreaksEnabled, singlePlayerRound, on
                 to fight the round's own Street View for the same element,
                 which is unworkable now that the pano spends the reveal
                 preloading the NEXT round. */}
-            <button className="openInMaps topGameInfoButton" onClick={openLocationInStreetView}>
+            {!isPokiBuild && <button className="openInMaps topGameInfoButton" onClick={openLocationInStreetView}>
                 {text("openInMaps")}
-            </button>
+            </button>}
 
             <div className="bannerContent">
                 {/* Main result line */}

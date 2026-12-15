@@ -1,3 +1,4 @@
+import { isPokiBuild } from "./utils/poki";
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { Marker, Popup, Polyline, useMap } from 'react-leaflet';
@@ -397,7 +398,7 @@ export default function ResultsMap({
                   <div>
                     <strong>{text("roundNo", { r: index + 1 })}</strong><br />
                     {text("actualLocation")}
-                    <div style={{ marginTop: '8px' }}>
+                    {!isPokiBuild && <div style={{ marginTop: '8px' }}>
                       <button
                         onClick={() => openMaps(round.lat, round.long, round.panoId)}
                         style={{
@@ -412,7 +413,7 @@ export default function ResultsMap({
                       >
                         🗺️ {text("openInMaps")}
                       </button>
-                    </div>
+                    </div>}
                   </div>
                 </Popup>
               </Marker>
