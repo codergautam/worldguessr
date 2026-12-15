@@ -491,3 +491,437 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
        hair of separation from the VS above. */
     margin: 0.2rem 0 0;
 }
+
+
+/* ═══ ELO TAB (components/eloView.js) ═════════════════════════════════════ */
+
+.elo-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: clamp(15px, 4vw, 24px);
+    font-family: Lexend, sans-serif;
+    color: white;
+    font-variant-numeric: tabular-nums;
+    container-type: inline-size;
+}
+
+.elo-view > * { width: 100%; box-sizing: border-box; }
+.elo-view .toggle-btn { font-family: inherit; }
+/* The graph card brings its own top margin; the tab's gap already spaces it. */
+.elo-view .xp-graph-container { margin-top: 0 !important; }
+
+/* The graph's header is laid out from the tab's width here. The graph's own
+   rules go by the window's width, which is wrong when the tab is narrower than
+   the window. Narrow: the title, then both sets of buttons filling the row. */
+.elo-view .xp-graph-container .xp-graph-header { flex-direction: column; align-items: stretch; }
+.elo-view .xp-graph-container .xp-graph-title { flex: none; text-align: center; }
+
+.elo-view .xp-graph-container .xp-graph-controls {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+    width: 100%;
+    max-width: none;
+}
+
+.elo-view .xp-graph-container .date-filter-toggle { flex: 2 1 220px; width: auto; justify-content: center; }
+.elo-view .xp-graph-container .view-mode-toggle { flex: 1 1 110px; width: auto; justify-content: center; }
+/* Sized from their text first, then sharing what is left, so "Custom" is never cut. */
+.elo-view .xp-graph-container .toggle-btn { flex: 1 1 auto; padding: 10px 4px; }
+.elo-view .xp-graph-container .custom-date-picker { order: 3; flex: 1 0 100%; box-sizing: border-box; }
+
+.elo-switch {
+    position: relative;
+    display: flex;
+    width: auto;
+    padding: 4px;
+    border-radius: 30px;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.elo-switch button {
+    font: 600 17px Lexend, sans-serif;
+    color: white;
+    background: transparent;
+    border: 0;
+    border-radius: 26px;
+    width: min(120px, 36cqw);
+    height: 44px;
+    cursor: pointer;
+    position: relative;
+    transition: background 160ms;
+}
+
+.elo-switch button[aria-pressed="false"]:hover { background: rgba(255, 255, 255, 0.1); }
+
+/* The green pill slides to the chosen side. */
+.elo-switch::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc(50% - 4px);
+    border-radius: 26px;
+    background: #4CAF50;
+    transition: transform 280ms cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+.elo-switch[data-team="true"]::before { transform: translateX(100%); }
+
+/* What the switch changes rises into place. */
+.elo-rise { animation: elo-rise 320ms ease-out backwards; }
+
+@keyframes elo-rise {
+    from { opacity: 0; transform: translateY(10px); }
+}
+
+.elo-card {
+    padding: clamp(16px, 4cqw, 30px) clamp(10px, 4cqw, 30px);
+    border-radius: clamp(10px, 3vw, 20px);
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+/* Folds to nothing on the 2v2 side: leagues are a 1v1 thing. The badges are not
+   clipped (their glow and the cutoff chip reach outside), so they fade out
+   before the fold closes and fade in once it has mostly opened. */
+.elo-leagues {
+    display: grid;
+    grid-template-rows: 1fr;
+    margin-top: clamp(15px, 4vw, 24px);
+    transition: grid-template-rows 360ms ease, margin 360ms ease, opacity 200ms ease 160ms, visibility 0s;
+}
+
+.elo-leagues > div { min-height: 0; }
+
+.elo-leagues[data-folded="true"] {
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
+    visibility: hidden;
+    transition: grid-template-rows 360ms ease, margin 360ms ease, opacity 140ms ease, visibility 0s 360ms;
+}
+
+.elo-card h2 {
+    margin: 0 0 clamp(14px, 3.5cqw, 22px);
+    font-size: clamp(20px, 4cqw, 30px);
+    font-weight: 600;
+    text-align: center;
+    color: white;
+}
+
+/* A bar in the duel health bar's look: dark track, glossy gold fill. */
+.elo-bar {
+    box-sizing: border-box;
+    height: var(--bar-height, 16px);
+    border-radius: 10px;
+    border: 2px solid rgba(255, 255, 255, 0.16);
+    background: rgba(0, 0, 0, 0.55);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+.elo-bar i {
+    position: relative;
+    display: block;
+    max-width: 100%;
+    height: 100%;
+    border-radius: 8px;
+    background: linear-gradient(#ffe45c, #f5b400);
+    animation: elo-fill 800ms ease-out backwards;
+}
+
+/* The gloss along the top of the fill. */
+.elo-bar i::after {
+    content: "";
+    position: absolute;
+    inset: 2px 4px auto;
+    height: 30%;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.55);
+}
+
+@keyframes elo-fill {
+    from { width: 0; }
+}
+
+/* The league badges, evenly spaced, sitting on one bar. */
+.elo-track {
+    --tile-width: clamp(38px, 11cqw, 80px);
+    --tile-height: clamp(34px, 10cqw, 70px);
+    --bar-height: clamp(12px, 3cqw, 18px);
+    position: relative;
+    display: flex;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 8px 0 0;
+}
+
+.elo-track > [role="listitem"] {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: clamp(10px, 2.9cqw, 15px);
+    color: #c9d6d1;
+}
+
+/* From the first badge's centre to the last one's, behind the badges. */
+.elo-track-line {
+    --step: calc(100% / (var(--count) - 1));
+    position: absolute;
+    left: calc(50% / var(--count));
+    right: calc(50% / var(--count));
+    top: calc(8px + (var(--tile-height) - var(--bar-height)) / 2);
+}
+
+/* The fill ends in the gap after the lit badge: from that badge's right edge
+   (it is drawn 1.18 times larger) to the next badge's left edge. */
+.elo-track-line i {
+    width: calc(
+        var(--index) * var(--step) + var(--tile-width) * 0.59
+        + var(--within) * (var(--step) - var(--tile-width) * 1.09)
+    );
+}
+
+.elo-track-line--full i { width: 100%; }
+
+/* Sized from the card, not the window. */
+.elo-track .s1-league-tile {
+    width: var(--tile-width);
+    height: var(--tile-height);
+    font-size: clamp(20px, 6cqw, 46px);
+    transition: transform 300ms ease;
+}
+
+.elo-track [aria-current="true"] .s1-league-tile { transform: scale(1.18); }
+
+.elo-track-shine {
+    position: absolute;
+    top: -100%;
+    left: -100%;
+    width: 200%;
+    height: 200%;
+    background: linear-gradient(45deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0));
+    transform: rotate(30deg);
+    animation: shine 2s infinite linear;
+}
+
+.elo-track strong { margin-top: 12px; font-weight: 600; color: #e0e0e0; }
+.elo-track [aria-current="true"] strong { color: #ffd700; font-weight: 700; text-shadow: 0 0 8px #ffd700; }
+.elo-track [aria-current="true"] strong.elo-track-legend { color: #ff5670; text-shadow: 0 0 8px #dc143c; }
+
+/* Registered as colours so a gradient built from them can fade from one to
+   the next: the card's league wash, and the ribbon's two shades. */
+@property --aura { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --ribbon-top { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --ribbon-bottom { syntax: "<color>"; inherits: false; initial-value: transparent; }
+
+/* The top card: the rating, the rank ribbon hanging from the top right corner,
+   and the record. On a phone the rating is on the left of the ribbon and the
+   record is on the row under them. The card is washed in the player's league
+   colour, strongest behind the rating. */
+.elo-banner {
+    --pad: clamp(16px, 4cqw, 30px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: clamp(14px, 3.5cqw, 22px) clamp(10px, 3cqw, 32px);
+    padding: var(--pad) clamp(12px, 3.6cqw, 28px);
+    /* The league wash stops at the outline, so the line looks the same as on
+       the other cards and does not pick up the gradient's colour. */
+    background:
+        linear-gradient(105deg,
+            color-mix(in srgb, var(--aura, transparent) 34%, transparent) 0%,
+            color-mix(in srgb, var(--aura, transparent) 12%, transparent) 42%,
+            transparent 78%) padding-box,
+        linear-gradient(rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.1)) border-box;
+    transition: --aura 450ms ease;
+}
+
+.elo-banner > :first-child { grid-area: 1 / 1; }
+.elo-banner-record { grid-area: 2 / 1 / auto / -1; }
+
+/* Pulled up over the card's padding so it hangs from the top edge. */
+.elo-ribbon {
+    grid-area: 1 / 2;
+    align-self: start;
+    margin-top: calc(-1px - var(--pad));
+    filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
+    animation: elo-ribbon 380ms cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
+}
+
+/* The ribbon's shape. Its width is set from its text (components/eloView.js)
+   and glides when that changes; the text stays centred while it does. */
+.elo-ribbon > div {
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 12px), 0 100%);
+    background: linear-gradient(var(--ribbon-top), var(--ribbon-bottom));
+    transition: width 320ms ease, --ribbon-top 450ms ease, --ribbon-bottom 450ms ease, color 450ms ease;
+}
+
+.elo-ribbon > div > div {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min-content;
+    padding: clamp(8px, 2cqw, 11px) clamp(8px, 2cqw, 12px) clamp(18px, 4cqw, 22px);
+    text-align: center;
+}
+
+/* The label wraps to the ribbon's width; the number never does. */
+.elo-ribbon span {
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: inherit;
+}
+
+.elo-ribbon strong { font-size: clamp(15px, 3.6cqw, 19px); font-weight: 700; white-space: nowrap; }
+
+@keyframes elo-ribbon {
+    from { transform: translateY(-100%); }
+}
+
+/* The number and "ELO" sit on one baseline. */
+.elo-rating {
+    display: flex;
+    align-items: baseline;
+    gap: 0.16em;
+    font-size: clamp(34px, 12cqw, 52px);
+    font-weight: 700;
+    line-height: 1;
+    color: #ffd700;
+    text-shadow: 0 0 18px rgba(255, 215, 0, 0.3);
+}
+
+.elo-rating small { font-size: 0.42em; color: white; text-shadow: none; }
+
+/* The rolling number sits over a hidden copy that holds its width. */
+/* color: inherit, because the site colours bare spans white. */
+.elo-rating-number { display: inline-grid; justify-items: start; color: inherit; }
+.elo-rating-number > * { grid-area: 1 / 1; color: inherit; }
+.elo-rating-number > [aria-hidden] { visibility: hidden; }
+
+/* The rating and, in the one-row layout only, a hidden copy of the other
+   side's rating in the same place. */
+.elo-rating-slot { display: grid; justify-items: start; }
+.elo-rating-slot > * { grid-area: 1 / 1; }
+.elo-rating-slot > .elo-rating-other { display: none; visibility: hidden; }
+
+.elo-unrated { font-size: clamp(16px, 4cqw, 20px); }
+
+.elo-banner-record { display: flex; flex-direction: column; gap: 10px; }
+
+/* Wins on one end of the bar, losses on the other. */
+.elo-versus {
+    display: flex;
+    align-items: center;
+    gap: clamp(10px, 2.5cqw, 16px);
+    font-size: clamp(20px, 5cqw, 28px);
+    white-space: nowrap;
+}
+
+.elo-versus > strong:first-child { color: #4ade80; }
+.elo-versus > strong:last-child { color: #ff6b6b; }
+
+/* The bar, in the duel health bar's look: a dark track with glossy fills and a
+   thin seam between the two sides. */
+.elo-versus > div {
+    flex: 1;
+    box-sizing: border-box;
+    display: flex;
+    gap: 2px;
+    height: clamp(18px, 3.6cqw, 22px);
+    border-radius: 11px;
+    border: 2px solid rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.55);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+/* Each side is as wide as its share of the games, and slides when the switch flips. */
+.elo-versus i { position: relative; flex: 0 0 0; transition: flex-grow 500ms ease; }
+.elo-versus i:first-child { background: linear-gradient(#86efac, #22c55e); }
+.elo-versus i:last-child { background: linear-gradient(#fca5a5, #ef4444); }
+
+/* The gloss along the top of each side. */
+.elo-versus i::after {
+    content: "";
+    position: absolute;
+    inset: 2px 4px auto;
+    height: 30%;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.2);
+}
+
+/* The win rate under the bar: label, then the number. */
+.elo-winrate { text-align: center; font-size: clamp(15px, 3.6cqw, 18px); color: #c9d6d1; }
+.elo-winrate strong { font-weight: 700; color: white; }
+
+/* Wider than a phone: the rating is centred over the bar, with the ribbon
+   still in the corner of the same row. */
+@container (min-width: 440px) {
+    .elo-banner > :first-child { grid-column: 1 / -1; justify-self: center; }
+    .elo-rating { font-size: clamp(44px, 9cqw, 58px); }
+    /* The bar stops growing, and stays centred under the rating. */
+    .elo-banner-record { width: 100%; max-width: 580px; justify-self: center; }
+}
+
+/* A wide screen: one row, with the bar filling everything between the rating
+   and the ribbon. */
+@container (min-width: 760px) {
+    .elo-banner { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .elo-banner > :first-child { grid-column: 1; justify-self: start; }
+    .elo-rating-slot > .elo-rating-other { display: flex; }
+    .elo-banner-record { grid-area: 1 / 2; max-width: 640px; }
+    .elo-ribbon { grid-area: 1 / 3; }
+    .elo-unrated { max-width: 240px; }
+}
+
+/* A wide tab: the graph's buttons sit beside its title, at their own width. */
+@container (min-width: 700px) {
+    .elo-view .xp-graph-container .xp-graph-header { flex-direction: row; align-items: center; }
+    .elo-view .xp-graph-container .xp-graph-title { flex: 1; text-align: left; }
+    .elo-view .xp-graph-container .xp-graph-controls { width: auto; justify-content: flex-end; }
+
+    .elo-view .xp-graph-container .date-filter-toggle,
+    .elo-view .xp-graph-container .view-mode-toggle { flex: none; }
+
+    .elo-view .xp-graph-container .toggle-btn { flex: none; padding: 10px 18px; }
+}
+
+/* The rating graph's tooltip (components/XPGraph.js, ratingTooltip). */
+.elo-tip {
+    position: absolute;
+    z-index: 2;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font: 13px Lexend, sans-serif;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.7);
+    background: rgba(0, 0, 0, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    transform: translate(-50%, calc(-100% - 12px));
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 120ms;
+}
+
+.elo-tip strong { display: block; font-size: 15px; color: white; }
+.elo-tip strong span { margin-left: 8px; }
+
+/* A phone. */
+@container (max-width: 460px) {
+    .elo-view .xp-graph-container { padding: 18px 12px !important; }
+}

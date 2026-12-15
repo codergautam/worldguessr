@@ -3297,7 +3297,8 @@ export default class Game {
               result: draw ? 'draw' : (player.team === winningTeam ? 'win' : 'loss'),
               finalScore: summaryFor(player).totalPoints || 0,
               duration: this.endTime - this.startTime,
-              playerCount: allPlayers.length
+              playerCount: allPlayers.length,
+              newElo2v2: summaryFor(player).elo.after
             }
           }))
       }, {

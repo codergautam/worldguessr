@@ -1,7 +1,7 @@
 import UserStats from '../../models/UserStats.js';
 import User from '../../models/User.js';
 import { STARTING_ELO } from './ratingFlags.js';
-import { computeEloRank } from '../../serverUtils/eloRankQuery.js';
+import { computeEloRank, computeElo2v2Rank } from '../../serverUtils/eloRankQuery.js';
 
 class UserStatsService {
 
@@ -38,7 +38,11 @@ class UserStatsService {
         eloRank: eloRank,
         triggerEvent: gameData?.triggerEvent || 'game_completed',
         gameId: gameId,
-        ...(typeof gameData.rated === 'boolean' ? { rated: gameData.rated } : {})
+        ...(typeof gameData.rated === 'boolean' ? { rated: gameData.rated } : {}),
+        ...(Number.isFinite(gameData.newElo2v2) ? {
+          elo2v2: gameData.newElo2v2,
+          elo2v2Rank: await computeElo2v2Rank(gameData.newElo2v2, { cache: false })
+        } : {})
       });
 
       return statsEntry;
@@ -142,6 +146,28 @@ class UserStatsService {
       });
     } catch (error) {
       console.error('Error getting user progression:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Ranked 2v2 rating history: one point per rated 2v2, oldest first.
+   */
+  static async get2v2Progression(userId) {
+    try {
+      const rows = await UserStats.find({
+        userId: userId?.toString?.() || userId,
+        elo2v2: { $type: 'number' }
+      }).sort({ timestamp: -1 }).limit(1000).select('timestamp elo2v2 elo2v2Rank').lean();
+
+      return rows.reverse().map((row, index, arr) => ({
+        timestamp: row.timestamp,
+        elo: row.elo2v2,
+        eloRank: row.elo2v2Rank,
+        eloChange: index > 0 ? row.elo2v2 - arr[index - 1].elo2v2 : 0
+      }));
+    } catch (error) {
+      console.error('Error getting 2v2 progression:', error);
       return [];
     }
   }

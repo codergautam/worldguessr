@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from '@/components/useTranslations';
 import config from '@/clientConfig';
+import { getActiveLeagues } from './utils/leagues';
 import {
     Chart as ChartJS,
     CategoryScale,
@@ -47,10 +48,130 @@ const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 // If a marker is ever wanted again, it needs a reason of its own. Do not
 // re-add this one on the assumption that the migration is still visible here.
 
-export default function XPGraph({ session, mode = 'xp', isPublic = false, username = null }) {
+// One request per profile, kept for a few minutes so reopening the tab does not refetch.
+function loadProgression(isPublic, username, accountId) {
+    const apiUrl = window.cConfig?.apiUrl || config()?.apiUrl;
+    const id = isPublic ? username : accountId;
+    if (!id || !apiUrl) return null;
+
+    const cacheKey = isPublic ? `public_${username}` : `private_${accountId}`;
+    const cached = progressionCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_DURATION) return cached.request;
+
+    const request = fetch(apiUrl + '/api/userProgression', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(isPublic ? { username } : { userId: accountId }),
+    }).then(async (response) => {
+        if (response.ok) return response.json();
+        console.error('Failed to fetch user progression', response.status, await response.text());
+        throw new Error('userProgression failed');
+    });
+    progressionCache.set(cacheKey, { request, timestamp: Date.now() });
+    // A failed request is not kept, so reopening the profile tries again.
+    request.catch(() => progressionCache.delete(cacheKey));
+    return request;
+}
+
+// The /api/userProgression payload for a profile: null while loading or on failure.
+function useProgression(session, isPublic, username) {
+    const accountId = session?.token?.accountId;
+    const [state, setState] = useState({ data: null, loading: true });
+
+    useEffect(() => {
+        const request = loadProgression(isPublic, username, accountId);
+        if (!request) return;
+        let current = true;
+        setState({ data: null, loading: true });
+        request
+            .then(data => current && setState({ data, loading: false }))
+            .catch(error => {
+                console.error('Error fetching user progression:', error);
+                if (current) setState({ data: null, loading: false });
+            });
+        return () => { current = false; };
+    }, [accountId, username, isPublic]);
+
+    return state;
+}
+
+const LEXEND = 'Lexend, sans-serif';
+
+// League bands behind the rating line, with each league's name inside its band.
+const leagueBands = {
+    id: 'leagueBands',
+    beforeDatasetsDraw(chart, _args, options) {
+        if (!options.leagues) return;
+        const { ctx, chartArea: { left, right, top, bottom }, scales: { y } } = chart;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left, top, right - left, bottom - top);
+        ctx.clip();
+        ctx.font = `500 13px ${LEXEND}`;
+        ctx.textBaseline = 'top';
+        for (const league of options.leagues) {
+            const bandTop = Math.max(top, Number.isFinite(league.max) ? y.getPixelForValue(league.max + 1) : top);
+            const bandBottom = Math.min(bottom, y.getPixelForValue(league.min));
+            if (bandBottom <= bandTop) continue;
+            ctx.globalAlpha = 0.16;
+            ctx.fillStyle = league.color;
+            ctx.fillRect(left, bandTop, right - left, bandBottom - bandTop);
+            if (bandBottom - bandTop < 24) continue;
+            ctx.globalAlpha = 0.95;
+            ctx.fillStyle = league.light || league.color;
+            ctx.fillText(league.name, left + 10, bandTop + 7);
+        }
+        ctx.restore();
+    }
+};
+
+// A flag on the highest point of the line.
+const bestFlag = {
+    id: 'bestFlag',
+    afterDatasetsDraw(chart, _args, options) {
+        if (!options.label) return;
+        const points = chart.getDatasetMeta(0).data;
+        const values = chart.data.datasets[0].data;
+        if (points.length < 3) return;
+        let best = 0;
+        values.forEach((value, index) => { if (value.y > values[best].y) best = index; });
+        const { x, y } = points[best];
+        const { ctx, chartArea } = chart;
+        const poleTop = y - 26;
+        const text = `${options.label} ${values[best].y}`;
+        ctx.save();
+        ctx.strokeStyle = '#fff';
+        ctx.fillStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, poleTop);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x, poleTop);
+        ctx.lineTo(x + 16, poleTop + 5);
+        ctx.lineTo(x, poleTop + 10);
+        ctx.fill();
+        ctx.font = `500 12px ${LEXEND}`;
+        ctx.textBaseline = 'middle';
+        const width = ctx.measureText(text).width;
+        const onRight = x + 22 + width < chartArea.right;
+        ctx.textAlign = onRight ? 'left' : 'right';
+        ctx.fillText(text, onRight ? x + 22 : x - 6, poleTop + 5);
+        ctx.restore();
+    }
+};
+
+export default function XPGraph({ session, mode = 'xp', isPublic = false, username = null, team = false }) {
     const { t: text } = useTranslation("common");
-    const [userStats, setUserStats] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const { data: payload, loading } = useProgression(session, isPublic, username);
+    // team: the ranked 2v2 history. It is never mixed with the 1v1 points.
+    const userStats = useMemo(
+        () => (team ? payload?.progression2v2 : payload?.progression) || [],
+        [payload, team]
+    );
     const [viewMode, setViewMode] = useState(mode === 'xp' ? 'xp' : 'elo'); // 'xp'/'rank' or 'elo'/'eloRank'
     const [dateFilter, setDateFilter] = useState('alltime'); // '7days', '30days', 'alltime', 'custom'
     const [customStartDate, setCustomStartDate] = useState('');
@@ -59,69 +180,14 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
     // Server flag: every rating in this payload is on the v2 100..1600 scale
     // (api/userProgression.js converts pre-migration points at read time). False
     // means untouched Season 0 data, which is what the sub-1000 rank rule below
-    // was written for.
-    const [ratingScaleV2, setRatingScaleV2] = useState(false);
+    // was written for. The 2v2 rating only ever existed on the v2 scale.
+    const ratingScaleV2 = team || !!payload?.ratingScaleV2;
+    // The journey look (league bands, best flag) belongs to a v2 rating line.
+    const journey = mode === 'elo' && viewMode === 'elo' && ratingScaleV2;
+    // Leagues belong to ranked 1v1 only.
+    const bands = journey && !team;
 
-    const fetchUserProgression = async () => {
-        // For public profiles, use username; for private, use session accountId
-        const hasRequiredData = isPublic ? (username && (window.cConfig?.apiUrl || config()?.apiUrl)) : (session?.token?.accountId && (window.cConfig?.apiUrl || config()?.apiUrl));
-        if (!hasRequiredData) return;
-
-        // Create cache key
-        const cacheKey = isPublic ? `public_${username}` : `private_${session.token.accountId}`;
-        
-        // Check cache first
-        const cached = progressionCache.get(cacheKey);
-        if (cached && Date.now() - cached.timestamp < CACHE_DURATION) {
-            setRatingScaleV2(!!cached.data.ratingScaleV2);
-            setUserStats(cached.data.progression);
-            // Pass the flag explicitly: the setState above has not landed in this
-            // closure's `ratingScaleV2` yet.
-            calculateGraphData(cached.data.progression, !!cached.data.ratingScaleV2);
-            setLoading(false);
-            return;
-        }
-
-        setLoading(true);
-        try {
-            const requestBody = isPublic
-                ? { username: username }
-                : { userId: session.token.accountId };
-
-            const apiUrl = window.cConfig?.apiUrl || config()?.apiUrl;
-            const response = await fetch(apiUrl + '/api/userProgression', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(requestBody),
-            });
-
-            if (response.ok) {
-                const data = await response.json();
-                
-                // Cache the response
-                progressionCache.set(cacheKey, {
-                    data: data,
-                    timestamp: Date.now()
-                });
-                
-                setRatingScaleV2(!!data.ratingScaleV2);
-                setUserStats(data.progression);
-                calculateGraphData(data.progression, !!data.ratingScaleV2);
-            } else {
-                console.error('Failed to fetch user progression', response.status);
-                const errorData = await response.text();
-                console.error('Error details:', errorData);
-            }
-        } catch (error) {
-            console.error('Error fetching user progression:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const calculateGraphData = (stats, scaleV2 = ratingScaleV2) => {
+    const calculateGraphData = (stats) => {
         const dataPoints = [];
 
         // Filter stats based on date filter
@@ -193,7 +259,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
                     // so the same rule would delete the entire history of every
                     // player rated under 1000 and render "no data". Hence the
                     // server's ratingScaleV2 flag instead of a hardcoded number.
-                    if (!scaleV2 && (stat.elo ?? 0) < 1000) return;
+                    if (!ratingScaleV2 && (stat.elo ?? 0) < 1000) return;
                     dataPoints.push({
                         x: date,
                         y: stat.eloRank,
@@ -341,20 +407,34 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
             suggestedMax = maxValue + padding;
         }
 
+        if (bands) {
+            // Keep the next league's line in view when the player is close to it.
+            const next = Object.values(getActiveLeagues()).find(league => league.min > maxValue);
+            if (next && next.min - maxValue <= Math.max(range, 60)) {
+                suggestedMax = Math.max(suggestedMax, next.min + Math.max(range, 60) * 0.12);
+            }
+        }
+
+        const lineColor = journey ? '#ffffff' : null;
+
         const data = {
             datasets: [{
                 label: mode === 'xp' ?
                     (viewMode === 'xp' ? text('totalXP') : text('xpRank')) :
                     (viewMode === 'elo' ? text('elo') : text('eloRank')),
                 data: dataPoints,
-                borderColor: (mode === 'xp' && viewMode === 'xp') || (mode === 'elo' && viewMode === 'elo') ? '#4CAF50' : '#2196F3',
+                borderColor: lineColor || ((mode === 'xp' && viewMode === 'xp') || (mode === 'elo' && viewMode === 'elo') ? '#4CAF50' : '#2196F3'),
                 backgroundColor: (mode === 'xp' && viewMode === 'xp') || (mode === 'elo' && viewMode === 'elo') ? 'rgba(76, 175, 80, 0.1)' : 'rgba(33, 150, 243, 0.1)',
-                fill: true,
+                // The league bands are the fill on a 1v1 rating line.
+                fill: !bands,
+                ...(journey && !bands ? { backgroundColor: 'rgba(255, 255, 255, 0.07)' } : {}),
                 tension: 0,
-                pointRadius: pointRadii,
+                pointRadius: journey ? pointRadii.map(radius => Math.min(radius, 3)) : pointRadii,
                 pointHoverRadius: 6,
-                pointBackgroundColor: (mode === 'xp' && viewMode === 'xp') || (mode === 'elo' && viewMode === 'elo') ? '#4CAF50' : '#2196F3',
-                pointBorderColor: '#ffffff',
+                pointBackgroundColor: journey
+                    ? '#ffffff'
+                    : ((mode === 'xp' && viewMode === 'xp') || (mode === 'elo' && viewMode === 'elo') ? '#4CAF50' : '#2196F3'),
+                pointBorderColor: journey ? '#16302a' : '#ffffff',
                 pointBorderWidth: 2,
                 suggestedMin,
                 suggestedMax
@@ -370,16 +450,53 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
         if (userStats.length > 0) {
             calculateGraphData(userStats);
         }
-    }, [viewMode, dateFilter, userStats, customStartDate, customEndDate]);
+    }, [viewMode, dateFilter, userStats, customStartDate, customEndDate, ratingScaleV2]);
 
-    useEffect(() => {
-        fetchUserProgression();
-    }, [session?.token?.accountId, username, isPublic]);
+    // The rating line's tooltip: the date, then the rating with the change
+    // beside it on the same line, green for points won and red for points lost.
+    // chart.js can only colour a whole tooltip line, so this one is its own element.
+    const ratingTooltip = ({ chart, tooltip }) => {
+        const holder = chart.canvas.parentNode;
+        let tip = holder.querySelector('.elo-tip');
+        if (!tip) {
+            tip = document.createElement('div');
+            tip.className = 'elo-tip';
+            holder.appendChild(tip);
+        }
+        const point = tooltip.dataPoints?.[0];
+        if (tooltip.opacity === 0 || !point) {
+            tip.style.opacity = 0;
+            return;
+        }
+
+        const date = document.createElement('div');
+        date.textContent = tooltip.title?.[0] || '';
+        const rating = document.createElement('strong');
+        rating.textContent = `${point.parsed.y} ${text('elo')}`;
+        const gain = point.raw.eloGain || 0;
+        if (gain) {
+            const change = document.createElement('span');
+            change.textContent = gain > 0 ? `+${gain}` : `${gain}`;
+            change.style.color = gain > 0 ? '#4ade80' : '#ff6b6b';
+            rating.appendChild(change);
+        }
+        tip.replaceChildren(date, rating);
+
+        // Centred over the point, but kept inside the plot at its edges.
+        const half = tip.offsetWidth / 2 + 4;
+        tip.style.left = `${Math.min(Math.max(tooltip.caretX, half), holder.clientWidth - half)}px`;
+        tip.style.top = `${tooltip.caretY}px`;
+        tip.style.opacity = 1;
+    };
 
     const chartOptions = {
         responsive: true,
         maintainAspectRatio: false,
+        // Room above the plot for the best-rating flag.
+        layout: { padding: { top: journey ? 30 : 0 } },
         plugins: {
+            leagueBands: { leagues: bands ? Object.values(getActiveLeagues()) : null },
+            bestFlag: { label: journey ? text('eloBest') : null },
             legend: {
                 display: false
             },
@@ -389,6 +506,9 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
                 bodyColor: '#ffffff',
                 borderColor: 'rgba(255, 255, 255, 0.2)',
                 borderWidth: 1,
+                // A rating line draws its own tooltip (ratingTooltip below).
+                enabled: !journey,
+                external: journey ? ratingTooltip : undefined,
                 callbacks: {
                     title: (context) => {
                         return new Date(context[0].parsed.x).toLocaleDateString(undefined, {
@@ -460,6 +580,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
                 },
                 ticks: {
                     color: 'rgba(255, 255, 255, 0.7)',
+                    font: { family: LEXEND },
                     maxTicksLimit: window.innerWidth < 768 ? 4 : 8,
                     autoSkip: true,
                     maxRotation: window.innerWidth < 768 ? 45 : 0,
@@ -475,6 +596,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
                 },
                 ticks: {
                     color: 'rgba(255, 255, 255, 0.7)',
+                    font: { family: LEXEND },
                     callback: function(value) {
                         if ((mode === 'xp' && viewMode === 'xp') || (mode === 'elo' && viewMode === 'elo')) {
                             return Math.floor(value).toLocaleString();
@@ -653,7 +775,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
             </div>
 
             <div className="chart-container">
-                {chartData && <Line data={chartData} options={chartOptions} />}
+                {chartData && <Line data={chartData} options={chartOptions} plugins={[leagueBands, bestFlag]} />}
             </div>
 
             <div className="chart-stats">
