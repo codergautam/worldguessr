@@ -124,7 +124,6 @@ export default function EloView({ eloData, session, isPublic = false, username =
     const shownRating = useCountUp(rated ? rating : null);
     if (!eloData) return null;
 
-    const otherRating = team ? eloData.elo : eloData.elo2v2;
     const rank = team ? eloData.rank2v2 : eloData.rank;
     // Leagues belong to ranked 1v1 only, so the track always reads the 1v1
     // rating. Server-provided league wins over the local cutoff table.
@@ -141,7 +140,8 @@ export default function EloView({ eloData, session, isPublic = false, username =
     const wins = (team ? eloData.team2v2_wins : eloData.duels_wins) || 0;
     const losses = (team ? eloData.team2v2_losses : eloData.duels_losses) || 0;
     // Ties are left out: the win rate is wins against losses only.
-    const winRate = wins + losses > 0 ? `${Math.round(1000 * wins / (wins + losses)) / 10}%` : null;
+    const games = wins + losses;
+    const winRate = games > 0 ? `${Math.round(1000 * wins / games) / 10}%` : null;
 
     return (
         <div className="elo-view">
@@ -168,14 +168,6 @@ export default function EloView({ eloData, session, isPublic = false, username =
                                 </span>
                                 <small>{text('elo')}</small>
                             </div>
-                            {/* In the one-row layout a hidden copy of the other side's
-                                rating holds the column's width, so the bar beside it
-                                keeps its size when the switch flips. */}
-                            {typeof otherRating === 'number' && (
-                                <div className="elo-rating elo-rating-other" aria-hidden="true">
-                                    {otherRating}<small>{text('elo')}</small>
-                                </div>
-                            )}
                         </div>
                     ) : (
                         <div className="elo-unrated elo-rise">{text('eloUnrated2v2')}</div>
@@ -185,7 +177,10 @@ export default function EloView({ eloData, session, isPublic = false, username =
                         {/* W and L are the players' own words for a win and a loss, in every language. */}
                         <div className="elo-versus">
                             <strong key={`w${team}`} className="elo-rise" title={text('eloWins')}>{wins} W</strong>
-                            <div><i style={{ flexGrow: wins }} /><i style={{ flexGrow: losses }} /></div>
+                            <div>
+                                <i style={{ flexGrow: games ? wins / games : 0 }} />
+                                <i style={{ flexGrow: games ? losses / games : 0 }} />
+                            </div>
                             <strong key={`l${team}`} className="elo-rise" title={text('eloLosses')}>{losses} L</strong>
                         </div>
                         {winRate && (

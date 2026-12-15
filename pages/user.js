@@ -344,7 +344,11 @@ export default function UserProfilePage() {
            \`position: fixed\` ::before layer: identical visual, rasterised once.
            Same fix as Leaderboard.module.css and accountModal.css. */
         .user-profile-page {
-          min-height: 100vh;
+          /* Exactly the window's height, so this element is the scroll area:
+             the site sets overflow: hidden on body, so the page itself never
+             scrolls and anything taller than this would be cut off. */
+          height: 100vh;
+          height: 100dvh;
           width: 100%;
           max-width: 100vw;
           background-color: #000000;

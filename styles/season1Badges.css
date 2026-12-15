@@ -572,13 +572,13 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 }
 
 .elo-switch button {
-    font: 600 17px Lexend, sans-serif;
+    font: 600 16px Lexend, sans-serif;
     color: white;
     background: transparent;
     border: 0;
     border-radius: 26px;
     width: min(120px, 36cqw);
-    height: 44px;
+    height: 38px;
     cursor: pointer;
     position: relative;
     transition: background 160ms;
@@ -680,12 +680,14 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 
 /* The league badges, evenly spaced, sitting on one bar. */
 .elo-track {
-    --tile-width: clamp(38px, 11cqw, 80px);
-    --tile-height: clamp(34px, 10cqw, 70px);
+    /* Badges stay small enough, and the row wide enough, that the gap between
+       two badges is long enough to read as a progress bar. */
+    --tile-width: clamp(38px, 9cqw, 68px);
+    --tile-height: clamp(34px, 8cqw, 60px);
     --bar-height: clamp(12px, 3cqw, 18px);
     position: relative;
     display: flex;
-    max-width: 640px;
+    max-width: 900px;
     margin: 0 auto;
     padding: 8px 0 0;
 }
@@ -726,7 +728,7 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 .elo-track .s1-league-tile {
     width: var(--tile-width);
     height: var(--tile-height);
-    font-size: clamp(20px, 6cqw, 46px);
+    font-size: clamp(20px, 5cqw, 38px);
     transition: transform 300ms ease;
 }
 
@@ -762,7 +764,10 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: clamp(14px, 3.5cqw, 22px) clamp(10px, 3cqw, 32px);
+    --row-gap: clamp(14px, 3.5cqw, 22px);
+    /* Rows are spaced with margins, not a row gap: a grid keeps its row gap
+       even when a row is empty, so the folded league row would leave a hole. */
+    gap: 0 clamp(10px, 3cqw, 32px);
     padding: var(--pad) clamp(12px, 3.6cqw, 28px);
     /* The league wash stops at the outline, so the line looks the same as on
        the other cards and does not pick up the gradient's colour. */
@@ -776,7 +781,10 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 }
 
 .elo-banner > :first-child { grid-area: 1 / 1; }
-.elo-banner-record { grid-area: 2 / 1 / auto / -1; }
+.elo-banner-record { grid-area: 2 / 1 / auto / -1; margin-top: var(--row-gap); }
+
+/* The graph gets more room on this tab. */
+.elo-view .chart-container { height: 320px !important; }
 
 /* Pulled up over the card's padding so it hangs from the top edge. */
 .elo-ribbon {
@@ -844,11 +852,6 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 .elo-rating-number > * { grid-area: 1 / 1; color: inherit; }
 .elo-rating-number > [aria-hidden] { visibility: hidden; }
 
-/* The rating and, in the one-row layout only, a hidden copy of the other
-   side's rating in the same place. */
-.elo-rating-slot { display: grid; justify-items: start; }
-.elo-rating-slot > * { grid-area: 1 / 1; }
-.elo-rating-slot > .elo-rating-other { display: none; visibility: hidden; }
 
 .elo-unrated { font-size: clamp(16px, 4cqw, 20px); }
 
@@ -869,6 +872,8 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 /* The bar, in the duel health bar's look: a dark track with glossy fills and a
    thin seam between the two sides. */
 .elo-versus > div {
+    /* Keep each fill at its own end as both shares shrink to zero. */
+    justify-content: space-between;
     flex: 1;
     box-sizing: border-box;
     display: flex;
@@ -909,17 +914,6 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     .elo-banner-record { width: 100%; max-width: 580px; justify-self: center; }
 }
 
-/* A wide screen: one row, with the bar filling everything between the rating
-   and the ribbon. */
-@container (min-width: 760px) {
-    .elo-banner { grid-template-columns: auto minmax(0, 1fr) auto; }
-    .elo-banner > :first-child { grid-column: 1; justify-self: start; }
-    .elo-rating-slot > .elo-rating-other { display: flex; }
-    .elo-banner-record { grid-area: 1 / 2; max-width: 640px; }
-    .elo-ribbon { grid-area: 1 / 3; }
-    .elo-unrated { max-width: 240px; }
-}
-
 /* A wide tab: the graph's buttons sit beside its title, at their own width. */
 @container (min-width: 700px) {
     .elo-view .xp-graph-container .xp-graph-header { flex-direction: row; align-items: center; }
@@ -955,4 +949,8 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 /* A phone. */
 @container (max-width: 460px) {
     .elo-view .xp-graph-container { padding: 18px 12px !important; }
+}
+
+@container (min-width: 700px) {
+    .elo-view .chart-container { height: 440px !important; }
 }
