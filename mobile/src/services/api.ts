@@ -568,6 +568,13 @@ export const api = {
         eloChange?: number;
         eloRank?: number;
       }>;
+      /** Ranked 2v2 history, one point per rated 2v2. Absent on older servers. */
+      progression2v2?: Array<{
+        timestamp: string;
+        elo: number;
+        eloRank?: number;
+        eloChange?: number;
+      }>;
     }>('/api/userProgression', {
       method: 'POST',
       body: JSON.stringify(identifier),

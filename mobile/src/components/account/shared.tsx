@@ -410,6 +410,11 @@ export function ProgressionGraph({
                 const displayVal = isRankMode
                   ? `#${realVal}`
                   : realVal.toLocaleString();
+                // On a rating line, the change since the point before it.
+                const change =
+                  mode === 'elo' && !isRankMode && index > 0 && !chartEntries[index]?.isSynthetic
+                    ? Math.round(rawValues[index] - rawValues[index - 1])
+                    : 0;
                 const ts = displayData[index]?.timestamp;
                 const dateStr = ts
                   ? (() => {
@@ -437,6 +442,11 @@ export function ProgressionGraph({
                       {mode === 'xp'
                         ? (isRankMode ? `${t('rank')}: ${displayVal}` : `${t('xp')}: ${displayVal}`)
                         : (isRankMode ? `${t('rank')}: ${displayVal}` : `${t('elo')}: ${displayVal}`)}
+                      {change !== 0 && (
+                        <Text style={{ color: change > 0 ? '#4ade80' : '#ff6b6b' }}>
+                          {change > 0 ? `  +${change}` : `  ${change}`}
+                        </Text>
+                      )}
                     </Text>
                   </View>
                 );

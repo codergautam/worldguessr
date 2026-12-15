@@ -194,6 +194,7 @@ export default function ProfileView({
   const [profileData, setProfileData] = useState<ProfileData | null>(null);
   const [eloData, setEloData] = useState<EloData | null>(null);
   const [progression, setProgression] = useState<ProgressionEntry[]>([]);
+  const [progression2v2, setProgression2v2] = useState<ProgressionEntry[]>([]);
   const [progressionLoading, setProgressionLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -349,8 +350,15 @@ export default function ProfileView({
     setProgressionLoading(true);
     api
       .userProgression(identifier)
-      .then((res) => setProgression(res.progression || []))
-      .catch(() => setProgression([]))
+      .then((res) => {
+        setProgression(res.progression || []);
+        // The 2v2 points carry no XP; the graph only reads their rating and rank.
+        setProgression2v2((res.progression2v2 || []).map((point) => ({ ...point, totalXp: 0 })));
+      })
+      .catch(() => {
+        setProgression([]);
+        setProgression2v2([]);
+      })
       .finally(() => setProgressionLoading(false));
   }, [isOwnProfile, accountId, resolvedUsername]);
 
@@ -419,6 +427,7 @@ export default function ProfileView({
           <EloTab
             eloData={eloData}
             progression={progression}
+            progression2v2={progression2v2}
             progressionLoading={progressionLoading}
             onScrollEnable={setScrollEnabled}
           />

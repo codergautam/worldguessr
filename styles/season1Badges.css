@@ -529,7 +529,38 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 .elo-view .xp-graph-container .view-mode-toggle { flex: 1 1 110px; width: auto; justify-content: center; }
 /* Sized from their text first, then sharing what is left, so "Custom" is never cut. */
 .elo-view .xp-graph-container .toggle-btn { flex: 1 1 auto; padding: 10px 4px; }
-.elo-view .xp-graph-container .custom-date-picker { order: 3; flex: 1 0 100%; box-sizing: border-box; }
+/* The custom range: two date fields shaped like the button rows above them,
+   with no box around the pair. */
+.elo-view .xp-graph-container .custom-date-picker {
+    order: 3;
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    padding: 0;
+    background: none;
+}
+
+.elo-view .xp-graph-container .date-input {
+    box-sizing: border-box;
+    /* Wide enough for a whole date; the pair stacks on a small phone. */
+    flex: 1 1 140px;
+    min-width: 0;
+    max-width: 240px;
+    height: 42px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 21px;
+    background: rgba(255, 255, 255, 0.1);
+    font: 600 14px Lexend, sans-serif;
+    color: white;
+    /* Draws the field's calendar icon and its pop-up in light on dark. */
+    color-scheme: dark;
+}
+
+.elo-view .xp-graph-container .date-input:focus { box-shadow: 0 0 0 2px #4CAF50; }
+.elo-view .xp-graph-container .date-separator { font-size: 13px; color: #c9d6d1; }
 
 .elo-switch {
     position: relative;
