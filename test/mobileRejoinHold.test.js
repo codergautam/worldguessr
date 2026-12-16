@@ -72,9 +72,9 @@ describe('mobile reconnect hold', () => {
     expect(h.state.inGame).toBe(true);
   });
 
-  it('goes home after 10s with no socket', () => {
+  it('goes home after the server\'s 30s rejoin window with no socket', () => {
     holdGame();
-    vi.advanceTimersByTime(9999);
+    vi.advanceTimersByTime(29999);
     expect(h.state.inGame).toBe(true);
     vi.advanceTimersByTime(1);
     expect(h.state.inGame).toBe(false);
@@ -87,7 +87,7 @@ describe('mobile reconnect hold', () => {
     holdGame();
     vi.advanceTimersByTime(8000);
     holdMessage({ type: 'verify' });
-    // The verify stopped the 10s deadline; the replay wait decides now.
+    // The verify stopped the 30s deadline; the replay wait decides now.
     vi.advanceTimersByTime(1999);
     expect(h.state.inGame).toBe(true);
     vi.advanceTimersByTime(1);
@@ -102,7 +102,7 @@ describe('mobile reconnect hold', () => {
     expect(holdGame()).toBe(true);
     vi.advanceTimersByTime(2000); // the old replay wait must not fire
     expect(h.state.inGame).toBe(true);
-    vi.advanceTimersByTime(8000);
+    vi.advanceTimersByTime(28000);
     expect(h.state.inGame).toBe(false);
     expect(h.toasts).toEqual(['connectionLostRecov']);
   });
@@ -114,7 +114,7 @@ describe('mobile reconnect hold', () => {
     expect(holdMessage(data)).toEqual([]);
     expect(data.rejoinFresh).toBeUndefined();
     expect(rejoinPending()).toBe(false);
-    vi.advanceTimersByTime(20000);
+    vi.advanceTimersByTime(31000);
     expect(h.state.inGame).toBe(true);
     expect(h.toasts).toEqual([]);
     expect(h.inGameBudget).toEqual([false, true]);
@@ -213,7 +213,7 @@ describe('mobile reconnect hold', () => {
     holdGame();
     h.state = { ...h.state, inGame: false, gameData: null };
     expect(rejoinPending()).toBe(false);
-    vi.advanceTimersByTime(20000);
+    vi.advanceTimersByTime(31000);
     expect(h.toasts).toEqual([]);
     expect(holdMessage(replay())).toEqual([]);
   });

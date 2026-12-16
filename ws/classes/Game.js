@@ -1427,8 +1427,16 @@ export default class Game {
     });
   }
 
+  // Seats whose player is connected or still in the reconnect grace (the
+  // disconnect purge deletes the Player when that ends).
+  heldPartyIds() {
+    return Object.keys(this.players).filter(id => players.has(id));
+  }
+
+  // A dropped seat counts at the start: its player gets the run back on
+  // rejoin, and a reset would end the run for everyone.
   confirmQuizStart(starterIds = Object.keys(this.players)) {
-    if (hasQuorum(starterIds, this.connectedPartyIds())) return true;
+    if (hasQuorum(starterIds, this.heldPartyIds())) return true;
     this.resetGame();
     this.sendAllPlayers({ type: 'toast', key: 'needMorePlayers', toastType: 'error' });
     return false;

@@ -329,6 +329,10 @@
     to { opacity: 0; transform: translateY(-13px); }
 }
 .wg-quiz-party-stage .wg-quiz-race-standings__dialog {
+    /* Some WebViews leave the top layer before the exit fade finishes. */
+    position: fixed;
+    inset: 0;
+    height: fit-content;
     width: min(26rem, calc(100% - 36px));
     max-height: min(72dvh, 31rem);
     margin: auto;
@@ -1030,14 +1034,17 @@
     opacity: 0;
     transition: opacity 280ms ease-in-out;
 }
-/* Wrong picks are readable on the first frame. Animate the contents once,
-   leaving MapLibre's position and the marker's exit fade alone. */
+/* WebKit drops the arrow's shadow while its SVG animates. Move the painted
+   marker together, leaving MapLibre's inline transform intact. */
 .mf-label--aim .mf-label__text,
 .mf-label--aim .mf-label__arrow svg {
+    animation: none;
+}
+.mf-label--aim {
     animation: wgQuizPickIn 120ms var(--mf-ease-out) backwards;
 }
 @keyframes wgQuizPickIn {
-    from { transform: scale(.9); }
+    from { translate: 0 3px; }
 }
 /* Board motion. The kit cross-fades every slot of the card on every round
    (sentence, question, all four answers): three fades at once. Here one

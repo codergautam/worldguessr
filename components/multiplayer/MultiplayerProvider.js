@@ -45,7 +45,9 @@ export const initialMultiplayerState = {
 // A drop in a game or lobby keeps that screen for a short time, so a network
 // blip that the server's rejoin heals does not tear the game down and build
 // it again. The screen is reset only when the rejoin fails.
-const HOLD_MS = 10000; // no socket by then: show "Connecting" as before
+// The server keeps a dropped seat for 30s (ws/ws.js disconnect purge). Giving up
+// sooner throws away a game the rejoin would still have restored.
+const HOLD_MS = 30000; // no socket by then: show "Connecting" as before
 const REPLAY_WAIT_MS = 2000; // verified, and the server sent no game: it is gone
 
 const MultiplayerCtx = createContext(null);

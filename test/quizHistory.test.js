@@ -115,7 +115,7 @@ test.each(['countries', 'states', 'shapes'])('party %s saves standings once per 
   const choice = mode === 'states' ? 'US-TX' : 'US';
   Object.assign(game, {
     mode, region, raceCount: 1, sendStateUpdate: vi.fn(), sendAllPlayers: vi.fn(),
-    connectedPartyIds: () => Object.keys(game.players), partyQuizBlocked: () => false, refreshPartyLocations: vi.fn(),
+    connectedPartyIds: () => Object.keys(game.players), heldPartyIds: () => Object.keys(game.players), partyQuizBlocked: () => false, refreshPartyLocations: vi.fn(),
     players: { b: { id: 'b', username: 'Guest', host: true }, a: { id: 'a', accountId: user._id, username: user.username } },
   });
   for (const gameCount of [1, 2]) {

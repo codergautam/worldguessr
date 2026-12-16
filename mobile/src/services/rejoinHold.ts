@@ -12,7 +12,9 @@ import { usesPanorama } from '@shared/modes/catalog';
 import { useMultiplayerStore, queueTeardownState } from '../store/multiplayerStore';
 import { wsService } from './websocket';
 
-const HOLD_MS = 10000; // no verified socket by then: go home, as before the hold
+// The server keeps a dropped seat for 30s (ws/ws.js disconnect purge). Giving up
+// sooner throws away a game the rejoin would still have restored.
+const HOLD_MS = 30000; // no verified socket by then: go home, as before the hold
 const REPLAY_WAIT_MS = 2000; // verified, and the server sent no game: it is gone
 
 type Timer = ReturnType<typeof setTimeout>;

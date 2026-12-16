@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, QuizGame, QuizRace } from '@mapfinder/quiz-kit';
 import { finishTime, fmtRaceTime } from '@/shared/modes/client';
 import { canEndQuizRound, partyQuizOf } from '@/shared/modes/party';
@@ -236,16 +236,47 @@ function RaceHud({ gameData, myId, timeOffset, total, t, onExit, onLayerChange }
   );
 }
 
+// After a drop, how long the resent race picks keep their finds on screen
+// before the server's own count decides again.
+const RESEND_CONFIRM_MS = 3000;
+
 export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, blocked = false, host, send, onExit, onReview, onLayerChange }) {
   const spec = partyQuizOf(gameData?.mode);
-  if (!spec || !gameData.runId || gameData.state === 'waiting') return null;
-  const { gameId, runId, mode, region, race, state } = gameData;
-  const { t } = host;
+  const { gameId, runId, mode, region, race, state, curRound } = gameData ?? {};
   const key = `${gameId}:${runId}`;
   const sendGame = (msg) => {
     if (blocked || state !== 'guess') return false;
     return send({ ...msg, runId }) === true;
   };
+  // What this player sent that the server has not confirmed. A drop can lose
+  // it, so it goes out again once the room is back: the race picks in order
+  // (the server takes only its next index, so a repeat is ignored) and the
+  // round's last pin. Until then the picks stay found on screen.
+  const unsent = useRef({ key, picks: [], place: null });
+  if (unsent.current.key !== key) unsent.current = { key, picks: [], place: null };
+  const wasBlocked = useRef(blocked);
+  const [resending, setResending] = useState(false);
+  useEffect(() => {
+    const resumed = wasBlocked.current && !blocked;
+    wasBlocked.current = blocked;
+    if (!resumed || state !== 'guess') return;
+    const { picks, place } = unsent.current;
+    picks.forEach(({ index, choice }) => sendGame({ type: 'racePick', index, choice }));
+    if (place?.round === curRound && !gameData.players?.find(p => p.id === myId)?.final) {
+      // The server scores the last pin it was sent before a lock (Game.js setGuess).
+      if (place.final) sendGame({ ...place, final: false });
+      sendGame(place);
+    }
+    if (!picks.length) return;
+    setResending(true);
+    const timer = setTimeout(() => setResending(false), RESEND_CONFIRM_MS);
+    return () => {
+      clearTimeout(timer);
+      setResending(false);
+    };
+  }, [blocked]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!spec || !runId || state === 'waiting') return null;
+  const { t } = host;
 
   if (spec.race) {
     const total = Array.isArray(race?.order) ? race.order.length : 0;
@@ -254,7 +285,13 @@ export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, bloc
       return <div className="wg-quiz-stage wg-quiz-party-stage"><div className="mf-banner mf-display" role="status">{t('loading')}</div></div>;
     }
     const seat = race.seats?.find(row => row.id === myId);
-    const confirmed = race.progress?.[myId] ?? 0;
+    const counted = race.progress?.[myId] ?? 0;
+    const picks = state === 'guess' ? unsent.current.picks.filter(pick => pick.index >= counted) : [];
+    unsent.current.picks = picks;
+    // wasBlocked is still true in the render that unblocks: the kit reconciles
+    // in that commit, before the resend effect runs.
+    const holding = blocked || resending || wasBlocked.current;
+    const confirmed = holding && picks[0]?.index === counted ? counted + picks.length : counted;
     const canPick = () => {
       const now = Date.now() + timeOffset;
       return !blocked && state === 'guess' && !!seat && !seat.left && seat.elapsedMs == null && now >= race.startAt && now < race.deadlineAt;
@@ -268,16 +305,26 @@ export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, bloc
       ended: state === 'end',
       blocked,
       canPick,
-      sendPick: (index, choice) => canPick() && race.order[index] === choice && sendGame({ type: 'racePick', index, choice }),
+      sendPick: (index, choice) => {
+        if (!canPick() || race.order[index] !== choice || !sendGame({ type: 'racePick', index, choice })) return false;
+        unsent.current.picks.push({ index, choice });
+        return true;
+      },
       renderStatus: () => <RaceHud {...{ gameData, myId, timeOffset, total, t, onExit, onLayerChange }} />,
     };
     return <div className="wg-quiz-stage wg-quiz-party-stage"><QuizRace {...host} key={key} {...{ mode, region }} islands={gameData.islands} party={controller} /></div>;
   }
 
-  return <ScoredParty key={key} {...{ gameData, myId, timeOffset, blocked, host, sendGame, onExit, onReview, onLayerChange }} />;
+  const sendScored = (msg) => {
+    if (!sendGame(msg)) return false;
+    if (msg.type === 'place') unsent.current.place = { ...msg, round: curRound };
+    return true;
+  };
+  return <ScoredParty key={key} {...{ gameData, myId, timeOffset, blocked, host, onExit, onReview, onLayerChange }}
+    sendGame={sendScored} place={unsent.current.place} />;
 }
 
-function ScoredParty({ gameData: live, myId, timeOffset, blocked, host, sendGame, onExit, onReview, onLayerChange }) {
+function ScoredParty({ gameData: live, myId, timeOffset, blocked, host, sendGame, place, onExit, onReview, onLayerChange }) {
   // The kit removes the controls on reveal. Keep the last complete prompt
   // during its exit, while sendGame already rejects input for the ended round.
   const [prompt, setPrompt] = useState(null);
@@ -290,7 +337,12 @@ function ScoredParty({ gameData: live, myId, timeOffset, blocked, host, sendGame
     const timer = setTimeout(() => setPrompt(null), 240);
     return () => clearTimeout(timer);
   }, [exiting]);
-  const gameData = exiting ? prompt : live;
+  const shown = exiting ? prompt : live;
+  // The pin this player sent last stays on the map through a drop, which
+  // took it off the kit's screen, until the server has it.
+  const gameData = useMemo(() => (shown.state === 'guess' && place?.round === shown.curRound
+    ? { ...shown, players: shown.players?.map(p => (p.id === myId && !p.final ? { ...p, latLong: place.latLong, final: place.final } : p)) }
+    : shown), [shown, place, myId]);
   const { gameId, runId, mode, region, players, state } = gameData;
   const { t } = host;
   const source = state === 'end' ? gameData.finalPlayers || players : players;
