@@ -19,10 +19,12 @@ interface Props {
   trigger: number;
   /** Number of confetti pieces. */
   count?: number;
+  bounds?: { width: number; height: number };
 }
 
-export default function ConfettiBurst({ trigger, count = 60 }: Props) {
-  const { width, height } = useWindowDimensions();
+export default function ConfettiBurst({ trigger, count = 60, bounds }: Props) {
+  const window = useWindowDimensions();
+  const { width, height } = bounds ?? window;
   const anims = useRef<Animated.Value[]>([]).current;
 
   const pieces: Piece[] = useMemo(() => {
@@ -35,7 +37,7 @@ export default function ConfettiBurst({ trigger, count = 60 }: Props) {
         rotation: (Math.random() - 0.5) * 720,
         delay: Math.random() * 260,
         duration: 1600 + Math.random() * 1100,
-        size: 6 + Math.random() * 6,
+        size: (bounds ? 4 : 6) * (1 + Math.random()),
         color: COLORS[Math.floor(Math.random() * COLORS.length)],
       };
     });

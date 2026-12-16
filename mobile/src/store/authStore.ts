@@ -68,6 +68,7 @@ function userFromAuthResponse(response: any): User {
 async function applyAuthResponse(
   set: (partial: Partial<AuthState>) => void,
   response: AuthResponse,
+  showSignupWelcome = false,
 ): Promise<{ success: boolean; error?: string }> {
   if (response.secret) {
     await SecureStore.setItemAsync(SECRET_KEY, response.secret);
@@ -75,6 +76,7 @@ async function applyAuthResponse(
       secret: response.secret,
       user: userFromAuthResponse(response),
       isAuthenticated: true,
+      showSignupWelcome,
       isLoading: false,
     });
     // Merge any pre-signin guest daily progress into this account.
@@ -93,6 +95,7 @@ interface AuthState {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  showSignupWelcome: boolean;
 
   // Actions
   loadSession: () => Promise<void>;
@@ -149,6 +152,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isLoading: true,
   isAuthenticated: false,
+  showSignupWelcome: false,
 
   loadSession: async () => {
     try {
@@ -201,7 +205,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       set({ isLoading: true });
       const response = await api.emailLoginVerify(loginId, code, username, clientId);
-      const result = await applyAuthResponse(set, response);
+      const result = await applyAuthResponse(set, response, !!response.isNewAccount);
       return { ...result, isNewAccount: !!response.isNewAccount };
     } catch (error: any) {
       set({ isLoading: false });
@@ -255,6 +259,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Success — update user in store
       set((state) => ({
         user: state.user ? { ...state.user, username } : null,
+        showSignupWelcome: !!response.firstUsername && !state.user?.username,
       }));
       // Force a WS reconnect so the server re-reads this account with its new
       // username. The secret hasn't changed, so the persistent socket would
@@ -287,6 +292,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       secret: null,
       user: null,
       isAuthenticated: false,
+      showSignupWelcome: false,
     });
   },
 

@@ -14,9 +14,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable } from './ui/SfxPressable';
 import { t, USERNAME_MAX_LENGTH } from '../shared';
 import { usernameSyncVerdict, checkUsernameAvailability, type Avail } from './auth/usernameCheck';
+import SignupWelcome from './auth/SignupWelcome';
 import { CARD, GOOD, BAD, MUTED, loginStyleDefs } from './auth/loginTheme';
 import { useAuthStore } from '../store/authStore';
-import { wsService } from '../services/websocket';
 
 /**
  * The first username after a Google / Apple sign-in. (The email + code flow
@@ -37,21 +37,21 @@ import { wsService } from '../services/websocket';
  * only "fixed" by a hard restart. An absolute View can't collide with another
  * native modal, so it presents reliably every time.
  *
- * Visible whenever the user is authenticated but has no username. On a
- * successful save the auth store sets `user.username`, which flips this to
- * hidden automatically.
+ * Keep the same card mounted from the first username through the welcome.
  */
 const NO_RM = ReduceMotion.Never;
 
 export default function SetUsernameModal() {
-  const { isAuthenticated, user, setUsername: setUsernameApi } = useAuthStore();
+  const { isAuthenticated, user, showSignupWelcome, setUsername: setUsernameApi } = useAuthStore();
   const [username, setUsername] = useState('');
   const [avail, setAvail] = useState<Avail>('idle');
   const [err, setErr] = useState('');
   const [focused, setFocused] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const cardTop = useRef(0);
 
-  const visible = isAuthenticated && !user?.username;
+  const welcoming = isLoading && !!user?.username;
+  const visible = isAuthenticated && (!user?.username || (welcoming && showSignupWelcome));
 
   // Keep the overlay mounted through its exit animation. `mounted` lags `visible`
   // on the way out so the fade/slide-down can play before we unmount.
@@ -77,7 +77,11 @@ export default function SetUsernameModal() {
         easing: Easing.in(Easing.cubic),
         useNativeDriver: true,
       }).start(({ finished }) => {
-        if (finished) setMounted(false);
+        if (finished) {
+          setMounted(false);
+          setIsLoading(false);
+          setUsername('');
+        }
       });
     }
   }, [visible, mounted, anim]);
@@ -117,18 +121,12 @@ export default function SetUsernameModal() {
       setIsLoading(false);
       return;
     }
-    // setName is HTTP-only, but this socket verified BEFORE the name existed,
-    // so the server-side Player is still unnamed — and its unnamed-guard
-    // blocks every queue/join until a fresh verify. Web gets this for free
-    // (setName reloads the page); mobile must force the reconnect itself.
-    // handleReconnect re-reads the name from the DB on the way back in.
-    wsService.connect(useAuthStore.getState().secret, true, { isReconnect: false });
-    // On success, the store updates user.username which hides this modal.
-    // We intentionally keep isLoading true so the spinner stays until unmount.
   };
 
   if (!mounted) return null;
 
+  // Leave the form in layout, but never let it bleed through the fading card.
+  const hideForm = welcoming && !visible && styles.hidden;
   // Backdrop just fades. The card fades, slides up (30→0) and scales (0.94→1).
   const cardTranslateY = anim.interpolate({ inputRange: [0, 1], outputRange: [30, 0] });
   const cardScale = anim.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] });
@@ -146,15 +144,19 @@ export default function SetUsernameModal() {
           resize, so it holds everywhere. */}
       <KeyboardAvoidingView style={styles.overlay} behavior="padding" pointerEvents="box-none">
         <Animated.View
+          // Hold the last keyboard-adjusted position while the keyboard slides away.
+          onLayout={event => {
+            if (!isLoading) cardTop.current = event.nativeEvent.layout.y;
+          }}
           style={{
-            width: '100%',
+            ...(isLoading ? { position: 'absolute', top: cardTop.current, left: 20, right: 20 } : { width: '100%' }),
             alignItems: 'center',
             opacity: anim,
             transform: [{ translateY: cardTranslateY }, { scale: cardScale }],
           }}
         >
           <View style={styles.card}>
-            <View style={styles.head}>
+            <View style={[styles.head, hideForm]}>
               <Text style={styles.title}>{t('welcomeToWorldguessr')}</Text>
               <Text style={styles.subtitle}>{t('enterUsername')}</Text>
             </View>
@@ -169,13 +171,12 @@ export default function SetUsernameModal() {
             ) : null}
 
             {/* Everything under the error line slides when it comes and goes. */}
-            <Reanimated.View layout={LinearTransition.duration(240).reduceMotion(NO_RM)} style={styles.form}>
+            <Reanimated.View layout={LinearTransition.duration(240).reduceMotion(NO_RM)} style={[styles.form, hideForm]}>
               <View style={styles.field}>
                 <TextInput
                   style={[
                     styles.input,
                     focused && styles.inputFocused,
-                    isLoading && styles.inputDisabled,
                     (avail === 'taken' || avail === 'invalid') && styles.inputError,
                   ]}
                   placeholder={t('enterUsernameBox')}
@@ -189,6 +190,7 @@ export default function SetUsernameModal() {
                   autoComplete="off"
                   maxLength={USERNAME_MAX_LENGTH}
                   editable={!isLoading}
+                  submitBehavior="submit"
                   onSubmitEditing={handleSave}
                   returnKeyType="done"
                   autoFocus
@@ -210,8 +212,8 @@ export default function SetUsernameModal() {
               <Pressable
                 style={({ pressed }) => [
                   styles.primaryButton,
-                  !canSave && styles.primaryButtonDisabled,
-                  pressed && canSave && styles.primaryButtonPressed,
+                  !canSave && !isLoading && styles.primaryButtonDisabled,
+                  ((pressed && canSave) || isLoading) && styles.primaryButtonPressed,
                 ]}
                 onPress={handleSave}
                 disabled={!canSave}
@@ -223,6 +225,11 @@ export default function SetUsernameModal() {
                 )}
               </Pressable>
             </Reanimated.View>
+            {welcoming && (
+              <SignupWelcome
+                onFinish={() => useAuthStore.setState({ showSignupWelcome: false })}
+              />
+            )}
           </View>
         </Animated.View>
       </KeyboardAvoidingView>
@@ -263,6 +270,7 @@ const styles = StyleSheet.create({
     shadowRadius: 32,
     elevation: 16,
   },
+  hidden: { opacity: 0 },
   form: {
     gap: 12,
   },

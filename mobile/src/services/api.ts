@@ -411,7 +411,7 @@ export const api = {
       body: JSON.stringify({ token: secret, username }),
     });
     const data = await response.json();
-    return data as { success?: boolean; message?: string; pendingReview?: boolean };
+    return data as { success?: boolean; message?: string; pendingReview?: boolean; firstUsername?: boolean };
   },
 
   // Restore session with stored secret (matches web auth.js flow)

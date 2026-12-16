@@ -88,15 +88,17 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
     ]).start();
   }, [visible]);
 
-  const dismiss = (cb: () => void) => {
+  const dismiss = (mode: 'country' | 'classic' | 'skip') => {
     if (dismissedRef.current) return;
     dismissedRef.current = true;
+    // Skip goes home. Only reveal the panorama when starting a tutorial.
+    if (mode === 'skip') return onSkip();
     Animated.timing(exit, {
       toValue: 0,
       duration: EXIT_MS,
       easing: Easing.ease,
       useNativeDriver: false,
-    }).start(() => cb());
+    }).start(() => onModeSelected(mode));
   };
 
   // Rendered as a regular absolute View (not RN's Modal) so siblings in the
@@ -164,7 +166,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
           <Animated.View style={[styles.modes, isNarrow && styles.modesNarrow, itemStyle(2)]}>
             <Pressable
-              onPress={() => dismiss(() => onModeSelected('country'))}
+              onPress={() => dismiss('country')}
               style={({ pressed }) => [
                 styles.modeBtnWrap,
                 !isNarrow && styles.modeBtnWrapRow,
@@ -198,7 +200,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
             </Pressable>
 
             <Pressable
-              onPress={() => dismiss(() => onModeSelected('classic'))}
+              onPress={() => dismiss('classic')}
               style={({ pressed }) => [
                 styles.modeBtnWrap,
                 !isNarrow && styles.modeBtnWrapRow,
@@ -227,7 +229,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
           <Animated.View style={itemStyle(3)}>
             <Pressable
-              onPress={() => dismiss(onSkip)}
+              onPress={() => dismiss('skip')}
               style={({ pressed }) => [pressed && { opacity: 0.7 }]}
             >
               <Text style={styles.skip}>{t('skipTutorial')}</Text>
