@@ -181,7 +181,6 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   const [rounds, setRounds] = useState(5);
   const [timePerRound, setTimePerRound] = useState(30);
   const [svMode, setSvMode] = useState<SvMode>('moving');
-  const [showRoadName, setShowRoadName] = useState(true);
   const [comms, setComms] = useState<'chat' | 'emotes' | 'none'>('chat');
   const [mapSlug, setMapSlug] = useState('all');
   const [mapName, setMapName] = useState(t('world'));
@@ -223,7 +222,6 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
     setRounds(classicSaved?.rounds ?? (quiz ? 5 : serverRounds ?? 5));
     setTimePerRound(seconds >= NO_TIMER_SECONDS ? 0 : seconds);
     setSvMode(noZoom ? 'nmpz' : noMove ? 'noMove' : 'moving');
-    setShowRoadName(classicSaved?.showRoadName ?? (!!quiz || game.showRoadName !== false));
     setMapSlug(classicSaved?.location ?? (quiz ? 'all' : game.map ?? 'all'));
     setMapName(classicSaved?.displayLocation ?? (quiz ? t('world') : serverDisplayLocation ?? t('world')));
     setComms(serverDisableChat ? serverDisableEmotes ? 'none' : 'emotes' : canHostChat ? 'chat' : 'emotes');
@@ -249,7 +247,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
       }, { allowGuests });
     }
     const patch = { rounds, timePerRound: timePerRound || NO_TIMER_SECONDS, location: mapSlug,
-      displayLocation: mapName, nm: svMode !== 'moving', npz: svMode === 'nmpz', showRoadName, ...communication };
+      displayLocation: mapName, nm: svMode !== 'moving', npz: svMode === 'nmpz', ...communication };
     const teamChanged = TEAM_SUPPORT && (draftTeam.enabled !== classicTeam.enabled
       || draftTeam.scoring !== classicTeam.scoring || draftTeam.allowTeamPick !== classicTeam.allowTeamPick);
     const extras = { team: teamChanged ? draftTeam : undefined, allowGuests };
@@ -528,7 +526,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
       { field: 'timer', label: !quiz?.race && (seconds >= NO_TIMER_SECONDS ? t('timerOff') : t('secondsShort', { secs: seconds })) },
       { field: 'format', label: teamGame && t('teamDuel') },
     ] as const).filter(item => item.label);
-    const editGame = () => openEditor(quiz ? 'game' : 'map');
+    const editGame = () => openEditor(quiz ? 'game' : undefined);
     return (
       <View style={[styles.settingsPreview, wideParty && styles.widePreview]}>
         <View style={styles.settingsGame}>
@@ -972,8 +970,8 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
           initialField: editField,
           mode: editMode,
           label: partyGameLabel(editMode),
-          artwork: <PartyGameArtwork mode={editMode} region={quizDraft?.region} size={width <= 560 ? 38 : 44} />,
-          mapArtwork: <PartyGameArtwork mode={DEFAULT_MODE} map={mapSlug} size={width <= 560 ? 38 : 44} />,
+          artwork: <PartyGameArtwork mode={editMode} region={quizDraft?.region} size={width <= 560 ? 32 : 44} />,
+          mapArtwork: <PartyGameArtwork mode={DEFAULT_MODE} map={mapSlug} size={49} />,
           mapLabel: editMode === DEFAULT_MODE ? mapName : undefined,
           choices: quizPickerEnabled ? [DEFAULT_MODE, ...HUB_ORDER].map((id) => ({
             key: id, label: partyGameLabel(id),
@@ -985,8 +983,6 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
         } : undefined}
         quizOptions={quizDraft ? <PartyQuizOptions key={quizDraft.mode} draft={quizDraft} initialField={editMode === activeMode ? editField : undefined}
           onChange={(draft) => setQuizDrafts((previous) => ({ ...previous, [draft.mode]: draft }))} /> : undefined}
-        showRoadName={showRoadName}
-        onShowRoadNameChange={setShowRoadName}
         onSelectMap={(slug, name) => {
           setMapSlug(slug);
           setMapName(name);

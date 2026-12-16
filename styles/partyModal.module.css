@@ -271,9 +271,8 @@
   opacity: .65;
 }
 .sheet .map {
-  --qh-tile: 44px;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -417,7 +416,7 @@
   }
   .header { padding: 7px 12px; }
   .scroll { padding-block: 12px; }
-  .games, .sheet .map { --qh-tile: 38px; }
+  .games { --qh-tile: 38px; }
   .games .current, .sheet .map { padding: 9px 12px; gap: 9px; }
   .selection { gap: 9px; }
   .gameList button { min-height: 44px; --qh-tile: 30px; }

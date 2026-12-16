@@ -10,6 +10,7 @@ import {
   Animated,
   Keyboard,
   PanResponder,
+  Platform,
   useWindowDimensions,
   BackHandler,
 } from 'react-native';
@@ -37,17 +38,54 @@ const listFade = { duration: 160, reduceMotion: ReduceMotion.Never };
 
 // Animate the space each section occupies so the centered sheet and Save button
 // follow the picker. An exiting layout animation leaves the old rows over the form.
-function PickerSection({ children, list = false }: { children: React.ReactNode; list?: boolean }) {
-  const [height, setHeight] = useState<number>();
+function PickerSection({ children, list = false, mode }: { children: React.ReactNode; list?: boolean; mode?: string }) {
+  // The settings below the picker animate their own rows. Only tween the whole
+  // section on a game change, or it will lag behind every dropdown frame.
+  const [layout, setLayout] = useState<{ height: number; mode?: string; animate: boolean }>();
+  const height = layout?.height;
   const style = useAnimatedStyle(() => ({
-    height: height == null ? undefined : withTiming(height, pickerTiming),
+    height: height != null && layout?.animate ? withTiming(height, pickerTiming) : height,
   }));
   return (
     <Reanimated.View style={[{ overflow: 'hidden' }, style]}>
-      {/* Measure the list independently even when its wrapper has collapsed to zero. */}
-      <View style={list && { position: 'absolute', top: 0, left: 0, right: 0 }}
-        onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>{children}</View>
+      {/* Once measured, lay the content out absolutely: an in-flow child is offered only the
+          wrapper's animating height, and iOS clamps text to it, so two-line text would measure
+          short and creep up frame by frame. The list stays absolute even while collapsed to zero. */}
+      <View style={(list || height != null) && { position: 'absolute', top: 0, left: 0, right: 0 }}
+        onLayout={(event) => {
+          const next = event.nativeEvent.layout.height;
+          setLayout((previous) => ({ height: next, mode, animate: mode == null || previous?.mode !== mode }));
+        }}>{children}</View>
     </Reanimated.View>
+  );
+}
+
+const optionTiming = { ...pickerTiming, duration: 250 };
+
+function PartyExpansion({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const [height, setHeight] = useState(0);
+  const style = useAnimatedStyle(() => ({
+    height: withTiming(open ? height : 0, optionTiming),
+    opacity: withTiming(open ? 1 : 0, listFade),
+  }));
+  return (
+    <Reanimated.View style={[styles.expansion, style]} pointerEvents={open ? 'auto' : 'none'}
+      accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}>
+      <View style={styles.expansionContent} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+        {children}
+      </View>
+    </Reanimated.View>
+  );
+}
+
+function SegmentHighlight({ right }: { right: boolean }) {
+  const style = useAnimatedStyle(() => ({
+    left: withTiming(right ? '50%' : '0%', optionTiming),
+  }));
+  return (
+    <View pointerEvents="none" style={styles.segmentTrack}>
+      <Reanimated.View style={[styles.segmentHighlight, style]} />
+    </View>
   );
 }
 
@@ -60,15 +98,15 @@ export function PartyTimerStepper({ seconds, onChange }: { seconds: number; onCh
   const higher = off ? partyTimerStops[0] : partyTimerStops.find((value) => value > seconds);
   const timerLabel = t('timer');
   return (
-    <View style={styles.partyTimerRow}>
-      <Text style={styles.partyTimerLabel}>{timerLabel}</Text>
+    <View style={[styles.partyRow, styles.partyTimerRow]}>
+      <Text style={styles.partyLabel}>{timerLabel}</Text>
       <View style={styles.stepperRowInline}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${timerLabel} −`} hitSlop={4}
           onPress={() => lower !== undefined && onChange(lower)} disabled={lower === undefined}
           style={({ pressed }) => [styles.partyStepButton, pressed && styles.partyPressed, lower === undefined && styles.partyDisabled]}>
           <Ionicons name="remove" size={20} color="#fff" />
         </Pressable>
-        <Text style={styles.partyStepValue}>{off ? t('timerOff') : t('secondsShort', { secs: seconds })}</Text>
+        <Reanimated.Text key={seconds} entering={mapsIn} style={styles.partyStepValue}>{off ? t('timerOff') : t('secondsShort', { secs: seconds })}</Reanimated.Text>
         <Pressable accessibilityRole="button" accessibilityLabel={`${timerLabel} +`} hitSlop={4}
           onPress={() => higher !== undefined && onChange(higher)} disabled={higher === undefined}
           style={({ pressed }) => [styles.partyStepButton, pressed && styles.partyPressed, higher === undefined && styles.partyDisabled]}>
@@ -106,10 +144,10 @@ const commsLabel = (mode?: 'chat' | 'emotes' | 'none') =>
  * right-aligned beneath while open. The trigger only ever shows the CURRENT
  * value, so it fits beside any label (the old 3-button segment could not,
  * which is why these briefly went full-width). One component for every
- * dropdown in this sheet: Street View mode and Communication today.
+ * dropdown in this sheet, including quiz regions.
  */
-function OptionDropdown<K extends string>({ icon, label, value, options, open, onToggle, onSelect, compact }: {
-  icon: React.ComponentProps<typeof Ionicons>['name'];
+export function OptionDropdown<K extends string>({ icon, label, value, options, open, onToggle, onSelect, compact }: {
+  icon?: React.ComponentProps<typeof Ionicons>['name'];
   label: string;
   value: K;
   options: readonly { key: K; label: string; sub?: string; disabled?: boolean }[];
@@ -119,12 +157,15 @@ function OptionDropdown<K extends string>({ icon, label, value, options, open, o
   compact?: boolean;
 }) {
   const current = options.find((o) => o.key === value);
+  const arrow = useAnimatedStyle(() => ({
+    transform: [{ rotate: withTiming(open ? '180deg' : '0deg', optionTiming) }],
+  }));
   return (
     <>
-      <View style={[styles.optionRow, compact && styles.compactDropdownRow]}>
+      <View style={[styles.optionRow, !icon && styles.partyRow, compact && styles.compactDropdownRow]}>
         <View style={[styles.optionLabel, compact && styles.compactOptionLabel]}>
-          <Ionicons name={icon} size={20} color="#fff" />
-          <Text style={[styles.optionText, compact && styles.compactOptionLabelText]}>{label}</Text>
+          {icon && <Ionicons name={icon} size={20} color="#fff" />}
+          <Text style={icon ? styles.optionText : styles.partyLabel}>{label}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -132,13 +173,15 @@ function OptionDropdown<K extends string>({ icon, label, value, options, open, o
           accessibilityValue={{ text: current?.label ?? '' }}
           accessibilityState={{ expanded: open }}
           onPress={onToggle}
-          style={({ pressed }) => [styles.selectBtn, compact && styles.compactSelectBtn, pressed && { opacity: 0.7 }]}
+          style={({ pressed }) => [styles.selectBtn, !icon && styles.partySelect, compact && styles.compactSelectBtn, pressed && { opacity: 0.7 }]}
         >
-          <Text style={styles.selectBtnText}>{current?.label ?? ''}</Text>
-          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(255,255,255,0.7)" />
+          <Text style={icon ? styles.selectBtnText : styles.partyLabel}>{current?.label ?? ''}</Text>
+          <Reanimated.View style={arrow}>
+            <Ionicons name="chevron-down" size={16} color="rgba(255,255,255,0.7)" />
+          </Reanimated.View>
         </Pressable>
       </View>
-      {open && (
+      <PartyExpansion open={open}>
         <View style={styles.selectMenu}>
           {options.map((o) => (
             <Pressable
@@ -150,7 +193,7 @@ function OptionDropdown<K extends string>({ icon, label, value, options, open, o
               style={({ pressed }) => [styles.selectItem, o.disabled && { opacity: 0.45 }, pressed && { opacity: 0.7 }]}
             >
               <View style={styles.optionLabelTextStack}>
-                <Text style={[styles.selectItemText, value === o.key && styles.selectItemTextActive]}>
+                <Text style={[styles.selectItemText, !icon && styles.partyMenuText, value === o.key && styles.selectItemTextActive]}>
                   {o.label}
                 </Text>
                 {o.sub ? <Text style={styles.optionSubtext}>{o.sub}</Text> : null}
@@ -159,12 +202,12 @@ function OptionDropdown<K extends string>({ icon, label, value, options, open, o
             </Pressable>
           ))}
         </View>
-      )}
+      </PartyExpansion>
     </>
   );
 }
 
-export type PartyField = 'game' | 'map' | 'region' | 'format' | 'rounds' | 'timer' | 'streetView';
+export type PartyField = 'game' | 'region' | 'format' | 'rounds' | 'timer' | 'streetView';
 
 interface MapSelectorModalProps {
   visible: boolean;
@@ -182,8 +225,6 @@ interface MapSelectorModalProps {
     unavailable?: boolean;
   };
   quizOptions?: React.ReactNode;
-  showRoadName?: boolean;
-  onShowRoadNameChange?: (value: boolean) => void;
   onSelectMap: (slug: string, name: string) => void;
   currentMapSlug: string;
   /** Street View mode — three-way, matching web mapView.js (see SvMode). */
@@ -254,8 +295,6 @@ export default function MapSelectorModal({
   onSave,
   partyGame,
   quizOptions,
-  showRoadName,
-  onShowRoadNameChange,
   onSelectMap,
   currentMapSlug,
   svMode,
@@ -283,7 +322,6 @@ export default function MapSelectorModal({
   const compactParty = !!onSave && width - insets.left - insets.right <= 360;
   const shortParty = !!onSave && height <= 520;
   const denseParty = shortParty || (compactParty && height <= 700);
-  const optionDivider = [styles.divider, onSave && styles.partyDivider, denseParty && styles.denseOptionDivider];
   const { secret } = useAuthStore();
   const SHEET_TOP = insets.top + (shortParty ? 0 : 12);
   const SHEET_HEIGHT = height - SHEET_TOP;
@@ -379,7 +417,7 @@ export default function MapSelectorModal({
   useEffect(() => {
     if (visible) {
       closingRef.current = false;
-      setOpenDropdown(initialField === 'map' || initialField === 'streetView' || (initialField === 'game' && partyGame?.choices.length) ? initialField : null);
+      setOpenDropdown(initialField === 'streetView' || (initialField === 'game' && partyGame?.choices.length) ? initialField : null);
       setMounted(true);
       // Small delay so React renders the sheet before animating
       const frame = requestAnimationFrame(() => {
@@ -850,7 +888,7 @@ export default function MapSelectorModal({
             >
               <View ref={editingParty ? content : undefined} collapsable={false}>
               {partyGame && !browser && <>
-                <Text accessibilityRole="header" style={[styles.optionText, { marginBottom: 10 }]}>{t('gameMode')}</Text>
+                <Text accessibilityRole="header" style={[styles.partyLabel, { marginBottom: 5 }]}>{t('gameMode')}</Text>
                 <View style={styles.partyGameCard}>
                   <PickerSection>
                     <Pressable accessibilityRole="button" accessibilityLabel={t('quizGame')} accessibilityHint={t(quizKey(partyGame.mode, 'PartyDescription'))}
@@ -861,7 +899,7 @@ export default function MapSelectorModal({
                         Keyboard.dismiss();
                         setOpenDropdown(gameOpen ? null : 'game');
                       }}>
-                      {gameOpen ? <Text style={styles.partyGameSub}>{t('partyOriginalGame')}</Text> : (
+                      {gameOpen ? <Text style={styles.partyGameSub}>{t('classicMode')}</Text> : (
                         <View style={styles.partySelection}>
                           {partyGame.artwork}
                           <View style={styles.partyChoice}>
@@ -902,9 +940,9 @@ export default function MapSelectorModal({
                   </PickerSection>
                 </View>
               </>}
-              {!browser && <Settings>
+              {!browser && <Settings {...(partyGame ? { mode: partyGame.mode } : {})}>
                 {partyGame?.mapLabel != null && (
-                  <View style={styles.partyGameCard}>
+                  <View style={[styles.partyGameCard, styles.partyMapCard]}>
                     <Pressable accessibilityRole="button" accessibilityLabel={t('map')}
                       accessibilityValue={{ text: partyGame.mapLabel }}
                       onPress={() => {
@@ -912,11 +950,11 @@ export default function MapSelectorModal({
                         slideAnim.setValue(0);
                         setOpenDropdown('map');
                       }}
-                      style={({ pressed }) => [styles.partyGameTrigger, pressed && styles.partyPressed]}>
+                      style={({ pressed }) => [styles.partyGameTrigger, styles.partyMapTrigger, pressed && styles.partyPressed]}>
                       {partyGame.mapArtwork}
                       <View style={styles.partyChoice}>
-                        <Text style={styles.partyLabel}>{t('map')}</Text>
-                        <Text style={styles.partyGameName}>{partyGame.mapLabel}</Text>
+                        <Text style={styles.partyMapLabel}>{t('map')}</Text>
+                        <Text style={styles.partyMapName} numberOfLines={2}>{partyGame.mapLabel}</Text>
                       </View>
                       <Text style={styles.partyChange}>{t('change')}</Text>
                     </Pressable>
@@ -932,16 +970,16 @@ export default function MapSelectorModal({
                   <>
                     <View ref={initialField === 'format' ? target : undefined} onLayout={scrollToTarget} style={styles.formatRow}>
                       <View style={styles.optionLabel}>
-                        <Ionicons name="people-outline" size={20} color="#fff" />
-                        <Text style={styles.optionText}>{t(partyGame ? 'partyFormat' : 'gameMode')}</Text>
+                        <Text style={styles.partyLabel}>{t(partyGame ? 'partyFormat' : 'gameMode')}</Text>
                       </View>
                       <View style={[styles.segRow, styles.formatChoices]}>
+                        <SegmentHighlight right={teamConfig.enabled} />
                         {([false, true] as const).map((team) => (
                           <Pressable
                             key={String(team)}
                             accessibilityRole="button" accessibilityState={{ selected: teamConfig.enabled === team }}
                             accessibilityHint={t(team ? 'teamDuelModeHint' : 'classicModeHint')}
-                            style={[styles.segBtn, teamConfig.enabled === team && styles.partySegBtnActive]}
+                            style={styles.segBtn}
                             onPress={() => onTeamConfigChange({ ...teamConfig, enabled: team })}
                           >
                             <Text
@@ -957,13 +995,14 @@ export default function MapSelectorModal({
                       </View>
                     </View>
                     <Text style={styles.formatHint}>{t(teamConfig.enabled ? 'teamDuelModeHint' : 'classicModeHint')}</Text>
-                    {teamConfig.enabled && (
-                      <>
+                    <PartyExpansion open={teamConfig.enabled}>
                         <View style={styles.segRow}>
+                          <SegmentHighlight right={teamConfig.scoring === 'average'} />
                           {(['closest', 'average'] as const).map((mode) => (
                             <Pressable
                               key={mode}
-                              style={[styles.segBtn, teamConfig.scoring === mode && styles.partySegBtnActive]}
+                              accessibilityRole="button" accessibilityState={{ selected: teamConfig.scoring === mode }}
+                              style={styles.segBtn}
                               onPress={() => onTeamConfigChange({ ...teamConfig, scoring: mode })}
                             >
                               <Text
@@ -978,38 +1017,37 @@ export default function MapSelectorModal({
                             </Pressable>
                           ))}
                         </View>
-                        <Text style={styles.optionHint}>
+                        <Text style={styles.formatHint}>
                           {t(teamConfig.scoring === 'average' ? 'scoringAverageHint' : 'scoringClosestHint')}
                         </Text>
                         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: teamConfig.allowTeamPick }}
                           onPress={() => onTeamConfigChange({ ...teamConfig, allowTeamPick: !teamConfig.allowTeamPick })}
-                          style={styles.optionLabel}>
+                          style={[styles.optionLabel, styles.teamPick]}>
                           <Ionicons name={teamConfig.allowTeamPick ? 'checkbox' : 'square-outline'} size={21} color="#fff" />
-                          <Text style={styles.optionText}>{t('allowTeamPick')}</Text>
+                          <Text style={styles.partyLabel}>{t('allowTeamPick')}</Text>
                         </Pressable>
-                      </>
-                    )}
-                    <View style={optionDivider} />
+                    </PartyExpansion>
                   </>
                 )}
                 {/* Rounds (party mode only) */}
                 {onRoundsChange && rounds !== undefined && (
                   <>
-                    <View ref={initialField === 'rounds' ? target : undefined} onLayout={scrollToTarget} style={styles.optionRow}>
+                    <View ref={initialField === 'rounds' ? target : undefined} onLayout={scrollToTarget} style={styles.partyRow}>
                       <View style={styles.optionLabel}>
-                        <Ionicons name="repeat-outline" size={20} color="#fff" />
-                        <Text style={styles.optionText}>{t('rounds')}</Text>
+                        <Text style={styles.partyLabel}>{t('rounds')}</Text>
                       </View>
                       <View style={styles.stepperRowInline}>
                         <Pressable
+                          hitSlop={4}
                           style={({ pressed }) => [styles.partyStepButton, pressed && styles.partyPressed, rounds <= 1 && styles.partyDisabled]}
                           onPress={() => onRoundsChange(Math.max(1, rounds - 1))}
                           disabled={rounds <= 1}
                         >
                           <Ionicons name="remove" size={20} color="#fff" />
                         </Pressable>
-                        <Text style={styles.partyStepValue}>{rounds}</Text>
+                        <Reanimated.Text key={rounds} entering={mapsIn} style={styles.partyStepValue}>{rounds}</Reanimated.Text>
                         <Pressable
+                          hitSlop={4}
                           style={({ pressed }) => [styles.partyStepButton, pressed && styles.partyPressed, rounds >= 20 && styles.partyDisabled]}
                           onPress={() => onRoundsChange(Math.min(20, rounds + 1))}
                           disabled={rounds >= 20}
@@ -1018,14 +1056,17 @@ export default function MapSelectorModal({
                         </Pressable>
                       </View>
                     </View>
-                    <View style={optionDivider} />
                   </>
                 )}
+                {onSave && <View ref={initialField === 'timer' ? target : undefined} onLayout={scrollToTarget}>
+                  <PartyTimerStepper seconds={timerEnabled ? timerDuration : NO_TIMER_SECONDS}
+                    onChange={(seconds) => onTimerDurationChange(seconds === NO_TIMER_SECONDS ? 0 : seconds)} />
+                </View>}
                 {/* Street View mode — Moving / No Move / NMPZ, the same three
                     the web dropdown offers (mapView.js). */}
                 <View ref={initialField === 'streetView' ? target : undefined} onLayout={scrollToTarget}>
                 <OptionDropdown
-                  icon="footsteps-outline"
+                  icon={onSave ? undefined : 'footsteps-outline'}
                   compact={compactParty}
                   label={t(onRoundsChange ? 'partyMovement' : 'mode')}
                   value={svMode}
@@ -1041,12 +1082,8 @@ export default function MapSelectorModal({
 
                 </View>
 
-                {/* Timer Toggle */}
-                <View style={optionDivider} />
-                {onSave ? <View ref={initialField === 'timer' ? target : undefined} onLayout={scrollToTarget}>
-                  <PartyTimerStepper seconds={timerEnabled ? timerDuration : NO_TIMER_SECONDS}
-                  onChange={(seconds) => onTimerDurationChange(seconds === NO_TIMER_SECONDS ? 0 : seconds)} />
-                </View> : <>
+                {!onSave && <>
+                <View style={styles.divider} />
                 <View style={styles.optionRow}>
                   <View style={styles.optionLabel}>
                     <Ionicons name="timer-outline" size={20} color="#fff" />
@@ -1079,20 +1116,9 @@ export default function MapSelectorModal({
                     >
                       <Ionicons name="remove" size={20} color="#fff" />
                     </Pressable>
-                    <View style={styles.timerValue}>
-                      {/* Web parity: the number sits over a hidden copy of the
-                          widest stop, so "0.3s" vs "300s" never shifts the buttons. */}
-                      <View>
-                        <Text style={[styles.stepperValue, styles.timerValueText, { opacity: 0 }]} importantForAccessibility="no" accessibilityElementsHidden>
-                          {t('secondsShort', { secs: stops[last] })}
-                        </Text>
-                        <Text style={[styles.stepperValue, styles.timerValueText, styles.timerValueNum]}>
-                          {t('secondsShort', { secs })}
-                        </Text>
-                      </View>
-                      {/* Reserve label space so stepping into Blink does not move the buttons. */}
-                      {allowBlink && <Text style={[styles.stepperValue, styles.timerValueText, !isBlinkTimer(secs) && { opacity: 0 }]}> ({t('blink')})</Text>}
-                    </View>
+                    <Text style={styles.stepperValue}>
+                      {t('secondsShort', { secs })}{allowBlink && isBlinkTimer(secs) ? ` (${t('blink')})` : ''}
+                    </Text>
                     <Pressable
                       style={({ pressed }) => [styles.stepperBtn, pressed && { opacity: 0.6 }, i >= last && { opacity: 0.3 }]}
                       onPress={() => onTimerDurationChange(stops[Math.min(last, i + 1)])}
@@ -1105,13 +1131,6 @@ export default function MapSelectorModal({
                 })()}
                 </>}
 
-                {onShowRoadNameChange && (
-                  <View style={styles.optionRow}>
-                    <Text style={styles.optionText}>{t('showRoadName')}</Text>
-                    <Switch value={!!showRoadName} onValueChange={onShowRoadNameChange} accessibilityLabel={t('showRoadName')}
-                      trackColor={{ false: 'rgba(255,255,255,0.2)', true: '#4CAF50' }} thumbColor="#fff" />
-                  </View>
-                )}
                 </>}
 
                 {/* Comms mode — chat XOR emotes, party mode only (web
@@ -1119,9 +1138,7 @@ export default function MapSelectorModal({
                     Guest hosts get emotes/off only (commsChoices). */}
                 {onCommsChange && (
                   <>
-                    <View style={optionDivider} />
                     <OptionDropdown
-                      icon="chatbubble-ellipses-outline"
                       compact={compactParty}
                       label={t('communication')}
                       value={comms ?? 'chat'}
@@ -1138,13 +1155,12 @@ export default function MapSelectorModal({
                     code on the lobby card. */}
                 {onAllowGuestsChange && (
                   <>
-                    <View style={optionDivider} />
-                    <View style={styles.optionRow}>
+                    <View style={[styles.partyRow, styles.switchGroup]}>
                       <View style={styles.optionLabel}>
-                        <Ionicons name="person-add-outline" size={20} color="#fff" />
-                        <Text style={styles.optionText}>{t('allowGuests')}</Text>
+                        <Text style={styles.partyLabel}>{t('allowGuests')}</Text>
                       </View>
                       <Switch
+                        style={styles.partySwitch}
                         value={allowGuests !== false}
                         onValueChange={onAllowGuestsChange}
                         trackColor={{ false: 'rgba(255,255,255,0.2)', true: '#4CAF50' }}
@@ -1158,7 +1174,7 @@ export default function MapSelectorModal({
               </Settings>}
               {!editingParty && mapBrowserOpen && mapBrowser}
               </View>
-              <View style={{ height: onSave ? 10 : 40 }} />
+              <View style={{ height: onSave ? 5 : 40 }} />
             </ScrollView>
             {editingParty && (
               <View style={styles.partyFooter}>
@@ -1290,7 +1306,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   saveCheck: { backgroundColor: colors.primary, borderRadius: 10 },
-  partyHeader: { backgroundColor: 'rgba(0,0,0,0.15)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 18, paddingVertical: 8 },
+  partyHeader: { backgroundColor: 'rgba(0,0,0,0.15)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 18, paddingVertical: 5 },
   shortPartyHeader: { paddingVertical: 4 },
   partyHeading: { flex: 1, minWidth: 0, color: '#fff', fontFamily: 'Lexend-SemiBold', textAlign: 'center', fontSize: 21 },
   compactPartyHeading: { fontSize: 19 },
@@ -1306,20 +1322,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 16,
   },
-  partyScrollContent: { paddingTop: 12, paddingHorizontal: 16 },
+  partyScrollContent: { paddingTop: 8, paddingHorizontal: 16 },
   compactScrollContent: { paddingHorizontal: 14 },
   partyGameCard: {
-    marginBottom: 12, paddingHorizontal: 12, borderRadius: 12, overflow: 'hidden',
+    marginBottom: 4, paddingHorizontal: 12, borderRadius: 12, overflow: 'hidden',
     borderWidth: 1, borderColor: '#ffffff1c', backgroundColor: '#ffffff14',
   },
-  partyGameTrigger: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9, gap: 9 },
+  partyGameTrigger: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 8 },
   partySelection: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  partyHint: { color: '#ffffffbf', fontFamily: 'Lexend', fontSize: 13, lineHeight: 17, marginTop: 2 },
+  partyHint: { letterSpacing: -0.2, color: '#ffffffbf', fontFamily: 'Lexend', fontSize: 13, lineHeight: 17, marginTop: 2 },
   partyArrow: { marginLeft: 'auto' },
   partyChoice: { flex: 1 },
-  partyLabel: { color: '#ffffffa6', fontFamily: 'Lexend-Medium', fontSize: 12, lineHeight: 16 },
-  partyGameName: { color: '#fff', fontFamily: 'Lexend-Medium', fontSize: 17, lineHeight: 22 },
-  partyChange: { color: '#a4e8b1', fontFamily: 'Lexend-SemiBold', fontSize: 14 },
+  partyLabel: { color: '#fff', fontFamily: 'Lexend-Medium', fontSize: 15, flexShrink: 1 },
+  partyMapCard: { marginTop: 4, marginBottom: 10 },
+  partyMapTrigger: { paddingVertical: 10 },
+  partyMapLabel: { color: '#ffffffbf', fontFamily: 'Lexend', fontSize: 13, lineHeight: 17 },
+  partyMapName: { color: '#fff', fontFamily: 'Lexend-Medium', fontSize: 18, lineHeight: 24 },
+  partyGameName: { color: '#fff', fontFamily: 'Lexend-Medium', fontSize: 16, lineHeight: 21 },
+  partyChange: {
+    color: '#8cdda3', fontFamily: 'Lexend-SemiBold', fontSize: 15, paddingHorizontal: 12,
+    paddingVertical: 7, borderRadius: 9, overflow: 'hidden', backgroundColor: '#ffffff10',
+  },
   partyGameSub: { color: 'rgba(255,255,255,0.75)', fontFamily: 'Lexend-Medium', fontSize: 14 },
   quizNew: { color: '#ffd700' },
   quizHeading: { marginTop: 6, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.15)' },
@@ -1329,7 +1352,7 @@ const styles = StyleSheet.create({
   partyDisabled: { opacity: 0.45 },
   partyFooter: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 },
   partySave: {
-    minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 16,
+    minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 16,
     backgroundColor: '#237a42', borderWidth: 1.5, borderColor: '#329455', elevation: 6,
     shadowColor: colors.black, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.35, shadowRadius: 12,
   },
@@ -1401,6 +1424,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Lexend-SemiBold',
     fontSize: 14,
   },
+  partyMenuText: { fontSize: 15, fontFamily: 'Lexend-Medium' },
   selectItemTextActive: {
     color: '#fff',
   },
@@ -1412,7 +1436,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   compactOptionLabel: { gap: 8, flexShrink: 0, maxWidth: '100%' },
-  compactOptionLabelText: { fontSize: 15 },
   optionLabelTextStack: {
     flexShrink: 1,
   },
@@ -1432,31 +1455,38 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.1)',
     marginVertical: 12,
   },
-  partyDivider: { backgroundColor: 'transparent', marginVertical: 6 },
-  denseOptionDivider: { marginVertical: 3 },
-  formatRow: { gap: 8 },
-  formatHint: { textAlign: 'center', fontSize: 13, fontFamily: 'Lexend-Medium', color: '#ffffffa6', marginTop: 8 },
-  formatChoices: { marginTop: 0 },
+  partyRow: {
+    minHeight: 40, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingVertical: 2,
+  },
+  partySelect: { width: 140, justifyContent: 'space-between', paddingHorizontal: 10, paddingVertical: 5 },
+  switchGroup: { marginTop: 5 },
+  partySwitch: Platform.OS === 'ios' ? { height: 31, transform: [{ translateY: 5 }] } : {},
+  expansion: { overflow: 'hidden' },
+  expansionContent: { position: 'absolute', top: 0, left: 0, right: 0 },
+  teamPick: { minHeight: 38 },
+  formatRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  formatHint: { textAlign: 'center', fontSize: 13, fontFamily: 'Lexend', color: '#ffffffbf', marginTop: 5, marginBottom: 4 },
+  formatChoices: { marginTop: 0, width: '69%' },
   // Segmented control (Game Mode / Scoring).
   segRow: {
     flexDirection: 'row',
     backgroundColor: 'rgba(0,0,0,0.22)',
     borderRadius: 12,
-    padding: 4,
-    marginTop: 8,
+    padding: 3,
+    marginTop: 3,
   },
   segBtn: {
     flex: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 5,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
     borderRadius: 9,
     alignItems: 'center',
   },
-  partySegBtnActive: {
-    backgroundColor: colors.primary,
-  },
+  segmentTrack: { position: 'absolute', top: 3, bottom: 3, left: 3, right: 3 },
+  segmentHighlight: { width: '50%', height: '100%', backgroundColor: colors.primary, borderRadius: 8 },
   segBtnText: {
-    fontSize: 14,
+    textAlign: 'center',
+    fontSize: 15,
     fontFamily: 'Lexend-SemiBold',
     color: 'rgba(255,255,255,0.7)',
   },
@@ -1483,7 +1513,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   partyStepButton: {
-    width: 36, height: 36, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.08)',
+    width: 34, height: 32, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.08)',
     justifyContent: 'center', alignItems: 'center',
   },
   stepperBtn: {
@@ -1498,28 +1528,13 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontFamily: 'Lexend-Bold',
     color: '#4CAF50',
-    minWidth: 56,
+    width: 140,
+    flexShrink: 1,
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
-  partyTimerRow: { minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  partyTimerLabel: { color: '#fff', fontFamily: 'Lexend-Medium', fontSize: 14, flexShrink: 1 },
-  partyStepValue: { minWidth: 48, color: '#fff', fontFamily: 'Lexend-Bold', textAlign: 'center', fontVariant: ['tabular-nums'], fontSize: 14 },
-  timerValue: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 56,
-  },
-  timerValueText: {
-    minWidth: 0,
-    fontVariant: ['tabular-nums'],
-  },
-  timerValueNum: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    textAlign: 'right',
-  },
+  partyTimerRow: { flexWrap: 'wrap', marginBottom: 6 },
+  partyStepValue: { minWidth: 48, color: '#fff', fontFamily: 'Lexend-Medium', textAlign: 'center', fontVariant: ['tabular-nums'], fontSize: 15 },
 
   // Section header
   sectionHeader: {

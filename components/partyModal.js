@@ -296,7 +296,7 @@ export default function PartyModal({ editField, onClose, ws, setWs, multiplayerE
                                     <span id="party-game-hint">{text(quizKey(localMode, "PartyDescription"))}</span>
                                 </span>
                             </span>
-                            <span className={styles.original}>{text('partyOriginalGame')}</span>
+                            <span className={styles.original}>{text('classicMode')}</span>
                             <FaChevronDown className={styles.gameArrow} />
                         </button>
                         <div className={styles.disclosure} inert={!gameOpen}>
@@ -326,7 +326,6 @@ export default function PartyModal({ editField, onClose, ws, setWs, multiplayerE
                     )}
                     {!quiz && (
                         <button ref={focusFor('map')} className={styles.map} onClick={() => setSelectCountryModalShown(true)}>
-                            <PartyGameTile map={classicMap.location} />
                             <span className={styles.choice}>
                                 <small>{text("map")}</small>
                                 <strong>{mapName}</strong>
