@@ -823,14 +823,17 @@ function GameScreen() {
   // 'noMove' allows pan/zoom, 'nmpz' freezes. See SvMode. Seeded from the
   // route param so Play Again (a full router.replace remount) keeps the mode
   // the player just finished with — same carry-through as map/mapName.
+  const solo = useSettingsStore((s) => isSingleplayer ? s.singleplayer : null);
+  const saveSolo = useSettingsStore((s) => s.setSingleplayer);
   const [svMode, setSvMode] = useState<SvMode>(
-    svModeParam === 'noMove' || svModeParam === 'nmpz' ? svModeParam : 'moving',
+    svModeParam === 'noMove' || svModeParam === 'nmpz' || svModeParam === 'moving'
+      ? svModeParam : solo?.svMode ?? 'moving',
   );
   const svNm = svMode !== 'moving';
   const svNpz = svMode === 'nmpz';
   const [spPanoLoaded, setSpPanoLoaded] = useState(false);
-  const [timerEnabled, setTimerEnabled] = useState(false);
-  const [timerDuration, setTimerDuration] = useState(30);
+  const timerEnabled = solo?.timerEnabled ?? false;
+  const timerDuration = solo?.timerDuration ?? 30;
   const [mapModalVisible, setMapModalVisible] = useState(false);
   const isCountryGuesserMode = isSingleplayer && countryGuesserSubMode !== null;
   const singleplayerSurfaceRef = useRef<GameSurfaceHandle>(null);
@@ -1355,8 +1358,12 @@ function GameScreen() {
     const MAX_RETRIES = 3;
     const RETRY_DELAY = 2000;
 
+    let cancelled = false;
     // Shared tail for both paths below: the rounds this game will play.
     function applyRounds(locs: any[], meta: PoolMeta) {
+      if (cancelled) return;
+      saveSolo({ map: currentMapSlug, mapName: currentMapSlug === 'all' ? undefined : meta.name });
+      AsyncStorage.setItem(SINGLEPLAYER_DEFAULT_MODE_KEY, 'world').catch(() => {});
       setCurrentMapName(meta.name);
       setGameState((prev) => ({
         ...prev,
@@ -1373,6 +1380,7 @@ function GameScreen() {
     }
 
     async function fetchLocations(attempt = 1) {
+      if (cancelled) return;
       try {
         setIsLoading(true);
         setLoadError(null);
@@ -1384,6 +1392,7 @@ function GameScreen() {
         // The ring has to be in memory before the pool can be ordered against
         // it. Resolves instantly after the first game.
         await hydrateSeenLocs();
+        if (cancelled) return;
 
         // Walk what is left of the last fetch before going back to the network.
         // Those spots are already ordered and already unplayed, and inside the
@@ -1461,11 +1470,13 @@ function GameScreen() {
           extent,
           name: mapName,
         };
+        if (cancelled) return;
         fillPool(mapSlug, ordered, meta);
         // Everything the pool can serve is taken off the front; a map too small
         // for a full game (community maps can be) just plays what it has.
         applyRounds(takeRounds(mapSlug, totalRounds)?.locs ?? ordered.slice(0, totalRounds), meta);
       } catch (error) {
+        if (cancelled) return;
         if (attempt < MAX_RETRIES) {
           console.warn(`Failed to fetch locations (attempt ${attempt}/${MAX_RETRIES}), retrying...`);
           setTimeout(() => fetchLocations(attempt + 1), RETRY_DELAY);
@@ -1478,7 +1489,8 @@ function GameScreen() {
     }
 
     fetchLocations();
-  }, [currentMapSlug, isCountryGuesserMode, isMultiplayer, loadNonce]);
+    return () => { cancelled = true; };
+  }, [currentMapSlug, isCountryGuesserMode, isMultiplayer, loadNonce, saveSolo]);
 
   // `currentLocation` is the LIVE round — it drives the active Street View pano and the
   // singleplayer guess/result path. It must NOT be the source for the MP answer reveal:
@@ -2338,8 +2350,6 @@ function GameScreen() {
       return;
     }
 
-    AsyncStorage.setItem(SINGLEPLAYER_DEFAULT_MODE_KEY, 'world').catch(() => {});
-
     if (slug === currentMapSlug && !wasCountryGuesserMode) {
       setMapModalVisible(false);
       return;
@@ -2623,11 +2633,11 @@ function GameScreen() {
           onSelectMap={handleMapSelect}
           currentMapSlug={currentMapSlug}
           svMode={svMode}
-          onSvModeChange={setSvMode}
+          onSvModeChange={(mode) => { setSvMode(mode); saveSolo({ svMode: mode }); }}
           timerEnabled={timerEnabled}
-          onTimerToggle={setTimerEnabled}
+          onTimerToggle={(enabled) => saveSolo({ timerEnabled: enabled })}
           timerDuration={timerDuration}
-          onTimerDurationChange={setTimerDuration}
+          onTimerDurationChange={(seconds) => saveSolo({ timerDuration: seconds })}
           // Singleplayer: classic and country/continent all run blink rounds.
           allowBlink
           showSingleplayerModes

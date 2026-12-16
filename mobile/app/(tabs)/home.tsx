@@ -48,6 +48,7 @@ import Season1NoticeModal from '../../src/components/Season1NoticeModal';
 import PlayerName from '../../src/components/PlayerName';
 import { useOnboardingStore } from '../../src/store/onboardingStore';
 import { onboardingAnalytics } from '../../src/services/onboardingAnalytics';
+import { useSettingsStore } from '../../src/store/settingsStore';
 import { SINGLEPLAYER_DEFAULT_MODE_KEY } from '../../src/hooks/useCountryGuesserGame';
 import { prefetchDailyStatus } from '../../src/components/daily/prefetchDailyStatus';
 import DailyStreakBadge from '../../src/components/daily/DailyStreakBadge';
@@ -783,12 +784,15 @@ export default function HomeScreen() {
             // CLOSED gives React Navigation one clean, visible transition.
             runGameInterstitial('singleplayer'),
           ]);
+          const { map, mapName } = useSettingsStore.getState().singleplayer;
+          const guesser = defaultMode === 'countryGuesser' || defaultMode === 'continentGuesser';
           router.push({
             pathname: '/game/[id]',
             params: {
               id: 'singleplayer',
-              map: 'all',
-              rounds: defaultMode === 'countryGuesser' || defaultMode === 'continentGuesser' ? '10' : '5',
+              map: guesser ? 'all' : map,
+              ...(!guesser && map !== 'all' && mapName ? { mapName } : {}),
+              rounds: guesser ? '10' : '5',
               mode: defaultMode || 'world',
             },
           });

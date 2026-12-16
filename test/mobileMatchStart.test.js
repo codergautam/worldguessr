@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isBlinkTimer } from '../shared/game/blink.js';
 import { isLiveDuel, leaveConfirmation } from '../shared/game/leaveConfirmation.js';
 import { usesPanorama } from '../shared/modes/catalog.js';
 import { playChoice, quizOf } from '../shared/modes/client.js';
@@ -902,4 +903,29 @@ describe('mobile first game frame', () => {
     expect(overlay.props.interactive).toBe(true);
     expect(nodes(tree, 'GetReadyOverlay')).toHaveLength(0);
   });
+});
+
+it('starts a fresh native singleplayer round with the saved movement and Blink settings', () => {
+  const save = vi.fn();
+  const screen = screenHarness('game/[id].tsx', {
+    params: { id: 'singleplayer', map: 'JP', rounds: '5', mode: 'world' },
+    state: { gameQueued: false },
+    modules: {
+      settingsStore: { useSettingsStore: selector => selector({
+        singleplayer: { svMode: 'nmpz', timerEnabled: true, timerDuration: 0.1 },
+        setSingleplayer: save,
+      }) },
+      blink: { isBlinkTimer },
+      useBlinkPhase: { __esModule: true, default: options => options },
+    },
+  });
+  const tree = screen.render();
+  expect(nodes(tree, 'GameSurface')[0].props).toMatchObject({
+    roundKey: 'JP-1', nm: true, npz: true, blink: { enabled: true, revealMs: 100 },
+  });
+  const options = nodes(tree, 'MapSelectorModal')[0].props;
+  options.onTimerToggle(false);
+  options.onTimerDurationChange(40);
+  options.onSvModeChange('noMove');
+  expect(save.mock.calls).toEqual([[{ timerEnabled: false }], [{ timerDuration: 40 }], [{ svMode: 'noMove' }]]);
 });
