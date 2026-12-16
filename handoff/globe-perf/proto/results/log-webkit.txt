@@ -1,0 +1,4 @@
+webkit maplibre-home-x1     frames=869 avg=16.6 worstLegP95=18 max=25 >25=0 >35=0 | draws=43.1 idx=1895671 verts=0 js=1.2/2p95 gpu=nullms canvas=780,1688
+webkit maplibre-z4-x1       frames=870 avg=16.6 worstLegP95=18 max=25 >25=0 >35=0 | draws=44.6 idx=213478 verts=0 js=1.1/2p95 gpu=nullms canvas=780,1688
+webkit proto-home-x1        frames=857 avg=16.7 worstLegP95=17 max=18 >25=0 >35=0 | draws=4 idx=147366 verts=177171 js=0.3/1p95 gpu=nullms canvas=780,1688
+webkit proto-z4-x1          frames=861 avg=16.7 worstLegP95=17 max=19 >25=0 >35=0 | draws=8.2 idx=49123 verts=24529 js=0.5/2p95 gpu=nullms canvas=780,1688

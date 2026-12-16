@@ -1,0 +1,6 @@
+chromium maplibre-home-x1     frames=870 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=43.1 idx=1895671 verts=0 js=1.2/1.8p95 gpu=1.35ms canvas=780,1688
+chromium maplibre-home-x4     frames=870 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=43.1 idx=1895193 verts=0 js=0.5/1.4p95 gpu=1.17ms canvas=780,1688
+chromium maplibre-home-x6     frames=870 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=43.1 idx=1895246 verts=0 js=0.5/1.5p95 gpu=1.17ms canvas=780,1688
+chromium maplibre-z4-x1       frames=870 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=42.5 idx=200770 verts=0 js=1.4/2p95 gpu=0.58ms canvas=780,1688
+chromium maplibre-z4-x4       frames=870 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=44.5 idx=211860 verts=0 js=0.4/1.2p95 gpu=0.51ms canvas=780,1688
+chromium maplibre-z4-x6       frames=870 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=44.9 idx=215397 verts=0 js=0.7/2p95 gpu=0.51ms canvas=780,1688

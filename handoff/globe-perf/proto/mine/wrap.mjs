@@ -1,0 +1,14 @@
+import { readFileSync } from 'fs';
+import { launch } from '../serve.mjs';
+import { mlPage, mlIdle } from '../mlharness.mjs';
+const kind = process.argv[2] || 'webkit';
+const b = await launch(kind);
+const page = await mlPage(b);
+await mlIdle(page);
+await page.waitForTimeout(2000);
+await mlIdle(page);
+const check = readFileSync('/private/tmp/claude-501/s/306902117722/scratchpad/probe/wrapcheck.js', 'utf8');
+await page.evaluate((src) => { window.ReactNativeWebView = { postMessage: (m) => { window.__wrapOut = m; } }; (0, eval)(src); }, check);
+await page.waitForFunction(() => window.__wrapOut, null, { timeout: 120000 });
+console.log(kind, await page.evaluate(() => window.__wrapOut));
+await b.close();

@@ -1,0 +1,16 @@
+webkit proto-home-x1        frames=858 avg=16.7 worstLegP95=17 max=18 >25=0 >35=0 | draws=4 idx=147364 verts=177171 js=0.2/1p95 gpu=nullms canvas=780,1688
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+page.evaluate: Target page, context or browser has been closed
+Browser logs:
+
+<launching> /Users/codergautam/Library/Caches/ms-playwright/webkit-2405/pw_run.sh --inspector-pipe --headless --no-startup-window
+<launched> pid=22880
+[pid=22880] <gracefully close start>
+    at /private/tmp/claude-501/s/306902117722/scratchpad/proto/bench.mjs:72:114 {
+  log: []
+}
+
+Node.js v22.24.0

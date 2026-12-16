@@ -1,0 +1,10 @@
+import { launch, newPage } from './serve.mjs';
+const kind = process.argv[2] || 'chromium';
+const b = await launch(kind);
+const page = await newPage(b);
+await page.goto('https://proto.test/test.html');
+await page.waitForFunction(() => window.__proto && window.__proto.ready(), null, { timeout: 60000 }).catch((e) => console.log('not ready', e.message));
+await page.waitForTimeout(500);
+console.log(JSON.stringify(await page.evaluate(() => window.__proto.stats()), null, 0));
+await page.screenshot({ path: `shots/smoke-${kind}.png` });
+await b.close();

@@ -1,0 +1,14 @@
+import { launch } from './serve.mjs';
+import { mlPage, mlIdle } from './mlharness.mjs';
+const kind = process.argv[2] || 'chromium';
+const b = await launch(kind);
+const page = await mlPage(b);
+await mlIdle(page);
+await page.waitForTimeout(3000);
+await mlIdle(page);
+console.log(await page.evaluate(() => { const m = window.__mfQuizMap; const c = m.getCenter(); return JSON.stringify({ zoom: m.getZoom(), c, canvas: [m.getCanvas().width, m.getCanvas().height], pr: m.getPixelRatio() }); }));
+await page.evaluate(() => { window.__instr.on = true; window.__instr.reset(); window.__mfQuizMap.triggerRepaint(); });
+await page.waitForTimeout(300);
+console.log(await page.evaluate(() => JSON.stringify(window.__instr.summary())));
+await page.screenshot({ path: `shots/ml-smoke-${kind}.png` });
+await b.close();

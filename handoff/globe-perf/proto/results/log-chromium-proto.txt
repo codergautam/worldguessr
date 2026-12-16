@@ -1,0 +1,6 @@
+chromium proto-home-x1        frames=858 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=4 idx=147362 verts=177171 js=0.3/0.4p95 gpu=0.613ms canvas=780,1688
+chromium proto-home-x4        frames=858 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=4 idx=147364 verts=177171 js=0/0.1p95 gpu=0.476ms canvas=780,1688
+chromium proto-home-x6        frames=859 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=4 idx=147358 verts=177171 js=0/0.1p95 gpu=0.471ms canvas=780,1688
+chromium proto-z4-x1          frames=858 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=8.1 idx=49113 verts=24531 js=0.3/0.6p95 gpu=0.352ms canvas=780,1688
+chromium proto-z4-x4          frames=858 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=8.1 idx=49161 verts=24557 js=0.1/0.2p95 gpu=0.261ms canvas=780,1688
+chromium proto-z4-x6          frames=858 avg=16.7 worstLegP95=16 max=16 >25=0 >35=0 | draws=8.1 idx=49054 verts=24491 js=0.1/0.2p95 gpu=0.261ms canvas=780,1688

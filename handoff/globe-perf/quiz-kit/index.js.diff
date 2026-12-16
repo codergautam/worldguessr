@@ -1,0 +1,119 @@
+--- orig/package/dist/index.js	2026-12-16 00:31:29
++++ globe-handoff/quiz-kit/index.js	2026-12-16 13:06:51
+@@ -149,7 +149,10 @@
+ function isWeakDevice() {
+   if (typeof navigator === "undefined") return false;
+   const nav = navigator;
+-  return (nav.hardwareConcurrency || 8) <= 4 || (nav.deviceMemory || 8) <= 4;
++  // WebKit reports at most 4 cores on iPhone and iPad, and every Apple device
++  // that runs it has more.
++  const apple = /iPhone|iPad|iPod/.test(nav.userAgent) || nav.platform === "MacIntel" && nav.maxTouchPoints > 1;
++  return !apple && (nav.hardwareConcurrency || 8) <= 4 || (nav.deviceMemory || 8) <= 4;
+ }
+ var RING_SOURCE = "engine-rings";
+ var RING_LAYER = "engine-rings";
+@@ -325,6 +328,7 @@
+       // MapLibre 6 bundles tap-drag with pinch and has no separate public switch.
+       map.touchZoomRotate._tapDragZoom.disable();
+       map.touchPitch.disable();
++      map.once("style.load", () => reuseWrappedTwins(map));
+       map.keyboard.disableRotation();
+       const hostCleanup = onReady2?.(map);
+       const updateStars = () => {
+@@ -451,6 +455,41 @@
+   }
+ ));
+ var GlobeEngine_default = GlobeEngine;
++// On a globe the covering tiles give a tile a different wrap as the camera turns
++// past a quarter of the planet. MapLibre then loads that tile again from scratch
++// (a new worker parse and megabytes of uploads, landing as the spin settles),
++// although the same tile is still in view under its old wrap. Move a loaded twin
++// that is no longer wanted under its old wrap to the new one, as MapLibre already
++// does for a tile it takes out of its cache.
++function reuseWrappedTwins(map) {
++  const managers = map.style?.tileManagers;
++  const sample = managers && Object.values(managers)[0];
++  const proto = sample && Object.getPrototypeOf(sample);
++  const retain = proto?._updateRetainedTiles;
++  if (!retain || retain.reusesTwins || !sample._inViewTiles?.getTileById) return;
++  proto._updateRetainedTiles = function(idealTileIDs, zoom) {
++    const tiles = this._inViewTiles;
++    let ideal;
++    for (const id of idealTileIDs) {
++      if (tiles.getTileById(id.key)) continue;
++      ideal ??= new Set(idealTileIDs.map((t) => t.key));
++      const { canonical, overscaledZ } = id;
++      for (const key of tiles.getAllIds()) {
++        const twin = tiles.getTileById(key);
++        const t = twin.tileID;
++        if (ideal.has(key) || twin.state !== "loaded" || t.overscaledZ !== overscaledZ || !t.canonical.equals(canonical)) continue;
++        tiles.deleteTileById(key);
++        this._clearTileReloadTimer(key);
++        twin.tileID = id;
++        tiles.setTile(id.key, twin);
++        this._setTileReloadTimer(id.key, twin);
++        break;
++      }
++    }
++    return retain.call(this, idealTileIDs, zoom);
++  };
++  proto._updateRetainedTiles.reusesTwins = true;
++}
+ function syncRings(map, rings) {
+   const src = map.getSource(RING_SOURCE);
+   if (!rings?.length && !src) return;
+@@ -863,7 +902,9 @@
+       { id: LAND, type: "fill", source: "countries", paint: { "fill-color": landExpr(p) } },
+       { id: "quiz-micro", type: "fill", source: "micro", paint: { "fill-color": ["coalesce", ["get", "color"], "rgba(255, 255, 255, 0.45)"] } },
+       { id: "quiz-answer", type: "fill", source: "answer", paint: { "fill-color": p.answer, "fill-opacity": 0, "fill-opacity-transition": fade(700) } },
+-      { id: "quiz-flare", type: "fill", source: "countries", paint: { "fill-layer-opacity": 0, "fill-layer-opacity-transition": fade(0), "fill-color": ["to-color", ["coalesce", ["feature-state", "flareColor"], "rgba(0,0,0,0)"]], "fill-opacity": ["coalesce", ["feature-state", "flare"], 0] } },
++      // The flash level is the layer's opacity, a uniform. Feature state holds only
++      // each country's colour and its share of the brightest flash.
++      { id: "quiz-flare", type: "fill", source: "countries", paint: { "fill-layer-opacity": 0, "fill-layer-opacity-transition": fade(0), "fill-color": ["let", "c", ["to-rgba", ["to-color", ["coalesce", ["feature-state", "flareColor"], "rgba(0,0,0,0)"]]], ["rgba", ["at", 0, ["var", "c"]], ["at", 1, ["var", "c"]], ["at", 2, ["var", "c"]], ["*", ["at", 3, ["var", "c"]], ["coalesce", ["feature-state", "flareScale"], 1]]]], "fill-opacity": 0, "fill-opacity-transition": fade(0) } },
+       // The board's own country is left out: its outline is its states' edges.
+       ...contextUrl ? [{ id: "quiz-context-borders", type: "line", source: "context", filter: ["all", ["!=", ["get", "sea"], true], ["!=", ["get", "code"], contextSkip ?? ""]], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": p.border, "line-opacity": 0.5, "line-width": sat ? ["interpolate", ["linear"], ["zoom"], 2, 1, 6, 2] : ["interpolate", ["linear"], ["zoom"], 1, 0.4, 5, 1.1] } }] : [],
+       { id: "quiz-borders", type: "line", source: bordersUrl ? "borders" : "countries", filter: ["!=", ["get", "sea"], true], layout: { "line-join": "round", "line-cap": "round", visibility: showBorders ? "visible" : "none" }, paint: { "line-color": p.border, ...bordersUrl ? {} : { "line-opacity": ["case", ["boolean", ["feature-state", "muted"], false], 0.46, 1] }, "line-width": sat ? ["interpolate", ["linear"], ["zoom"], 2, 1.3, 6, 2.6] : ["interpolate", ["linear"], ["zoom"], 1, 0.5, 5, 1.4] } },
+@@ -1197,13 +1238,27 @@
+         fn();
+       }
+       if (t >= f.up + f.hold + f.down) {
+-        setFeature(f.code, { flare: 0, flareColor: "rgba(0,0,0,0)" });
++        setFeature(f.code, { flare: 0, flareColor: "rgba(0,0,0,0)", flareScale: 1 });
+         return false;
+       }
+       f.now = t < f.up ? f.from + (f.peak - f.from) * smoothFade(t / f.up) : t < f.up + f.hold ? f.peak : f.peak * (1 - smoothFade((t - f.up - f.hold) / f.down));
+-      setFeature(f.code, { flare: f.now, flareColor: f.color });
+       return true;
+     });
++    // A feature-state change re-uploads the paint buffers of every tile the
++    // country touches, for every layer on the source. Flashes started together
++    // share one curve, so the brightest level goes in the layer's opacity and a
++    // country's state changes only when its colour or share changes.
++    const top = s.flares.reduce((max, f) => Math.max(max, f.now), 0);
++    for (const f of s.flares) {
++      const scale = top > 0 ? f.now / top : 1;
++      const state = {};
++      if (f.shownColor !== f.color) state.flareColor = f.shownColor = f.color;
++      if (f.shownScale !== scale) state.flareScale = f.shownScale = scale;
++      // landExpr fades the hover wash with the flash.
++      if (s.hover === f.code) state.flare = f.now;
++      if (Object.keys(state).length) setFeature(f.code, state);
++    }
++    s.map?.setPaintProperty("quiz-flare", "fill-opacity", top);
+     s.rafs.flare = s.flares.length ? requestAnimationFrame(stepFlares) : 0;
+     if (!s.flares.length) s.map?.setPaintProperty("quiz-flare", "fill-layer-opacity", 0);
+   };
+@@ -1386,7 +1441,12 @@
+       panning = false;
+       map.setPaintProperty("quiz-satellite", "raster-fade-duration", 100);
+     };
+-    map.on("zoomstart", restoreFade);
++    // A globe keeps its size by changing zoom with latitude, so a fling's
++    // inertia fires zoomstart too. Only a real zoom restores the fade.
++    map.on("zoomstart", (e) => {
++      const type = e.originalEvent?.type;
++      if (type !== "touchend" && type !== "mouseup") restoreFade();
++    });
+     map.on("moveend", restoreFade);
+     map.on("dragstart", () => {
+       if (sat && !map.isZooming()) {
