@@ -1,3 +1,4 @@
+import { isPokiBuild } from "@/components/utils/poki";
 import "@/styles/globals.scss";
 import "@/styles/accountModal.css";
 import "@/styles/mapModal.css";
@@ -259,7 +260,7 @@ function App({ Component, pageProps }) {
   const game = (
     <MultiplayerProvider>
       <MapLaunchProvider>
-      { process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID  ? (
+      { !isPokiBuild && process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ? (
       <GoogleOAuthProvider clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID}>
       <Component {...pageProps} />
       </GoogleOAuthProvider>

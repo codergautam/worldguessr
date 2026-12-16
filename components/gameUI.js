@@ -1,6 +1,7 @@
+import { isPokiBuild, betweenPokiRounds, requestPokiHint } from "./utils/poki";
 import { useCallback, useEffect, useLayoutEffect, useState, useRef } from "react"
 import dynamic from "next/dynamic";
-import { FaMap } from "react-icons/fa";
+import { FaMap, FaVideo } from "react-icons/fa";
 import useWindowDimensions from "./useWindowDimensions";
 import EndBanner from "./endBanner";
 import DailyMetaCard from "./daily/DailyMetaCard";
@@ -19,7 +20,7 @@ import ClueBanner from "./clueBanner";
 import ExplanationModal from "./explanationModal";
 import sendEvent from "./utils/sendEvent";
 import { recordAnsweredRound } from "./utils/attribution";
-import { playSfx, preloadSfx, stopSfx } from "./utils/audio";
+import { duckAudio, playSfx, preloadSfx, stopSfx } from "./utils/audio";
 import BannerAd from "./bannerAd";
 import { adSlotComing } from "./utils/adArm";
 import useAdFree from "@/lib/adFree";
@@ -307,7 +308,11 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       }
       }
     // Show midgame ad between singleplayer rounds
-    if((inGameDistribution || inCrazyGames || process.env.NEXT_PUBLIC_POKI === "true" || process.env.NEXT_PUBLIC_6X === "true") && singlePlayerRound && !singlePlayerRound.done && singlePlayerRound.round > 1 && window.crazyMidgame) {
+    const showRoundAd = isPokiBuild
+      ? betweenPokiRounds(singlePlayerRound)
+      : (inGameDistribution || inCrazyGames || process.env.NEXT_PUBLIC_POKI === "true" || process.env.NEXT_PUBLIC_6X === "true")
+        && singlePlayerRound && !singlePlayerRound.done && singlePlayerRound.round > 1;
+    if (showRoundAd && window.crazyMidgame) {
       // Raise the loading cover BEFORE the ad: the round teardown runs under
       // the ad surface, so whatever the SDK uncovered at ad end (half-torn
       // answer scene, stale pano) flickered between backgrounds. With the
@@ -451,7 +456,8 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   if (onboardingClock.current.deadline !== onboarding?.nextRoundTime) {
     onboardingClock.current = { deadline: onboarding?.nextRoundTime, changedAt: Date.now() };
   }
-  const playgamaPaused = usePlaygamaPause(({ pausedAt, resumedAt }) => {
+  const [hintPending, setHintPending] = useState(false);
+  const resumeClocks = ({ pausedAt, resumedAt }) => {
     // The server owns multiplayer deadlines; never extend those locally.
     if (multiplayerState?.inGame) return;
     if (resumedAt > pausedAt) {
@@ -473,7 +479,8 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     if (onboardingRevealStartedAt.current) {
       onboardingRevealStartedAt.current += Math.max(0, resumedAt - Math.max(pausedAt, onboardingRevealStartedAt.current));
     }
-  });
+  };
+  const playgamaPaused = usePlaygamaPause(resumeClocks) || hintPending;
   const [lostCountryStreak, setLostCountryStreak] = useState(0);
   // Blink round (home.js owns the phase): the timer value was the reveal
   // length, so there is no round clock; the guess is untimed.
@@ -935,7 +942,9 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
 
   useEffect(() => {
     function keydown(e) {
-      if (getPlaygamaPaused()) return;
+      // Return before Space claims this phase's one action, so a press during
+      // the rewarded hint ad leaves Space working after it closes.
+      if (getPlaygamaPaused() || hintRequest.current) return;
       // Don't trigger game actions if user is typing in an input field
       if(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'BUTTON' || e.target.tagName === 'A' || e.target.tagName === 'SELECT' || e.target.isContentEditable) {
         return;
@@ -979,7 +988,8 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
         // Space substitutes for a button press here — sound it like one
         // (the delegated click listener only hears real clicks).
         playSfx('click_2');
-        advanceRound("space-singleplayer-done")
+        // Same break as the summary's Play Again button.
+        window.crazyMidgame(() => advanceRound("space-singleplayer-done"))
         return;
       }
       if(pinPoint && latLong?.lat != null && latLong?.long != null && !showAnswer) {
@@ -1205,9 +1215,26 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   }, [onboarding?.round, mapPinned]);
 
   const hintLimitReached = singlePlayerRound && hintsUsedThisGame >= 2;
+  // Poki: the hint is only offered once the SDK can show its rewarded ad.
+  const hintHidden = hintLimitReached || (isPokiBuild && !window.poki);
 
-  function showHint() {
+  const hintRequest = useRef(null);
+  useEffect(() => () => { hintRequest.current = null; }, [latLong?.lat, latLong?.long, showAnswer, singlePlayerRound?.round, onboarding?.round]);
+
+  async function showHint() {
     if (hintLimitReached || hintShown) return;
+    if (isPokiBuild) {
+      if (loading || showAnswer || hintRequest.current || !window.poki || !window.PokiSDK?.rewardedBreak) return;
+      const request = { pausedAt: Date.now() };
+      hintRequest.current = request;
+      setHintPending(true);
+      const earned = await requestPokiHint(window.PokiSDK, duckAudio);
+      setHintPending(false);
+      if (hintRequest.current !== request) return;
+      hintRequest.current = null;
+      resumeClocks({ pausedAt: request.pausedAt, resumedAt: Date.now() });
+      if (!earned) return;
+    }
 
     setHintShown(true);
     setHintsUsedThisGame((prev) => prev + 1);
@@ -1251,7 +1278,15 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
           {iAmFinal ? waitingLabel : text("guess")}
         </button>
         {!multiplayerState?.inGame && (
-          <button className={`miniMap__btn hintBtn ${hintShown ? 'hintShown' : ''}`} style={hintLimitReached ? { display: 'none' } : {}} onClick={showHint}>{text('hint')}</button>
+          <button
+            className={`miniMap__btn hintBtn ${isPokiBuild ? 'hintBtn--rewarded' : ''} ${hintShown ? 'hintShown' : ''}`}
+            style={{ display: hintHidden ? 'none' : undefined, flexShrink: isPokiBuild ? 0 : undefined }}
+            disabled={hintPending}
+            onClick={showHint}
+          >
+            {isPokiBuild && <FaVideo aria-hidden="true" size="0.95em" style={{ marginRight: 6 }} />}
+            {text('hint')}
+          </button>
         )}
       </>
     );
@@ -1406,7 +1441,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   }, []);
 
   function guess(correctOverride) {
-    if (getPlaygamaPaused()) return;
+    if (getPlaygamaPaused() || hintRequest.current) return;
     // Guard against being called before a location has been loaded. Every branch
     // below dereferences latLong.lat/long, so bail out to avoid a TypeError.
     if (!latLong || latLong.lat == null || latLong.long == null) return;

@@ -1,3 +1,4 @@
+import { isPokiBuild } from "./utils/poki";
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { Marker, Popup, Polyline, useMap } from 'react-leaflet';
@@ -1258,7 +1259,7 @@ const GameSummary = ({
                             <strong>{text("roundNo", { r: index + 1 })}</strong><br />
                             {text("actualLocation")}
                             {/* Quiz rounds have no pano to open. */}
-                            {!quizOf(round.mode) && (
+                            {!isPokiBuild && !quizOf(round.mode) && (
                             <div style={{ marginTop: '8px' }}>
                               <button
                                 onClick={() => openInGoogleMaps(round.lat, round.long, round.panoId)}
@@ -1804,7 +1805,7 @@ const GameSummary = ({
                                 </span>
                               )}
                               {renderQuizTag(round)}
-                              {!quizOf(round.mode) && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
+                              {!isPokiBuild && !quizOf(round.mode) && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
                                 <button
                                   className="gmaps-icon"
                                   onClick={(e) => {
@@ -1907,7 +1908,7 @@ const GameSummary = ({
                               </span>
                             )}
                             {renderQuizTag(round)}
-                            {!quizOf(round.mode) && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
+                            {!isPokiBuild && !quizOf(round.mode) && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
                               <button
                                 className="gmaps-icon"
                                 onClick={(e) => {
@@ -2108,7 +2109,7 @@ const GameSummary = ({
                         </div>
                       )}
                       {/* Quiz rounds have no pano to open. */}
-                      {!quizOf(round.mode) && (
+                      {!isPokiBuild && !quizOf(round.mode) && (
                       <div className="popup-actions">
                         <button
                           className="popup-btn gmaps"
@@ -2438,7 +2439,7 @@ const GameSummary = ({
                           {round.points} {text("pts")}
                         </span>
                         {renderQuizTag(round)}
-                        {!isMobile && !quizOf(round.mode) && (
+                        {!isPokiBuild && !isMobile && !quizOf(round.mode) && (
                           <button
                             className="gmaps-icon"
                             onClick={(e) => {

@@ -1,3 +1,4 @@
+import { isPokiBuild } from "./utils/poki";
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { Marker, Popup, Polyline, useMap } from 'react-leaflet';
@@ -399,7 +400,7 @@ export default function ResultsMap({
                     {text("actualLocation")}
                     {/* A quiz round has no pano to open; the host sets noPano
                         (usesPanorama, shared/modes/catalog.js). */}
-                    {!round.noPano && (
+                    {!isPokiBuild && !round.noPano && (
                     <div style={{ marginTop: '8px' }}>
                       <button
                         onClick={() => openMaps(round.lat, round.long, round.panoId)}
