@@ -357,7 +357,8 @@ export default function DailyResultsScreen({
     // show up as `|` characters when pasted into plain-text share targets,
     // so strip them before using dateLabel in the share string.
     const cleanDate = (dateLabel || '').replace(/[\u200E\u200F\u202A-\u202E]/g, '');
-    const hasNativeShare = typeof navigator !== 'undefined' && !!navigator.share;
+    // Windows exposes a share sheet, but players can paste directly into chat.
+    const preferNativeShare = !!navigator.share && !/Windows NT/i.test(navigator.userAgent);
     // Fire the click event up front: measures share *intent*, not whether
     // the OS share sheet was completed (which is unmeasurable from JS).
     sendEvent('daily_share_click', {
@@ -365,7 +366,7 @@ export default function DailyResultsScreen({
       score: Math.round(totalScore),
       percentile: typeof percentile === 'number' ? percentile : null,
       streak,
-      method: hasNativeShare ? 'native' : 'clipboard',
+      method: preferNativeShare ? 'native' : 'clipboard',
     });
     const title = text('dailyShareTitleDate', { date: cleanDate });
     const maxScore = (rounds?.length || 3) * MAX_PER_ROUND;
@@ -383,20 +384,23 @@ export default function DailyResultsScreen({
     }).join('');
     const url = typeof window !== 'undefined' ? `${window.location.origin}/daily` : 'worldguessr.com/daily';
     const shareText = `${title}\n${scoreLine}\n${emojis}\n${url}`;
-    // Prefer the native share sheet where supported (mobile + some desktop).
-    // Fall back to clipboard with a brief "Copied!" label. navigator.share
-    // rejecting on user-cancel still falls through to clipboard — harmless.
-    try {
-      if (typeof navigator !== 'undefined' && navigator.share) {
+    if (preferNativeShare) {
+      try {
         await navigator.share({ text: shareText });
         return;
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
       }
-    } catch { /* fall through to clipboard */ }
+    }
     try {
       await navigator.clipboard.writeText(shareText);
       setShareCopied(true);
       setTimeout(() => setShareCopied(false), 2000);
-    } catch { /* clipboard blocked — nothing to do */ }
+    } catch {
+      if (!preferNativeShare && navigator.share) {
+        await navigator.share({ text: shareText }).catch(() => {});
+      }
+    }
   };
 
   return (
