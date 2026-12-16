@@ -95,9 +95,16 @@
   z-index: 10;
 }
 
-.branding h1 {
-  font-size: clamp(2.5rem, 5vw, 3.5rem);
+.titleRow {
+  display: flex;
+  justify-content: center;
+  align-items: center;
   margin-bottom: 2rem;
+}
+
+.branding h1 {
+  margin: 0;
+  font-size: clamp(2.5rem, 5vw, 3.5rem);
   background: linear-gradient(135deg, #4CAF50, #45a049);
   background-clip: text;
   -webkit-background-clip: text;
@@ -260,38 +267,91 @@
   margin-bottom: 2rem;
 }
 
-/* The activity note sits first inside the board container; without a top
-   margin it is flush with the container edge (the rank card below it has its
-   own 1rem margin). Same 1rem as that card, same 14px bottom the shared
-   .s1-board-note already carries. */
-.activityNote {
-  margin-top: 1rem;
-  align-items: center;
-}
-
-.activityNoteText {
-  flex: 1;
-}
-
-/* Plain text action in the note's own colour: no pill, no border, it is part
-   of the sentence, not a control bar. */
-.activityToggle {
+.activityInfo {
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
   background: none;
   border: none;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+
+/* Match the visible center of the Lexend heading. */
+.activityInfo svg {
+  transform: translateY(0.5px);
+}
+
+.activityNote {
+  inset: 0;
+  margin: auto;
+  width: min(350px, 90vw);
+  box-sizing: border-box;
   padding: 0;
-  margin-left: 6px;
-  color: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+  background: #102319;
+  color: white;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 23px;
+  text-align: center;
+}
+
+.activityNote::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.activityBody {
+  position: relative;
+  padding: 42px 22px 22px;
+}
+
+.activityClose {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: white;
+  cursor: pointer;
+}
+
+.activityClose:focus-visible,
+.activityToggle:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}
+
+.activityToggle {
+  display: block;
+  width: 100%;
+  margin-top: 20px;
+  padding: 13px 12px;
+  background: #4ade80;
+  border: none;
+  border-radius: 24px;
+  color: #052e16;
   font: inherit;
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
   cursor: pointer;
-  white-space: nowrap;
+}
+
+.activityInfo:hover,
+.activityClose:hover {
+  color: #4CAF50;
 }
 
 .activityToggle:hover {
-  color: #4CAF50;
+  background: #65e897;
 }
 
 .myRankCard {
@@ -584,6 +644,9 @@
 
   .branding h1 {
     font-size: clamp(1.8rem, 6vw, 2.5rem);
+  }
+
+  .titleRow {
     margin-bottom: 1rem;
   }
 
@@ -618,16 +681,6 @@
     flex-direction: row;
     text-align: left;
     gap: 0.75rem;
-  }
-
-  .activityNote {
-    margin-top: 0.75rem;
-    flex-wrap: wrap;
-  }
-
-  .activityToggle {
-    margin-left: 0;
-    padding-left: 22px; /* under the text, past the icon column */
   }
 
   .playerInfo {
@@ -668,6 +721,9 @@
 
   .branding h1 {
     font-size: clamp(1.5rem, 8vw, 2rem);
+  }
+
+  .titleRow {
     margin-bottom: 0.75rem;
   }
 

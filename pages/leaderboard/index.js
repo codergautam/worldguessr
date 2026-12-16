@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { FiInfo, FiX } from 'react-icons/fi';
 import Head from 'next/head';
 import { useSession } from '@/components/auth/auth';
 import { useTranslation } from '@/components/useTranslations'
@@ -131,6 +132,9 @@ const Leaderboard = ({ }) => {
   const error = result.status === 'error';
   const leaderboardData = result.data;
 
+  const activityDialog = useRef(null);
+  const showActivityInfo = !loading && !error && result.forElo && !result.forPastDay && leaderboardData?.activityWindowDays > 0;
+
   return (
     <div className={styles.container}>
       <Head>
@@ -160,7 +164,51 @@ const Leaderboard = ({ }) => {
 
       <main className={styles.main}>
         <div className={styles.branding}>
-          <h1>{text("leaderboard")}</h1>
+          <div className={styles.titleRow}>
+            <h1>{text("leaderboard")}</h1>
+            {showActivityInfo && (
+              <>
+                <button
+                  type="button"
+                  className={styles.activityInfo}
+                  aria-label={text("info")}
+                  aria-haspopup="dialog"
+                  onClick={() => activityDialog.current.showModal()}
+                >
+                  <FiInfo size={22} aria-hidden />
+                </button>
+                <dialog
+                  ref={activityDialog}
+                  className={styles.activityNote}
+                  aria-label={text("leaderboard")}
+                  onClick={event => {
+                    if (event.target === event.currentTarget) activityDialog.current.close();
+                  }}
+                >
+                  <div className={styles.activityBody}>
+                    <button
+                      type="button"
+                      className={styles.activityClose}
+                      aria-label={text("close")}
+                      onClick={() => activityDialog.current.close()}
+                    >
+                      <FiX size={22} aria-hidden />
+                    </button>
+                    {text(leaderboardData.inactiveShown ? 'leaderboardInactiveShown'
+                      : session && leaderboardData.myRankHidden ? 'leaderboardInactiveYou'
+                      : 'leaderboardInactiveNote', { days: leaderboardData.activityWindowDays })}
+                    <button
+                      type="button"
+                      className={styles.activityToggle}
+                      onClick={() => switchView({ showInactive: !view.showInactive })}
+                    >
+                      {text(view.showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
+                    </button>
+                  </div>
+                </dialog>
+              </>
+            )}
+          </div>
 
           <div className={styles.controls}>
             <div className={styles.timeControls}>
@@ -224,57 +272,6 @@ const Leaderboard = ({ }) => {
 
         {!loading && !error && (
           <div className={styles.leaderboardContainer}>
-            {/* Why someone vanished. The server only sends activityWindowDays on
-                the board the window actually applies to (all-time ranked), so
-                this renders off the payload rather than re-deriving the rule and
-                drifting from it. Read from the STAMP (result.for*), like every
-                other value on this page, so it can never appear under the XP or
-                daily tab during a tab switch. */}
-            {result.forElo && !result.forPastDay && leaderboardData?.activityWindowDays > 0 && (
-              <div className={`s1-board-note ${styles.activityNote}`}>
-                <span className="s1-board-note__icon" aria-hidden>ⓘ</span>
-                <span className={styles.activityNoteText}>
-                  {leaderboardData.inactiveShown
-                    ? withFallback(
-                        text,
-                        'leaderboardInactiveShown',
-                        'All players are shown, including those with no ranked game in the last {{days}} days.',
-                        { days: leaderboardData.activityWindowDays }
-                      )
-                    : withFallback(
-                        text,
-                        'leaderboardInactiveNote',
-                        'Players who have not finished a ranked match in the last {{days}} days are hidden from this board. Their rating is untouched, and their place returns on their next ranked match.',
-                        { days: leaderboardData.activityWindowDays }
-                      )}
-                  {session && !leaderboardData.inactiveShown && leaderboardData.myRankHidden && (
-                    <>
-                      {' '}
-                      <strong>
-                        {withFallback(
-                          text,
-                          'leaderboardInactiveYou',
-                          'That includes you right now. Play a ranked match to reappear.'
-                        )}
-                      </strong>
-                    </>
-                  )}
-                </span>
-                {/* Viewer opt-in. Flips the SELECTED view; the note above reads
-                    the stamp (inactiveShown from the payload), so the copy and
-                    the rows always agree, even mid-fetch. */}
-                <button
-                  type="button"
-                  className={styles.activityToggle}
-                  onClick={() => switchView({ showInactive: !view.showInactive })}
-                >
-                  {view.showInactive
-                    ? withFallback(text, 'leaderboardHideInactive', 'Hide inactive players')
-                    : withFallback(text, 'leaderboardShowInactive', 'Show inactive players')}
-                </button>
-              </div>
-            )}
-
             {session && leaderboardData?.myRank && (
               <div className={styles.myRankCard}>
                 <div className={styles.rankBadge}>#{leaderboardData.myRank}</div>

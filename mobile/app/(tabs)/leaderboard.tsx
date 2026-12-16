@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  Modal,
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
@@ -70,6 +71,7 @@ export default function LeaderboardScreen() {
   const router = useRouter();
   const [mode, setMode] = useState<LeaderboardMode>('elo');
   const [timePeriod, setTimePeriod] = useState<TimePeriod>('allTime');
+  const [infoOpen, setInfoOpen] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
   const [data, setData] = useState<LeaderboardData>({ leaderboard: [] });
   const [loading, setLoading] = useState(true);
@@ -169,65 +171,10 @@ export default function LeaderboardScreen() {
     );
   };
 
-  // The 14-day ranked activity window is applied SERVER-SIDE (api/leaderboard.js)
-  // and this screen adds no client-side list processing on top: `data.leaderboard`
-  // is passed to FlatList verbatim, ranks come from the array index, and nothing
-  // merges the signed-in user into the rows. So there is no path by which a
-  // filtered-out player can be re-added here. All this needs to do is EXPLAIN the
-  // absence, which is otherwise indistinguishable from a bug.
-  const showActivityNote = !isDailyLeaderboard && (data.activityWindowDays ?? 0) > 0;
+  const showActivityInfo = !loading && !error && mode !== 'xp' && !isDailyLeaderboard && (data.activityWindowDays ?? 0) > 0;
 
   const ListHeader = () => (
     <>
-      {showActivityNote && (
-        <View style={styles.activityNote}>
-          <Ionicons
-            name="information-circle-outline"
-            size={15}
-            color="rgba(255,255,255,0.6)"
-            style={styles.activityNoteIcon}
-          />
-          <View style={styles.activityNoteBody}>
-            <Text style={styles.activityNoteText}>
-              {data.inactiveShown
-                ? t(
-                    'leaderboardInactiveShown',
-                    { days: data.activityWindowDays },
-                    'All players are shown, including those with no ranked game in the last {{days}} days.',
-                  )
-                : t(
-                    'leaderboardInactiveNote',
-                    { days: data.activityWindowDays },
-                    'Players who have not finished a ranked match in the last {{days}} days are hidden from this board. Their rating is untouched, and their place returns on their next ranked match.',
-                  )}
-              {session && !data.inactiveShown && data.myRankHidden ? (
-                <Text style={styles.activityNoteYou}>
-                  {' '}
-                  {t(
-                    'leaderboardInactiveYou',
-                    undefined,
-                    'That includes you right now. Play a ranked match to reappear.',
-                  )}
-                </Text>
-              ) : null}
-            </Text>
-            {/* Viewer opt-in, same as web: the copy above follows the payload
-                (inactiveShown), the button follows the selection. */}
-            <Pressable
-              onPress={() => setShowInactive((v) => !v)}
-              style={({ pressed }) => [styles.activityToggle, pressed && { opacity: 0.7 }]}
-              hitSlop={8}
-            >
-              <Text style={styles.activityToggleText}>
-                {showInactive
-                  ? t('leaderboardHideInactive', undefined, 'Hide inactive players')
-                  : t('leaderboardShowInactive', undefined, 'Show inactive players')}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      )}
-
       {/* My Rank Card — renders when user is logged in and has a rank */}
       {session && data.myRank && (
         <View style={styles.myRankCard}>
@@ -277,7 +224,61 @@ export default function LeaderboardScreen() {
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         {/* Branding / Header */}
         <View style={styles.branding}>
-          <Text style={styles.title}>{t('leaderboard')}</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>{t('leaderboard')}</Text>
+            {showActivityInfo && (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('info')}
+                  hitSlop={8}
+                  onPress={() => setInfoOpen(true)}
+                >
+                  <Ionicons name="information-circle-outline" style={styles.infoIcon} size={24} color="rgba(255,255,255,0.8)" />
+                </Pressable>
+                <Modal
+                  transparent
+                  statusBarTranslucent
+                  animationType="fade"
+                  supportedOrientations={['portrait', 'landscape']}
+                  visible={infoOpen}
+                  onRequestClose={() => setInfoOpen(false)}
+                >
+                  <View style={styles.activityOverlay}>
+                    <Pressable sfx="none" style={StyleSheet.absoluteFill} accessibilityLabel={t('close')} onPress={() => setInfoOpen(false)} />
+                    <View style={styles.activityNote}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('close')}
+                        hitSlop={8}
+                        style={styles.activityClose}
+                        onPress={() => setInfoOpen(false)}
+                      >
+                        <Ionicons name="close" size={22} color="#fff" />
+                      </Pressable>
+                      <Text style={styles.activityNoteText}>
+                        {t(data.inactiveShown ? 'leaderboardInactiveShown'
+                          : session && data.myRankHidden ? 'leaderboardInactiveYou'
+                          : 'leaderboardInactiveNote', { days: data.activityWindowDays })}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.activityToggle, pressed && { opacity: 0.8 }]}
+                        onPress={() => {
+                          setInfoOpen(false);
+                          setShowInactive((v) => !v);
+                        }}
+                      >
+                        <Text style={styles.activityToggleText}>
+                          {t(showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </Modal>
+              </>
+            )}
+          </View>
 
           <View style={styles.controls}>
             {/* Time Controls */}
@@ -453,11 +454,22 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
   },
+  infoIcon: {
+    // Center the Ionicons circle on the visible Lexend letters.
+    transform: [{ translateY: 2.25 }],
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+  },
   title: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontSize: 32,
     fontFamily: 'Lexend-Bold',
     color: '#4CAF50',
-    marginBottom: 16,
   },
   controls: {
     flexDirection: 'row',
@@ -578,49 +590,48 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
 
-  // ── My Rank Card ──────────────────────────────────────────
-  // Deliberately quieter than myRankCard below: an explanation, not a result.
-  // Same 15px radius and translucent-fill vocabulary as the rest of this screen.
-  activityNote: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 7,
-    paddingVertical: 9,
-    paddingHorizontal: 13,
-    marginBottom: 12,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    backgroundColor: 'rgba(0, 0, 0, 0.28)',
-  },
-  activityNoteIcon: {
-    marginTop: 1,
-  },
-  activityNoteBody: {
+  activityOverlay: {
     flex: 1,
-    gap: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  activityNote: {
+    width: '90%',
+    maxWidth: 350,
+    gap: 20,
+    padding: 22,
+    paddingTop: 42,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
+    backgroundColor: '#102319',
+  },
+  activityClose: {
+    position: 'absolute',
+    right: 10,
+    top: 10,
   },
   activityNoteText: {
-    color: 'rgba(255, 255, 255, 0.7)',
-    fontSize: 12,
-    lineHeight: 17,
+    color: '#fff',
+    fontSize: 16,
+    lineHeight: 23,
+    textAlign: 'center',
     fontFamily: 'Lexend-Regular',
   },
-  // Plain text action in the note's own colour, like web: part of the sentence.
   activityToggle: {
-    alignSelf: 'flex-start',
+    borderRadius: 24,
+    paddingVertical: 13,
+    paddingHorizontal: 12,
+    backgroundColor: '#4ade80',
   },
   activityToggleText: {
-    color: 'rgba(255, 255, 255, 0.92)',
-    fontSize: 12,
-    lineHeight: 17,
-    fontFamily: 'Lexend-SemiBold',
-    textDecorationLine: 'underline',
-  },
-  activityNoteYou: {
-    color: 'rgba(255, 255, 255, 0.92)',
+    color: '#052e16',
+    fontSize: 16,
+    textAlign: 'center',
     fontFamily: 'Lexend-SemiBold',
   },
+
   myRankCard: {
     flexDirection: 'row',
     alignItems: 'center',

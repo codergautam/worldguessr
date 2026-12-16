@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Animated,
   Modal,
   View,
   Text,
@@ -22,6 +23,7 @@ import { useMultiplayerStore } from '../../store/multiplayerStore';
 import { colors, t } from '../../shared';
 import { spacing, fontSizes, borderRadius } from '../../styles/theme';
 import { getPartyLink } from '../../shared/utils/partyLink';
+import useSheetTransition from '../../hooks/useSheetTransition';
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -101,10 +103,12 @@ export default function InviteFriendsModal({ visible, onClose }: InviteFriendsMo
     [friends],
   );
 
+  const { mounted, backdropOpacity, sheetTranslateY, onSheetLayout } = useSheetTransition(visible);
+
   return (
     <Modal
-      visible={visible}
-      animationType="slide"
+      visible={mounted}
+      animationType="none"
       transparent
       onRequestClose={onClose}
       // iOS: a native <Modal> defaults to portrait-only and rotates the whole UI
@@ -112,8 +116,14 @@ export default function InviteFriendsModal({ visible, onClose }: InviteFriendsMo
       // is preserved when invites slide up.
       supportedOrientations={['portrait', 'landscape']}
     >
-      <View style={styles.backdrop}>
-        <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={onClose} />
+      <View style={styles.root}>
+        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+          <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
+        <Animated.View
+          onLayout={onSheetLayout}
+          style={[styles.sheetSlot, { transform: [{ translateY: sheetTranslateY }] }]}
+        >
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.header}>
@@ -174,24 +184,31 @@ export default function InviteFriendsModal({ visible, onClose }: InviteFriendsMo
             )}
           </ScrollView>
         </SafeAreaView>
+        </Animated.View>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  root: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
   },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  sheetSlot: {
+    maxHeight: '70%',
+  },
   sheet: {
+    flexShrink: 1,
     backgroundColor: '#0c1a14',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
-    maxHeight: '70%',
     ...Platform.select({
       ios: {
         shadowColor: '#000',
