@@ -31,35 +31,30 @@ export default function AccountScreen() {
   // Both platforms: the sign-in sheet (email + code, Apple, Google).
   const handleLogin = useLoginPrompt(() => setAccountSheetVisible(true));
 
-  if (!user) {
-    return (
-      <SafeAreaView style={commonStyles.container} edges={['top']}>
-        <View style={commonStyles.centered}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.loginButton,
-              pressed && { opacity: 0.8 },
-              authLoading && { opacity: 0.6 },
-            ]}
-            onPress={handleLogin}
-            disabled={authLoading}
-          >
-            {authLoading ? (
-              <ActivityIndicator color={colors.white} />
-            ) : (
-              <View style={styles.loginButtonContent}>
-                <Ionicons name="person-circle" size={20} color={colors.white} />
-                <Text style={styles.loginButtonText}>{t('signIn')}</Text>
-              </View>
-            )}
-          </Pressable>
-          <AccountSelectSheet visible={accountSheetVisible} onClose={() => setAccountSheetVisible(false)} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  return (
+  const content = !user ? (
+    <SafeAreaView style={commonStyles.container} edges={['top']}>
+      <View style={commonStyles.centered}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.loginButton,
+            pressed && { opacity: 0.8 },
+            authLoading && { opacity: 0.6 },
+          ]}
+          onPress={handleLogin}
+          disabled={authLoading}
+        >
+          {authLoading ? (
+            <ActivityIndicator color={colors.white} />
+          ) : (
+            <View style={styles.loginButtonContent}>
+              <Ionicons name="person-circle" size={20} color={colors.white} />
+              <Text style={styles.loginButtonText}>{t('signIn')}</Text>
+            </View>
+          )}
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  ) : (
     <ProfileView
       isOwnProfile
       secret={secret!}
@@ -71,6 +66,13 @@ export default function AccountScreen() {
       onTabChange={(nextTab) => router.setParams({ tab: nextTab })}
       initialTab={initialTab}
     />
+  );
+
+  return (
+    <>
+      {content}
+      <AccountSelectSheet visible={accountSheetVisible} onClose={() => setAccountSheetVisible(false)} />
+    </>
   );
 }
 

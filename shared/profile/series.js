@@ -16,14 +16,20 @@ export function profileSeries(rows, { mode, rank, period, start, end, ratingScal
     }
     const metric = mode === 'xp' ? (rank ? 'xpRank' : 'totalXp') : (rank ? 'eloRank' : 'elo');
     const points = [];
+    // A rank's change is the places climbed since the previous ranked row,
+    // counted across the whole history so a date filter keeps the first change.
+    let previousRank = null;
     for (const row of rows) {
         const x = new Date(row.timestamp).getTime();
         const y = row[metric];
-        if (!Number.isFinite(x) || x < from || x >= until || !Number.isFinite(y)) continue;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
         if (rank && y < 1) continue;
         // Only the legacy ladder had the 1000 starting-rating rank spike.
         if (metric === 'eloRank' && !ratingScaleV2 && (row.elo ?? 0) < 1000) continue;
-        const gain = rank ? row.rankImprovement : mode === 'xp' ? row.xpGain : row.eloChange;
+        const gain = rank ? (previousRank === null ? 0 : previousRank - y)
+            : mode === 'xp' ? row.xpGain : row.eloChange;
+        if (rank) previousRank = y;
+        if (x < from || x >= until) continue;
         points.push({ x, y, gain });
     }
     return points;

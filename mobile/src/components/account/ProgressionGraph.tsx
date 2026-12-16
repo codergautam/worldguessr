@@ -1,14 +1,14 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop, Text as Label } from 'react-native-svg';
+import Animated, { Easing, FadeOut, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop, Text as Label } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { profileSeries, dateAxis, valueAxis, type ProfileMetric, type ProfilePoint, type Period } from '@shared/profile/series';
 import { getCurrentLanguage, t } from '../../shared';
 import { Pressable } from '../ui/SfxPressable';
 import type { ProgressionEntry } from './shared';
 import { ChartCalendar, type DateRange } from './ChartCalendar';
-import { enter, usePanelWidth } from './ProfileDashboard';
+import { enter, fade, leave, usePanelWidth } from './ProfileDashboard';
 
 interface GraphProps {
   data: ProgressionEntry[];
@@ -20,50 +20,49 @@ interface GraphProps {
   onChartTouch?: (enabled: boolean) => void;
 }
 
-function Plot({ points, rank, mode, onChartTouch }: Pick<GraphProps, 'mode' | 'onChartTouch'> & {
-  points: ProfilePoint[]; rank: boolean;
+// The change beside a point's value: green when it went the good way, red when
+// it did not. A rank's change is places climbed, so it reads as an arrow.
+function changeLabel(gain: number | undefined, rank: boolean, lang: string) {
+  if (!gain) return null;
+  const amount = Math.abs(gain).toLocaleString(lang);
+  if (rank) return { text: (gain > 0 ? '▲ ' : '▼ ') + amount, good: gain > 0 };
+  return { text: (gain > 0 ? '+' : '−') + amount, good: gain > 0 };
+}
+
+function Plot({ points, rank, mode, onChartTouch, width, height }: Pick<GraphProps, 'mode' | 'onChartTouch'> & {
+  points: ProfilePoint[]; rank: boolean; width: number; height: number;
 }) {
-  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
-  const [selected, select] = useState<number | null>(null);
+  const peak = mode === 'elo' && !rank;
   const lang = getCurrentLanguage();
   const plot = useMemo(() => {
     const right = width - 6;
     const bottom = height - 26;
+    // The tooltip can use the 14px gap below the header at the highest point.
+    const top = TIP_HEIGHT + 12 - 14;
     const start = points[0].x;
     const end = points[points.length - 1].x;
     const { low, high, ticks } = valueAxis(points, rank, lang);
     const left = Math.max(...ticks.map(tick => tick.label.length)) * 8 + 10;
     const x = (time: number) => end === start ? (left + right) / 2 : left + (right - left) * ((time - start) / (end - start));
-    const y = (n: number) => 10 + (bottom - 10) * (rank ? n - low : high - n) / (high - low);
+    const y = (n: number) => top + (bottom - top) * (rank ? n - low : high - n) / (high - low);
     const path = points.map((p, i) => (i ? 'L' : 'M') + x(p.x).toFixed(1) + ' ' + y(p.y).toFixed(1)).join(' ');
     const labels = dateAxis(start, end, lang);
     const dates = right - left < 235 && labels.length === 3 ? [labels[0], labels[2]] : labels;
     return { left, right, bottom, x, y, path, ticks, dates };
   }, [points, width, height, rank, lang]);
   const { left, right, bottom, x, y, path, ticks, dates } = plot;
-  const focus = points[selected ?? -1] ?? points[points.length - 1];
-  function inspect(px: number) {
-    let lo = 0, hi = points.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (px > (x(points[mid].x) + x(points[mid + 1].x)) / 2) lo = mid + 1;
-      else hi = mid;
-    }
-    select(lo);
-  }
-  function release() {
-    select(null);
-    onChartTouch?.(true);
-  }
+  const latest = points[points.length - 1];
+  // The highest point of a rating line carries a flag.
+  let best = 0;
+  points.forEach((point, index) => { if (point.y > points[best].y) best = index; });
+  const flag = peak && points.length >= 3 && width > 0 ? {
+    x: x(points[best].x), y: y(points[best].y),
+    text: t('eloBest') + ' ' + points[best].y.toLocaleString(lang),
+  } : null;
+  const flagWidth = flag ? Math.min(width, flag.text.length * 7.5 + 18) : 0;
+  const flagLeft = flag ? Math.max(0, Math.min(Math.max(flag.x - flagWidth / 2, left), right - flagWidth)) : 0;
   return (
-    <Animated.View
-      entering={FadeIn.duration(260)} style={styles.plot}
-      onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={e => { onChartTouch?.(false); inspect(e.nativeEvent.locationX); }}
-      onResponderMove={e => inspect(e.nativeEvent.locationX)}
-      onResponderRelease={release} onResponderTerminate={release}
-    >
+    <View style={StyleSheet.absoluteFill}>
       {width > 0 && <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
         <Defs>
           <LinearGradient id="area" x1="0" x2="0" y1="0" y2="1">
@@ -81,34 +80,124 @@ function Plot({ points, rank, mode, onChartTouch }: Pick<GraphProps, 'mode' | 'o
         {points.length > 1 && <Path d={path + ' L' + right + ' ' + bottom + ' H' + left + ' Z'} fill="url(#area)" />}
         <Path d={path} stroke="white" strokeWidth={2.5} strokeLinejoin="round" fill="none" />
         <Circle cx={left} cy={y(points[0].y)} r={3} fill="white" />
-        <Circle cx={x(focus.x)} cy={y(focus.y)} r={4} fill="white" />
+        <Circle cx={x(latest.x)} cy={y(latest.y)} r={4} fill="white" />
+        {flag && <>
+          <Circle cx={flag.x} cy={flag.y} r={4.5} fill="white" stroke="#071a16e6" strokeWidth={2} />
+          <Rect x={flagLeft} y={flag.y - 34} width={flagWidth} height={22} rx={11} fill="#071a16eb" stroke="#ffffff40" />
+          <Label x={flagLeft + flagWidth / 2} y={flag.y - 19} textAnchor="middle" fill="white" fontFamily="Lexend-SemiBold" fontSize={12}>
+            {flag.text}
+          </Label>
+        </>}
       </Svg>}
-      {selected !== null && <View pointerEvents="none" style={[styles.tip, y(focus.y) < height / 2 ? { bottom: 28 } : { top: 4 }]}>
-        <Text style={styles.label}>{new Date(focus.x).toLocaleString(lang)} · {rank ? '#' : ''}{focus.y.toLocaleString(lang)}{rank ? '' : ' ' + t(mode)}{focus.gain ? ' (' + (focus.gain > 0 ? '+' : '') + focus.gain + ')' : ''}</Text>
-      </View>}
-    </Animated.View>
+      <ChartCursor points={points} x={x} y={y} width={width} rank={rank} mode={mode} onChartTouch={onChartTouch} />
+    </View>
+  );
+}
+
+const TIP_HEIGHT = 54;
+const glide = { duration: 180, easing: Easing.bezier(.22, 1, .36, 1), reduceMotion: ReduceMotion.Never };
+const dissolve = { duration: 120, reduceMotion: ReduceMotion.Never };
+
+// Keep scrubbing independent of the SVG so moving a finger never redraws the series.
+function ChartCursor({ points, x, y, width, rank, mode, onChartTouch }: Pick<GraphProps, 'mode' | 'onChartTouch'> & {
+  points: ProfilePoint[]; x: (value: number) => number; y: (value: number) => number; width: number; rank: boolean;
+}) {
+  const [focus, setFocus] = useState<ProfilePoint | null>(null);
+  const active = useRef<ProfilePoint | null>(null);
+  const cx = useSharedValue(0);
+  const cy = useSharedValue(0);
+  const opacity = useSharedValue(0);
+  const tipWidth = Math.min(184, width - 8);
+  const tipStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [
+      { translateX: Math.max(4, Math.min(cx.value - tipWidth / 2, width - tipWidth - 4)) },
+      { translateY: cy.value - TIP_HEIGHT - 12 },
+    ],
+  }));
+  const dotStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateX: cx.value }, { translateY: cy.value }, { scale: opacity.value }],
+  }));
+
+  function inspect(px: number) {
+    let lo = 0, hi = points.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (px > (x(points[mid].x) + x(points[mid + 1].x)) / 2) lo = mid + 1;
+      else hi = mid;
+    }
+    const next = points[lo];
+    if (active.current === next) return;
+    if (active.current) {
+      cx.value = withTiming(x(next.x), glide);
+      cy.value = withTiming(y(next.y), glide);
+    } else {
+      cx.value = x(next.x);
+      cy.value = y(next.y);
+      opacity.value = withTiming(1, dissolve);
+    }
+    active.current = next;
+    setFocus(next);
+  }
+  function release() {
+    active.current = null;
+    opacity.value = withTiming(0, dissolve);
+    onChartTouch?.(true);
+  }
+  const lang = getCurrentLanguage();
+  const date = useMemo(() => new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }), [lang]);
+  const change = changeLabel(focus?.gain, rank, lang);
+  return (
+    <View style={StyleSheet.absoluteFill}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={e => { onChartTouch?.(false); inspect(e.nativeEvent.locationX); }}
+      onResponderMove={e => inspect(e.nativeEvent.locationX)}
+      onResponderRelease={release} onResponderTerminate={release}
+    >
+      <Animated.View pointerEvents="none" style={[styles.dot, dotStyle]} />
+      <Animated.View pointerEvents="none" style={[styles.tip, { width: tipWidth }, tipStyle]}>
+        {focus && <>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.tipDate}>
+            {date.format(focus.x)}
+          </Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.tipValue}>
+            {rank ? '#' : ''}{focus.y.toLocaleString(lang)}{rank ? '' : ' ' + t(mode)}
+            {change && <Text style={{ color: change.good ? '#4ade80' : '#ff6b6b' }}>{'  ' + change.text}</Text>}
+          </Text>
+        </>}
+      </Animated.View>
+    </View>
   );
 }
 
 export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, mode, ratingScaleV2, team, isPublic, onChartTouch }: GraphProps) {
   const panelWidth = usePanelWidth();
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const [rank, setRank] = useState(false);
   const [period, setPeriod] = useState<Period>('alltime');
-  const [menu, setMenu] = useState<'filter' | 'calendar' | null>(null);
+  const [menu, setMenu] = useState<'metric' | 'filter' | 'calendar' | null>(null);
   const [range, setRange] = useState<DateRange>({ start: '', end: '' });
   const close = () => setMenu(null);
   const periods = { alltime: t('chartAllTime'), '7days': t('graphRange7DShort'), '30days': t('graphRange30DShort'), custom: t('chartCustom') };
   const points = useMemo(() => profileSeries(data, { mode, rank, period, ratingScaleV2, ...range }), [data, mode, rank, period, ratingScaleV2, range]);
   const latest = points[points.length - 1];
+  const empty = loading || !latest || points[0].x === latest.x;
   const title = mode === 'xp' ? t(rank ? 'rankOverTime' : 'xpOverTime') : t(rank ? 'eloRankOverTime' : 'eloOverTime');
   return (
     <>
-      <View style={styles.header}>
-        <Text style={[styles.title, { fontSize: Math.min(28, Math.max(18, panelWidth * .055)) }]}>{title}</Text>
-        <Pressable accessibilityRole="button" onPress={() => setMenu('filter')} style={styles.filter}>
-          <Text style={styles.label}>{periods[period]}</Text>
-          <Ionicons name="chevron-down" size={17} color="white" />
-        </Pressable>
+      <View style={[styles.header, { flexWrap: 'wrap' }]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.title, { fontSize: Math.min(32, Math.max(17, (panelWidth - 32) * .058)) }]}>{title}</Text>
+        <View style={[styles.header, { marginLeft: 'auto' }]}>
+          <Pressable accessibilityRole="button" onPress={() => setMenu('metric')} style={styles.filter}>
+            <Text style={styles.label}>{rank ? t('rank') : t(mode)}</Text>
+            <Ionicons name="chevron-down" size={15} color="white" />
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => setMenu('filter')} style={styles.filter}>
+            <Text style={styles.label}>{periods[period]}</Text>
+            <Ionicons name="chevron-down" size={15} color="white" />
+          </Pressable>
+        </View>
       </View>
       {period === 'custom' && (
         <Pressable onPress={() => setMenu('calendar')} style={styles.range}>
@@ -116,30 +205,35 @@ export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, 
           <Ionicons name="calendar-outline" size={16} color="white" />
         </Pressable>
       )}
-      {loading || !latest || points[0].x === latest.x ? (
-        <View style={[styles.plot, styles.empty]}>
-          {loading ? <ActivityIndicator color="#fff" /> : (
-            <>
-              <View style={styles.emptyIcon}>
-                <Ionicons name="analytics-outline" size={30} color="#90e4ab" />
-              </View>
-              <Text style={styles.emptyTitle}>
-                {latest
-                  ? (rank ? '#' : '') + latest.y.toLocaleString() + (rank ? '' : ' ' + t(mode))
-                  : t('noStatsAvailable')}
-              </Text>
-              {latest && (
-                <Text style={styles.label}>{new Date(latest.x).toLocaleDateString(getCurrentLanguage())}</Text>
+      <View style={styles.plot} onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}>
+        {width > 0 && <Animated.View key={[period, rank, team, range.start, range.end, loading, empty].join('-')}
+          entering={fade} exiting={leave} style={StyleSheet.absoluteFill}>
+          {empty ? (
+            <View style={styles.empty}>
+              {loading ? <ActivityIndicator color="#fff" /> : (
+                <>
+                  <View style={styles.emptyIcon}>
+                    <Ionicons name="analytics-outline" size={30} color="#90e4ab" />
+                  </View>
+                  <Text style={styles.emptyTitle}>
+                    {latest
+                      ? (rank ? '#' : '') + latest.y.toLocaleString() + (rank ? '' : ' ' + t(mode))
+                      : t('noStatsAvailable')}
+                  </Text>
+                  {latest && (
+                    <Text style={styles.label}>{new Date(latest.x).toLocaleDateString(getCurrentLanguage())}</Text>
+                  )}
+                  {!latest && !isPublic && period === 'alltime' && (
+                    <Text style={styles.hint}>{t('playGamesToSeeProgression')}</Text>
+                  )}
+                </>
               )}
-              {!latest && !isPublic && period === 'alltime' && (
-                <Text style={styles.hint}>{t('playGamesToSeeProgression')}</Text>
-              )}
-            </>
+            </View>
+          ) : (
+            <Plot width={width} height={height} points={points} mode={mode} rank={rank} onChartTouch={onChartTouch} />
           )}
-        </View>
-      ) : (
-        <Plot key={[period, rank, team, range.start, range.end].join('-')} points={points} mode={mode} rank={rank} onChartTouch={onChartTouch} />
-      )}
+        </Animated.View>}
+      </View>
       <Modal visible={!!menu} transparent animationType="fade" onRequestClose={close}>
         <View style={styles.scrim}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={t('cancel')} />
@@ -152,14 +246,14 @@ export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, 
               }} />
             ) : (
               <Animated.View entering={enter} exiting={FadeOut} style={styles.menu}>
-                <View style={styles.header}>
+                {menu === 'metric' && <View style={styles.header}>
                   {[false, true].map(value => (
-                    <Pressable key={String(value)} style={[styles.option, { flex: 1 }, rank === value && styles.active]} onPress={() => setRank(value)}>
+                    <Pressable key={String(value)} style={[styles.option, { flex: 1 }, rank === value && styles.active]} onPress={() => { setRank(value); close(); }}>
                       <Text style={styles.label}>{value ? t('rank') : t(mode)}</Text>
                     </Pressable>
                   ))}
-                </View>
-                {(Object.keys(periods) as (keyof typeof periods)[]).map(key => (
+                </View>}
+                {menu === 'filter' && (Object.keys(periods) as (keyof typeof periods)[]).map(key => (
                   <Pressable key={key} style={[styles.option, period === key && styles.active]} onPress={() => {
                     if (key === 'custom') setMenu('calendar');
                     else { setPeriod(key); close(); }
@@ -181,15 +275,18 @@ export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, 
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  title: { fontFamily: 'Lexend-Bold', fontSize: 21, flexShrink: 1, color: 'white' },
-  filter: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 12, minHeight: 40, borderRadius: 24, backgroundColor: '#ffffff1c', borderWidth: 1, borderColor: '#ffffff33' },
+  title: { fontFamily: 'Lexend-Bold', flexBasis: 150, flexGrow: 1, flexShrink: 1, color: 'white' },
+  filter: { flexDirection: 'row', gap: 5, alignItems: 'center', paddingHorizontal: 9, minHeight: 33, borderRadius: 24, backgroundColor: '#ffffff1c', borderWidth: 1, borderColor: '#ffffff33' },
   label: { color: 'white', fontFamily: 'Lexend-SemiBold', fontSize: 14, textAlign: 'center' },
-  plot: { flex: 1, minHeight: 170, marginTop: 16, justifyContent: 'center' },
-  empty: { alignItems: 'center', gap: 10 },
+  plot: { flex: 1, minHeight: 170, marginTop: 14, justifyContent: 'center' },
+  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
   emptyIcon: { padding: 12, borderRadius: 30, borderWidth: 1, borderColor: '#92ffbc40', backgroundColor: '#61e59420' },
   emptyTitle: { fontSize: 18, textAlign: 'center', fontFamily: 'Lexend-Bold', color: '#fff' },
   hint: { maxWidth: 250, color: '#d0e0da', textAlign: 'center', fontFamily: 'Lexend', fontSize: 15 },
-  tip: { alignSelf: 'center', position: 'absolute', backgroundColor: '#071a16f5', borderRadius: 8, padding: 8 },
+  dot: { position: 'absolute', left: -6, top: -6, width: 12, height: 12, borderRadius: 6, backgroundColor: 'white', borderWidth: 2, borderColor: '#14362f' },
+  tip: { position: 'absolute', left: 0, top: 0, height: TIP_HEIGHT, justifyContent: 'center', backgroundColor: '#071a16', borderRadius: 8, paddingHorizontal: 10, borderWidth: 1, borderColor: '#ffffff33', alignItems: 'center' },
+  tipDate: { color: '#ffffffb3', fontFamily: 'Lexend', fontSize: 12 },
+  tipValue: { color: 'white', fontFamily: 'Lexend-SemiBold', fontSize: 15 },
   scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0007' },
   range: { marginTop: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, minHeight: 40 },
   menu: { gap: 5 },

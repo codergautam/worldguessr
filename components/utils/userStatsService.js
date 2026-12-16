@@ -94,7 +94,8 @@ class UserStatsService {
 
       const query = {
         userId: userIdStr,
-        triggerEvent: { $ne: 'elo_refund' } // Exclude elo_refund entries from progression
+        // Refund rows are not 1v1 graph points; 2v2 refunds appear in get2v2Progression.
+        triggerEvent: { $nin: ['elo_refund', 'elo2v2_refund'] }
       };
 
       // Only add timestamp filter if days is specified

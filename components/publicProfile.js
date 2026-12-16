@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AccountView from "./accountView";
+import { clearProgressionCache } from "./utils/progressionCache";
 import EloView from "./eloView";
 import { useTranslation } from '@/components/useTranslations';
 import CountryFlag from './utils/countryFlag';
@@ -8,6 +9,9 @@ import { nameGlowProps, GlowName } from './utils/usernameWithFlag';
 export default function PublicProfile({ profileData, eloData }) {
     const { t: text } = useTranslation("common");
     const [activePage, setActivePage] = useState("profile");
+
+    // The next visit refetches the graphs, so games played since are on them.
+    useEffect(() => clearProgressionCache, []);
 
     const navigationItems = [
         { key: "profile", label: text("profile"), icon: "👤" },
@@ -174,9 +178,7 @@ export default function PublicProfile({ profileData, eloData }) {
                     font-family: "Lexend", "Lexend Fallback", sans-serif;
                 }
 
-                @media (prefers-reduced-motion: no-preference) {
-                    .profile-content, .elo-content { animation: fadeIn 240ms ease; }
-                }
+                .profile-content, .elo-content { animation: fadeIn 240ms ease; }
 
                 @keyframes fadeIn {
                     from {

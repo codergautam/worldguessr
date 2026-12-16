@@ -3,6 +3,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import StampMark, { stampMarkStyle } from '../shop/StampMark';
 import { useAuthStore } from '../../store/authStore';
+import { pendingStatsSave } from '../../services/statsSave';
 import {
   View,
   Text,
@@ -25,7 +26,7 @@ import { t, STARTING_ELO, formatCompact } from '../../shared';
 import { ProgressionEntry } from './shared';
 import PlayerName from '../PlayerName';
 import ProfileTab from './ProfileTab';
-import { DashboardHeight } from './ProfileDashboard';
+import { DashboardHeight, enter, leave } from './ProfileDashboard';
 import EloTab from './EloTab';
 import GameHistoryTab from './GameHistoryTab';
 import FriendsTab from './FriendsTab';
@@ -355,33 +356,44 @@ export default function ProfileView({
     }, [isOwnProfile, refreshAccount]),
   );
 
-  // Fetch progression data
-  useEffect(() => {
-    const identifier = isOwnProfile && accountId
-      ? { userId: accountId }
-      : resolvedUsername
-        ? { username: resolvedUsername }
-        : null;
-    if (!identifier) return;
-    let current = true;
-    setProgressionLoading(true);
-    api
-      .userProgression(identifier)
-      .then((res) => {
-        if (!current) return;
-        setRatingScaleV2(!!res.ratingScaleV2);
-        setProgression(res.progression || []);
-        // The 2v2 points carry no XP; the graph only reads their rating and rank.
-        setProgression2v2((res.progression2v2 || []).map((point) => ({ ...point, totalXp: 0 })));
-      })
-      .catch(() => {
-        if (!current) return;
-        setProgression([]);
-        setProgression2v2([]);
-      })
-      .finally(() => { if (current) setProgressionLoading(false); });
-    return () => { current = false; };
-  }, [isOwnProfile, accountId, resolvedUsername]);
+  // Fetch progression data on every focus, like the totals above, so a game
+  // just played is on the graphs. A refetch of the same profile swaps in place;
+  // only a different profile shows the spinner.
+  const progressionKey = useRef<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      const identifier = isOwnProfile && accountId
+        ? { userId: accountId }
+        : resolvedUsername
+          ? { username: resolvedUsername }
+          : null;
+      if (!identifier) return;
+      let current = true;
+      const key = JSON.stringify(identifier);
+      // A game whose save is still being written shows the spinner, never the
+      // graph without it.
+      const save = pendingStatsSave();
+      if (save || progressionKey.current !== key) setProgressionLoading(true);
+      Promise.resolve(save)
+        .then(() => api.userProgression(identifier))
+        .then((res) => {
+          if (!current) return;
+          progressionKey.current = key;
+          setRatingScaleV2(!!res.ratingScaleV2);
+          setProgression(res.progression || []);
+          // The 2v2 points carry no XP; the graph only reads their rating and rank.
+          setProgression2v2((res.progression2v2 || []).map((point) => ({ ...point, totalXp: 0 })));
+        })
+        .catch(() => {
+          // A failed refetch keeps the graph this profile already shows.
+          if (!current || progressionKey.current === key) return;
+          setProgression([]);
+          setProgression2v2([]);
+        })
+        .finally(() => { if (current) setProgressionLoading(false); });
+      return () => { current = false; };
+    }, [isOwnProfile, accountId, resolvedUsername]),
+  );
 
   const handleCountrySelect = (code: string) => {
     if (profileData) {
@@ -624,6 +636,7 @@ export default function ProfileView({
                     ],
                   ]}
                   onPress={() => {
+                    setScrollEnabled(true);
                     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
                     setActiveTab(tab.key);
                     onTabChange?.(tab.key);
@@ -649,7 +662,13 @@ export default function ProfileView({
               contentContainerStyle={styles.bodyContent}
               showsVerticalScrollIndicator={false}
             >
-              <DashboardHeight.Provider value={bodyHeight}>{renderTabContent()}</DashboardHeight.Provider>
+              <DashboardHeight.Provider value={bodyHeight}>
+                {activeTab === 'profile' || activeTab === 'elo' ? (
+                  <Animated.View key={activeTab} entering={enter} exiting={leave}>
+                    {renderTabContent()}
+                  </Animated.View>
+                ) : renderTabContent()}
+              </DashboardHeight.Provider>
             </ScrollView>
           </View>
         )}

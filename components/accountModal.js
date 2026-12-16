@@ -1,6 +1,7 @@
 import { Modal } from "react-responsive-modal";
 import { useEffect, useRef, useState } from "react";
 import AccountView from "./accountView";
+import { clearProgressionCache } from "./utils/progressionCache";
 import EloView from "./eloView";
 import GameHistory from "./gameHistory";
 import HistoricalGameView from "./historicalGameView";
@@ -46,6 +47,14 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
     const [showingGameAnalysis, setShowingGameAnalysis] = useState(false);
     const [copiedLink, setCopiedLink] = useState(false);
     const bodyRef = useRef(null);
+    // Profile and ELO share the same two card frames, so switching between
+    // them keeps the frames still and fades only what is inside them
+    // (season1Badges.css). Decided once per switch so it never flips mid-fade.
+    const tabSwitch = useRef({ page: accountModalPage, swap: false });
+    if (tabSwitch.current.page !== accountModalPage) {
+        const isDashboard = page => page === "profile" || page === "elo";
+        tabSwitch.current = { page: accountModalPage, swap: isDashboard(tabSwitch.current.page) && isDashboard(accountModalPage) };
+    }
 
     // Use session data for instant display, then fetch fresh data
     useEffect(() => {
@@ -80,6 +89,11 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
             setSelectedGame(null);
         }
     }, [shown, session?.token?.accountId]);
+
+    // The graphs refetch on every open, so a game just played is on them.
+    useEffect(() => {
+        if (shown) return clearProgressionCache;
+    }, [shown]);
 
     // Reset game analysis when switching away from history tab
     useEffect(() => {
@@ -378,7 +392,7 @@ export default function AccountModal({ session, setSession, shown, setAccountMod
                                 boxSizing: 'border-box'
                                 // Removed: transform, willChange - these cause flickering with backdrop-filter
                             }}>
-                                <div className="account-tab-content" key={accountModalPage} style={{
+                                <div className="account-tab-content" key={accountModalPage} data-swap={tabSwitch.current.swap || undefined} style={{
                                     width: '100%',
                                     overflowY: 'visible',
                                     overflowX: 'hidden',

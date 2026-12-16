@@ -1,4 +1,4 @@
-import { ProfileDashboard, ProfileScore } from './ProfileDashboard';
+import { ProfileDashboard, ProfileScore, RankRibbon } from './ProfileDashboard';
 import { ProgressionGraph } from './ProgressionGraph';
 import { formatPlayTime, joinedAgo } from '@shared/profile/series';
 import { useState, useEffect } from 'react';
@@ -18,10 +18,7 @@ import { Pressable } from '../ui/SfxPressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { t, validateUsername, USERNAME_MAX_LENGTH, USERNAME_LEN } from '../../shared';
 import { api } from '../../services/api';
-import {
-  sharedStyles,
-  ProgressionEntry,
-} from './shared';
+import type { ProgressionEntry } from './shared';
 import CountryFlag from '../CountryFlag';
 
 interface ProfileTabProps {
@@ -217,6 +214,7 @@ export default function ProfileTab({
     }
   };
 
+  const xpRank = progression[progression.length - 1]?.xpRank ?? 0;
   const handleLogout = () => {
     Alert.alert(
       t('logOut'),
@@ -237,7 +235,8 @@ export default function ProfileTab({
       <ProfileDashboard chart={
         <ProgressionGraph isPublic={viewingPublicProfile} data={progression} loading={progressionLoading} mode="xp" onChartTouch={onScrollEnable} />
       }>
-        <ProfileScore value={profileData.totalXp ?? 0} unit={t('xp')} />
+        <ProfileScore value={profileData.totalXp ?? 0} unit={t('xp')} xp hasRank={xpRank > 0} />
+        {xpRank > 0 && <RankRibbon rank={xpRank} label={t('xpRank')} />}
         <View style={styles.facts}>
           <Fact icon="time-outline" label={t('profileJoined')} value={joinedAgo(profileData.createdAt, t)} />
           <Fact icon="game-controller" label={t('profileGames')} value={gamesCount.toLocaleString()} />
@@ -352,7 +351,7 @@ export default function ProfileTab({
           ]}
           onPress={handleLogout}
         >
-          <Text style={[sharedStyles.actionButtonText, { color: '#dc3545' }]}>{t('logOut')}</Text>
+          <Text style={styles.logoutText}>{t('logOut')}</Text>
         </Pressable>
       )}
 
@@ -590,21 +589,24 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: 'Lexend-Regular',
   },
-  actions: { flexDirection: 'row', gap: 10, width: '100%', maxWidth: 580 },
+  actions: { marginTop: 12, flexDirection: 'row', gap: 10, width: '100%', maxWidth: 580 },
   edit: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     minHeight: 44, padding: 6, borderRadius: 15, borderWidth: 1, borderColor: '#7dde85',
     backgroundColor: '#238337',
   },
   editLabel: { flexShrink: 1, fontFamily: 'Lexend-Bold', fontSize: 14, color: 'white', textAlign: 'center' },
+  logoutText: { fontFamily: 'Lexend-SemiBold', fontSize: 15, color: 'white' },
   logoutButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 20,
-    backgroundColor: 'rgba(220, 53, 69, 0.15)',
-    borderWidth: 2,
-    borderColor: 'rgba(220, 53, 69, 0.3)',
-    alignItems: 'center',
+    minHeight: 42,
+    alignSelf: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 25,
+    backgroundColor: 'rgba(220, 53, 69, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(220, 100, 110, 0.45)',
   },
   warningCard: {
     backgroundColor: 'rgba(255, 193, 7, 0.1)',

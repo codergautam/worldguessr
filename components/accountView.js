@@ -4,7 +4,8 @@ import { formatPlayTime, joinedAgo } from "../shared/profile/series";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FaClock, FaHourglassHalf, FaPen, FaGamepad, FaGlobe, FaUsers, FaTriangleExclamation } from "react-icons/fa6";
-import XPGraph from "./XPGraph";
+import XPGraph, { useProgression } from "./XPGraph";
+import GlobalRank from "./globalRank";
 import PendingNameChangeModal from "./pendingNameChangeModal";
 import CountrySelectorModal from "./countrySelectorModal";
 import CountryFlag from "./utils/countryFlag";
@@ -93,6 +94,10 @@ export default function AccountView({ accountData, setAccountData, eloData, sess
 
     };
 
+    // The XP rank saved with the latest game, the same point the rank graph ends on.
+    const { data: progression } = useProgression(session, isPublic, username);
+    const xpRank = progression?.progression?.at(-1)?.xpRank;
+
     const rows = [
         [FaClock, text('profileJoined'), joinedAgo(accountData.createdAt, text)],
         [FaGamepad, text('profileGames'), (accountData.gamesLen || accountData.gamesPlayed || 0).toLocaleString(lang)],
@@ -105,6 +110,7 @@ export default function AccountView({ accountData, setAccountData, eloData, sess
     return (
         <div className="player-dashboard">
             <div className="player-summary xp-summary">
+                {xpRank > 0 && <GlobalRank rank={xpRank} label={text('xpRank')} />}
                 <ProfileScore value={accountData.totalXp} unit="XP" />
                 <div className="player-facts">
                     {rows.map(([Icon, label, value]) => (

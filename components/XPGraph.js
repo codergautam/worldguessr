@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from '@/components/useTranslations';
-import config from '@/clientConfig';
+import { loadProgression, cachedProgression } from './utils/progressionCache';
 import { FaChartLine } from 'react-icons/fa6';
 import { profileSeries, dateAxis, valueAxis } from '../shared/profile/series';
 import {
@@ -21,10 +21,6 @@ ChartJS.register(
     Filler,
 );
 
-// Cache for user progression data to avoid refetching on tab switches
-const progressionCache = new Map();
-const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
-
 // NO MIGRATION MARKER LIVES HERE ANY MORE.
 //
 // This file used to carry a hand-rolled chart.js plugin that drew a dashed gold
@@ -40,46 +36,15 @@ const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 // If a marker is ever wanted again, it needs a reason of its own. Do not
 // re-add this one on the assumption that the migration is still visible here.
 
-// One request per profile, kept for a few minutes so reopening the tab does not refetch.
-function loadProgression(cacheKey, isPublic, username, accountId) {
-    const apiUrl = window.cConfig?.apiUrl || config()?.apiUrl;
-    const id = isPublic ? username : accountId;
-    if (!id || !apiUrl) return null;
-
-    const now = Date.now();
-    for (const [key, entry] of progressionCache) {
-        if (now - entry.timestamp >= CACHE_DURATION) progressionCache.delete(key);
-    }
-    const cached = progressionCache.get(cacheKey);
-    if (cached) return cached.request;
-
-    const request = fetch(apiUrl + '/api/userProgression', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(isPublic ? { username } : { userId: accountId }),
-    }).then(async (response) => {
-        if (response.ok) return response.json();
-        console.error('Failed to fetch user progression', response.status, await response.text());
-        throw new Error('userProgression failed');
-    });
-    const entry = { request, timestamp: now };
-    progressionCache.set(cacheKey, entry);
-    request.then(data => { entry.data = data; }, () => {
-        if (progressionCache.get(cacheKey) === entry) progressionCache.delete(cacheKey);
-    });
-    return request;
-}
-
 // The /api/userProgression payload for a profile: null while loading or on failure.
-function useProgression(session, isPublic, username) {
+export function useProgression(session, isPublic, username) {
     const accountId = session?.token?.accountId;
     const cacheKey = isPublic ? `public_${username}` : `private_${accountId}`;
     const [state, setState] = useState(null);
 
     useEffect(() => {
-        const request = loadProgression(cacheKey, isPublic, username, accountId);
+        const id = isPublic ? username : accountId;
+        const request = id && loadProgression(cacheKey, isPublic ? { username } : { userId: accountId });
         if (!request) {
             setState({ cacheKey, data: null });
             return;
@@ -97,8 +62,7 @@ function useProgression(session, isPublic, username) {
     // A cached tab can paint the graph immediately, without mounting a
     // loading card for one frame. Never reuse a previous player's data.
     if (state?.cacheKey === cacheKey) return { data: state.data, loading: false };
-    const cached = progressionCache.get(cacheKey);
-    const data = cached && Date.now() - cached.timestamp < CACHE_DURATION ? cached.data : null;
+    const data = cachedProgression(cacheKey);
     return { data, loading: !data };
 }
 
@@ -113,6 +77,81 @@ function areaFill({ chart }) {
     return fill;
 }
 
+// A rounded label above the highest point of a rating line, with a dot on the point.
+const peakFlag = {
+    id: 'peakFlag',
+    afterDatasetsDraw(chart, _args, options) {
+        if (!options.label) return;
+        const points = chart.getDatasetMeta(0).data;
+        const values = chart.data.datasets[0].data;
+        if (points.length < 3) return;
+        let best = 0;
+        values.forEach((value, index) => { if (value.y > values[best].y) best = index; });
+        const { x, y } = points[best];
+        const { ctx, chartArea } = chart;
+        const text = `${options.label} ${options.format(values[best].y)}`;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(7, 26, 22, .9)';
+        ctx.stroke();
+
+        ctx.font = `600 12px ${LEXEND}`;
+        const width = ctx.measureText(text).width + 18;
+        const height = 22;
+        const left = Math.min(Math.max(x - width / 2, chartArea.left), chartArea.right - width);
+        const top = Math.max(2, y - 12 - height);
+        ctx.beginPath();
+        ctx.roundRect(left, top, width, height, height / 2);
+        ctx.fillStyle = 'rgba(7, 26, 22, .92)';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255, 255, 255, .25)';
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, left + width / 2, top + height / 2 + .5);
+        ctx.restore();
+    }
+};
+
+// A graph dropdown. Each group is one choice (what to plot, or over what time);
+// a narrow graph puts both groups in one dropdown.
+function ChartDropdown({ label, groups }) {
+    return (
+        <details className="chart-filter" onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
+            <summary>{label}</summary>
+            <div className="chart-menu">
+                {groups.map(({ value, options, onChange }, index) => (
+                    <div key={index} role="listbox" className="chart-menu-group">
+                        {Object.entries(options).map(([key, text]) => (
+                            <button type="button" key={key} role="option" aria-selected={value === key}
+                                onClick={e => {
+                                    onChange(key);
+                                    e.currentTarget.closest('details').open = false;
+                                }}>{text}</button>
+                        ))}
+                    </div>
+                ))}
+            </div>
+        </details>
+    );
+}
+
+// The change beside a point's value: green when it went the good way, red when
+// it did not. A rank's change is places climbed, so it reads as an arrow.
+function changeLabel(gain, rank, lang) {
+    if (!gain) return null;
+    const amount = Math.abs(gain).toLocaleString(lang);
+    if (rank) return { text: (gain > 0 ? '▲ ' : '▼ ') + amount, good: gain > 0 };
+    return { text: (gain > 0 ? '+' : '−') + amount, good: gain > 0 };
+}
+
 export default function XPGraph({ session, mode = 'xp', isPublic = false, username = null, team = false }) {
     const { t: text, lang } = useTranslation('common');
     const { data, loading } = useProgression(session, isPublic, username);
@@ -120,13 +159,15 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
     const [period, setPeriod] = useState('alltime');
     const [start, setStart] = useState('');
     const [end, setEnd] = useState('');
-    const filter = useRef(null);
+    const controls = useRef(null);
     useEffect(() => {
         // Safari does not always focus a tapped button. Blur alone can close
-        // the menu before its option receives the click.
+        // a menu before its option receives the click. Opening one dropdown
+        // closes the other.
         function dismiss(event) {
-            const menu = filter.current;
-            if (menu?.open && !menu.contains(event.target)) menu.open = false;
+            for (const menu of controls.current?.querySelectorAll('details[open]') || []) {
+                if (!menu.contains(event.target)) menu.open = false;
+            }
         }
         document.addEventListener('pointerdown', dismiss);
         document.addEventListener('focusin', dismiss);
@@ -136,6 +177,8 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
         };
     }, []);
     const periods = { alltime: text('chartAllTime'), '7days': '7D', '30days': '30D', custom: text('chartCustom') };
+    const metric = { value: rank ? 'rank' : 'value', options: { value: text(mode), rank: text('rank') }, onChange: key => setRank(key === 'rank') };
+    const range = { value: period, options: periods, onChange: setPeriod };
     const title = mode === 'xp' ? text(rank ? 'rankOverTime' : 'xpOverTime') : text(rank ? 'eloRankOverTime' : 'eloOverTime');
     const rows = team ? data?.progression2v2 : data?.progression;
     const points = useMemo(() => profileSeries(rows || [], {
@@ -165,27 +208,61 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
     const { low, high, ticks } = useMemo(() => valueAxis(points, rank, lang), [points, rank, lang]);
     const dates = useMemo(() => canPlot ? dateAxis(points[0].x, latest.x, lang) : [], [points, canPlot, latest, lang]);
     const format = value => (rank ? '#' : '') + value.toLocaleString(lang);
+    const peak = mode === 'elo' && !rank;
+
+    // chart.js colours whole tooltip lines only, so the tooltip is its own
+    // element: the date, then the value with its change on the same line.
+    const showTip = ({ chart, tooltip }) => {
+        const holder = chart.canvas.parentNode;
+        let tip = holder.querySelector('.chart-tip');
+        if (!tip) {
+            tip = document.createElement('div');
+            tip.className = 'chart-tip';
+            holder.appendChild(tip);
+        }
+        const point = tooltip.dataPoints?.[0];
+        if (tooltip.opacity === 0 || !point) {
+            tip.style.opacity = 0;
+            return;
+        }
+        const date = document.createElement('div');
+        date.textContent = new Date(point.raw.x).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
+        const value = document.createElement('strong');
+        value.textContent = format(point.raw.y) + (rank ? '' : ' ' + text(mode));
+        const change = changeLabel(point.raw.gain, rank, lang);
+        if (change) {
+            const span = document.createElement('span');
+            span.textContent = change.text;
+            span.style.color = change.good ? '#4ade80' : '#ff6b6b';
+            value.appendChild(span);
+        }
+        tip.replaceChildren(date, value);
+        // A tip that was hidden appears where the pointer is; a shown one glides
+        // from point to point while the pointer drags along the line.
+        const appearing = tip.style.opacity !== '1';
+        tip.classList.toggle('chart-tip--appear', appearing);
+        // Centred over the point, but kept inside the plot at its edges.
+        const half = tip.offsetWidth / 2 + 4;
+        tip.style.left = `${Math.min(Math.max(tooltip.caretX, half), holder.clientWidth - half)}px`;
+        tip.style.top = `${tooltip.caretY}px`;
+        if (appearing) tip.getBoundingClientRect();
+        tip.classList.remove('chart-tip--appear');
+        tip.style.opacity = 1;
+    };
+
     const options = {
         responsive: true,
         maintainAspectRatio: false,
-        animation: false,
-        layout: { padding: { right: 6, top: 6 } },
+        // No drawing animation, but the hovered point grows in.
+        animation: { duration: 0 },
+        transitions: { active: { animation: { duration: 160 } } },
+        // Room above the plot for the peak label.
+        layout: { padding: { right: 6, top: peak ? 36 : 6 } },
         interaction: { mode: 'nearest', axis: 'x', intersect: false },
         plugins: {
             legend: { display: false },
-            tooltip: {
-                displayColors: false,
-                backgroundColor: 'rgba(7, 26, 22, .96)',
-                titleFont: { family: LEXEND },
-                bodyFont: { family: LEXEND },
-                callbacks: {
-                    title: items => new Date(items[0].parsed.x).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }),
-                    label: ({ raw }) => {
-                        const change = raw.gain ? ' (' + (raw.gain > 0 ? '+' : '') + raw.gain.toLocaleString(lang) + ')' : '';
-                        return format(raw.y) + (rank ? '' : ' ' + text(mode)) + change;
-                    },
-                },
-            },
+            peakFlag: { label: peak ? text('eloBest') : null, format: value => value.toLocaleString(lang) },
+            tooltip: { enabled: false, external: showTip },
         },
         scales: {
             x: {
@@ -226,25 +303,15 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
         <section className="player-chart">
             <header>
                 <h3>{title}</h3>
-                <details ref={filter} className="chart-filter"
-                    onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
-                    <summary>{periods[period]}</summary>
-                    <div className="chart-menu">
-                        <div>
-                            {[false, true].map(value => (
-                                <button type="button" key={String(value)} aria-pressed={rank === value}
-                                    onClick={() => setRank(value)}>{text(value ? 'rank' : mode)}</button>
-                            ))}
-                        </div>
-                        {Object.entries(periods).map(([key, label]) => (
-                            <button type="button" key={key} aria-pressed={period === key}
-                                onClick={e => {
-                                    setPeriod(key);
-                                    e.currentTarget.closest('details').open = false;
-                                }}>{label}</button>
-                        ))}
+                <div ref={controls} className="chart-controls">
+                    <div className="chart-controls-split">
+                        <ChartDropdown label={metric.options[metric.value]} groups={[metric]} />
+                        <ChartDropdown label={periods[period]} groups={[range]} />
                     </div>
-                </details>
+                    <div className="chart-controls-combined">
+                        <ChartDropdown label={periods[period]} groups={[metric, range]} />
+                    </div>
+                </div>
             </header>
             {period === 'custom' && (
                 <div className="chart-dates">
@@ -254,7 +321,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
                 </div>
             )}
             <div className="player-plot" key={[team, rank, period, start, end, loading].join('-')}>
-                {canPlot ? <Line data={series} options={options} aria-label={title} /> : (
+                {canPlot ? <Line data={series} options={options} plugins={[peakFlag]} aria-label={title} /> : (
                     <div role="status" className="chart-empty">
                         <FaChartLine aria-hidden="true" />
                         {latest ? (

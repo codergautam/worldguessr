@@ -279,29 +279,40 @@
     filter: brightness(1.08);
 }
 
+/* Muted red so it reads as the exit without outshouting the account actions
+   above it: translucent fill, thin border, no glow. */
 .logout-button {
-    background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
-    border: none;
-    color: white;
-    padding: 15px 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-height: 42px;
+    padding: 8px 16px;
+    border: 1px solid rgba(220, 100, 110, 0.45);
     border-radius: 25px;
-    font-size: 16px;
-    font-weight: 600;
+    background: rgba(220, 53, 69, 0.12);
+    color: #fff;
     cursor: pointer;
-    transition: all 0.3s ease;
-    box-shadow: 0 4px 15px rgba(220, 53, 69, 0.3);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    transition: background-color 180ms ease, border-color 180ms ease;
 }
 
 .logout-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(220, 53, 69, 0.4);
-    background: linear-gradient(135deg, #c82333 0%, #bd2130 100%);
+    background: rgba(220, 53, 69, 0.24);
+    border-color: rgba(235, 120, 130, 0.7);
 }
 
 .logout-button:active {
-    transform: translateY(0);
+    background: rgba(220, 53, 69, 0.18);
+}
+
+.logout-button:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.9);
+    outline-offset: 2px;
 }
 
 /* Responsive Design */
@@ -344,11 +355,6 @@
     .account-modal-body {
         padding: 20px;
         border-radius: 15px;
-    }
-
-    .logout-button {
-        padding: 12px 24px;
-        font-size: 14px;
     }
 }
 
@@ -515,7 +521,20 @@
 .account-modal-content .account-modal-title { font-size: clamp(17px, 3.3vw, 36px); }
 .account-modal-title button { justify-content: center; min-width: 34px; height: 34px; }
 .account-modal-content .shop-header-actions { gap: clamp(6px, 2vw, 16px); }
-.account-modal-content .wallet__chip { padding: 4px 10px; gap: 6px; }
+/* The Stamps chip wears the tabs' dark green and muted edge. The 1px border
+   gives back a pixel of padding so the chip keeps its height. */
+.account-modal-content .wallet__chip {
+    padding: 5px 11px;
+    gap: 6px;
+    background: rgba(48, 85, 75, .6);
+    border: 1px solid rgba(255, 255, 255, .2);
+    box-shadow: none;
+    transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+.account-modal-content .wallet__chip:hover {
+    background-color: rgba(72, 112, 100, .75);
+    border-color: rgba(255, 255, 255, .32);
+}
 .account-modal-content .wallet .stampMark { width: 30px; height: 30px; }
 .account-modal-content .wallet__value { font-size: 20px; }
 .account-modal-content .account-modal-close {
@@ -542,12 +561,28 @@
     background-color: #248d36;
     box-shadow: inset 0 0 12px #8aff8233, 0 3px 12px #0003;
 }
+/* The active tab's gradient sits on a layer that fades, so the highlight
+   moves between tabs smoothly instead of snapping. */
+.account-modal-content .account-nav-item { position: relative; isolation: isolate; }
+.account-modal-content .account-nav-item.active { background-image: none; }
+.account-modal-content .account-nav-item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--gradGreenBtn);
+    opacity: 0;
+    transition: opacity 180ms ease;
+    pointer-events: none;
+}
+.account-modal-content .account-nav-item.active::before { opacity: 1; }
 .account-modal-content .profile-actions { margin: 0; padding: 10px 0; }
 @media (max-width: 679px) {
     .account-modal-content .account-nav-item { flex-direction: column; height: 50px; gap: 3px; position: relative; }
     .account-modal-content .nav-label { display: block; font-size: clamp(9px, 2.45vw, 12px); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     .account-modal-content .nav-badge { position: absolute; top: -3px; right: -2px; }
-    .account-modal-content .wallet__chip { padding: 4px 6px; gap: 3px; }
+    .account-modal-content .wallet__chip { padding: 5px 7px; gap: 3px; }
     .account-modal-content .wallet .stampMark { width: 22px; height: 22px; }
     .account-modal-content .wallet__value { font-size: 16px; }
 }
@@ -560,7 +595,4 @@
     .account-modal-content .nav-label { display: none; }
     .account-modal-content .nav-icon { font-size: 17px; }
     .account-modal-content .account-nav-item { height: 44px; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .account-modal-content .account-nav-item, .account-modal-close { transition: none; }
 }

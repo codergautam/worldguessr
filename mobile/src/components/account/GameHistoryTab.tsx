@@ -480,7 +480,8 @@ const styles = StyleSheet.create({
   },
   gameStat: {
     flexGrow: 1,
-    flexBasis: '28%',
+    // Yoga can reuse a percentage basis from landscape after rotation.
+    flexBasis: 120,
     backgroundColor: 'rgba(255,255,255,0.05)',
     borderRadius: 10,
     padding: 10,

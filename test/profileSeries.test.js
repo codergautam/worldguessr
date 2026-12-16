@@ -58,3 +58,15 @@ it('labels both ends of long histories and avoids duplicate subsecond timestamps
     expect(dateAxis(start, end, 'en').map(tick => tick.label)).toEqual(['Jun 2023', 'Jun 2024', 'Jun 2025']);
     expect(dateAxis(start, start + 250, 'en')).toHaveLength(1);
 });
+
+it('gives a rank its own places climbed, including the first point after a date filter', () => {
+    const rows = [
+        { timestamp: '2026-12-01T12:00:00', elo: 1200, eloRank: 120, rankImprovement: 99 },
+        { timestamp: '2026-12-15T12:00:00', elo: 1210, eloRank: 117, rankImprovement: 99 },
+        { timestamp: '2026-12-16T12:00:00', elo: 1190, eloRank: 125, rankImprovement: 99 },
+    ];
+    const options = { mode: 'elo', rank: true, period: 'alltime', ratingScaleV2: true };
+    expect(profileSeries(rows, options).map(p => p.gain)).toEqual([0, 3, -8]);
+    const filtered = profileSeries(rows, { ...options, period: 'custom', start: '2026-12-15', end: '2026-12-16' });
+    expect(filtered.map(p => p.gain)).toEqual([3, -8]);
+});
