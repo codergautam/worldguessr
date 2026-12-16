@@ -47,7 +47,7 @@ import type { BlinkState } from '../../hooks/useBlinkPhase';
  * variant. Owns the polished animations from the classic singleplayer screen
  * (`app/game/[id].tsx`) so onboarding + country-guesser inherit them for free:
  *
- *   • Loading overlay crossfade (200 ms in, 600 ms out after a 400 ms grace)
+ *   • Loading overlay crossfade (200 ms in, 600 ms out after a 90 ms grace)
  *   • Scene fade-in on first reveal (550 ms easeOutCubic)
  *   • Map slide-up spring (friction 10 / tension 80) when result OR mini-map
  *   • Map button row spring (friction 8 / tension 50) when mini-map shown
@@ -480,6 +480,8 @@ function GameSurface(
         useNativeDriver: true,
       }).start();
     } else {
+      // Both renderers report loaded only once the pano has painted, so the
+      // grace matches the committed-preload reveal below.
       fadeOutTimer.current = setTimeout(() => {
         Animated.timing(loadingOpacity, {
           toValue: 0,
@@ -487,7 +489,7 @@ function GameSurface(
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }).start();
-      }, 400);
+      }, 90);
     }
     return () => {
       if (fadeOutTimer.current) clearTimeout(fadeOutTimer.current);
@@ -652,9 +654,9 @@ function GameSurface(
     }
   }, [miniMapShown, isShowingResult]);
 
-  // Banner: fade + gentle slide. useNativeDriver: false because the same
-  // value drives a layout transform that affects touch targets.
+  // Country results share the native map fade. Only the pin banner slides.
   useEffect(() => {
+    if (isCountryVariant) return;
     if (isShowingResult) {
       bannerSlideAnim.setValue(300);
       Animated.timing(bannerSlideAnim, {
@@ -670,7 +672,7 @@ function GameSurface(
       bannerSlideAnim.stopAnimation();
       bannerSlideAnim.setValue(300);
     }
-  }, [isShowingResult]);
+  }, [isShowingResult, isCountryVariant]);
 
   // FAB pop-in (pin variant only)
   useEffect(() => {
@@ -704,17 +706,22 @@ function GameSurface(
   const showReload = enableReload;
   const reloadDisabled = showLoadingBanner || isShowingResult || hideInputs;
 
-  // Fade the country-button dock and the FAB in/out instead of hard-mounting
-  // so round transitions do not pop.
+  // Keep the outgoing choices mounted but inert until the native fade finishes.
+  const [countryDockMounted, setCountryDockMounted] = useState(false);
   const inputsFade = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(inputsFade, {
+    if (showCountryInputs) setCountryDockMounted(true);
+    const fade = Animated.timing(inputsFade, {
       toValue: showCountryInputs || showFab ? 1 : 0,
       duration: 280,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
-    }).start();
-  }, [showCountryInputs, showFab]);
+    });
+    fade.start(({ finished }) => {
+      if (finished && !showCountryInputs) setCountryDockMounted(false);
+    });
+    return () => fade.stop();
+  }, [showCountryInputs, showFab, inputsFade]);
 
   // For non-pin variants on result, show the actual location pin on the map.
   const actualPosition =
@@ -1074,7 +1081,7 @@ function GameSurface(
         )}
 
         {/* Country / continent variant: button grid. */}
-        {showCountryInputs && (
+        {(showCountryInputs || countryDockMounted) && (
           <Animated.View
             style={[
               styles.countryDock,
@@ -1083,7 +1090,9 @@ function GameSurface(
                 paddingBottom: Math.max(insets.bottom, spacing.md) + 4,
               },
             ]}
-            pointerEvents="box-none"
+            pointerEvents={showCountryInputs ? 'box-none' : 'none'}
+            accessibilityElementsHidden={!showCountryInputs}
+            importantForAccessibility={showCountryInputs ? 'auto' : 'no-hide-descendants'}
           >
             <CountryButtons
               countries={countryOptions}
@@ -1091,7 +1100,7 @@ function GameSurface(
               // Blink: waits for the reveal to end, then plays its entrance.
               shown={!blinkHidesInputs(blink)}
               selected={countryPicked}
-              correct={correctAnswer}
+              correct={showCountryInputs ? correctAnswer : null}
               onPress={(answer) => onAnswerCountry?.(answer)}
             />
           </Animated.View>
@@ -1109,12 +1118,7 @@ function GameSurface(
               isCountryVariant && styles.endBannerCountryBg,
               {
                 transform: isCountryVariant ? [] : [{ translateY: bannerSlideAnim }],
-                opacity: isCountryVariant
-                  ? bannerSlideAnim.interpolate({
-                      inputRange: [0, 300],
-                      outputRange: [1, 0],
-                    })
-                  : 1,
+                opacity: isCountryVariant ? mapOpacity : 1,
                 paddingLeft: insets.left,
                 paddingRight: insets.right,
                 paddingBottom: Math.max(insets.bottom, spacing.md),

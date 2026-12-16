@@ -470,22 +470,42 @@ describe('mobile Street View cover', () => {
     vi.advanceTimersByTime(900);
     expect(pano.onLoad).not.toHaveBeenCalled();
     pano.observe([tile]);
-    vi.advanceTimersByTime(50);
+    vi.advanceTimersByTime(200);
+    expect(pano.onLoad).not.toHaveBeenCalled();
+    // The rest of the burst is still arriving: the embed has not painted yet.
+    pano.observe([tile]);
+    vi.advanceTimersByTime(200);
+    expect(pano.onLoad).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(100);
     expect(pano.onLoad).toHaveBeenCalledOnce();
     vi.runAllTimers();
+    expect(pano.onLoad).toHaveBeenCalledOnce();
+  });
+
+  it('stops waiting for a burst that never goes quiet', () => {
+    const pano = loadPano();
+    for (let i = 0; i < 7; i++) {
+      pano.observe([tile]);
+      vi.advanceTimersByTime(200);
+    }
+    expect(pano.onLoad).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) {
+      pano.observe([tile]);
+      vi.advanceTimersByTime(200);
+    }
     expect(pano.onLoad).toHaveBeenCalledOnce();
   });
 
   it('distinguishes cached and still-loading warm slots', () => {
     const preload = { lat: 3, long: 4 };
     const warm = loadPano({ preload, cached: [tile] });
-    vi.advanceTimersByTime(50);
+    vi.advanceTimersByTime(300);
     expect(warm.onLoad).not.toHaveBeenCalled();
     expect(warm.handle.current.commitPreload()).toBe('ready');
     const pending = loadPano({ preload });
     expect(pending.handle.current.commitPreload()).toBe('pending');
     pending.observe([tile]);
-    vi.advanceTimersByTime(50);
+    vi.advanceTimersByTime(300);
     expect(pending.onLoad).toHaveBeenCalledOnce();
   });
 

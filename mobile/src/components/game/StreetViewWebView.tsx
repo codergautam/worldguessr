@@ -171,23 +171,35 @@ function buildStreetViewHtml(
         addEventListener('scroll', function () { scrollTo(0, 0); }, { passive: true });
 
         // The iframe loads before it fetches any imagery. Watch its resource
-        // timings for the first tile, including a cache hit before load.
+        // timings for tiles, including cache hits before load. The embed only
+        // paints once the first burst of tiles has landed, so signalling on the
+        // first tile lets the cover lift over a black canvas and the pano pop
+        // in afterwards. Wait until no tile has arrived for TILE_QUIET_MS
+        // (longer than the gap between tiles of one burst), capped at
+        // TILE_CAP_MS after the first tile.
         addEventListener('load', function () {
-          var observer, done = false;
+          var TILE_QUIET_MS = 250, TILE_CAP_MS = 1500;
+          var observer, done = false, settle = null, cap = null;
           function ready() {
             if (done) return;
             done = true;
             clearTimeout(fallback);
+            clearTimeout(settle);
+            clearTimeout(cap);
             if (observer) observer.disconnect();
             window.ReactNativeWebView.postMessage("${encodeURIComponent(sourceKey)}");
+          }
+          function paint() {
+            requestAnimationFrame(function () { requestAnimationFrame(ready); });
           }
           // A missing panorama or a change to Google's tile URLs must not
           // strand the player behind the cover.
           var fallback = setTimeout(ready, 4000);
           function check(entries) {
             if (!entries.some(function (entry) { return entry.name.includes('/v1/tile?'); })) return;
-            observer.disconnect();
-            requestAnimationFrame(function () { requestAnimationFrame(ready); });
+            if (!cap) cap = setTimeout(paint, TILE_CAP_MS);
+            clearTimeout(settle);
+            settle = setTimeout(paint, TILE_QUIET_MS);
           }
           try {
             var frame = document.querySelector('iframe').contentWindow;

@@ -335,14 +335,17 @@ export default function EmbeddedMap({
 
   return (
     <View style={[styles.container, route === 'results' && styles.clear, style]}>
-      <Animated.View style={[styles.webview, { opacity: mapOpacity }]}>
+      <Animated.View style={[styles.webview, route === 'results' && styles.clear, { opacity: mapOpacity }]}>
         <WebView
           ref={webRef}
           source={{ html: EMBED_HTML }}
           originWhitelist={['*']}
           onMessage={onMessage}
           onError={() => setStatus('failed')}
-          style={styles.webview}
+          // Results: a transparent (non-opaque) WebView. The page paints its
+          // blue only once its script runs, and an opaque WebView shows a
+          // white document until then, which flashed as the map faded in.
+          style={[styles.webview, route === 'results' && styles.clear]}
           scrollEnabled={false}
           bounces={false}
           overScrollMode="never"

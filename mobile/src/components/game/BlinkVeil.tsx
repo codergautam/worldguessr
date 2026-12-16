@@ -146,6 +146,8 @@ export default function BlinkVeil({ blink, hasGuess, mapOpen = false }: { blink:
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
   if (!blink) return null;
+  const promptSize = blinkPromptSize(width, height);
+  const promptWidth = width > height ? width * 0.7 : promptSize * 10;
   return (
     <>
       {/* Swallows touches while covered so the blurred pano can't be dragged
@@ -167,10 +169,8 @@ export default function BlinkVeil({ blink, hasGuess, mapOpen = false }: { blink:
           <BlinkDigit key={`${blink.run}:${blink.count}`} count={blink.count} size={blinkDigitSize(width, height)} />
         )}
       </View>
-      {/* .blink-center--prompt: upper third, padding-top 18vh. A '%' padding
-          in RN resolves against WIDTH, which put it at ~8vh on a phone. */}
-      <View style={[styles.upper, { paddingTop: Math.round(height * 0.18) }]} pointerEvents="none">
-        {(promptShown || promptMounted) && <BlinkPrompt size={blinkPromptSize(width, height)} shown={promptShown} />}
+      <View style={[styles.center, { paddingHorizontal: Math.max(16, (width - promptWidth) / 2) }]} pointerEvents="none">
+        {(promptShown || promptMounted) && <BlinkPrompt size={promptSize} shown={promptShown} />}
       </View>
     </>
   );
@@ -179,7 +179,6 @@ export default function BlinkVeil({ blink, hasGuess, mapOpen = false }: { blink:
 const styles = StyleSheet.create({
   tint: { backgroundColor: Platform.OS === 'android' ? 'rgba(0,0,0,0.75)' : 'rgba(0,0,0,0.4)' },
   center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
-  upper: { ...StyleSheet.absoluteFill, alignItems: 'center', paddingHorizontal: 16 },
   text: {
     color: colors.white,
     // Web: .blink-center__digit/__prompt are font-weight 900 Lexend.

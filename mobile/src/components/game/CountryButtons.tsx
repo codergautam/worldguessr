@@ -78,10 +78,11 @@ export default function CountryButtons({
   // fix for the iPad "buttons too small + skewed right with empty left space"
   // bug: the old code routed tablets down the `undefined`-width hug path.
   const useFlexLayout = isPhone || isTablet;
+  const singleRow = isShort && (!isContinent || width > height);
   const containerWidth = isContinent
     ? isPhone
       ? width - 12
-      : Math.min(width * (isTablet ? 0.82 : 0.7), isTablet ? 920 : 750)
+      : Math.min(width * (isTablet ? 0.82 : singleRow ? 0.86 : 0.7), isTablet ? 920 : 750)
     : useFlexLayout || isShort
       ? width - 12
       : undefined;
@@ -168,7 +169,13 @@ export default function CountryButtons({
     };
   }, [isContinent, isTablet, isPhone, isShort, scale]);
 
-  const rowWrap = isShort && !isContinent ? 'nowrap' : 'wrap';
+  // Equal shares in landscape. A percentage basis can wrap the sixth choice
+  // onto a row of its own once Yoga accounts for gaps and padding.
+  const flexBasis = singleRow
+    ? 0
+    : isContinent || (useFlexLayout && items.length > 4)
+      ? '30%'
+      : useFlexLayout ? '44%' : undefined;
 
   const tapDisabled = !!disabled;
   const itemsKey = `${mode}:${items.join('|')}`;
@@ -265,7 +272,7 @@ export default function CountryButtons({
         style={[
           styles.grid,
           {
-            flexWrap: rowWrap,
+            flexWrap: singleRow ? 'nowrap' : 'wrap',
             gap: buttonMetrics.rowGap,
           },
         ]}
@@ -276,21 +283,6 @@ export default function CountryButtons({
           const isSelected = selected === item;
           const isCorrect = correct && item === correct;
           const isWrongPick = selected && correct && isSelected && item !== correct;
-          // Column count mirrors web: continents always 30% (3×2); country
-          // rounds wrap 4 options at 44% (2×2, onboarding) and 6 at 30% (3×2).
-          const flexBasis = isShort
-            ? isContinent
-              ? '14%'
-              : 0
-            : useFlexLayout
-              ? isContinent || items.length > 4
-                ? '30%'
-                : '44%'
-              : isContinent
-                ? width <= 900
-                  ? '30%'
-                  : undefined
-                : undefined;
           const entrance = entranceAnims[i] ?? ANIMATED_ONE;
 
           return (
