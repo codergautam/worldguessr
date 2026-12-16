@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import Game from '../ws/classes/Game.js';
+import { games, players } from '../serverUtils/states.js';
 import {
   chooseTeammates, chooseTeamPairs, teamWindowFor, pairWins2v2Id,
   TEAM_OPEN_MS,
@@ -7,6 +9,56 @@ import {
 const NOW = 1_000_000;
 const entry = (key, rating, waitedMs = 0) => ({ key, rating, queueTime: NOW - waitedMs });
 const keys = (pairs) => pairs.map(([a, b]) => [a.key, b.key]);
+
+describe('2v2 lobby handoff', () => {
+  afterEach(() => {
+    games.clear();
+    players.clear();
+  });
+
+  function queuedDuo() {
+    const lobby = new Game('lobby', { is2v2Lobby: true });
+    games.set(lobby.id, lobby);
+    const host = { id: 'host', send: vi.fn() };
+    const partner = { id: 'partner', send: vi.fn() };
+    for (const player of [host, partner]) {
+      players.set(player.id, player);
+      lobby.addPlayer(player, player === host);
+      player.inQueue = true;
+    }
+    host.send.mockClear();
+    partner.send.mockClear();
+    return { lobby, host, partner };
+  }
+
+  it('moves both teammates to a match without a false departure, lobby or shutdown', () => {
+    const { lobby, host, partner } = queuedDuo();
+    lobby.shutdown([host.id, partner.id]);
+    for (const player of [host, partner]) {
+      expect(player.send).not.toHaveBeenCalled();
+      expect(player.gameId).toBeNull();
+      expect(player.inQueue).toBe(false);
+    }
+    expect(lobby.players).toEqual({});
+  });
+
+  it('still restores the survivor when the host really leaves', () => {
+    const { lobby, host, partner } = queuedDuo();
+    lobby.removePlayer(host);
+    expect(partner.send).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'game', state: 'waiting', is2v2Lobby: true, host: true,
+    }));
+  });
+
+  it('still closes the staging lobby for a player outside the matched roster', () => {
+    const { lobby, host, partner } = queuedDuo();
+    partner.inQueue = false;
+    lobby.shutdown([host.id, 'another-lobby']);
+    expect(host.send).not.toHaveBeenCalled();
+    expect(partner.send).toHaveBeenCalledWith({ type: 'gameShutdown' });
+    expect(partner.gameId).toBeNull();
+  });
+});
 
 describe('chooseTeammates', () => {
   it('pairs the first two solos immediately at any rating and leaves only the newest odd player', () => {

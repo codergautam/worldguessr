@@ -2655,9 +2655,20 @@ export default class Game {
     }
   }
 
-  shutdown() {
+  shutdown(matchedIds = []) {
     clearTimeout(this.raceTimer);
     this.raceTimer = null;
+    // The whole duo is moving together. Removing the host as a leaver would
+    // promote the partner and send them a one-player lobby just before VS.
+    for (const id of matchedIds) {
+      if (!this.players[id]) continue;
+      delete this.players[id];
+      const player = players.get(id);
+      if (player?.gameId === this.id) {
+        player.gameId = null;
+        player.inQueue = false;
+      }
+    }
     for(const playerId of Object.keys(this.players)) {
       const p = players.get(playerId);
       if(p) {

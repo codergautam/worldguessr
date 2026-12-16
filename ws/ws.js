@@ -3740,15 +3740,13 @@ try {
   // stamped for bot games (bot ids are fresh uuids per match; a stamp could
   // never match a future opponent key).
   function createTeamDuelGame(rosterA, rosterB, { autoPairedTeams, teamHostIds, queueIds, isBotGame = false }) {
-    // Tear down the staging lobbies the matched players came from. Queued
-    // members ignore the resulting gameShutdown client-side (not inGame),
-    // while any non-queued straggler (e.g. a friend who joined the lobby
-    // mid-search) gets properly reset home. Bots hold no lobby.
+    // Matched players move straight into the duel. Only stragglers (e.g. a
+    // friend who joined mid-search) should receive the lobby teardown.
     for (const lobbyId of new Set([...rosterA, ...rosterB].map(s => s.gameId).filter(Boolean))) {
       const lobby = games.get(lobbyId);
       if (lobby && !lobby.public && lobby.state === 'waiting') {
         games.delete(lobbyId);
-        lobby.shutdown();
+        lobby.shutdown(queueIds);
       }
     }
 
