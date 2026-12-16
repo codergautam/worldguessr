@@ -29,7 +29,7 @@ import nameFromCode from './utils/nameFromCode';
 // lobby. Only creators ever see the shell (joiners arrive through the join
 // screen and only land here once gameData exists), so the shell may present
 // host controls; once gameData lands, only the server's `host` flag decides.
-export default function PartyLobby({ multiplayerState, handleAction, onEditOptions, openFriends, inCrazyGames, session }) {
+export default function PartyLobby({ multiplayerState, handleAction, onEditOptions, openFriends, inCrazyGames, session, leaving = false }) {
   const { t: text, lang } = useTranslation("common");
 
   // Streamer mode: mask the code on screen while keeping it copyable.
@@ -270,7 +270,7 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
     <>
       {/* Parties get a wider card (roster + team columns need room); the 2v2
           staging lobby keeps the original compact footprint. */}
-      <div className={`join-party-card party-lobby ${!is2v2 ? 'party-lobby--party' : ''}`}>
+      <div className={`join-party-card party-lobby ${!is2v2 ? 'party-lobby--party' : ''}${leaving ? ' party-lobby--leaving' : ''}`} inert={leaving}>
         <div className="party-lobby__header">
           <div className={styles.titleRow}>
             <h2 className="party-lobby__title">

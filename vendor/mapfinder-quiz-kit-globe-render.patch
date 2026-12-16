@@ -1,0 +1,143 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -729,7 +729,9 @@
+     ...sat ? { glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf" } : {},
+     sky: { "sky-color": "rgba(0,0,0,0)", "horizon-color": "rgba(0,0,0,0)", "fog-color": "rgba(0,0,0,0)", "atmosphere-blend": 0 },
+     sources: {
+-      countries: { type: "geojson", data: url, promoteId: "code", maxzoom: COUNTRY_MAXZOOM },
++      // Only thin borders and fills use this geometry. Keep an 8px margin
++      // across seams instead of tessellating 128px of each adjacent tile.
++      countries: { type: "geojson", data: url, promoteId: "code", buffer: 8, maxzoom: COUNTRY_MAXZOOM },
+       answer: geo,
+       arc: geo,
+       arcHead: geo,
+@@ -746,11 +748,11 @@
+     },
+     layers: [
+       { id: "quiz-ocean", type: "background", paint: { "background-color": p.ocean } },
+-      ...sat ? [{ id: "quiz-satellite", type: "raster", source: "satellite" }] : [],
++      ...sat ? [{ id: "quiz-satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 100 } }] : [],
+       { id: LAND, type: "fill", source: "countries", paint: { "fill-color": landExpr(p) } },
+       { id: "quiz-micro", type: "fill", source: "micro", paint: { "fill-color": ["coalesce", ["get", "color"], "rgba(255, 255, 255, 0.45)"] } },
+       { id: "quiz-answer", type: "fill", source: "answer", paint: { "fill-color": p.answer, "fill-opacity": 0, "fill-opacity-transition": fade(700) } },
+-      { id: "quiz-flare", type: "fill", source: "countries", paint: { "fill-color": ["to-color", ["coalesce", ["feature-state", "flareColor"], "rgba(0,0,0,0)"]], "fill-opacity": ["coalesce", ["feature-state", "flare"], 0] } },
++      { id: "quiz-flare", type: "fill", source: "countries", paint: { "fill-layer-opacity": 0, "fill-layer-opacity-transition": fade(0), "fill-color": ["to-color", ["coalesce", ["feature-state", "flareColor"], "rgba(0,0,0,0)"]], "fill-opacity": ["coalesce", ["feature-state", "flare"], 0] } },
+       // The board's own country is left out: its outline is its states' edges.
+       ...contextUrl ? [{ id: "quiz-context-borders", type: "line", source: "context", filter: ["all", ["!=", ["get", "sea"], true], ["!=", ["get", "code"], contextSkip ?? ""]], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": p.border, "line-opacity": 0.5, "line-width": sat ? ["interpolate", ["linear"], ["zoom"], 2, 1, 6, 2] : ["interpolate", ["linear"], ["zoom"], 1, 0.4, 5, 1.1] } }] : [],
+       { id: "quiz-borders", type: "line", source: bordersUrl ? "borders" : "countries", filter: ["!=", ["get", "sea"], true], layout: { "line-join": "round", "line-cap": "round", visibility: showBorders ? "visible" : "none" }, paint: { "line-color": p.border, ...bordersUrl ? {} : { "line-opacity": ["case", ["boolean", ["feature-state", "muted"], false], 0.46, 1] }, "line-width": sat ? ["interpolate", ["linear"], ["zoom"], 2, 1.3, 6, 2.6] : ["interpolate", ["linear"], ["zoom"], 1, 0.5, 5, 1.4] } },
+@@ -1092,6 +1094,7 @@
+       return true;
+     });
+     s.rafs.flare = s.flares.length ? requestAnimationFrame(stepFlares) : 0;
++    if (!s.flares.length) s.map?.setPaintProperty("quiz-flare", "fill-layer-opacity", 0);
+   };
+   const flareTo = (codes, color, peak, up, hold, down, atPeak) => {
+     if (!codes.length) {
+@@ -1110,7 +1113,12 @@
+         mine?.();
+       } : void 0 });
+     });
+-    if (!s.rafs.flare) s.rafs.flare = requestAnimationFrame(stepFlares);
++    if (!s.rafs.flare) {
++      // Zero layer opacity skips an entire globe fill and outline between
++      // flashes. Changing layout visibility would reload the countries source.
++      s.map?.setPaintProperty("quiz-flare", "fill-layer-opacity", 1);
++      s.rafs.flare = requestAnimationFrame(stepFlares);
++    }
+   };
+   const dimFlares = (ms) => {
+     const t0 = performance.now();
+@@ -1244,8 +1252,13 @@
+       setReady(true);
+     });
+     if (window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
+-      map.on("mousemove", LAND, (e) => setHover(live.current.interactive && !live.current.aim ? e.features?.[0]?.id ?? null : null));
+-      map.on("mouseleave", LAND, () => setHover(null));
++      // Layer-bound move and leave handlers each hit-test the same polygons.
++      map.on("mousemove", (e) => {
++        if (map.isMoving() || !live.current.interactive || live.current.aim) return setHover(null);
++        setHover(map.queryRenderedFeatures(e.point, { layers: [LAND] })[0]?.id ?? null);
++      });
++      map.on("mouseout", () => setHover(null));
++      map.on("movestart", () => setHover(null));
+     }
+     let dragged = false;
+     map.on("mousedown", () => {
+@@ -1254,7 +1267,21 @@
+     map.on("touchstart", () => {
+       dragged = false;
+     });
++    // A pan doesn't need a search for parent and child tiles to blend
++    // on every frame. Keep the fade for pinches and restore it after inertia.
++    let panning = false;
++    const restoreFade = () => {
++      if (!panning) return;
++      panning = false;
++      map.setPaintProperty("quiz-satellite", "raster-fade-duration", 100);
++    };
++    map.on("zoomstart", restoreFade);
++    map.on("moveend", restoreFade);
+     map.on("dragstart", () => {
++      if (sat && !map.isZooming()) {
++        panning = true;
++        map.setPaintProperty("quiz-satellite", "raster-fade-duration", 0);
++      }
+       dragged = true;
+       live.current.onGesture?.(true);
+     });
+@@ -1263,9 +1290,11 @@
+       if (dragged || !s.ready || !live.current.interactive) return;
+       // a click in space is no pick (it would land on the globe's edge)
+       if (!onGlobe(map, e.point.x, e.point.y)) return;
+-      const f = map.queryRenderedFeatures(e.point, { layers: [LAND] })[0];
+       const lng = (e.lngLat.lng % 360 + 540) % 360 - 180;
+-      live.current.onPick?.({ lat: e.lngLat.lat, lng, country: f?.id ?? null, disc: discAt(map, e.lngLat.lat, lng, e.point) });
++      const lat = e.lngLat.lat;
++      const country = live.current.countries ? live.current.countries.countryAt(lat, lng)
++        : map.queryRenderedFeatures(e.point, { layers: [LAND] })[0]?.id ?? null;
++      live.current.onPick?.({ lat, lng, country, disc: discAt(map, lat, lng, e.point) });
+     });
+     return () => {
+       stopPan();
+@@ -3557,7 +3586,7 @@
+     if (phase !== "run" || !code || !board || leaving) return;
+     if (party && (!party.canPick() || sentRef.current !== idx)) return;
+     const key = Date.now();
+-    const poly = countries ? countries.countryAt(p.lat, p.lng) : p.country;
++    const poly = p.country;
+     const picked = poly && poly === code ? poly : p.disc ?? poly;
+     if (!picked) {
+       setSplash({ key, lat: p.lat, lng: p.lng });
+@@ -3941,7 +3970,7 @@
+   const onPick = (p) => {
+     if (phase !== "guess" || !round || leaving || !spec) return;
+     const key = Date.now();
+-    const poly = countries ? countries.countryAt(p.lat, p.lng) : p.country;
++    const poly = p.country;
+     const code = poly && poly === round.country ? poly : p.disc ?? poly;
+     if (!code) {
+       setSplash({ lat: p.lat, lng: p.lng, key });
+@@ -4406,12 +4435,12 @@
+   const onPick = (p) => {
+     if (phase !== "guess" || !round || leaving || !spec) return;
+     if (party) {
+-      if (partyPin.place({ lat: p.lat, lng: p.lng, country: countries?.countryAt(p.lat, p.lng) ?? null })) tones.click();
++      if (partyPin.place({ lat: p.lat, lng: p.lng, country: countries ? p.country : null })) tones.click();
+       return;
+     }
+     const r = scoreGuessDetailed({ mode: spec.id, location: round, guess: { lat: p.lat, lng: p.lng } });
+     const km = r.distKm ?? 0;
+-    const guessed = countries ? countries.countryAt(p.lat, p.lng) : p.country;
++    const guessed = p.country;
+     const tier = r.points >= 4200 ? "first" : r.points >= 2500 ? "few" : "missed";
+     const row = roundRow(round, {
+       guessLat: p.lat,
+@@ -5020,7 +5049,7 @@
+     }
+   }, [mpIn?.blocked]);
+   const onPick = (p) => {
+-    const code = countries ? countries.countryAt(p.lat, p.lng) : p.country;
++    const code = p.country;
+     const pick = { lat: p.lat, lng: p.lng, country: code || "Unknown" };
+     if (code) new Image().src = flagUrl(code, 80);
+     if (mp) {

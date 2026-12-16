@@ -1,0 +1,152 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -68,6 +68,8 @@
+   useRef
+ } from "react";
+ import {
++  addProtocol,
++  removeProtocol,
+   AttributionControl,
+   Map as MapLibreMap,
+   setWorkerUrl
+@@ -221,9 +223,24 @@
+       const touch = window.matchMedia?.("(pointer: coarse)").matches;
+       const phone = touch && el2.clientWidth * el2.clientHeight <= 5e5;
+       const native = !!window.ReactNativeWebView;
++      const style = styleFor(basemap2);
++      let grouped = groupSatellite(style, () => {
++        if (!grouped) return;
++        grouped.destroy();
++        grouped = null;
++        // A blocked worker or failed decode must leave the original source usable.
++        const restore = () => {
++          map.removeLayer("quiz-satellite");
++          map.removeSource("satellite");
++          map.addSource("satellite", style.sources.satellite);
++          map.addLayer(style.layers.find((layer) => layer.id === "quiz-satellite"), LAND);
++        };
++        if (map.getLayer("quiz-satellite")) restore();
++        else map.once("style.load", restore);
++      });
+       const build = (modest) => new MapLibreMap({
+         container: el2,
+-        style: styleFor(basemap2),
++        style: grouped?.style ?? style,
+         center: initialCenter2(),
+         zoom: initialZoom2,
+         pitch: 0,
+@@ -290,6 +307,7 @@
+           map = build(true);
+         } catch {
+           el2.replaceChildren();
++          grouped?.destroy();
+           const raf = requestAnimationFrame(() => onNoWebGL2?.());
+           return () => cancelAnimationFrame(raf);
+         }
+@@ -368,6 +386,7 @@
+         clearTimeout(resizeTimer);
+         if (typeof hostCleanup === "function") hostCleanup();
+         map.remove();
++        grouped?.destroy();
+         mapRef.current = null;
+         styleReadyRef.current = false;
+         pending.forEach((resolve) => resolve());
+@@ -648,6 +667,98 @@
+   border: "rgba(255,255,255,0.45)"
+ };
+ var COUNTRY_MAXZOOM = 6;
++// A 512px tile covers exactly four 256px Esri tiles one level deeper.
++// Keep every source pixel, but give MapLibre a quarter as many tiles to
++// track and draw during a spin. Decode and assemble them off the UI thread.
++var satelliteId = 0;
++var satelliteWorker = `
++const requests = new Map();
++onmessage = async ({ data: { id, cancel, coords, base } }) => {
++  if (cancel) {
++    requests.get(id)?.abort();
++    return;
++  }
++  const controller = new AbortController();
++  requests.set(id, controller);
++  try {
++    const [z, y, x] = coords.split("/").map(Number);
++    const canvas = new OffscreenCanvas(512, 512);
++    const ctx = canvas.getContext("2d");
++    if (!ctx) throw Error("No offscreen 2D context");
++    await Promise.all([0, 1, 2, 3].map(async (i) => {
++      const col = i % 2, row = i >> 1;
++      const url = base + [z + 1, y * 2 + row, x * 2 + col].join("/");
++      const response = await fetch(url, { signal: controller.signal });
++      if (!response.ok) throw Error("Satellite tile HTTP " + response.status);
++      const image = await createImageBitmap(await response.blob());
++      ctx.drawImage(image, col * 256, row * 256);
++      image.close();
++    }));
++    const image = canvas.transferToImageBitmap();
++    postMessage({ id, image }, [image]);
++  } catch (error) {
++    if (!controller.signal.aborted) {
++      controller.abort();
++      postMessage({ id, error: String(error) });
++    }
++  } finally {
++    requests.delete(id);
++  }
++};
++`;
++function groupSatellite(style, fallback) {
++  const source = style.sources?.satellite;
++  if (source?.tiles?.[0] !== SAT_TILES || source.maxzoom !== 11 ||
++      !window.Worker || !window.createImageBitmap || !window.OffscreenCanvas?.prototype.transferToImageBitmap) return;
++  const url = URL.createObjectURL(new Blob([satelliteWorker], { type: "text/javascript" }));
++  let worker;
++  try {
++    worker = new Worker(url);
++  } catch {
++    return;
++  } finally {
++    URL.revokeObjectURL(url);
++  }
++  const scheme = "quizsat" + ++satelliteId;
++  const prefix = scheme + "://";
++  const base = SAT_TILES.split("{")[0];
++  const jobs = new Map();
++  let nextId = 0;
++  let working = false;
++  function destroy() {
++    worker.terminate();
++    removeProtocol(scheme);
++    for (const job of jobs.values()) job.reject(new DOMException("Aborted", "AbortError"));
++    jobs.clear();
++  }
++  worker.onerror = fallback;
++  worker.onmessage = ({ data: { id, image, error } }) => {
++    const job = jobs.get(id);
++    if (!job) return image?.close();
++    jobs.delete(id);
++    if (error) {
++      job.reject(Error(error));
++      // Once the worker has proved it can decode images, a failed tile
++      // should use MapLibre's parent tile, never reload the entire globe.
++      if (!working) fallback();
++    } else {
++      working = true;
++      job.resolve({ data: image });
++    }
++  };
++  addProtocol(scheme, ({ url }, { signal }) => new Promise((resolve, reject) => {
++    const id = ++nextId;
++    jobs.set(id, { resolve, reject });
++    worker.postMessage({ id, coords: url.slice(prefix.length), base });
++    signal.addEventListener("abort", () => {
++      if (!jobs.delete(id)) return;
++      worker.postMessage({ id, cancel: true });
++      reject(signal.reason);
++    }, { once: true });
++  }));
++  const satellite = { ...source, tiles: [prefix + "{z}/{y}/{x}"], tileSize: 512, maxzoom: 10 };
++  return { style: { ...style, sources: { ...style.sources, satellite } }, destroy };
++}
+ var SAT_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+ var alphaOf = (color) => {
+   const m = /^rgba\([^)]*,\s*([\d.]+)\s*\)$/.exec(color.trim());

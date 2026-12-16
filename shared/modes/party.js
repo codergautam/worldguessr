@@ -26,6 +26,10 @@ export function canEndQuizRound(game, serverNow) {
 }
 
 // Mixed boards (e.g. Canadian provinces and territories) use "regions".
+// A race's closing countdown: once half the players still racing have
+// finished (ws/partyRace.js), the rest have this long.
+export const RACE_CLOSING_MS = 60_000;
+
 const boardUnits = { US: 'States', DE: 'GermanStates', NL: 'Provinces' };
 
 export function partyQuizLabels(t, mode, region) {

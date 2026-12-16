@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from '@/components/useTranslations';
 import { loadProgression, cachedProgression } from './utils/progressionCache';
 import { FaChartLine } from 'react-icons/fa6';
-import { profileSeries, dateAxis, valueAxis } from '../shared/profile/series';
+import { createProfileZoom } from '../shared/profile/zoom';
+import { dateAxis } from '../shared/profile/series';
 import {
     Chart as ChartJS,
     LinearScale,
@@ -66,6 +67,7 @@ export function useProgression(session, isPublic, username) {
     return { data, loading: !data };
 }
 
+const useProfileZoom = createProfileZoom({ useMemo, useState, useEffect, useRef });
 const LEXEND = 'Lexend, sans-serif';
 
 function areaFill({ chart }) {
@@ -87,6 +89,7 @@ const peakFlag = {
         if (points.length < 3) return;
         let best = 0;
         values.forEach((value, index) => { if (value.y > values[best].y) best = index; });
+        if (values[best].edge) return;
         const { x, y } = points[best];
         const { ctx, chartArea } = chart;
         const text = `${options.label} ${options.format(values[best].y)}`;
@@ -154,6 +157,10 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
     const [start, setStart] = useState('');
     const [end, setEnd] = useState('');
     const controls = useRef(null);
+    const plot = useRef(null);
+    useEffect(() => {
+        plot.current?.querySelector('.chart-tip')?.remove();
+    }, [period, start, end]);
     useEffect(() => {
         // Safari does not always focus a tapped button. Blur alone can close
         // a menu before its option receives the click. Opening one dropdown
@@ -175,9 +182,9 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
     const range = { value: period, options: periods, onChange: setPeriod };
     const title = mode === 'xp' ? text(rank ? 'rankOverTime' : 'xpOverTime') : text(rank ? 'eloRankOverTime' : 'eloOverTime');
     const rows = team ? data?.progression2v2 : data?.progression;
-    const points = useMemo(() => profileSeries(rows || [], {
+    const { points, axis: { low, high, ticks }, moving } = useProfileZoom(rows, {
         mode, rank, period, start, end, ratingScaleV2: team || data?.ratingScaleV2,
-    }), [rows, mode, rank, period, start, end, team, data?.ratingScaleV2]);
+    }, lang);
 
     const canPlot = points.length > 1 && points[0].x !== points[points.length - 1].x;
     const latest = points[points.length - 1];
@@ -199,7 +206,6 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
         }],
     }), [points, title]);
 
-    const { low, high, ticks } = useMemo(() => valueAxis(points, rank, lang), [points, rank, lang]);
     const dates = useMemo(() => canPlot ? dateAxis(points[0].x, latest.x, lang) : [], [points, canPlot, latest, lang]);
     const format = value => (rank ? '#' : '') + value.toLocaleString(lang);
     const peak = mode === 'elo' && !rank;
@@ -215,7 +221,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
             holder.appendChild(tip);
         }
         const point = tooltip.dataPoints?.[0];
-        if (tooltip.opacity === 0 || !point) {
+        if (moving || tooltip.opacity === 0 || !point) {
             tip.style.opacity = 0;
             return;
         }
@@ -245,6 +251,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
     };
 
     const options = {
+        events: moving ? [] : ChartJS.defaults.events,
         responsive: true,
         maintainAspectRatio: false,
         // No drawing animation, but the hovered point grows in.
@@ -309,7 +316,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
                     <input aria-label={text('chartEndDate')} type="date" min={start} value={end} onChange={e => setEnd(e.target.value)} />
                 </div>
             )}
-            <div className="player-plot" key={[team, rank, period, start, end, loading].join('-')}>
+            <div className="player-plot" ref={plot} key={[team, rank].join('-')}>
                 {canPlot ? <Line data={series} options={options} plugins={[peakFlag]} aria-label={title} /> : (
                     <div role="status" className="chart-empty">
                         <FaChartLine aria-hidden="true" />

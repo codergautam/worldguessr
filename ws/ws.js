@@ -3997,7 +3997,10 @@ try {
           }))
         : teams;
 
-      // Prefer a different opposing duo when one is available in range.
+      // Prefer a different opposing duo when one is available in range. A duo
+      // is never matched against the identical opponent duo it just fought
+      // (last2v2Opponents) until both sides have waited
+      // TEAM_REMATCH_COOLDOWN_MS; chooseTeamPairs enforces it.
       const duoKey = (team) => [...team].sort().join('|');
       const isRematch = (t1, t2) => {
         if (ALLOW_REMATCH) return false;
@@ -4282,6 +4285,7 @@ try {
         //  - never the host: the host-leave disband rule is deliberate, so a
         //    host dropout must still reach removePlayer after the 30s grace.
         const dcGame = player.gameId ? games.get(player.gameId) : null;
+        if (dcGame?.keepsDroppedQuizSeat(player.id)) continue;
         const teamHold = dcGame?.teamDuel
           ? dcGame.state !== 'end'
           : !!dcGame?.teamGame && ['getready', 'guess'].includes(dcGame.state);

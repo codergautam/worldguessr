@@ -157,7 +157,6 @@ export default function BlinkVeil({ blink, hasGuess, mapOpen = false }: { blink:
         <BlurView
           intensity={100}
           tint="dark"
-          experimentalBlurMethod="dimezisBlurView"
           style={StyleSheet.absoluteFill}
         />
         <View style={[StyleSheet.absoluteFill, styles.tint]} />

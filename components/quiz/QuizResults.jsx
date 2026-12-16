@@ -43,16 +43,22 @@ async function drawCard(canvas, title, result, detail, challenge) {
 
 const tierKey = { first: 'quizRaceTierFirst', few: 'quizRaceTierFew', missed: 'quizRaceNeedsWork' };
 
+// The board a run was played on, as the solo and party end cards title it.
+export function quizRunTitle(host, mode, region, islands) {
+  const { t } = host;
+  const board = region === 'all' ? (islands ? t('quizIslands') : '') : regionLabel(mode, region, host);
+  return quizOf(mode)?.pool === 'board' && region !== 'all'
+    ? [board, partyQuizLabels(t, mode, region).label].join(' · ')
+    : [t(quizKey(mode)), board].filter(Boolean).join(' · ');
+}
+
 export default function QuizResults({ host, mode, region, islands, result, onShare }) {
   const { t, lang } = host;
   const { time, score, history, tag, onRow, play, practice, fixing } = result;
   const [review, setReview] = useState(false);
   const retryCount = result.count - result.first;
   const perfect = history?.filter(row => row.points === MAX_SCORE).length;
-  const board = region === 'all' ? (islands ? t('quizIslands') : '') : regionLabel(mode, region, host);
-  const title = quizOf(mode)?.pool === 'board' && region !== 'all'
-    ? [board, partyQuizLabels(t, mode, region).label].join(' · ')
-    : [t(quizKey(mode)), board].filter(Boolean).join(' · ');
+  const title = quizRunTitle(host, mode, region, islands);
   const value = fixing ? t('quizRaceFixScore', { found: result.first, total: result.count }) : time || score.toLocaleString(lang);
   const detail = fixing ? t('quizRaceTierFirst') : time
     ? t('quizShareFirst', { first: result.first, count: result.count })

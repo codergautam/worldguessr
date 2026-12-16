@@ -4368,6 +4368,12 @@ canvas.streetview.dragging {
     animation: slideInUp 0.6s ease-out;
 }
 
+// A game began: the card fades out over the countdown.
+.join-party-card.party-lobby--leaving {
+    opacity: 0;
+    transition: opacity 300ms ease-out;
+}
+
 .join-party-title {
     color: white;
     font-size: min(clamp(1.8rem, 4vw, 2.5rem), clamp(1.5rem, 5vh, 2.2rem));

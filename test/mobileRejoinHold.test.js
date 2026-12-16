@@ -172,6 +172,27 @@ describe('mobile reconnect hold', () => {
     expect(rejoinPending()).toBe(false);
   });
 
+  it('keeps finished results through a shutdown and ends the hold fully', () => {
+    h.state.gameData = game({ public: true, duel: true, state: 'end' });
+    holdGame();
+    expect(h.state.rejoiningGame).toBe(true);
+    holdMessage({ type: 'gameShutdown' });
+    expect(h.toasts).toEqual([]);
+    expect(h.state).toMatchObject({ inGame: true, rejoiningGame: false });
+    expect(h.inGameBudget).toEqual([false, true]);
+    expect(rejoinPending()).toBe(false);
+  });
+
+  it('ends the hold fully when the game was torn down elsewhere', () => {
+    holdGame();
+    // onReconnectFailed tears the game down without touching the hold.
+    h.state = { ...h.state, inGame: false, gameData: null };
+    vi.advanceTimersByTime(30000);
+    expect(h.state.rejoiningGame).toBe(false);
+    expect(h.inGameBudget).toEqual([false, false]);
+    expect(h.toasts).toEqual([]);
+  });
+
   it('leaves at once with no hold, and during a hold with the socket down', () => {
     const leave = vi.fn();
     h.open = true;

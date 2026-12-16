@@ -3,7 +3,7 @@ import Game from '../ws/classes/Game.js';
 import { games, players } from '../serverUtils/states.js';
 import {
   chooseTeammates, chooseTeamPairs, teamWindowFor, pairWins2v2Id,
-  TEAM_OPEN_MS,
+  TEAM_OPEN_MS, TEAM_REMATCH_COOLDOWN_MS,
 } from '../ws/matchmakingV2.js';
 
 const NOW = 1_000_000;
@@ -114,13 +114,34 @@ describe('chooseTeamPairs', () => {
     expect(pair(second * 1000)).toHaveLength(1);
   });
 
-  it('prefers fresh opponents without making the only available rematch wait', () => {
-    const isRematch = (a, b) => a.key === 'a' && b.key === 'b';
-    const pair = (...extras) => chooseTeamPairs(
-      [entry('a', 1000), entry('b', 1000), ...extras], { now: NOW, isRematch },
+  describe('rematch block', () => {
+    const isRematch = (x, y) => [x.key, y.key].sort().join() === 'a,b';
+    const pair = (waitA, waitB, ...extras) => chooseTeamPairs(
+      [entry('a', 1000, waitA), entry('b', 1000, waitB), ...extras], { now: NOW, isRematch },
     );
-    expect(keys(pair())).toEqual([['a', 'b']]);
-    expect(keys(pair(entry('c', 1200)))).toEqual([['a', 'c']]);
+
+    it('never re-pairs two duos that just played while either is under the cooldown', () => {
+      expect(pair(0, 0)).toEqual([]);
+      expect(pair(TEAM_REMATCH_COOLDOWN_MS, TEAM_REMATCH_COOLDOWN_MS)).toEqual([]);
+      expect(pair(TEAM_REMATCH_COOLDOWN_MS + 60000, 5000)).toEqual([]);
+      expect(pair(5000, TEAM_REMATCH_COOLDOWN_MS + 60000)).toEqual([]);
+    });
+
+    it('re-pairs them once both have waited past the cooldown', () => {
+      const waited = TEAM_REMATCH_COOLDOWN_MS + 1;
+      expect(keys(pair(waited, waited))).toEqual([['a', 'b']]);
+    });
+
+    it('pairs a fresh third duo with one of them immediately', () => {
+      const pairs = pair(1000, 500, entry('c', 1000));
+      expect(pairs).toHaveLength(1);
+      expect(pairs[0].map(e => e.key)).toContain('c');
+    });
+
+    it('still prefers a new opponent over a cooled-down rematch', () => {
+      const waited = TEAM_REMATCH_COOLDOWN_MS + 1;
+      expect(keys(pair(waited, waited, entry('c', 1200)))).toEqual([['a', 'c']]);
+    });
   });
 
   it('pairs a small pool of six completely once everyone has waited', () => {

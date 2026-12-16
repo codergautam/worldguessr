@@ -13,8 +13,8 @@ import { syncedClearCache } from './cacheBus.js';
 // ranked rounds. All three must hold: a top player gets close, but not this
 // close, this fast, this often.
 //
-// The ban is a holding action, not a verdict: it refunds nothing and hides
-// nothing. It files a pending report that sorts first in the mod queue
+// The ban is a holding action, not a verdict: it refunds nothing, though like
+// any ban it drops the account from leaderboards and rank counts. It files a pending report that sorts first in the mod queue
 // (api/mod/getReports.js), and the moderator decides. "Ignore" on that report
 // lifts the ban (api/mod/takeAction.js).
 //

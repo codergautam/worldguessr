@@ -1,11 +1,10 @@
 import { Alert } from 'react-native';
-import { isLiveDuel, partyEntryWarning } from '@shared/game/leaveConfirmation';
+import { partyEntryWarning } from '@shared/game/leaveConfirmation';
 import { t } from '../shared';
 import { useMultiplayerStore } from '../store/multiplayerStore';
 
-export function confirmPartyEntry(code: string, send: (fromGameId?: string) => boolean) {
+export function confirmPartyEntry(code: string, send: (fromGameId?: string) => boolean, from?: string) {
   const game = useMultiplayerStore.getState().gameData;
-  if (isLiveDuel(game)) return;
   const prompt = partyEntryWarning(game, code);
   const sendEntry = () => {
     const live = useMultiplayerStore.getState();
@@ -19,7 +18,9 @@ export function confirmPartyEntry(code: string, send: (fromGameId?: string) => b
     sendEntry();
     return;
   }
-  Alert.alert(t('areYouSure'), t(prompt), [
+  // The duel warning names the inviter; a link has none.
+  const message = prompt === 'acceptInviteWarning' && !from ? 'leaveMatchWarning' : prompt;
+  Alert.alert(t('areYouSure'), t(message, { from }), [
     { text: t('cancel'), style: 'cancel' },
     { text: t('join'), style: 'destructive', onPress: sendEntry },
   ]);

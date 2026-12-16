@@ -376,7 +376,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: 'rgba(255, 255, 255, 0.62)',
     fontSize: RESULT_STAMP_DETAIL_SIZE,
-    fontFamily: 'Lexend-Regular',
+    fontFamily: 'Lexend',
   },
   lineAmount: {
     flexShrink: 0,

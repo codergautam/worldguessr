@@ -1,5 +1,5 @@
 import { formatWinRate, visibleStreak } from '@shared/profile/series';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Reanimated, {
   Easing,
@@ -64,6 +64,7 @@ export default function EloTab({
   onScrollEnable,
 }: EloTabProps) {
   const [team, setTeam] = useState(false);
+  const teamRef = useRef(false);
   const [optionWidth, setOptionWidth] = useState(0);
   const pill = useSharedValue(0);
   const pillStyle = useAnimatedStyle(() => ({
@@ -81,8 +82,11 @@ export default function EloTab({
 
   if (!eloData) return null;
 
+  // Compare against the latest tap, not the last render: a flip re-renders the
+  // whole card, and a tap that lands before that render must still count.
   const choose = (value: boolean) => {
-    if (value === team) return;
+    if (value === teamRef.current) return;
+    teamRef.current = value;
     setTeam(value);
     pill.value = withTiming(value ? 1 : 0, {
       duration: 300,

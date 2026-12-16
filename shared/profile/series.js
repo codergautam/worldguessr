@@ -2,6 +2,11 @@ import { timeAgo } from '../time/timeAgo.js';
 
 // The date inputs describe local calendar days, including the entire end day.
 export function profileSeries(rows, { mode, rank, period, start, end, ratingScaleV2 }, now = Date.now()) {
+    const history = profileHistory(rows, { mode, rank, ratingScaleV2 });
+    return profileRange(history, period, start, end, now);
+}
+
+export function profileRange(history, period, start, end, now = Date.now()) {
     let from = -Infinity;
     let until = Infinity;
     if (period === 'custom') {
@@ -14,6 +19,10 @@ export function profileSeries(rows, { mode, rank, period, start, end, ratingScal
         const first = new Date(now);
         from = first.setDate(first.getDate() - (period === '7days' ? 7 : 30));
     }
+    return history.filter(p => p.x >= from && p.x < until);
+}
+
+export function profileHistory(rows, { mode, rank, ratingScaleV2 }) {
     const metric = mode === 'xp' ? (rank ? 'xpRank' : 'totalXp') : (rank ? 'eloRank' : 'elo');
     const points = [];
     // A rank's change is the places climbed since the previous ranked row,
@@ -29,7 +38,6 @@ export function profileSeries(rows, { mode, rank, period, start, end, ratingScal
         const gain = rank ? (previousRank === null ? 0 : previousRank - y)
             : mode === 'xp' ? row.xpGain : row.eloChange;
         if (rank) previousRank = y;
-        if (x < from || x >= until) continue;
         points.push({ x, y, gain });
     }
     return points;

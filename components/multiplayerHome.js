@@ -34,6 +34,22 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
     const inWaitingLobby = multiplayerState?.inGame
         && multiplayerState?.gameData?.state === "waiting"
         && multiplayerState?.gameData?.public === false;
+    // A game began: the lobby keeps its last frame for a short fade over the
+    // countdown instead of vanishing in one frame. Leaving the party does not.
+    const lobbyFrameRef = useRef(null);
+    const [, setLobbyExitDone] = useState(0);
+    const lobbyLeaving = !inWaitingLobby && !!lobbyFrameRef.current && !!multiplayerState?.inGame
+        && ["getready", "guess"].includes(multiplayerState?.gameData?.state);
+    if (inWaitingLobby) lobbyFrameRef.current = multiplayerState;
+    else if (!lobbyLeaving) lobbyFrameRef.current = null;
+    useEffect(() => {
+        if (!lobbyLeaving) return;
+        const id = setTimeout(() => {
+            lobbyFrameRef.current = null;
+            setLobbyExitDone((n) => n + 1);
+        }, 300);
+        return () => clearTimeout(id);
+    }, [lobbyLeaving]);
     // Stage 1 of 2v2 matchmaking (teammate search) renders INSIDE the lobby
     // card — the empty seat becomes the searching indicator. The queue screen
     // is stage 2 (opponent search) only. Falls back to the banner if the
@@ -245,9 +261,10 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
                             </div>
                         </div>
                     )}
-                    {(inWaitingLobby || pendingCreateShell) && (
+                    {(inWaitingLobby || pendingCreateShell || lobbyLeaving) && (
                         <PartyLobby
-                            multiplayerState={multiplayerState}
+                            multiplayerState={lobbyLeaving ? lobbyFrameRef.current : multiplayerState}
+                            leaving={lobbyLeaving}
                             handleAction={handleAction}
                             onEditOptions={field => {
                                 setEditField(field);

@@ -618,7 +618,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 23,
     textAlign: 'center',
-    fontFamily: 'Lexend-Regular',
+    fontFamily: 'Lexend',
   },
   activityToggle: {
     borderRadius: 24,

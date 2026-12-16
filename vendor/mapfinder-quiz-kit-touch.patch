@@ -46,14 +46,3 @@
    useEffect2(() => {
      const map = s.map;
      if (!map || !ready || !idle || reducedMotion()) return void 0;
-@@ -2106,7 +2111,9 @@
-         basemap: style,
-         workerUrl: props.workerUrl,
-         initialCenter: () => [startLng, 18],
--        initialZoom: 1,
-+        // Load four parent tiles for the first native frame. The opening
-+        // camera requests the finer imagery as soon as the globe appears.
-+        initialZoom: typeof window !== "undefined" && window.ReactNativeWebView && sat ? 0.4 : 1,
-         minZoom: 0.4,
-         maxZoom: sat && props.aim ? 11 : 7,
-         backdropColor: null,

@@ -360,7 +360,7 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     padding: 12px 14px;
     border-radius: 14px;
     border: 1px solid rgba(255, 215, 0, 0.3);
-    background: rgba(8, 10, 9, 0.96);
+    background: #080a09;
     box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
     text-align: left;
     cursor: default;
@@ -602,6 +602,13 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
 }
 .player-facts svg { width: 1.45em; height: 1.45em; }
 .player-facts strong { text-align: right; font-size: 1.08em; }
+/* The OG badge sits before the joined time on its row, sized from the row's text. */
+.player-facts strong:has(.s1-badges) { display: inline-flex; flex-wrap: wrap-reverse; align-items: center; justify-content: flex-end; gap: .25em .4em; }
+/* Where the row is tight the badge drops under the time (wrap-reverse); the label never breaks mid-word. */
+.player-facts > div:has(.s1-badges) > span { overflow-wrap: normal; }
+.player-facts .s1-badges--compact .s1-badge { gap: .3em; padding: .2em .5em; font-size: max(11px, .6em); }
+.player-facts .s1-badges--compact .s1-badge__icon { display: grid; font-size: .95em; }
+.player-facts .s1-badges--compact .s1-badge__ogTag { font-size: 1em; }
 .player-edit { display: flex; width: 100%; flex-wrap: wrap; gap: 10px; align-items: stretch; }
 .player-edit .account-profile-action {
     flex: 1 1 120px;
