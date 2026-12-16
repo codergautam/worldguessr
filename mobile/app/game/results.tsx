@@ -48,6 +48,17 @@ import { usesPanorama } from '@shared/modes/catalog';
 import { useReviewPrompt } from '../../src/hooks/useReviewPrompt';
 
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
+import Reanimated, {
+  Easing as ReEasing,
+  Extrapolation,
+  ReduceMotion,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
+import useCountUp from '../../src/hooks/useCountUp';
 
 // The sheet head compacts as the panel opens (smaller type, tighter padding).
 // The gradient's bottom padding also rides panelAnim, so it needs an
@@ -213,6 +224,98 @@ function getStars(percentage: number): StarColor[] {
   return [STAR_PLATINUM, STAR_PLATINUM, STAR_PLATINUM];
 }
 
+
+const SCORE_COUNT_MS = 1200;
+const STAR_STAGGER_MS = 300;
+const STAR_ENTRANCE_MS = 520;
+
+// Counter ticks stay inside these leaves so the results screen itself renders
+// once instead of on every frame of the count-up.
+function ScoreCountText({ target, style }: { target: number; style: any }) {
+  const value = useCountUp(target, true, SCORE_COUNT_MS);
+  return <Animated.Text style={style}>{value.toLocaleString()}</Animated.Text>;
+}
+
+function XpEarnedText({ target, style }: { target: number; style: any }) {
+  const value = useCountUp(target, true, SCORE_COUNT_MS);
+  return <Text style={style}>{t('xpEarnedBadge', { xp: value })}</Text>;
+}
+
+// One star of the results row. The entrance runs on the UI thread with its
+// own delay; opacity and rotation are clamped so the overshoot only scales the
+// star and never dims or swings it after it lands.
+function ResultStar({
+  index,
+  color,
+  progress,
+  glyphHeight,
+  onGlyphLayout,
+}: {
+  index: number;
+  color: StarColor;
+  progress: Animated.Value;
+  glyphHeight: number;
+  onGlyphLayout?: (height: number) => void;
+}) {
+  const entrance = useSharedValue(0);
+  useEffect(() => {
+    entrance.value = withDelay(
+      index * STAR_STAGGER_MS,
+      withTiming(1, {
+        duration: STAR_ENTRANCE_MS,
+        easing: ReEasing.out(ReEasing.back(1.6)),
+        reduceMotion: ReduceMotion.Never,
+      }),
+      ReduceMotion.Never,
+    );
+  }, []);
+  const entranceStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(entrance.value, [0, 0.35], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      { scale: entrance.value },
+      { rotate: `${interpolate(entrance.value, [0, 1], [-120, 0], Extrapolation.CLAMP)}deg` },
+    ],
+  }));
+  const lerp = (from: number, to: number) =>
+    progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+  return (
+    <Reanimated.View style={entranceStyle}>
+      {/* Expo's icon ref cannot accept JS-driven setNativeProps.
+          Resize a separate view so the native entrance above keeps
+          its own driver. Match layout size as well as painted size
+          to preserve the row gaps and the font's natural height. */}
+      <Animated.View
+        style={{
+          width: lerp(34, 26),
+          height: glyphHeight > 0
+            ? lerp(glyphHeight, glyphHeight * 26 / 34)
+            : undefined,
+          alignItems: 'center',
+          justifyContent: 'center',
+          transform: [{ scale: lerp(1, 26 / 34) }],
+        }}
+      >
+        <View style={{ width: 34, height: glyphHeight || undefined }}>
+          <Ionicons
+            name="star"
+            size={34}
+            color={color}
+            onLayout={onGlyphLayout ? ({ nativeEvent }) => {
+              // Measure the loaded glyph, then keep its layout height
+              // independent of the shrinking animated wrapper.
+              if (nativeEvent.layout.height > 0) onGlyphLayout(nativeEvent.layout.height);
+            } : undefined}
+            style={{
+              textShadowColor: color,
+              textShadowOffset: { width: 0, height: 0 },
+              textShadowRadius: 8,
+            }}
+          />
+        </View>
+      </Animated.View>
+    </Reanimated.View>
+  );
+}
 
 // Same thresholds as web's getPointsColor (3000/1500) so the points text
 // colour stays consistent with the embedded results map across platforms.
@@ -483,7 +586,7 @@ export default function GameResultsScreen() {
     total: number;
     lines: Array<{ reason: string; amount: number }>;
   } | null>(null);
-  const [multiplayerInfo, setMultiplayerInfo] = useState<MultiplayerInfo | null>(null);
+  const [historyMultiplayerInfo, setHistoryMultiplayerInfo] = useState<MultiplayerInfo | null>(null);
 
   useEffect(() => {
     if (!gameId || rounds) return;
@@ -612,7 +715,7 @@ export default function GameResultsScreen() {
             game.result?.winningTeam === 'a' || game.result?.winningTeam === 'b'
               ? game.result.winningTeam
               : null;
-          setMultiplayerInfo({
+          setHistoryMultiplayerInfo({
             gameType: game.gameType,
             // playerId MUST be the API's remapped id (accountId for logged-in,
             // raw connection id for bots/guests) — the SAME id-space keying
@@ -666,9 +769,10 @@ export default function GameResultsScreen() {
     fetchHistory();
   }, [gameId]);
 
-  // Build multiplayer info from live game params
-  useEffect(() => {
-    if (!isLiveMultiplayer || !playersParam) return;
+  // Built during render, not in an effect, so a duel's first frame already
+  // shows its Victory/Defeat header instead of the solo stars and score.
+  const liveMultiplayerInfo = useMemo<MultiplayerInfo | null>(() => {
+    if (!isLiveMultiplayer || !playersParam) return null;
     try {
       const players = JSON.parse(playersParam);
       const duelEnd = liveDuelEnd;
@@ -694,7 +798,7 @@ export default function GameResultsScreen() {
         : players;
       const myTeam = isTeam ? (teamOf(myId) ?? null) : null;
 
-      setMultiplayerInfo({
+      return {
         // The duel:true trap — a team2v2 duelEnd must NEVER classify as
         // ranked_duel: that made Play Again requeue 1v1 RANKED and rendered
         // the end screen as you-vs-one-arbitrary-player.
@@ -757,9 +861,12 @@ export default function GameResultsScreen() {
         myTeam,
         autoPaired: duelEnd?.autoPaired,
         teamHostId: duelEnd?.teamHostId ?? null,
-      });
-    } catch {}
+      };
+    } catch {
+      return null;
+    }
   }, [isLiveMultiplayer, playersParam, liveDuelEnd, rounds, liveMyIdParam, duelParam]);
+  const multiplayerInfo = liveMultiplayerInfo ?? historyMultiplayerInfo;
 
   // Team pin coloring for the results map (embed `teams` prop): playerId →
   // 'a'|'b' from the FROZEN duelEnd roster (the server's end-of-game
@@ -963,75 +1070,19 @@ export default function GameResultsScreen() {
   // Animated panel height for smooth expand/collapse
   const panelAnim = useRef(new Animated.Value(0)).current; // 0 = collapsed, 1 = expanded
 
-  // Animated score counter
-  const animatedValue = useRef(new Animated.Value(0)).current;
-  const [displayScore, setDisplayScore] = useState(0);
-  const animatedXpValue = useRef(new Animated.Value(0)).current;
-  const [displayXp, setDisplayXp] = useState(0);
-
+  // Score-graded celebration once the headline count-up lands. Normalize the
+  // multi-round total to the per-guess 0–5000 scale (average per round) so it
+  // maps onto the same intensity tiers as a single guess.
   useEffect(() => {
-    animatedValue.setValue(0);
-    const listener = animatedValue.addListener(({ value }) => {
-      setDisplayScore(Math.round(value));
-    });
-
-    Animated.timing(animatedValue, {
-      toValue: score,
-      duration: 1200,
-      easing: (t: number) => 1 - Math.pow(1 - t, 3),
-      useNativeDriver: false,
-    }).start(({ finished }) => {
-      // Score-graded celebration once the headline total lands. Normalize the
-      // multi-round total to the per-guess 0–5000 scale (average per round) so
-      // it maps onto the same intensity tiers as a single guess.
-      if (finished && score > 0) {
-        hapticForScore(score / Math.max(1, parsedRounds.length));
-      }
-    });
-
-    return () => {
-      animatedValue.removeListener(listener);
-    };
+    if (score <= 0) return undefined;
+    const timer = setTimeout(
+      () => hapticForScore(score / Math.max(1, parsedRounds.length)),
+      SCORE_COUNT_MS,
+    );
+    return () => clearTimeout(timer);
   }, [score]);
 
-  useEffect(() => {
-    animatedXpValue.setValue(0);
-    const listener = animatedXpValue.addListener(({ value }) => {
-      setDisplayXp(Math.round(value));
-    });
-
-    Animated.timing(animatedXpValue, {
-      toValue: totalXpEarned,
-      duration: 1200,
-      easing: (t: number) => 1 - Math.pow(1 - t, 3),
-      useNativeDriver: false,
-    }).start();
-
-    return () => {
-      animatedXpValue.removeListener(listener);
-    };
-  }, [totalXpEarned]);
-
-  // Star entrance animations
-  const starAnims = useRef(stars.map(() => new Animated.Value(0))).current;
   const [starGlyphHeight, setStarGlyphHeight] = useState(0);
-
-  useEffect(() => {
-    starAnims.forEach((anim, i) => {
-      anim.setValue(0);
-    });
-    Animated.stagger(
-      300,
-      starAnims.map((anim) =>
-        Animated.spring(anim, {
-          toValue: 1,
-          friction: 4,
-          tension: 80,
-          useNativeDriver: true,
-        }),
-      ),
-    ).start();
-  }, []);
 
   // Round item slide-in animations
   const roundAnims = useRef(parsedRounds.map(() => new Animated.Value(0))).current;
@@ -1051,12 +1102,6 @@ export default function GameResultsScreen() {
     ).start();
   }, []);
 
-  const handleRoundPress = useCallback((index: number) => {
-    // Toggle round focus. The embedded results map watches `activeRound` and
-    // does its own camera fit/zoom, so there's nothing to drive from here.
-    setActiveRound((prev) => (prev === index ? null : index));
-  }, []);
-
   const settlePanel = useCallback((expanding: boolean) => {
     setDetailsExpanded(expanding);
     Animated.spring(panelAnim, {
@@ -1066,6 +1111,11 @@ export default function GameResultsScreen() {
       useNativeDriver: false,
     }).start();
   }, [panelAnim]);
+
+  const handleRoundPress = (index: number) => {
+    setActiveRound((prev) => (prev === index ? null : index));
+    if (!isLandscape) settlePanel(false);
+  };
 
   const toggleDetails = useCallback(() => {
     haptics.light();
@@ -1695,66 +1745,14 @@ export default function GameResultsScreen() {
           {/* Stars (singleplayer + multiplayer non-duel) */}
           <Animated.View style={[styles.starsRow, { marginBottom: lerp(spacing.sm, 4) }]}>
             {stars.map((starColor, i) => (
-              <Animated.View
+              <ResultStar
                 key={i}
-                style={{
-                  transform: [
-                    {
-                      scale: starAnims[i]
-                        ? starAnims[i].interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0, 1],
-                          })
-                        : 1,
-                    },
-                    {
-                      rotate: starAnims[i]
-                        ? starAnims[i].interpolate({
-                            inputRange: [0, 0.5, 1],
-                            outputRange: ['-180deg', '-90deg', '0deg'],
-                          })
-                        : '0deg',
-                    },
-                  ],
-                  opacity: starAnims[i] || 1,
-                }}
-              >
-                {/* Expo's icon ref cannot accept JS-driven setNativeProps.
-                    Resize a separate view so the native entrance above keeps
-                    its own driver. Match layout size as well as painted size
-                    to preserve the row gaps and the font's natural height. */}
-                <Animated.View
-                  style={{
-                    width: lerp(34, 26),
-                    height: starGlyphHeight > 0
-                      ? lerp(starGlyphHeight, starGlyphHeight * 26 / 34)
-                      : undefined,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    transform: [{ scale: lerp(1, 26 / 34) }],
-                  }}
-                >
-                  <View
-                    style={{ width: 34, height: starGlyphHeight || undefined }}
-                  >
-                    <Ionicons
-                      name="star"
-                      size={34}
-                      color={starColor}
-                      onLayout={i === 0 ? ({ nativeEvent }) => {
-                        // Measure the loaded glyph, then keep its layout height
-                        // independent of the shrinking animated wrapper.
-                        if (nativeEvent.layout.height > 0) setStarGlyphHeight(nativeEvent.layout.height);
-                      } : undefined}
-                      style={{
-                        textShadowColor: starColor,
-                        textShadowOffset: { width: 0, height: 0 },
-                        textShadowRadius: 8,
-                      }}
-                    />
-                  </View>
-                </Animated.View>
-              </Animated.View>
+                index={i}
+                color={starColor}
+                progress={progress}
+                glyphHeight={starGlyphHeight}
+                onGlyphLayout={i === 0 ? setStarGlyphHeight : undefined}
+              />
             ))}
           </Animated.View>
           {showXpEarned && (
@@ -1764,7 +1762,7 @@ export default function GameResultsScreen() {
                 { top: lerp(spacing.lg, spacing.sm), right: lerp(spacing.lg, spacing.md) },
               ]}
             >
-              <Text style={styles.totalXpBadgeText}>{t('xpEarnedBadge', { xp: displayXp })}</Text>
+              <XpEarnedText target={totalXpEarned} style={styles.totalXpBadgeText} />
             </Animated.View>
           )}
           {/* Multiplayer rank */}
@@ -1781,9 +1779,10 @@ export default function GameResultsScreen() {
           scoreline) — no personal "out of N points" in any of them. */}
       {!multiplayerInfo?.isDuel && !multiplayerInfo?.team2v2 && !multiplayerInfo?.teamGame && (
         <>
-          <Animated.Text style={[styles.scoreValue, { fontSize: lerp(styles.scoreValue.fontSize, 30) }]}>
-            {displayScore.toLocaleString()}
-          </Animated.Text>
+          <ScoreCountText
+            target={score}
+            style={[styles.scoreValue, { fontSize: lerp(styles.scoreValue.fontSize, 30) }]}
+          />
           <Animated.Text
             style={[
               styles.scoreSubtitle,
@@ -2704,7 +2703,7 @@ export default function GameResultsScreen() {
   const collapsedHeight = collapsedContentHeight > 0
     ? collapsedContentHeight + COLLAPSED_SHEET_BOTTOM_PAD
     : Math.min(height * 0.35, 240 + COLLAPSED_SHEET_BOTTOM_PAD);
-  const expandedHeight = height * 0.68;
+  const expandedHeight = height - insets.top - 72; // Leave the map's top controls accessible.
   panelTravelRef.current = Math.max(1, expandedHeight - collapsedHeight);
 
   const animatedPanelHeight = panelAnim.interpolate({
@@ -2714,13 +2713,14 @@ export default function GameResultsScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Full-screen map */}
+      {/* Fit pins above the resting sheet, extending under its rounded corners.
+          Keep this viewport fixed during the slide so the camera can fly smoothly. */}
       <EmbeddedMap
         route="results"
         mapType={mapType}
         lang={language}
         onOpenMaps={({ lat, lng, panoId }) => openInGoogleMaps(lat, lng, panoId)}
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { bottom: collapsedHeight - styles.portraitPanel.borderTopLeftRadius }]}
         rounds={resultsRounds}
         activeRound={activeRound}
         isDuel={!!multiplayerInfo?.isDuel}

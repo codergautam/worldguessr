@@ -20,6 +20,7 @@ function easeOutCubic(progress: number): number {
 export default function useCountUp(
   target: number | null | undefined,
   active = true,
+  durationMs = DURATION_MS,
 ): number {
   const destination = normalizeTarget(target);
   const [value, setValue] = useState(0);
@@ -41,7 +42,7 @@ export default function useCountUp(
 
     const tick = (timestamp: number) => {
       startedAt ??= timestamp;
-      const progress = Math.min((timestamp - startedAt) / DURATION_MS, 1);
+      const progress = Math.min((timestamp - startedAt) / durationMs, 1);
       const nextValue = Math.round(
         startValue + (destination - startValue) * easeOutCubic(progress),
       );
@@ -61,7 +62,7 @@ export default function useCountUp(
     return () => {
       if (frameId !== null) cancelAnimationFrame(frameId);
     };
-  }, [active, destination]);
+  }, [active, destination, durationMs]);
 
   return value;
 }
