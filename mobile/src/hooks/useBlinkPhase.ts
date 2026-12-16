@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { blinkPhaseAt, BLINK_COUNTDOWN_MS } from '@shared/game/blink';
+import { blinkPhaseAt, blinkShortEase, BLINK_COUNTDOWN_MS } from '@shared/game/blink';
 
 export type BlinkState = {
   phase: 'loading' | 'countdown' | 'reveal' | 'blurred' | 'answer';
@@ -8,6 +8,8 @@ export type BlinkState = {
   count: number;
   /** Clock start count; part of the countdown digit's key. */
   run: number;
+  /** The veil eases in and out of the reveal on the short eases (blinkShortEase). */
+  shortEase?: boolean;
 } | null;
 
 // Mirror of web components/blink/useBlinkPhase.js. Returns null when the round
@@ -73,5 +75,5 @@ export default function useBlinkPhase({ enabled, revealMs, ready, roundKey, paus
   if (showAnswer) return { phase: 'answer', count: 0, run };
   if (!ready) return { phase: 'loading', count: 0, run };
   const { phase, count } = blinkPhaseAt(elapsed, revealMs);
-  return { phase, count, run };
+  return { phase, count, run, shortEase: blinkShortEase(phase, revealMs) };
 }

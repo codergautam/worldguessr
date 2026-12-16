@@ -194,7 +194,7 @@ interface MapSelectorModalProps {
   timerDuration: number;
   onTimerDurationChange: (s: number) => void;
   /**
-   * Offer the Blink stops (0.3-5s). Only singleplayer runs blink rounds;
+   * Offer the Blink stops (0.1-5s). Only singleplayer runs blink rounds;
    * parties (the server rejects timePerRound < 10) would run them as a real
    * clock, so the default is off.
    */
@@ -1061,7 +1061,7 @@ export default function MapSelectorModal({
                 </View>
 
                 {/* Timer Duration Stepper. Walks the web slider's stops; the
-                    low end (0.3-5s) is a Blink round (shared/game/blink.js),
+                    low end (0.1-5s) is a Blink round (shared/game/blink.js),
                     offered only where blink rounds run (allowBlink). Nearest
                     stop, not indexOf: a value that is not a stop (a 45s timer
                     set from the web party modal) used to read as index 0. */}

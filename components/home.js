@@ -1184,7 +1184,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         showAnswer,
     });
     // gameOptions is shared with onboarding, which has no blink rounds: there a
-    // blink value (0.3-5s) would be a real round clock that auto-misses every
+    // blink value (0.1-5s) would be a real round clock that auto-misses every
     // round, so it runs the regular minimum. The stored value is untouched.
     const modeGameOptions = useMemo(() => {
         const secs = timerForMode(gameOptions?.timePerRound, allowBlinkTimer);
@@ -6041,6 +6041,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         npz={gameOptions?.npz}
                         showAnswer={showAnswer}
                         blink={!!blink}
+                        blinkShortEase={!!blink?.shortEase}
                         blurred={blinkCovers(blink)}
                         slowEnter={duelPanoEnter}
                         /* LOAD-BEARING: `loading` must stay a hidden term. Every
@@ -6131,6 +6132,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     npz={screen === "daily" ? false : gameOptions?.npz}
                     showAnswer={showAnswer}
                     blink={!!blink}
+                    blinkShortEase={!!blink?.shortEase}
                     blurred={blinkCovers(blink)}
                     lat={panoSource?.lat}
                     long={panoSource?.long}

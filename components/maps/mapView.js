@@ -16,7 +16,7 @@ export default function MapView({
     setGameOptions,
     showOptions,
     showTimerOption,
-    // Blink stops (0.3-5s) only where blink rounds run (singleplayer: classic
+    // Blink stops (0.1-5s) only where blink rounds run (singleplayer: classic
     // and country/continent guesser).
     allowBlink = false,
     close,
@@ -460,7 +460,7 @@ export default function MapView({
                                 setGameOptions({ ...gameOptions, timePerRound: e.target.checked ? 30 : 0 })
                             }} />
                             {gameOptions.timePerRound > 0 && (() => {
-                                // Stops, not a linear range: the low end (0.3-5s)
+                                // Stops, not a linear range: the low end (0.1-5s)
                                 // is a Blink round, see shared/game/blink.js. Shows
                                 // the clock this screen actually runs; the stored
                                 // value only changes when the slider is moved.

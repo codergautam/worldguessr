@@ -26,6 +26,7 @@ const StreetView = ({
   // with a slight zoom that also hides the blur's soft edges). Input is off
   // while blurred so a blind pan cannot move the pano.
   blink = false,
+  blinkShortEase = false,
   blurred = false,
   refreshKey = 0,
   onLoad
@@ -133,7 +134,7 @@ const StreetView = ({
         transform: blink && blurred ? "translateY(-80px) scale(1.08)" : "translateY(-80px)",
         filter: blink ? (blurred ? "blur(28px) brightness(0.6)" : "none") : undefined,
         // Eases both ways: into the reveal, back to blur, and off at the guess.
-        transition: blink ? blinkPanoTransition(blurred) : undefined,
+        transition: blink ? blinkPanoTransition(blurred, blinkShortEase) : undefined,
         pointerEvents: blink && blurred ? "none" : undefined,
         border: "none",
         backgroundColor: "#1a1a2e", // Dark background to prevent white flash during loading

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { blinkPhaseAt, BLINK_COUNTDOWN_MS } from '@/shared/game/blink';
+import { blinkPhaseAt, blinkShortEase, BLINK_COUNTDOWN_MS } from '@/shared/game/blink';
 
 // Blink round phase. Returns null when the round is not a blink round,
-// otherwise { phase: 'loading' | 'countdown' | 'reveal' | 'blurred' | 'answer', count, run }.
+// otherwise { phase: 'loading' | 'countdown' | 'reveal' | 'blurred' | 'answer', count, run, shortEase }.
+// shortEase: the pano eases in and out of the reveal on the short eases (blinkShortEase).
 // The clock starts when `ready` (pano loaded) turns true and stops while
 // `paused`, so a host pause or open menu cannot eat the reveal. It also stops
 // while the tab is hidden: the clock is wall time, so switching tabs during
@@ -58,5 +59,5 @@ export default function useBlinkPhase({ enabled, revealMs, ready, roundKey, paus
   if (showAnswer) return { phase: 'answer', count: 0, run };
   if (!ready) return { phase: 'loading', count: 0, run };
   const { phase, count } = blinkPhaseAt(elapsed, revealMs);
-  return { phase, count, run };
+  return { phase, count, run, shortEase: blinkShortEase(phase, revealMs) };
 }

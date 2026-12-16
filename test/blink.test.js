@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  blinkPhaseAt, isBlinkTimer, blinkCovers, blinkHidesInputs, timerStops, timerForMode, nearestTimerStopIndex,
+  blinkPhaseAt, blinkShortEase, blinkPanoTransition, isBlinkTimer, blinkCovers, blinkHidesInputs, timerStops, timerForMode, nearestTimerStopIndex,
   ROUND_TIMER_STOPS, REGULAR_TIMER_STOPS, MIN_REGULAR_TIMER_SECONDS,
   BLINK_COUNTDOWN_MS, BLINK_COUNTDOWN_STEP_MS as STEP,
 } from '../shared/game/blink.js';
@@ -19,6 +19,32 @@ describe('blink rounds', () => {
     expect(blinkPhaseAt(BLINK_COUNTDOWN_MS - 1, 2000).count).toBe(1);
     expect(blinkPhaseAt(BLINK_COUNTDOWN_MS, 2000)).toEqual({ phase: 'reveal', count: 0, nextChangeMs: 2000 });
     expect(blinkPhaseAt(BLINK_COUNTDOWN_MS + 2000, 2000)).toEqual({ phase: 'blurred', count: 0, nextChangeMs: null });
+  });
+});
+
+describe('0.1s blink reveal', () => {
+  it('reveals for 100ms after the countdown', () => {
+    expect(isBlinkTimer(0.1)).toBe(true);
+    expect(blinkPhaseAt(BLINK_COUNTDOWN_MS, 100)).toEqual({ phase: 'reveal', count: 0, nextChangeMs: 100 });
+    expect(blinkPhaseAt(BLINK_COUNTDOWN_MS + 100, 100).phase).toBe('blurred');
+  });
+
+  it('eases a reveal shorter than the unblur ease on the short eases', () => {
+    expect(blinkShortEase('reveal', 100)).toBe(true);
+    expect(blinkShortEase('blurred', 100)).toBe(true);
+    expect(blinkPanoTransition(false, true)).toBe('opacity 0.2s ease-out, filter 80ms ease-out, transform 80ms ease-out');
+    expect(blinkPanoTransition(true, true)).toBe('opacity 0.2s ease-out, filter 150ms ease-in-out, transform 150ms ease-in-out');
+  });
+
+  it('still eases the answer, the loading cover and every longer reveal', () => {
+    expect(blinkShortEase('answer', 100)).toBe(false);
+    expect(blinkShortEase('loading', 100)).toBe(false);
+    expect(blinkShortEase('countdown', 100)).toBe(false);
+    for (const s of [0.3, 0.5, 1, 5]) {
+      expect(blinkShortEase('reveal', s * 1000)).toBe(false);
+      expect(blinkShortEase('blurred', s * 1000)).toBe(false);
+    }
+    expect(blinkPanoTransition(false)).toMatch(/filter 250ms/);
   });
 });
 
@@ -63,13 +89,13 @@ describe('round timer stops outside classic singleplayer', () => {
 
   it('offers blink stops only where blink rounds run', () => {
     expect(timerStops(true)).toBe(ROUND_TIMER_STOPS);
-    expect(timerStops(true)[0]).toBe(0.3);
+    expect(timerStops(true)[0]).toBe(0.1);
     expect(timerStops(false)).toBe(REGULAR_TIMER_STOPS);
     expect(timerStops(false).some(isBlinkTimer)).toBe(false);
   });
 
   it('runs a stored blink value as the regular minimum where blink is off', () => {
-    for (const s of [0.3, 0.5, 1, 2, 3, 5]) expect(timerForMode(s, false)).toBe(10);
+    for (const s of [0.1, 0.3, 0.5, 1, 2, 3, 5]) expect(timerForMode(s, false)).toBe(10);
     for (const s of [0.3, 2, 5]) expect(timerForMode(s, true)).toBe(s);
   });
 

@@ -12,16 +12,31 @@ export const BLINK_MAX_SECONDS = 5;
 export const BLINK_UNBLUR_MS = 250;
 export const BLINK_BLUR_MS = 320;
 
+// A reveal shorter than the unblur ease (0.1s) would never come fully sharp,
+// so the pano eases into the reveal and back to blur on these shorter eases.
+// The answer screen keeps the regular ease.
+export const BLINK_SHORT_UNBLUR_MS = 80;
+export const BLINK_SHORT_BLUR_MS = 150;
+
+export function blinkShortEase(phase, revealMs) {
+  return revealMs < BLINK_UNBLUR_MS && (phase === 'reveal' || phase === 'blurred');
+}
+
 // Inline transition for the blink pano (streetView.js, customStreetView.js).
 // Keeps #streetview's own opacity fade, which an inline transition replaces.
-export function blinkPanoTransition(blurred) {
+export function blinkPanoTransition(blurred, short = false) {
+  if (short) {
+    const ms = blurred ? BLINK_SHORT_BLUR_MS : BLINK_SHORT_UNBLUR_MS;
+    const ease = blurred ? 'ease-in-out' : 'ease-out';
+    return `opacity 0.2s ease-out, filter ${ms}ms ${ease}, transform ${ms}ms ${ease}`;
+  }
   const ms = blurred ? BLINK_BLUR_MS : BLINK_UNBLUR_MS;
   const ease = blurred ? 'ease-in-out' : 'ease-out';
   return `opacity 0.2s ease-out, filter ${ms}ms ${ease}, transform ${ms}ms ${ease}`;
 }
 
 // Round-timer slider/stepper stops. The low end is the blink range.
-export const ROUND_TIMER_STOPS = [0.3, 0.5, 1, 2, 3, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120,
+export const ROUND_TIMER_STOPS = [0.1, 0.3, 0.5, 1, 2, 3, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120,
   130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300];
 
 export function isBlinkTimer(timePerRound) {

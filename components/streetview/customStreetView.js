@@ -1978,6 +1978,7 @@ const CustomStreetView = ({
   // Blink mode: blur the painted pano (CSS only; the engine keeps drawing).
   blurred = false,
   blink = false,
+  blinkShortEase = false,
   // Mobile host only: the WebView is fully covered by a native screen (result
   // view). Gates DRAWING only — tile streaming, prewarm and the prefetched
   // signal keep flowing, so commitPreload can still answer 'ready'. Kept
@@ -2244,7 +2245,7 @@ const CustomStreetView = ({
           // at the guess (a snap there read as a flash).
           filter: blink ? (blurred ? "blur(28px) brightness(0.6)" : "none") : undefined,
           transform: blink ? (blurred ? "scale(1.08)" : "none") : undefined,
-          transition: blink ? blinkPanoTransition(blurred) : undefined,
+          transition: blink ? blinkPanoTransition(blurred, blinkShortEase) : undefined,
           pointerEvents: blinkCovered ? "none" : undefined,
         }}
       />

@@ -13,7 +13,7 @@ import { BlurView } from 'expo-blur';
 import { colors } from '../../shared';
 import { t } from '../../shared/locale';
 import type { BlinkState } from '../../hooks/useBlinkPhase';
-import { blinkCovers, BLINK_BLUR_MS, BLINK_COUNTDOWN_STEP_MS, BLINK_UNBLUR_MS } from '@shared/game/blink';
+import { blinkCovers, BLINK_BLUR_MS, BLINK_COUNTDOWN_STEP_MS, BLINK_SHORT_BLUR_MS, BLINK_SHORT_UNBLUR_MS, BLINK_UNBLUR_MS } from '@shared/game/blink';
 import { blinkDigitSize, blinkPromptSize, GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 
 // Blink round blur over the pano plus the centered text. Web parity, value
@@ -114,19 +114,24 @@ export default function BlinkVeil({ blink, hasGuess, mapOpen = false }: { blink:
   // Web parity (blinkPanoTransition): the veil eases off into the reveal and
   // at the guess, and eases back on after the reveal. Covering from anything
   // else (a new round's loading) snaps, so a fresh pano never shows through a
-  // half-faded veil.
+  // half-faded veil. A reveal shorter than the ease (blink.shortEase, 0.1s)
+  // uses the short eases, as web's blinkPanoTransition does.
   const prevPhaseRef = useRef(blink?.phase);
   useEffect(() => {
     const fromReveal = prevPhaseRef.current === 'reveal';
     prevPhaseRef.current = blink?.phase;
-    if (!covered) {
+    if (blink?.shortEase) {
+      opacity.value = covered
+        ? withTiming(1, { duration: BLINK_SHORT_BLUR_MS, easing: EASE_IN_OUT, reduceMotion: RM })
+        : withTiming(0, { duration: BLINK_SHORT_UNBLUR_MS, easing: EASE_OUT, reduceMotion: RM });
+    } else if (!covered) {
       opacity.value = withTiming(0, { duration: BLINK_UNBLUR_MS, easing: EASE_OUT, reduceMotion: RM });
     } else if (fromReveal) {
       opacity.value = withTiming(1, { duration: BLINK_BLUR_MS, easing: EASE_IN_OUT, reduceMotion: RM });
     } else {
       opacity.value = 1;
     }
-  }, [covered, blink?.phase, opacity]);
+  }, [covered, blink?.phase, blink?.shortEase, opacity]);
   // Web parity (BlinkCountdown.js): the prompt stays mounted for its fade-out.
   const promptShown = blink?.phase === 'blurred' && !hasGuess && !mapOpen;
   const [promptMounted, setPromptMounted] = useState(false);

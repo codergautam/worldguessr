@@ -301,4 +301,5 @@ These repository-specific rules are additional non-negotiables:
 
 - As soon as the first username or new email account is confirmed, crossfade the native form into the welcome inside the same card or sheet. Show only “Welcome to WorldGuessr!” with the globe, without repeating the username. Keep its position during save, clip confetti to the card and keep the whole welcome under two seconds. Verify the animation in portrait and landscape recordings. (Corrected 2026-12-15.)
 - Center the leaderboard info circle against the visible Lexend letters on web and native. Open the inactive-player controls in a centered dialog with a dim backdrop. (Corrected 2026-12-15.)
+- Blink reveals keep a short ease even at 0.1s (80ms into focus, 150ms back to blur, `blinkShortEase` in `shared/game/blink.js`); never hard-cut the panorama. (Corrected 2026-12-15.)
 - Let the native game summary sheet slide up to just below the map controls. Keep the original summary and rows. Tapping a round lowers the sheet and centers the map above it.
