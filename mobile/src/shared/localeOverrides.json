@@ -1,5 +1,6 @@
 {
   "about": "About",
+  "quizPartyCountriesCount": "{{count}} Countries",
   "adDismissed": "Ad was dismissed",
   "emoteReactions": "Emote reactions",
   "emoteReactionsDesc": "Show emoji reactions from other players during multiplayer games.",
