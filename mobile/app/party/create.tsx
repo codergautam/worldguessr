@@ -14,7 +14,7 @@
  * shapes line up so the swap reads as "the content just filled in".
  */
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -28,7 +28,7 @@ import { Pressable } from '../../src/components/ui/SfxPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { colors, t } from '../../src/shared';
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
 import { useMultiplayerStore } from '../../src/store/multiplayerStore';
@@ -92,9 +92,9 @@ export default function PartyCreateScreen() {
   const quizCreateError = useMultiplayerStore((s) => s.quizCreateError);
   const sentRef = useRef(false);
 
-  // Looping shimmer sweep shared by every skeleton block.
+  // The shell stays mounted under the lobby and game. Only animate it on screen.
   const shimmerAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     const loop = Animated.loop(
       Animated.timing(shimmerAnim, {
         toValue: 1,
@@ -105,7 +105,7 @@ export default function PartyCreateScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [shimmerAnim]);
+  }, [shimmerAnim]));
 
   const shimmerX = shimmerAnim.interpolate({
     inputRange: [0, 1],

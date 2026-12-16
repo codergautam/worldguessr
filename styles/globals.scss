@@ -4586,6 +4586,7 @@ canvas.streetview.dragging {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    container-type: inline-size;
 }
 
 .party-lobby__section-head {
@@ -4782,7 +4783,7 @@ $glow-clip-relief: 34px;
 // Parties get a wider card: the roster/team columns need breathing room.
 // The 2v2 staging lobby keeps the compact 480px look.
 .join-party-card.party-lobby--party {
-    max-width: 640px;
+    max-width: 680px;
 }
 
 // Low-height safety: the fixed, flex-centered container clips a too-tall card
@@ -4860,8 +4861,10 @@ $glow-clip-relief: 34px;
     margin-block: -$glow-clip-relief;
 }
 
-// Narrow screens: one team under the other instead of two squished columns.
-@media (max-width: 560px) {
+// One team under the other instead of two squished columns. Keyed to the
+// roster's width, not the window's: phone landscape pads the card heavily, and
+// under ~590px a column leaves a name too little room beside its tags.
+@container (max-width: 591px) {
     .party-lobby__teams {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -4871,7 +4874,7 @@ $glow-clip-relief: 34px;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 10px;
+    padding: 6px;
     border-radius: 12px;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.12);
@@ -4922,12 +4925,14 @@ $glow-clip-relief: 34px;
 }
 
 .party-lobby__player--compact {
-    padding: 10px 12px;
+    padding: 10px;
     font-size: 0.9rem;
     gap: 8px;
 
+    .party-lobby__player-name { gap: 6px; }
     .party-lobby__player-tags { gap: 5px; }
     .party-lobby__crown { font-size: 0.9rem; }
+    .party-lobby__move { padding: 8px 6px; }
 }
 
 @keyframes party-team-move-pulse {

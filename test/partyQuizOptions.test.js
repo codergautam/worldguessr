@@ -8,7 +8,8 @@ import { raceRounds, seededRng } from '../shared/modes/rounds.js';
 
 it('keeps the street photo for the game and flags only official country maps', () => {
   expect(partyMapImage('all')).toBe('/world-tile.jpg');
-  expect(partyMapImage('custom-world')).toBe(PARTY_STREET_IMAGE);
+  expect(partyMapImage('custom-world')).toBe('/continents-tile.jpg');
+  expect(partyMapImage('jp')).not.toBe(PARTY_STREET_IMAGE);
   expect(partyMapImage()).toBe(PARTY_STREET_IMAGE);
   expect(PARTY_STREET_IMAGE).toBe('/street1.jpg');
   expect(partyMapCountry('JP')).toBe('JP');

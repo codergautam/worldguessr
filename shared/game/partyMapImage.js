@@ -11,7 +11,8 @@ export function partyQuizImage(quizId, region) {
 
 export function partyMapImage(map, quizId, region) {
   if (quizId) return `/modes/party/${partyQuizImage(quizId, region)}`;
-  return map === 'all' ? '/world-tile.jpg' : PARTY_STREET_IMAGE;
+  if (!map) return PARTY_STREET_IMAGE;
+  return map === 'all' ? '/world-tile.jpg' : '/continents-tile.jpg';
 }
 
 // Community slugs can also be two characters. Only official maps send uppercase codes.

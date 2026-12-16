@@ -14,7 +14,7 @@ import {
   BackHandler,
 } from 'react-native';
 import type { ScrollViewInstance, ViewInstance } from 'react-native';
-import Reanimated, { Easing, FadeIn, useAnimatedStyle, withTiming, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
+import Reanimated, { Easing, FadeIn, FadeOut, useAnimatedStyle, withTiming, withDelay, ReduceMotion } from 'react-native-reanimated';
 import { Pressable } from '../ui/SfxPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -30,11 +30,27 @@ import { timerStops, timerForMode, nearestTimerStopIndex, isBlinkTimer } from '@
 import { quizKey } from '@shared/modes/client';
 import { NO_TIMER_SECONDS } from '@shared/modes/catalog';
 
-const partyFade = FadeIn.duration(160).reduceMotion(ReduceMotion.Never);
-const partyListIn = FadeIn.delay(60).duration(160).reduceMotion(ReduceMotion.Never);
-const partyListOut = FadeOut.duration(160).reduceMotion(ReduceMotion.Never);
+const mapsIn = FadeIn.duration(240).reduceMotion(ReduceMotion.Never);
+const mapsOut = FadeOut.duration(170).reduceMotion(ReduceMotion.Never);
 const pickerTiming = { duration: 360, easing: Easing.bezier(0.35, 0, 0.3, 1), reduceMotion: ReduceMotion.Never };
-const partyLayout = LinearTransition.duration(pickerTiming.duration).easing(pickerTiming.easing).reduceMotion(ReduceMotion.Never);
+const listFade = { duration: 160, reduceMotion: ReduceMotion.Never };
+
+// Animate the space each section occupies so the centered sheet and Save button
+// follow the picker. An exiting layout animation leaves the old rows over the form.
+function PickerSection({ children, list = false }: { children: React.ReactNode; list?: boolean }) {
+  const [height, setHeight] = useState<number>();
+  const style = useAnimatedStyle(() => ({
+    height: height == null ? undefined : withTiming(height, pickerTiming),
+  }));
+  return (
+    <Reanimated.View style={[{ overflow: 'hidden' }, style]}>
+      {/* Measure the list independently even when its wrapper has collapsed to zero. */}
+      <View style={list && { position: 'absolute', top: 0, left: 0, right: 0 }}
+        onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>{children}</View>
+    </Reanimated.View>
+  );
+}
+
 const partyTimerStops = timerStops(false);
 
 export function PartyTimerStepper({ seconds, onChange }: { seconds: number; onChange: (seconds: number) => void }) {
@@ -279,6 +295,7 @@ export default function MapSelectorModal({
   const [searchQuery, setSearchQuery] = useState('');
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const optionsScrollRef = useRef<ScrollViewInstance>(null);
   const scrollOffsetRef = useRef(0);
   // Search bar's y inside the scroll content (it's a direct child, so
   // onLayout.y IS the scroll target). Used to pin it to the top on focus.
@@ -300,17 +317,25 @@ export default function MapSelectorModal({
   const target = useRef<ViewInstance>(null);
   const content = useRef<ViewInstance>(null);
   const scrollToTarget = () => {
-    if (!target.current || !content.current) return;
+    if (initialField === 'game' || !target.current || !content.current) return;
     target.current.measureLayout(content.current, (_, y) => {
-      scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: false });
+      optionsScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: false });
     });
   };
+  const listStyle = useAnimatedStyle(() => ({
+    opacity: withDelay(gameOpen ? 60 : 120, withTiming(gameOpen ? 1 : 0, listFade), ReduceMotion.Never),
+  }));
   const arrowStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: withTiming(gameOpen ? '180deg' : '0deg', pickerTiming) }],
   }));
   const closingRef = useRef(false);
   const showMaps = !quizOptions;
-  const mapBrowserOpen = showMaps && (!partyGame || openDropdown === 'map');
+  const pickingMap = !!partyGame && openDropdown === 'map';
+  const mapBrowserOpen = showMaps && (!partyGame || pickingMap);
+  const closeMaps = useCallback(() => {
+    Keyboard.dismiss();
+    setOpenDropdown(null);
+  }, []);
 
   const animateOpen = useCallback(() => {
     sheetAnim.setValue(onSave ? 0 : SHEET_HEIGHT);
@@ -332,29 +357,22 @@ export default function MapSelectorModal({
 
   const animateClose = useCallback(() => {
     if (closingRef.current) return;
-    if (onSave && !onSave()) {
-      // A rejected save must also return a dragged sheet to its open position.
-      Animated.spring(sheetAnim, { toValue: 0, damping: 28, stiffness: 300, useNativeDriver: true }).start();
-      return;
-    }
+    if (onSave && !onSave()) return;
     closingRef.current = true;
     // The search keyboard must never outlive the sheet: this covers every exit
     // (checkmark, backdrop tap, swipe-down, Android back, map selected).
     Keyboard.dismiss();
-    Animated.parallel([
-      Animated.timing(sheetAnim, {
-        toValue: onSave ? 0 : SHEET_HEIGHT,
-        duration: onSave ? 130 : 250,
-        useNativeDriver: true,
-      }),
-      Animated.timing(backdropAnim, {
-        toValue: 0,
-        duration: onSave ? 130 : 250,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      closingRef.current = false;
-      onClose();
+    const fade = Animated.timing(backdropAnim, {
+      toValue: 0,
+      duration: onSave ? 180 : 250,
+      useNativeDriver: true,
+    });
+    const exit = onSave ? fade : Animated.parallel([
+      Animated.timing(sheetAnim, { toValue: SHEET_HEIGHT, duration: 250, useNativeDriver: true }),
+      fade,
+    ]);
+    exit.start(({ finished }) => {
+      if (finished) onClose();
     });
   }, [SHEET_HEIGHT, onClose, onSave]);
 
@@ -364,7 +382,10 @@ export default function MapSelectorModal({
       setOpenDropdown(initialField === 'map' || initialField === 'streetView' || (initialField === 'game' && partyGame?.choices.length) ? initialField : null);
       setMounted(true);
       // Small delay so React renders the sheet before animating
-      requestAnimationFrame(() => animateOpen());
+      const frame = requestAnimationFrame(() => {
+        if (!closingRef.current) animateOpen();
+      });
+      return () => cancelAnimationFrame(frame);
     } else {
       setMounted(false);
       setOpenDropdown(null);
@@ -431,15 +452,13 @@ export default function MapSelectorModal({
     if (!visible) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (onSave && selectedMapRef.current) hideDetail();
-      else if (onSave && openDropdown) {
-        if (openDropdown === 'map') Keyboard.dismiss();
-        setOpenDropdown(null);
-      }
+      else if (pickingMap) closeMaps();
+      else if (onSave && openDropdown) setOpenDropdown(null);
       else animateClose();
       return true;
     });
     return () => sub.remove();
-  }, [visible, animateClose, hideDetail, onSave, openDropdown]);
+  }, [visible, animateClose, hideDetail, onSave, openDropdown, pickingMap, closeMaps]);
 
   // Fetch map home data when modal opens. Read secret via getState() at the
   // moment of fetch so we never use a stale closure value, AND guard with a
@@ -448,6 +467,7 @@ export default function MapSelectorModal({
   const fetchTokenRef = useRef(0);
   useEffect(() => {
     if (!visible || !mapBrowserOpen) return;
+    if (pickingMap) scrollOffsetRef.current = 0;
     const myToken = ++fetchTokenRef.current;
     setLoading(true);
     const currentSecret = useAuthStore.getState().secret;
@@ -465,7 +485,7 @@ export default function MapSelectorModal({
         if (myToken !== fetchTokenRef.current) return;
         setLoading(false);
       });
-  }, [visible, secret, mapBrowserOpen]);
+  }, [visible, secret, mapBrowserOpen, pickingMap]);
 
   const handleSearch = useCallback((text: string) => {
     setSearchQuery(text);
@@ -519,13 +539,12 @@ export default function MapSelectorModal({
   const handleDetailPlay = useCallback((slug: string, name: string) => {
     selectedMapRef.current = null;
     setSelectedMap(null);
-    slideAnim.setValue(0);
+    // Leave the detail in place through the picker fade. Reset on the next open.
+    if (!partyGame) slideAnim.setValue(0);
     onSelectMap(slug, name);
-    if (partyGame) {
-      setOpenDropdown(null);
-      scrollRef.current?.scrollTo({ y: 0, animated: true });
-    } else if (!onSave) animateClose();
-  }, [onSelectMap, slideAnim, animateClose, onSave, partyGame]);
+    if (partyGame) closeMaps();
+    else if (!onSave) animateClose();
+  }, [onSelectMap, slideAnim, animateClose, onSave, partyGame, closeMaps]);
 
   // Sync heart changes from detail page back to tile lists
   useEffect(() => {
@@ -598,7 +617,8 @@ export default function MapSelectorModal({
 
   const isSearching = searchQuery.trim().length >= 3;
 
-  if (!mounted) return null;
+  if (!mounted || !visible) return null;
+  const Settings = partyGame ? PickerSection : Fragment;
   const mapBrowser = (
     <>
       {!partyGame && <View style={styles.sectionHeader}>
@@ -688,15 +708,7 @@ export default function MapSelectorModal({
           </View>
         </View>
       ) : isSearching ? (
-        /* Height floor while searching: each keystroke swaps this region
-           between results / spinner / empty state, and in party mode the
-           options card puts the search bar a full screen down — so when
-           the big map sections collapse to a lone spinner, the content
-           shrinks below the current scroll offset and the ScrollView
-           CLAMPS it (the glitchy snap while typing). Reserving a sheet's
-           worth of height keeps the offset valid through every swap, so
-           the view never jumps; results simply paint in place below the
-           bar. */
+        /* Keep the search bar pinned while swapping results and loading states. */
         <View style={{ minHeight: SHEET_HEIGHT }}>
           {(() => {
             const countryResults = searchResults.filter((m) => m.countryMap);
@@ -763,23 +775,20 @@ export default function MapSelectorModal({
     </>
   );
 
-  return (
-    <View style={[styles.overlay, onSave && {
-      alignItems: 'center', justifyContent: 'center',
-      paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12,
-      paddingHorizontal: Math.max(insets.left, insets.right) + 12,
-    }]}>
-      {/* Dark backdrop */}
+  // The editor stays mounted under the full-screen browser, including its scroll position.
+  const renderSheet = (browser: boolean) => {
+    const editingParty = !!onSave && !browser;
+    return (
       <Animated.View
-        style={[styles.backdrop, { opacity: backdropAnim.interpolate({ inputRange: [0, 1], outputRange: [0, onSave ? 0.62 : 0.5] }) }]}
-      >
-        {!onSave && <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={animateClose} />}
-      </Animated.View>
-
-      {/* Sheet */}
-      <Animated.View
+        pointerEvents={editingParty && pickingMap ? 'none' : 'auto'}
+        accessibilityElementsHidden={editingParty && pickingMap}
+        importantForAccessibility={editingParty && pickingMap ? 'no-hide-descendants' : 'auto'}
+        needsOffscreenAlphaCompositing={editingParty}
         style={[
-          onSave ? [styles.partySheet, {
+          browser ? [styles.mapScreen, {
+            paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
+            opacity: backdropAnim,
+          }] : onSave ? [styles.partySheet, {
             opacity: backdropAnim,
             transform: [{ scale: backdropAnim.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
           }] : [styles.sheet, { top: SHEET_TOP, height: SHEET_HEIGHT, transform: [{ translateY: sheetAnim }] }],
@@ -789,11 +798,11 @@ export default function MapSelectorModal({
           <View style={styles.handle} />
         </View>}
 
-        <View style={onSave ? styles.partyContainer : [styles.container, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
+        <View style={editingParty ? styles.partyContainer : [styles.container, !onSave && { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
         {/* List view - slides left when detail is shown */}
         <Animated.View style={[
-          onSave ? styles.partyContainer : styles.slidePanel,
-          {
+          editingParty ? styles.partyContainer : styles.slidePanel,
+          !editingParty && {
             transform: [{
               translateX: slideAnim.interpolate({
                 inputRange: [0, 1],
@@ -802,7 +811,15 @@ export default function MapSelectorModal({
             }],
           },
         ]}>
-            {onSave ? (
+            {browser ? (
+              <View style={styles.partyHeader}>
+                <Pressable style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('back')} onPress={closeMaps}>
+                  <Ionicons name="chevron-back" size={22} color="#fff" />
+                </Pressable>
+                <Text accessibilityRole="header" style={styles.partyHeading}>{t('selectMap')}</Text>
+                <View style={{ width: 36 }} />
+              </View>
+            ) : onSave ? (
               <View style={[styles.partyHeader, shortParty && styles.shortPartyHeader]}>
                 <View style={{ width: 36 }} />
                 <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[styles.partyHeading, (compactParty || shortParty) && styles.compactPartyHeading]}>
@@ -823,40 +840,45 @@ export default function MapSelectorModal({
             )}
 
             <ScrollView
-              ref={scrollRef}
-              style={onSave && { flexGrow: 0 }}
-              onScroll={(e) => { scrollOffsetRef.current = e.nativeEvent.contentOffset.y; }}
+              ref={editingParty ? optionsScrollRef : scrollRef}
+              style={editingParty && { flexGrow: 0 }}
+              onScroll={editingParty ? undefined : (e) => { scrollOffsetRef.current = e.nativeEvent.contentOffset.y; }}
               scrollEventThrottle={16}
               contentContainerStyle={[styles.scrollContent, onSave && styles.partyScrollContent, compactParty && styles.compactScrollContent]}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
             >
-              <View ref={content} collapsable={false}>
-              {partyGame && <>
+              <View ref={editingParty ? content : undefined} collapsable={false}>
+              {partyGame && !browser && <>
                 <Text accessibilityRole="header" style={[styles.optionText, { marginBottom: 10 }]}>{t('gameMode')}</Text>
-                <Reanimated.View style={styles.partyGameCard} layout={partyLayout}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={t('quizGame')} accessibilityHint={t(quizKey(partyGame.mode, 'PartyDescription'))}
-                    accessibilityValue={{ text: partyGame.label }} accessibilityState={{ expanded: gameOpen }}
-                    disabled={!partyGame.choices.length}
-                    style={styles.partyGameTrigger}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setOpenDropdown(gameOpen ? null : 'game');
-                    }}>
-                    {gameOpen ? <Text style={styles.partyGameSub}>{t('partyOriginalGame')}</Text> : <>
-                      {partyGame.artwork}
-                      <View style={styles.partyChoice}>
-                        <Text style={styles.partyGameName}>{partyGame.label}</Text>
-                        <Text style={styles.partyHint}>{t(quizKey(partyGame.mode, 'PartyDescription'))}</Text>
-                      </View>
-                    </>}
-                    {!!partyGame.choices.length && <Reanimated.View style={[styles.partyArrow, arrowStyle]}>
-                      <Ionicons name="chevron-down" size={16} color="#fff" />
-                    </Reanimated.View>}
-                  </Pressable>
-
-                  {gameOpen && (
-                    <Reanimated.View entering={partyListIn} exiting={partyListOut} style={styles.partyGameList}>
+                <View style={styles.partyGameCard}>
+                  <PickerSection>
+                    <Pressable accessibilityRole="button" accessibilityLabel={t('quizGame')} accessibilityHint={t(quizKey(partyGame.mode, 'PartyDescription'))}
+                      accessibilityValue={{ text: partyGame.label }} accessibilityState={{ expanded: gameOpen }}
+                      disabled={!partyGame.choices.length}
+                      style={styles.partyGameTrigger}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setOpenDropdown(gameOpen ? null : 'game');
+                      }}>
+                      {gameOpen ? <Text style={styles.partyGameSub}>{t('partyOriginalGame')}</Text> : (
+                        <View style={styles.partySelection}>
+                          {partyGame.artwork}
+                          <View style={styles.partyChoice}>
+                            <Text style={styles.partyGameName}>{partyGame.label}</Text>
+                            <Text style={styles.partyHint}>{t(quizKey(partyGame.mode, 'PartyDescription'))}</Text>
+                          </View>
+                        </View>
+                      )}
+                      {!!partyGame.choices.length && <Reanimated.View style={[styles.partyArrow, arrowStyle]}>
+                        <Ionicons name="chevron-down" size={16} color="#fff" />
+                      </Reanimated.View>}
+                    </Pressable>
+                  </PickerSection>
+                  <PickerSection list>
+                    <Reanimated.View style={[{ height: gameOpen ? 'auto' : 0 }, listStyle]}
+                      pointerEvents={gameOpen ? 'auto' : 'none'} accessibilityElementsHidden={!gameOpen}
+                      importantForAccessibility={gameOpen ? 'auto' : 'no-hide-descendants'}>
                       {partyGame.choices.map(({ key, label, artwork, disabled }, index) => (
                         <Fragment key={key}>
                           {index === 1 && (
@@ -866,7 +888,7 @@ export default function MapSelectorModal({
                           )}
                           <Pressable accessibilityRole="button" accessibilityState={{ disabled, selected: key === partyGame.mode }}
                             disabled={disabled} onPress={() => { partyGame.onChange(key); setOpenDropdown(null); }}
-                            style={({ pressed }) => [styles.partyGameChoice, disabled && styles.partyDisabled, pressed && styles.partyPressed]}>
+                            style={[styles.partyGameChoice, disabled && styles.partyDisabled]}>
                             {artwork}
                             <Text style={styles.partyChoiceName}>{label}</Text>
                             <Ionicons name={key === partyGame.mode ? 'checkmark-circle' : 'ellipse-outline'} size={24}
@@ -875,17 +897,20 @@ export default function MapSelectorModal({
                         </Fragment>
                       ))}
                       {partyGame.unavailable && <Text style={styles.optionHint}>{t('quizNeedsUpdate')}</Text>}
+                      <View style={{ height: 6 }} />
                     </Reanimated.View>
-                  )}
-
-                </Reanimated.View>
-                {partyGame.mapLabel != null && (
-                  <Reanimated.View layout={partyLayout} style={styles.partyGameCard}>
+                  </PickerSection>
+                </View>
+              </>}
+              {!browser && <Settings>
+                {partyGame?.mapLabel != null && (
+                  <View style={styles.partyGameCard}>
                     <Pressable accessibilityRole="button" accessibilityLabel={t('map')}
-                      accessibilityValue={{ text: partyGame.mapLabel }} accessibilityState={{ expanded: openDropdown === 'map' }}
+                      accessibilityValue={{ text: partyGame.mapLabel }}
                       onPress={() => {
                         Keyboard.dismiss();
-                        setOpenDropdown((open) => open === 'map' ? null : 'map');
+                        slideAnim.setValue(0);
+                        setOpenDropdown('map');
                       }}
                       style={({ pressed }) => [styles.partyGameTrigger, pressed && styles.partyPressed]}>
                       {partyGame.mapArtwork}
@@ -893,16 +918,12 @@ export default function MapSelectorModal({
                         <Text style={styles.partyLabel}>{t('map')}</Text>
                         <Text style={styles.partyGameName}>{partyGame.mapLabel}</Text>
                       </View>
-                      <Text style={styles.partyChange}>{t(openDropdown === 'map' ? 'close' : 'change')}</Text>
+                      <Text style={styles.partyChange}>{t('change')}</Text>
                     </Pressable>
-                  </Reanimated.View>
+                  </View>
                 )}
-              </>}
-              {partyGame && mapBrowserOpen && mapBrowser}
-
-              {showOptions && !(partyGame && mapBrowserOpen) && (
-              <Reanimated.View key={partyGame?.mode ?? 'map-options'} entering={partyGame ? partyFade : undefined}
-                layout={partyGame ? partyLayout : undefined} style={[styles.optionsCard, onSave && styles.partyOptionsCard,
+              {showOptions && (
+              <View style={[styles.optionsCard, onSave && styles.partyOptionsCard,
                   compactParty && styles.compactOptionsCard, denseParty && styles.densePartyOptionsCard]}>
                 {quizOptions ? <View ref={target} onLayout={initialField ? scrollToTarget : undefined}>{quizOptions}</View> : <>
                 {/* Game Mode: Classic (FFA) vs Team Duel + the team
@@ -1132,14 +1153,14 @@ export default function MapSelectorModal({
                     </View>
                   </>
                 )}
-              </Reanimated.View>
+              </View>
               )}
-
-              {!partyGame && mapBrowserOpen && mapBrowser}
+              </Settings>}
+              {!editingParty && mapBrowserOpen && mapBrowser}
               </View>
               <View style={{ height: onSave ? 10 : 40 }} />
             </ScrollView>
-            {onSave && (
+            {editingParty && (
               <View style={styles.partyFooter}>
                 <Pressable accessibilityRole="button" onPress={animateClose}
                   style={({ pressed }) => [styles.partySave, pressed && styles.savePressed]}>
@@ -1150,7 +1171,7 @@ export default function MapSelectorModal({
         </Animated.View>
 
         {/* Detail view - slides in from the right */}
-        {(selectedMap || selectedMapRef.current) && (
+        {!editingParty && (selectedMap || selectedMapRef.current) && (
           <Animated.View style={[
             styles.slidePanel,
             styles.detailPanel,
@@ -1176,6 +1197,29 @@ export default function MapSelectorModal({
         )}
         </View>
       </Animated.View>
+    );
+  };
+
+  return (
+    <View style={[styles.overlay, !!onSave && {
+      alignItems: 'center', justifyContent: 'center',
+      paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12,
+      paddingHorizontal: Math.max(insets.left, insets.right) + 12,
+    }]}>
+      {/* Dark backdrop */}
+      <Animated.View
+        style={[styles.backdrop, { opacity: backdropAnim.interpolate({ inputRange: [0, 1], outputRange: [0, onSave ? 0.62 : 0.5] }) }]}
+      >
+        {!onSave && <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={animateClose} />}
+      </Animated.View>
+
+      {renderSheet(false)}
+      {pickingMap && (
+        <Reanimated.View style={StyleSheet.absoluteFill} entering={mapsIn} exiting={mapsOut}
+          needsOffscreenAlphaCompositing accessibilityViewIsModal>
+          {renderSheet(true)}
+        </Reanimated.View>
+      )}
     </View>
   );
 }
@@ -1198,6 +1242,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 14,
     overflow: 'hidden',
   },
+  mapScreen: { ...StyleSheet.absoluteFill, backgroundColor: '#0a1a0c' },
   partySheet: {
     width: '100%', maxWidth: 480, maxHeight: '100%', flexShrink: 1, overflow: 'hidden',
     backgroundColor: '#142516', borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)',
@@ -1268,6 +1313,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#ffffff1c', backgroundColor: '#ffffff14',
   },
   partyGameTrigger: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9, gap: 9 },
+  partySelection: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
   partyHint: { color: '#ffffffbf', fontFamily: 'Lexend', fontSize: 13, lineHeight: 17, marginTop: 2 },
   partyArrow: { marginLeft: 'auto' },
   partyChoice: { flex: 1 },
@@ -1275,7 +1321,6 @@ const styles = StyleSheet.create({
   partyGameName: { color: '#fff', fontFamily: 'Lexend-Medium', fontSize: 17, lineHeight: 22 },
   partyChange: { color: '#a4e8b1', fontFamily: 'Lexend-SemiBold', fontSize: 14 },
   partyGameSub: { color: 'rgba(255,255,255,0.75)', fontFamily: 'Lexend-Medium', fontSize: 14 },
-  partyGameList: { paddingBottom: 6 },
   quizNew: { color: '#ffd700' },
   quizHeading: { marginTop: 6, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.15)' },
   partyGameChoice: { minHeight: 44, gap: 12, flexDirection: 'row', alignItems: 'center' },

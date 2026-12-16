@@ -22,6 +22,7 @@ import {
   Animated,
   Modal,
   Platform,
+  PixelRatio,
   Share,
   useWindowDimensions,
 } from 'react-native';
@@ -43,14 +44,13 @@ import { haptics } from '../../services/haptics';
 import { spacing, fontSizes, borderRadius } from '../../styles/theme';
 import { wsService } from '../../services/websocket';
 import { TEAM_SUPPORT } from '../../services/websocketConfig';
-import { useMultiplayerStore } from '../../store/multiplayerStore';
+import { useMultiplayerStore, type GameData } from '../../store/multiplayerStore';
 import { getPartyLink } from '../../shared/utils/partyLink';
 import { runGameInterstitial } from '../../services/ads';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useAuthStore } from '../../store/authStore';
 import PlayerList from './PlayerList';
 import InviteFriendsModal from './InviteFriendsModal';
-import QrCode from '../ui/QrCode';
 import MapSelectorModal, { type PartyField, type SvMode, type TeamConfig } from '../game/MapSelectorModal';
 import { PartyGameArtwork, PartyQuizOptions, partyGameLabel, partyRegionLabel, readQuizDraft } from './PartyQuizSettings';
 import VolumeSliders from '../VolumeSliders';
@@ -58,8 +58,9 @@ import EmoteReactions from './EmoteReactions';
 import GameChat from './GameChat';
 
 interface MultiplayerLobbyProps {
+  game: GameData;
   /** Leave/back handler owned by the unified screen (web backBtnPressed parity). */
-  onLeave: () => void;
+  onLeave?: () => void;
   /**
    * 2v2 rescue link ("Have a game code? Join a party"). Owned by the unified
    * screen too: it is a deliberate leave that must clear that screen's
@@ -74,45 +75,41 @@ interface MultiplayerLobbyProps {
   chatShown?: boolean;
 }
 
-export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown = false, chatShown = false }: MultiplayerLobbyProps) {
+export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotesShown = false, chatShown = false }: MultiplayerLobbyProps) {
   // Read insets via the hook (synchronous from context) rather than the native
   // <SafeAreaView> component, whose padding lands a frame late — under the
   // 'fade' screen transition that one-frame jump is visible as the header
   // flashing up under the status bar then snapping down. The hook is correct on
   // the first paint.
   const insets = useSafeAreaInsets();
-  // Landscape splits the lobby into two columns (code+players | settings+actions)
-  // so the Start button is never pushed off short landscape viewports the way the
-  // single vertical stack does. Matches queue.tsx / results.tsx orientation handling.
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
-  const game = useMultiplayerStore((s) => s.gameData);
   const partyVersion = useMultiplayerStore((s) => s.partyQuizVersion);
   const optionsPending = useMultiplayerStore((s) => !!s.partyOptionsPending);
   const rejoining = useMultiplayerStore((s) => s.rejoiningGame);
   const connected = useMultiplayerStore((s) => s.connected);
   const gameCode = game?.code;
-  const isHost = useMultiplayerStore((s) => s.gameData?.host);
-  const players = useMultiplayerStore((s) => s.gameData?.players);
-  const myId = useMultiplayerStore((s) => s.gameData?.myId);
-  const serverRounds = useMultiplayerStore((s) => s.gameData?.rounds);
-  const generated = useMultiplayerStore((s) => s.gameData?.generated);
-  const serverTimePerRound = useMultiplayerStore((s) => s.gameData?.timePerRound);
-  const serverDisplayLocation = useMultiplayerStore((s) => s.gameData?.displayLocation);
-  const serverNm = useMultiplayerStore((s) => s.gameData?.nm);
-  const serverNpz = useMultiplayerStore((s) => s.gameData?.npz);
+  const isHost = game.host;
+  const players = game.players;
+  const myId = game.myId;
+  const serverRounds = game.rounds;
+  const generated = game.generated;
+  const serverTimePerRound = game.timePerRound;
+  const serverDisplayLocation = game.displayLocation;
+  const serverNm = game.nm;
+  const serverNpz = game.npz;
   // Party security — server truth drives the switches directly; the store
   // action merges optimistically so they don't lag the round trip.
-  const serverLocked = useMultiplayerStore((s) => !!s.gameData?.locked);
-  const serverAllowGuests = useMultiplayerStore((s) => s.gameData?.allowGuests !== false);
+  const serverLocked = !!game.locked;
+  const serverAllowGuests = game.allowGuests !== false;
   // ── 2v2 staging lobby (web partyLobby.js parity: same server object as a
   // party, only the title and the single primary action differ) ─────────────
-  const is2v2Lobby = useMultiplayerStore((s) => !!s.gameData?.is2v2Lobby);
+  const is2v2Lobby = !!game.is2v2Lobby;
   const lobbyIntent = useMultiplayerStore((s) => s.lobbyIntent);
   const gameQueued = useMultiplayerStore((s) => s.gameQueued);
   const queueStage = useMultiplayerStore((s) => s.queueStage);
-  const maxPlayers = useMultiplayerStore((s) => s.gameData?.maxPlayers);
-  const autoQueueInMs = useMultiplayerStore((s) => s.gameData?.autoQueueInMs);
+  const maxPlayers = game.maxPlayers;
+  const autoQueueInMs = game.autoQueueInMs;
   const is2v2 = lobbyIntent === '2v2' || is2v2Lobby;
   const activeMode = game?.mode ?? DEFAULT_MODE;
   const quiz = partyQuizOf(activeMode);
@@ -129,32 +126,28 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
   // the control (its rollout logic assumes "the host always has teamSupport"),
   // so a flag-off build showing it could flip a party to teams and get every
   // flagless member KICKED, the host included on their next reconnect. ──────
-  const serverTeamGame = useMultiplayerStore((s) => !!s.gameData?.teamGame);
-  const teamScoring = useMultiplayerStore((s) => s.gameData?.teamScoring ?? 'closest');
-  const allowTeamPick = useMultiplayerStore((s) => !!s.gameData?.allowTeamPick);
-  const serverDisableEmotes = useMultiplayerStore((s) => !!s.gameData?.disableEmotes);
-  const serverDisableChat = useMultiplayerStore((s) => !!s.gameData?.disableChat);
+  const serverTeamGame = !!game.teamGame;
+  const teamScoring = game.teamScoring ?? 'closest';
+  const allowTeamPick = !!game.allowTeamPick;
+  const serverDisableEmotes = !!game.disableEmotes;
+  const serverDisableChat = !!game.disableChat;
   // Guest hosts pick emotes or off only — never chat, which they can neither
   // send nor moderate. The server pins their room chat-free regardless.
   const canHostChat = !!useAuthStore((s) => s.user?.username);
   const guestHost = game?.hostGuest ?? !canHostChat;
   const teamGame = TEAM_SUPPORT && !is2v2 && !quiz && serverTeamGame;
 
-  // Measured portrait footer height so the emote FAB clears the action buttons
-  // (footer content varies by role/mode/status lines — a constant would drift).
-  // The footer sits INSIDE the inset-padded column, so the FAB offset (measured
-  // from the screen edge, see EmoteReactions bottomOffset) adds insets.bottom.
-  // Landscape needs no lift: the footer is a right-hand sidebar there and the
-  // bottom-left corner belongs to the scroll column.
+  // Regular parties use the full width for teams. Only ranked 2v2 keeps a sidebar.
+  const safeWidth = width - insets.left - insets.right;
+  const wideParty = !is2v2 && safeWidth >= 548;
+  const sidebar = isLandscape && is2v2;
+  const stackTeams = safeWidth - spacing.lg * 2 < 500;
+
+  // The wide footer reserves its corners for the social buttons. Elsewhere
+  // wait for the measured height so they appear above the actions on first paint.
   const [footerHeight, setFooterHeight] = useState(0);
-  const fabOffset = isLandscape ? 0 : footerHeight + insets.bottom;
-  // The FAB offset is MEASURED, so it is 0 on the first commit: the chat and
-  // emote buttons painted at the screen bottom and then jumped up by the
-  // footer height (200-300pt) once onLayout landed — a flash on every lobby
-  // open. Hold the FABs until the offset is known. Landscape needs none (the
-  // footer is a sidebar, offset 0); portrait waits for the first footer layout,
-  // which lands within the route fade, so the buttons simply appear in place.
-  const fabOffsetReady = isLandscape || footerHeight > 0;
+  const fabOffset = sidebar ? 0 : wideParty ? Math.max(1, insets.bottom) : footerHeight + insets.bottom;
+  const fabOffsetReady = sidebar || wideParty || footerHeight > 0;
 
   // "Queueing in 3…" — the server stamps the lobby state with the remaining
   // ms before it auto-queues (post-pairing preview / pregame-cancel regroup).
@@ -284,17 +277,6 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
   const seatCount = maxPlayers ?? (is2v2 ? 2 : Infinity);
   const partyFull = playerCount >= seatCount;
 
-  // Join by QR code (web partyLobby.js parity): the host's QR button opens the
-  // invite link as a code another phone can scan. Party lobbies only. No link
-  // while a scan could not join (locked or full) or while the code is hidden.
-  const qrOffered = !!isHost && !is2v2;
-  const qrLink = qrOffered && gameCode && !codeHidden && !serverLocked && !partyFull
-    ? getPartyLink(gameCode)
-    : null;
-  const [qrModalVisible, setQrModalVisible] = useState(false);
-  // Close the code with its link, so it cannot reopen by itself later.
-  useEffect(() => { if (!qrLink) setQrModalVisible(false); }, [qrLink]);
-
   // Team columns. The unassigned strip should be empty by server invariant —
   // render it defensively anyway so no payload ordering can ever drop a
   // player from the roster (rule carried to the results grouping too).
@@ -315,15 +297,6 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
   const connectedSeats = players?.filter((player) => !player.disconnected).length ?? 0;
   const startDisabled = connectedSeats < 2 || teamBlocked || generatingBlocked || partyControlsBlocked;
   const canMove = (p: { id: string }) => !!(isHost || (allowTeamPick && p.id === myId));
-
-  // Web parity (globals.scss ≤560px): one team UNDER the other instead of two
-  // squished columns. Gate on the width the columns actually share — phones
-  // stack (portrait always; landscape too once the footer sidebar eats its
-  // ~320), tablets keep the side-by-side grid. 500 ≈ the space web's teams
-  // grid has at its 560px viewport breakpoint.
-  const footerSidebarWidth = isLandscape ? Math.min(320, Math.max(260, width * 0.4)) : 0;
-  const stackTeams =
-    width - insets.left - insets.right - footerSidebarWidth - spacing.lg * 2 < 500;
 
   // Pulse the row that just switched columns (optimistic move or broadcast) —
   // web partyLobby.js movedIds. The clear-timer lives in a REF, decoupled
@@ -491,8 +464,13 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
     }
   };
 
-  // Leave a dedicated row below the roster for the social controls on short phones.
-  const compact = !is2v2 && height - insets.top - insets.bottom <= 640;
+  // On short phones, put the actions beside the social controls to leave more room for players.
+  const safeHeight = height - insets.top - insets.bottom;
+  const compact = !is2v2 && safeHeight <= 640;
+  const shortWide = wideParty && safeHeight < 320;
+  const smallCode = !is2v2 && (safeWidth < 340 || (wideParty && (compact || safeWidth < 720)));
+  const compactFooter = compact && !wideParty;
+  const editInFooter = wideParty && compact;
   const social = (emotesShown && !serverDisableEmotes) || (chatShown && !serverDisableChat && !game?.hostGuest);
   const waitingForHost = !isHost && !is2v2 && (
     <Text style={styles.waitingText}>{t('waitingForHostToStart')}...</Text>
@@ -501,12 +479,14 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
   // its removal to avoid Android's addViewAt crash on exiting views.
   const inviteButton = isHost && !(is2v2 && partyFull) && (
     <ReAnimated.View
+      style={wideParty && styles.wideAction}
       entering={Platform.OS === 'ios' ? FadeIn.duration(220) : undefined}
       exiting={Platform.OS === 'ios' ? FadeOut.duration(180) : undefined}
     >
       <Pressable
         style={({ pressed }) => [
           styles.optionsBtn,
+          editInFooter && styles.footerInvite,
           pressed && { opacity: 0.85 },
           (partyFull || teammateSearch) && styles.optionsBtnDisabled,
         ]}
@@ -520,51 +500,60 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
         // it. Cancel the search first to invite a friend instead.
         disabled={partyFull || teammateSearch}
       >
-        <Ionicons name="people" size={18} color={colors.white} />
+        {!editInFooter && <Ionicons name="people" size={18} color={colors.white} />}
         <Text style={styles.optionsBtnText}>{t('inviteFriends')}</Text>
       </Pressable>
     </ReAnimated.View>
+  );
+
+  // Keep the roster visible on short landscape phones even when the edit label wraps.
+  const editable = isHost && !partyControlsBlocked;
+  const editButton = !is2v2 && game && isHost && (
+    <Pressable style={({ pressed }) => [
+      styles.optionsBtn, editInFooter ? [styles.wideAction, styles.footerAction] : styles.editButton,
+      (pressed || !editable) && styles.optionsBtnDisabled,
+    ]} accessibilityRole="button" disabled={!editable} onPress={() => openEditor()}>
+      <Text style={styles.optionsBtnText}>{t('editOptions')}</Text>
+    </Pressable>
   );
 
   const summary = !is2v2 && game && (() => {
     const seconds = (serverTimePerRound ?? 30_000) / 1000;
     const count = quiz?.race ? game.raceCount : serverRounds;
     const title = quiz ? partyGameLabel(activeMode) : serverDisplayLocation ?? t('world');
-    const editable = isHost && !partyControlsBlocked;
-    const detailItems = [
-      { field: 'region', icon: 'earth', label: quiz?.supportsRegion && game.region && partyRegionLabel(activeMode, game.region) },
+    const detailItems = ([
+      { field: 'region', label: quiz?.supportsRegion && game.region && partyRegionLabel(activeMode, game.region) },
       { field: 'streetView', label: !quiz && (serverNpz ? 'NMPZ' : serverNm && 'NM') },
-      { field: 'rounds', icon: quiz?.race ? 'locate' : 'layers', label: count != null && (quiz ? partyQuizLabels(t, activeMode, game.region).summary(count) : t('roundsCount', { rounds: count })) },
-      { field: 'timer', icon: 'stopwatch', label: !quiz?.race && (seconds >= NO_TIMER_SECONDS ? t('timerOff') : t('secondsShort', { secs: seconds })) },
+      { field: 'rounds', label: count != null && (quiz ? partyQuizLabels(t, activeMode, game.region).summary(count) : t('roundsCount', { rounds: count })) },
+      { field: 'timer', label: !quiz?.race && (seconds >= NO_TIMER_SECONDS ? t('timerOff') : t('secondsShort', { secs: seconds })) },
       { field: 'format', label: teamGame && t('teamDuel') },
-    ] as const;
+    ] as const).filter(item => item.label);
+    const editGame = () => openEditor(quiz ? 'game' : 'map');
     return (
-      <View style={styles.settingsPreview}>
-        <View style={styles.settingsTitle}>
-          <Pressable style={styles.settingsGame} disabled={!editable} accessibilityRole={editable ? 'button' : 'text'}
-            onPress={() => openEditor(quiz ? 'game' : 'map')}>
-            <PartyGameArtwork mode={activeMode} map={game.map} region={game.region} size={36} />
-            <Text style={styles.settingsValue}>{title}</Text>
+      <View style={[styles.settingsPreview, wideParty && styles.widePreview]}>
+        <View style={styles.settingsGame}>
+          <Pressable disabled={!editable} accessible={false} onPress={editGame}>
+            <PartyGameArtwork mode={activeMode} map={game.map} region={game.region} size={safeWidth < 380 || (wideParty && compact) ? 34 : 40} />
           </Pressable>
-          {isHost && (
-            <Pressable style={({ pressed }) => [styles.optionsBtn, styles.editButton, (pressed || !editable) && styles.optionsBtnDisabled]}
-              accessibilityRole="button" disabled={!editable} onPress={() => openEditor()}>
-              <Ionicons name="pencil" size={15} color={colors.white} />
-              <Text style={styles.optionsBtnText}>{t('editOptions')}</Text>
+          <View style={styles.settingsDetails}>
+            <Pressable disabled={!editable} accessibilityRole={editable ? 'button' : 'text'} onPress={editGame}>
+              <Text style={styles.settingsValue}>{title}</Text>
             </Pressable>
-          )}
+            <View style={styles.settingsMeta}>
+              {detailItems.map(({ field, label }, index) => {
+                const canEdit = editable && !(field === 'rounds' && quiz?.pool === 'board');
+                return <Pressable key={field} disabled={!canEdit} style={styles.settingsMetaItem}
+                  accessibilityLabel={String(label)} accessibilityRole={canEdit ? 'button' : 'text'} onPress={() => openEditor(field)}>
+                  {index > 0 && (
+                    <Text accessible={false} style={[styles.settingsPreviewText, styles.settingsDash]}>-</Text>
+                  )}
+                  <Text style={styles.settingsPreviewText}>{label}</Text>
+                </Pressable>;
+              })}
+            </View>
+          </View>
         </View>
-        <View style={styles.settingsMeta}>
-          {detailItems.map(({ field, label, ...item }) => {
-            if (!label) return null;
-            const canEdit = editable && !(field === 'rounds' && quiz?.pool === 'board');
-            return <Pressable key={field} style={styles.settingsMetaItem} disabled={!canEdit}
-              accessibilityRole={canEdit ? 'button' : 'text'} onPress={() => openEditor(field)}>
-              {'icon' in item && <Ionicons name={item.icon} size={14} color="rgba(255,255,255,0.65)" />}
-              <Text style={styles.settingsPreviewText}>{label}</Text>
-            </Pressable>;
-          })}
-        </View>
+        {!editInFooter && editButton}
       </View>
     );
   })();
@@ -592,8 +581,8 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
           },
         ]}
       >
-        <View style={[styles.header, (isLandscape || compact) && styles.headerLandscape]}>
-          <BackButton onPress={onLeave} />
+        <View style={[styles.header, (isLandscape || compact) && styles.headerLandscape, shortWide && styles.noVerticalPadding]}>
+          {onLeave && <BackButton onPress={onLeave} />}
           <Text style={styles.headerTitle}>
             {is2v2
               ? t('twovtwoTeamLobby')
@@ -638,81 +627,78 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
           </Pressable>
         )}
 
-        <View style={[styles.body, isLandscape && styles.bodyLandscape]}>
+        <View style={[styles.body, sidebar && styles.bodyLandscape, wideParty && styles.wideParty]}>
         <View style={styles.flex}>
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={[styles.scrollContent, isLandscape && styles.scrollContentLandscape, compact && styles.compactScroll]}
+          contentContainerStyle={[styles.scrollContent, sidebar && styles.scrollContentLandscape, compact && styles.compactScroll, shortWide && styles.shortScroll]}
         >
-          {/* Game Code */}
-          <View style={[styles.codeSection, isLandscape && styles.codeSectionLandscape, compact && styles.compactCode]}>
-            <View style={[styles.codeLabelRow, compact && isLandscape && { marginBottom: 2 }]}>
-              <Text style={styles.codeLabel}>{t('gameCode')}</Text>
-              {/* Streamer mode: mask the code on screen while keeping it
-                  shareable (web partyLobby.js eye toggle). */}
-              <Pressable
-                hitSlop={8}
-                onPress={() => {
-                  haptics.light();
-                  setCodeHidden((v) => !v);
-                }}
-                accessibilityLabel={t(codeHidden ? 'showCode' : 'hideCode')}
-              >
-                <Ionicons
-                  name={codeHidden ? 'eye-off-outline' : 'eye-outline'}
-                  size={16}
-                  color="rgba(255,255,255,0.5)"
-                />
+          <View style={[
+            styles.partyInfo,
+            compact && styles.compactInfo,
+            wideParty && styles.wideInfo,
+            shortWide && styles.noVerticalPadding,
+          ]}>
+            <View style={[
+              styles.codeSection,
+              isLandscape && styles.codeSectionLandscape,
+              compact && styles.compactCode,
+              wideParty && styles.wideCode,
+              shortWide && styles.noVerticalPadding,
+            ]}>
+              <View style={[styles.codeLabelRow, compact && isLandscape && { marginBottom: 2 }]}>
+                <Text style={styles.codeLabel}>{t('gameCode')}</Text>
+                {/* Streamer mode: mask the code on screen while keeping it
+                    shareable (web partyLobby.js eye toggle). */}
+                <Pressable
+                  hitSlop={8}
+                  onPress={() => {
+                    haptics.light();
+                    setCodeHidden((v) => !v);
+                  }}
+                  accessibilityLabel={t(codeHidden ? 'showCode' : 'hideCode')}
+                >
+                  <Ionicons
+                    name={codeHidden ? 'eye-off-outline' : 'eye-outline'}
+                    size={16}
+                    color="rgba(255,255,255,0.5)"
+                  />
+                </Pressable>
+                {/* Lock lives by the code (web partyLobby parity): one tap,
+                    instant, sends ONLY the locked field. Gold while engaged. */}
+                {!!isHost && !is2v2 && (
+                  <Pressable
+                    hitSlop={8}
+                    onPress={() => {
+                      haptics.light();
+                      useMultiplayerStore.getState().setPartySecurity({ locked: !serverLocked });
+                    }}
+                  >
+                    <Ionicons
+                      name={serverLocked ? 'lock-closed' : 'lock-open-outline'}
+                      size={16}
+                      color={serverLocked ? '#e7c04b' : 'rgba(255,255,255,0.5)'}
+                    />
+                  </Pressable>
+                )}
+              </View>
+              <Pressable onPress={handleShareCode} accessibilityRole="button" style={styles.shareCode}>
+                <View style={styles.codeRow}>
+                  <Text maxFontSizeMultiplier={1.1} style={[styles.codeText, smallCode && styles.smallCode]}>{codeHidden ? '••••••' : gameCode}</Text>
+                  <Animated.View style={{ transform: [{ scale: copyIconScale }] }}>
+                    <Ionicons
+                      name="share-outline"
+                      size={20}
+                      color="rgba(255,255,255,0.6)"
+                    />
+                  </Animated.View>
+                </View>
+                {!compact && <Text style={styles.codeHint}>{t('tapToShareInviteLink')}</Text>}
               </Pressable>
-              {/* Lock lives by the code (web partyLobby parity): one tap,
-                  instant, sends ONLY the locked field. Gold while engaged. */}
-              {!!isHost && !is2v2 && (
-                <Pressable
-                  hitSlop={8}
-                  onPress={() => {
-                    haptics.light();
-                    useMultiplayerStore.getState().setPartySecurity({ locked: !serverLocked });
-                  }}
-                >
-                  <Ionicons
-                    name={serverLocked ? 'lock-closed' : 'lock-open-outline'}
-                    size={16}
-                    color={serverLocked ? '#e7c04b' : 'rgba(255,255,255,0.5)'}
-                  />
-                </Pressable>
-              )}
-              {qrOffered && (
-                <Pressable
-                  hitSlop={8}
-                  disabled={!qrLink}
-                  onPress={() => {
-                    haptics.light();
-                    setQrModalVisible(true);
-                  }}
-                  accessibilityLabel={t('showQrCode')}
-                >
-                  <Ionicons
-                    name="qr-code-outline"
-                    size={16}
-                    color={qrLink ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.2)'}
-                  />
-                </Pressable>
-              )}
             </View>
-            <Pressable onPress={handleShareCode} style={styles.codeRow}>
-              <Text style={[styles.codeText, compact && isLandscape && { fontSize: 26 }]}>{codeHidden ? '••••••' : gameCode}</Text>
-              <Animated.View style={{ transform: [{ scale: copyIconScale }] }}>
-                <Ionicons
-                  name="share-outline"
-                  size={20}
-                  color="rgba(255,255,255,0.6)"
-                />
-              </Animated.View>
-            </Pressable>
-            {!compact && <Text style={styles.codeHint}>{t('tapToShareInviteLink')}</Text>}
-          </View>
 
-          {!isLandscape && summary}
+            {summary}
+          </View>
 
           {/* Players / Teams */}
           <View style={[styles.section, compact && { gap: 6 }]}>
@@ -756,6 +742,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
                       key={teamKey}
                       style={[
                         styles.teamColumn,
+                        shortWide && styles.shortTeam,
                         roster.find((p) => p.id === myId)?.team === teamKey && styles.teamColumnMine,
                       ]}
                     >
@@ -819,35 +806,31 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
             )}
           </View>
 
-          {!(compact && social) && waitingForHost}
+          {!wideParty && !(compact && social) && waitingForHost}
         </ScrollView>
-        {compact && (social || isHost) && (
+        {compactFooter && (social || isHost) && (
           <View style={[styles.socialRow, social && styles.socialSpace]}>
             {isHost ? inviteButton : waitingForHost}
           </View>
         )}
         </View>
 
-        {/* Footer: settings preview + buttons. In landscape this is a right-hand
-            sidebar; in portrait it sits below the scroll. */}
         <View
           style={[
             styles.footer,
-            isLandscape && styles.footerLandscape,
-            isLandscape && { width: footerSidebarWidth },
-            compact && styles.compactFooter,
+            sidebar && styles.footerLandscape,
+            sidebar && { width: Math.min(320, Math.max(260, width * 0.4)) },
+            compactFooter && styles.compactFooter,
+            wideParty && styles.wideFooter,
+            editInFooter && isHost && styles.phoneActions,
+            shortWide && styles.shortFooter,
           ]}
           onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
         >
-          {isLandscape && summary && <ScrollView style={styles.settingsScroll}>{summary}</ScrollView>}
+          {wideParty && waitingForHost}
+          {editInFooter && editButton}
+          {!compactFooter && inviteButton}
 
-          {!compact && inviteButton}
-
-          {/* 2v2 action + status cluster. The layout transition makes these
-              glide up into the freed row when the invite button unmounts
-              (friend joined) instead of teleporting. Grouping them under one
-              wrapper is what lets a single `layout` prop cover all of them;
-              the wrapper restates the footer's gap so spacing is unchanged. */}
           {is2v2 && (
             <ReAnimated.View
               layout={LinearTransition.duration(220).easing(ReEasing.out(ReEasing.cubic))}
@@ -898,6 +881,8 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
             <Pressable
               style={({ pressed }) => [
                 styles.startBtn,
+                wideParty && styles.wideAction,
+                editInFooter && styles.footerAction,
                 startDisabled ? styles.startBtnDisabled : styles.startReady,
                 pressed && !startDisabled && { opacity: 0.85 },
               ]}
@@ -905,7 +890,7 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
               disabled={startDisabled}
             >
               {!startDisabled && <Ionicons name="play" size={17} color={colors.white} />}
-              <Text style={styles.startBtnText}>
+              <Text style={[styles.startBtnText, editInFooter && styles.optionsBtnText]}>
                 {connectedSeats < 2
                   ? t('waitingForPlayersShort')
                   : teamBlocked
@@ -973,40 +958,16 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
         </Pressable>
       </Modal>
 
-      {/* Join QR code: the sound modal's card, holding the code. */}
-      <Modal
-        visible={qrModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setQrModalVisible(false)}
-        supportedOrientations={['portrait', 'landscape']}
-      >
-        <Pressable sfx="none" style={styles.soundModalOverlay} onPress={() => setQrModalVisible(false)}>
-          <Pressable sfx="none" style={styles.soundModalCard} onPress={() => {}}>
-            <View style={styles.soundModalHeader}>
-              <Text style={styles.soundModalTitle}>{t('scanToJoin')}</Text>
-              <Pressable
-                hitSlop={8}
-                onPress={() => setQrModalVisible(false)}
-                accessibilityLabel={t('cancel')}
-              >
-                <Ionicons name="close" size={22} color="rgba(255,255,255,0.7)" />
-              </Pressable>
-            </View>
-            {qrLink && (
-              <View style={styles.qrFrame}>
-                {/* Sized to fit a landscape phone too (card padding + header). */}
-                <QrCode value={qrLink} size={Math.min(280, width - 96, height - 150)} label={t('scanToJoin')} />
-              </View>
-            )}
-          </Pressable>
-        </Pressable>
-      </Modal>
-
       <MapSelectorModal
         visible={!!editMode}
         onClose={() => { draftScope.current = null; setEditMode(null); }}
-        onSave={saveOptions}
+        onSave={() => {
+          if (!saveOptions()) return false;
+          // Our own revision update can arrive before the exit animation finishes.
+          // Retire the draft now, but let onClose remove the visible editor.
+          draftScope.current = null;
+          return true;
+        }}
         partyGame={editMode ? {
           initialField: editField,
           mode: editMode,
@@ -1059,6 +1020,9 @@ export default function MultiplayerLobby({ onLeave, onJoinWithCode, emotesShown 
   );
 }
 
+// A fractional pixel in the gap can make Yoga wrap the last item even when it fits.
+const detailGap = PixelRatio.roundToNearestPixel(14);
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0a1a0c' },
   darkOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
@@ -1072,9 +1036,7 @@ const styles = StyleSheet.create({
   },
   headerLandscape: { paddingVertical: spacing.xs },
   backBtn: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
-  headerTitle: { color: colors.white, fontSize: fontSizes.lg, fontFamily: 'Lexend-Bold' },
-  // Body wraps the scroll + footer. Column in portrait (footer below), row in
-  // landscape (footer becomes a right-hand sidebar).
+  headerTitle: { flexShrink: 1, textAlign: 'center', color: colors.white, fontSize: fontSizes.lg, fontFamily: 'Lexend-Bold' },
   body: { flex: 1 },
   bodyLandscape: { flexDirection: 'row' },
   scroll: { flex: 1 },
@@ -1084,7 +1046,30 @@ const styles = StyleSheet.create({
   socialRow: { paddingHorizontal: spacing.lg, paddingBottom: 12, paddingTop: 4, minHeight: 64, justifyContent: 'center' },
   socialSpace: { paddingLeft: 72 },
   compactFooter: { paddingVertical: 4, gap: 6 },
-  settingsScroll: { flexGrow: 0 },
+  wideParty: { width: '100%', maxWidth: 880, alignSelf: 'center' },
+  partyInfo: { gap: spacing.xl },
+  compactInfo: { gap: 8 },
+  wideInfo: {
+    flexDirection: 'row', alignItems: 'center', gap: 0, paddingVertical: spacing.xs,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)', borderRadius: 16,
+  },
+  wideCode: {
+    width: '42%', backgroundColor: 'transparent', borderRadius: 0,
+    borderRightWidth: 1, borderRightColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  widePreview: { flex: 1, paddingHorizontal: spacing.md },
+  wideFooter: {
+    flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
+    paddingHorizontal: 72, paddingVertical: spacing.sm, minHeight: 72, gap: spacing.md,
+  },
+  noVerticalPadding: { paddingVertical: 0 },
+  shortScroll: { paddingVertical: 0, gap: 4 },
+  shortTeam: { paddingVertical: 2, gap: 0 },
+  shortFooter: { minHeight: 62, paddingVertical: 6 },
+  phoneActions: { alignItems: 'stretch', gap: spacing.sm, paddingRight: spacing.lg },
+  footerInvite: { flexGrow: 1, paddingVertical: 6 },
+  footerAction: { paddingVertical: 6, paddingHorizontal: 4 },
+  wideAction: { flex: 1, maxWidth: 288, justifyContent: 'center' },
   scrollContentLandscape: { paddingRight: spacing.md, gap: spacing.md },
   codeSection: {
     alignItems: 'center',
@@ -1094,6 +1079,7 @@ const styles = StyleSheet.create({
   },
   codeSectionLandscape: { padding: spacing.md },
   codeLabel: {
+    flexShrink: 1,
     color: 'rgba(255, 255, 255, 0.5)',
     fontSize: fontSizes.xs,
     fontFamily: 'Lexend-SemiBold',
@@ -1101,9 +1087,12 @@ const styles = StyleSheet.create({
     // No marginBottom: codeLabelRow owns the spacing — a leftover margin here
     // shoved the label up inside the centered row, sinking the eye toggle.
   },
-  codeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  codeText: { color: colors.white, fontSize: 36, fontFamily: 'Lexend-Bold', letterSpacing: 8 },
+  shareCode: { alignSelf: 'stretch', alignItems: 'center' },
+  codeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, maxWidth: '100%' },
+  codeText: { flexShrink: 1, color: colors.white, fontSize: 36, fontFamily: 'Lexend-Bold', letterSpacing: 8 },
+  smallCode: { fontSize: 26, letterSpacing: 4 },
   codeHint: {
+    textAlign: 'center',
     color: 'rgba(255,255,255,0.45)',
     fontSize: fontSizes.xs,
     fontFamily: 'Lexend',
@@ -1190,14 +1179,16 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,107,107,0.12)',
     marginLeft: 4,
   },
-  settingsPreview: { gap: 6, alignItems: 'center', paddingVertical: 4 },
-  settingsTitle: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  settingsGame: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1, minHeight: 42 },
-  settingsValue: { color: colors.white, fontFamily: 'Lexend-Bold', fontSize: 17, flexShrink: 1 },
-  editButton: { paddingVertical: 8, paddingHorizontal: 10, minHeight: 42, maxWidth: '48%', borderRadius: 9, gap: 6 },
-  settingsMeta: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 16 },
-  settingsMetaItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, maxWidth: '100%' },
-  settingsPreviewText: { color: 'rgba(255,255,255,0.85)', fontSize: 14, fontFamily: 'Lexend-Medium', flexShrink: 1 },
+  settingsPreview: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 12, paddingVertical: 4 },
+  settingsGame: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' },
+  settingsDetails: { flexShrink: 1 },
+  settingsValue: { color: colors.white, fontFamily: 'Lexend-Bold', fontSize: 18 },
+  editButton: { paddingVertical: 8, paddingHorizontal: 8, minHeight: 42, maxWidth: '100%', borderRadius: 9 },
+  // Keep each dash in the preceding gap so it disappears at the start of a wrapped line.
+  settingsMeta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: detailGap, overflow: 'hidden' },
+  settingsDash: { position: 'absolute', left: -detailGap, width: detailGap, textAlign: 'center' },
+  settingsMetaItem: { justifyContent: 'center', minHeight: 24, maxWidth: '100%' },
+  settingsPreviewText: { color: 'rgba(255,255,255,0.75)', fontSize: 13, fontFamily: 'Lexend-Medium' },
   waitingText: {
     color: colors.textSecondary,
     fontSize: fontSizes.sm,
@@ -1262,13 +1253,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   soundModalTitle: { color: colors.white, fontSize: fontSizes.md, fontFamily: 'Lexend-Bold' },
-  qrFrame: { alignSelf: 'center', borderRadius: 12, overflow: 'hidden' },
   footer: { padding: spacing.lg, gap: spacing.sm },
   // 2v2 action+status wrapper: restates the footer's gap so grouping those
   // rows under the layout-animated view changes no spacing.
   footerCluster: { gap: spacing.sm },
-  // Landscape: fixed-width right sidebar holding the settings preview + actions,
-  // vertically centered so the Start button stays on-screen on short viewports.
+  // Ranked 2v2 keeps its queue controls in the landscape sidebar.
   footerLandscape: {
     justifyContent: 'center',
     borderLeftWidth: StyleSheet.hairlineWidth,
@@ -1285,7 +1274,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.15)',
   },
-  optionsBtnText: { flexShrink: 1, color: colors.white, fontSize: fontSizes.sm, fontFamily: 'Lexend-SemiBold' },
+  optionsBtnText: { flexShrink: 1, textAlign: 'center', color: colors.white, fontSize: fontSizes.sm, fontFamily: 'Lexend-SemiBold' },
   startBtn: {
     backgroundColor: colors.primary,
     paddingVertical: spacing.md,
@@ -1297,5 +1286,5 @@ const styles = StyleSheet.create({
     backgroundColor: '#208344', borderColor: '#43aa64', borderWidth: 1,
   },
   startBtnDisabled: { opacity: 0.5 },
-  startBtnText: { color: colors.white, fontSize: fontSizes.md, fontFamily: 'Lexend-Bold' },
+  startBtnText: { textAlign: 'center', color: colors.white, fontSize: fontSizes.md, fontFamily: 'Lexend-Bold' },
 });

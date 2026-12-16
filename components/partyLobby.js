@@ -4,6 +4,7 @@ import { useTranslation } from '@/components/useTranslations';
 import { FaLink, FaUserPlus, FaBolt, FaPlay, FaCrown, FaPen, FaEye, FaEyeSlash, FaXmark, FaShuffle, FaEarthAmericas, FaLayerGroup, FaStopwatch, FaLocationCrosshairs, FaChevronRight, FaChevronLeft, FaLock, FaLockOpen, FaQrcode } from 'react-icons/fa6';
 import { toast } from 'react-toastify';
 import UsernameWithFlag from './utils/usernameWithFlag';
+import CountryFlag from './utils/countryFlag';
 import { getLeague } from './utils/leagues';
 import { canShowPartyQr, copyPartyLink, getPartyLink, SHARES_CODE_ONLY } from './utils/partyLink';
 import { asset } from '@/lib/basePath';
@@ -156,8 +157,13 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
       <span className="party-lobby__player-name wg-glow-room">
         {/* Dark card → the dark glow variant. The halo idiom below the name is
             the SAME one the "(elo)" suffix uses. */}
-        <UsernameWithFlag username={p.username} countryCode={p.countryCode} isGuest={process.env.NEXT_PUBLIC_COOLMATH}
-          nameGlow={p.nameGlow} />
+        {/* Only the username shrinks: it ellipsises in its own box so the flag
+            and rating stay whole and nothing overflows into the glow relief. */}
+        <span className="wg-name-clip">
+          <UsernameWithFlag username={p.username} isGuest={process.env.NEXT_PUBLIC_COOLMATH}
+            nameGlow={p.nameGlow} />
+        </span>
+        {p.countryCode && <CountryFlag countryCode={p.countryCode} marginRight="0" />}
         {/* League-colored "(elo)" like the duel HP bars; guests carry no elo
             (and the pending-shell placeholder row has none) so it just skips. */}
         {typeof p.elo === 'number' && (
