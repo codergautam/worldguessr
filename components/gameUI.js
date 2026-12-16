@@ -688,7 +688,12 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // Whole seconds: the VS chrome counts 5 down to 1, and it used to paint the
   // raw float ("4.7"). Ceil, not floor — a "starting in" number should never
   // read 0 while the intro is still on screen.
-  if (isStartingDuel) introCountdownRef.current = Math.ceil(getreadyCountdown);
+  if (isStartingDuel) {
+    // The first frame arrives before the 100ms clock tick. Read the deadline
+    // directly so an instant match never flashes 0 before the countdown.
+    const remaining = (multiplayerState.gameData.nextEvtTime ?? 0) - Date.now() - (timeOffset ?? 0);
+    introCountdownRef.current = Math.max(0, Math.ceil(remaining / 1000));
+  }
   const vsChromeCountdown = introCountdownRef.current;
 
   useEffect(() => {

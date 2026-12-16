@@ -612,14 +612,16 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
             (onJoinWithCode): both guards that can stomp this exit — the
             removal guard and the ownerless-teardown effect — live
             there, and only there can the leave be flagged as deliberate. */}
-        {is2v2 && !teammateSearch && playerCount < 2 && (
+        {is2v2 && playerCount < 2 && (
           <Pressable
+            disabled={teammateSearch}
+            aria-hidden={teammateSearch}
             onPress={() => {
               haptics.light();
               onJoinWithCode();
             }}
             hitSlop={{ top: 8, bottom: 8, left: 16, right: 16 }}
-            style={({ pressed }) => [styles.joinLink, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [styles.joinLink, pressed && { opacity: 0.7 }, teammateSearch && styles.hiddenWhileSearching]}
           >
             <Text style={styles.joinLinkText}>{t('twovtwoHaveCode')}</Text>
           </Pressable>
@@ -869,8 +871,8 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
             let status: string | null = null;
             if (queueCountdown != null && !isHost) status = `${t('queueingIn', { s: queueCountdown })}…`;
             else if (!isHost) status = `${t('waitingForHostToStart')}...`;
-            else if (playerCount < 2 && !teammateSearch) status = t('twovtwoSoloHint');
-            return status ? <Text style={styles.waitingText}>{status}</Text> : null;
+            else if (playerCount < 2) status = t('twovtwoSoloHint');
+            return status ? <Text aria-hidden={teammateSearch} style={[styles.waitingText, teammateSearch && styles.hiddenWhileSearching]}>{status}</Text> : null;
           })()}
             </ReAnimated.View>
           )}
@@ -1185,6 +1187,8 @@ const styles = StyleSheet.create({
   settingsDash: { position: 'absolute', left: -detailGap, width: detailGap, textAlign: 'center' },
   settingsMetaItem: { justifyContent: 'center', minHeight: 24, maxWidth: '100%' },
   settingsPreviewText: { color: 'rgba(255,255,255,0.75)', fontSize: 13, fontFamily: 'Lexend-Medium' },
+  // Keep the code, roster and Cancel in place when Find Match is tapped.
+  hiddenWhileSearching: { opacity: 0 },
   waitingText: {
     color: colors.textSecondary,
     fontSize: fontSizes.sm,

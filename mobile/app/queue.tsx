@@ -13,6 +13,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -244,6 +245,7 @@ export default function QueueScreen() {
   const insets = useSafeAreaInsets();
   const isLandscape = width > height;
   const gameQueued = useMultiplayerStore((s) => s.gameQueued);
+  const seatingTeam = useMultiplayerStore((s) => s.gameData?.state === 'waiting' && s.gameData.public && s.gameData.team2v2);
   const publicDuelRange = useMultiplayerStore((s) => s.publicDuelRange);
   // Reserves the ELO cell's layout for ranked (guests never receive a range,
   // so they never reserve — mirrors web's signedIn prop on QueueScreen).
@@ -280,7 +282,7 @@ export default function QueueScreen() {
   // 0:00 for that whole window: the "flash of a green spinner before the
   // get-ready intro" (Sep 5). The outgoing search keeps its own face.
   const presentationRef = useRef({
-    mode: gameQueued,
+    mode: gameQueued || (seatingTeam ? '2v2' as const : false),
     placement: placementPending,
     anchor: null as number | null,
   });
@@ -293,6 +295,15 @@ export default function QueueScreen() {
   }
   const { mode: queueMode, placement: queuePlacement, anchor } = presentationRef.current;
   const is2v2 = queueMode === '2v2';
+  // In-place 2v2 searches have no route fade. Let an instant assignment
+  // interrupt the radar's entrance, leaving Back and the photo visible.
+  const searchOpacity = useRef(new Animated.Value(is2v2 ? 0 : 1)).current;
+  useEffect(() => {
+    if (!is2v2) return;
+    const fade = Animated.timing(searchOpacity, { toValue: 1, duration: 300, useNativeDriver: true });
+    fade.start();
+    return () => fade.stop();
+  }, [is2v2, searchOpacity]);
 
   // How long this queue USUALLY takes in total, from the moment you joined —
   // not a countdown, and deliberately static (the server latches it for the
@@ -591,14 +602,14 @@ export default function QueueScreen() {
 
   return (
     <View style={styles.container}>
-      <SiteBackground style={StyleSheet.absoluteFill}/>
-      {/* Shared with GetReadyOverlay + GameLoadingOverlay's countdown mode:
-          identical backdrops are what make the queue→getready route fade
-          seamless. Never inline these colors again. */}
-      <LinearGradient
-        colors={MATCHMAKING_VEIL_COLORS}
-        style={StyleSheet.absoluteFill}
-      />
+      {/* Android exposes the root matchmaking photo. A second veil darkens
+          it while the image loads. iOS needs the photo inside its screen. */}
+      {(!is2v2 || Platform.OS !== 'android') && (
+        <>
+          <SiteBackground style={StyleSheet.absoluteFill}/>
+          <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFill} />
+        </>
+      )}
 
       <SafeAreaView style={styles.topBar} edges={['top']} pointerEvents="box-none">
         <BackButton onPress={handleCancel} style={cancelling ? styles.cancelPending : undefined} />
@@ -606,11 +617,11 @@ export default function QueueScreen() {
       </SafeAreaView>
 
       {isLandscape ? (
-        <View
+        <Animated.View
           style={[
             styles.center,
             styles.centerLandscape,
-            { paddingHorizontal: spacing.xl + Math.max(insets.left, insets.right) },
+            { opacity: searchOpacity, paddingHorizontal: spacing.xl + Math.max(insets.left, insets.right) },
           ]}
         >
           {radarEl}
@@ -620,9 +631,9 @@ export default function QueueScreen() {
             {dataEl}
             {timerEl}
           </View>
-        </View>
+        </Animated.View>
       ) : (
-        <View style={styles.center}>
+        <Animated.View style={[styles.center, { opacity: searchOpacity }]}>
           {pillEl}
           <View style={styles.radarSpacer}>{radarEl}</View>
           <View style={styles.infoPortrait}>
@@ -630,7 +641,7 @@ export default function QueueScreen() {
             {dataEl}
             {timerEl}
           </View>
-        </View>
+        </Animated.View>
       )}
 
       {/* 2v2 stage-2: chat-only (comms XOR ruling — the staging lobby is

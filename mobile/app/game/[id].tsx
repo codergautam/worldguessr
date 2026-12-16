@@ -21,7 +21,7 @@ import Reanimated, {
   ReduceMotion,
 } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useLocalSearchParams, useRouter, useNavigation, usePreventRemove } from 'expo-router';
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter, useNavigation, usePreventRemove } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -70,6 +70,7 @@ import PlayerList from '../../src/components/multiplayer/PlayerList';
 import EmoteReactions, { EMOTE_TOGGLE_SIZE } from '../../src/components/multiplayer/EmoteReactions';
 import GameChat from '../../src/components/multiplayer/GameChat';
 import MultiplayerLobby from '../../src/components/multiplayer/MultiplayerLobby';
+import QueueScreen from '../queue';
 import QuizPartyGame from '../../src/components/quiz/QuizPartyGame';
 import PlayerCountBadge from '../../src/components/multiplayer/PlayerCountBadge';
 import TransitionCurtain from '../../src/components/TransitionCurtain';
@@ -240,6 +241,7 @@ function gameStartingCountdown(nextEvtTime: number | undefined, timeOffset: numb
     ? Math.max(0, Math.floor((nextEvtTime - Date.now() - timeOffset) / 100) / 10)
     : 0;
 }
+
 
 function BetweenRoundsLeaderboard({
   gameData,
@@ -469,14 +471,14 @@ function useGameLeave(isMultiplayer: boolean, leftRef: RefObject<boolean>) {
   return { handleLeave, exitingLobby };
 }
 
-function QuizPartyRoute() {
+function QuizPartyRoute({ leftRef }: { leftRef: RefObject<boolean> }) {
   const navigation = useNavigation();
-  const leftRef = useRef(false);
   const { handleLeave } = useGameLeave(true, leftRef);
   const closeLayerRef = useRef<(() => boolean) | null>(null);
   const handleBack = useCallback(() => {
-    if (!closeLayerRef.current?.()) handleLeave();
-  }, [handleLeave]);
+    if (leftRef.current) dismissAllSafe(); // the held exit frame is never a dead end
+    else if (!closeLayerRef.current?.()) handleLeave();
+  }, [handleLeave, leftRef]);
   const [focused, setFocused] = useState(() => navigation.isFocused());
   useFocusEffect(useCallback(() => {
     setFocused(true);
@@ -497,8 +499,20 @@ function QuizPartyRoute() {
 
 export default function GameRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const focused = useIsFocused();
   const quizActive = useMultiplayerStore((s) => !!s.gameData && s.gameData.state !== 'waiting' && !usesPanorama(s.gameData.mode));
-  return id !== 'singleplayer' && quizActive ? <QuizPartyRoute /> : <GameScreen />;
+  // Keep this route through lobby → search → VS (or cancel → lobby).
+  // The public seating snapshot can precede getready by a render.
+  const teamSearch = useMultiplayerStore((s) =>
+    (s.gameQueued === '2v2' && s.queueStage === 'opponents' && !s.inGame)
+    || (s.gameData?.state === 'waiting' && s.gameData.public && s.gameData.team2v2));
+  // A deliberate leave clears gameData before the stack fade runs; keep the
+  // quiz route (and its last frame) on screen so the fade shows it, not
+  // GameScreen's empty cover.
+  const quizLeftRef = useRef(false);
+  if (id === 'multiplayer' && teamSearch && focused) return <QueueScreen />;
+  return id !== 'singleplayer' && (quizActive || quizLeftRef.current)
+    ? <QuizPartyRoute leftRef={quizLeftRef} /> : <GameScreen />;
 }
 
 function GameScreen() {
@@ -620,10 +634,7 @@ function GameScreen() {
   // Loading after exiting a ranked match" bug. Keying on the focus event makes
   // every such reveal self-heal: ownerless + focused → home, whatever exposed it.
   //
-  // Guard on !gameQueued: the 2v2 stage-2 queue wipe sets inGame false WHILE
-  // gameQueued stays '2v2' — that transition belongs to the nav owner in
-  // home.tsx (replace to /queue), and this dismiss racing it would dump the
-  // user home instead.
+  // GameRoute owns the 2v2 queue handoff while inGame is false.
   const gameQueuedNow = useMultiplayerStore((s) => s.gameQueued);
   const leftRef = useRef(false);
   useEffect(() => {
@@ -2661,8 +2672,7 @@ function GameScreen() {
   // lobby and the game live on ONE route. Lobby→game and game→lobby (host reset)
   // are pure re-renders, eliminating the router.replace leave/back races. When a
   // private game finishes, the server resets it to 'waiting' and this re-renders.
-  // The 2v2 queue handoff clears gameData before navigation runs. Keep only
-  // the shared backdrop during that gap; no panorama is loading here.
+  // Keep the shared backdrop during teardown. No panorama is loading here.
   const displayGame = gameData ?? exitingLobby.current;
   if (isMultiplayer && !displayGame) {
     return (

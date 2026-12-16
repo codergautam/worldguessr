@@ -590,30 +590,10 @@ export default function HomeScreen() {
   const nextGameType = useMultiplayerStore((s) => s.nextGameType);
 
   // ── 2v2 navigation owner ──────────────────────────────────────────────────
-  // The 2v2 pipeline is the one flow where the store swaps between "in a game"
-  // (lobby/match on /game/[id]) and "queued with NO game" (stage-2 opponent
-  // search on /queue) several times per session. This effect owns BOTH
-  // directions of that /game/[id] ⇄ /queue toggle with router.replace, so the
-  // stack keeps exactly one of the two mounted (canonical shapes:
-  // [tabs, game], [tabs, queue], [tabs, game, results]) and repeated
-  // find/cancel/play-again cycles can't grow a tower of dead screens.
-  // The generic auto-nav effect below handles every OTHER entry into the game
-  // screen (it runs after this one — declaration order — and skips when this
-  // effect already navigated via the shared hasAutoNavigated ref).
-  //
-  // Covered transition rows (see mobile-team-parity-plan.md §3):
-  //   3. stage-2 enter (gameData wiped)          game/lobby → /queue   (replace)
-  //   4. match found (game snapshot, team2v2)    /queue → /game/[id]   (replace)
-  //   5. stage-2 cancel (lobby snapshot returns) /queue → /game/[id]   (replace)
-  //   6. auto-demotion (fresh lobby + stage-1)   /queue → /game/[id]   (replace)
-  //  10. play-again queue-bound burst            results → /queue      (one reset; two-beat fallback)
-  // Rows 1/2/7/8 are pure re-renders (no navigation); row 9 (duelEnd→results)
-  // is owned by [id].tsx; rows 11/12 ride the same snapshots as 5/6.
+  // The multiplayer route renders its own 2v2 search. Only Play Again
+  // and reconnect need a standalone queue when that route isn't on top.
   const hasAutoNavigated = useRef(false);
   const queueStage = useMultiplayerStore((s) => s.queueStage);
-  const is2v2Context = useMultiplayerStore(
-    (s) => !!(s.gameData?.is2v2Lobby || s.gameData?.team2v2),
-  );
   const pathname = usePathname();
   // Read the live pathname inside effects without re-running them on every
   // route change — navigation is driven by STORE transitions, not the route.
@@ -621,11 +601,9 @@ export default function HomeScreen() {
   pathnameRef.current = pathname;
   const on2v2Queue = gameQueued === '2v2' && queueStage === 'opponents' && !inGame;
   useEffect(() => {
-    // game → queue (rows 3/10): whenever we're opponent-searching with no game
-    // mounted, the queue screen must be the top route.
     if (on2v2Queue) {
       const path = pathnameRef.current;
-      if (path.startsWith('/queue')) return;
+      if (path.startsWith('/queue') || path === '/game/multiplayer') return;
       if (path.startsWith('/game/results')) {
         // Play-again burst: swap results + the finished game for the queue in
         // ONE reset, so home never paints between them (resetRootStackTo).
@@ -645,25 +623,12 @@ export default function HomeScreen() {
             router.push('/queue');
           }
         }, 0);
-      } else if (path.startsWith('/game/')) {
-        // Stage-2 enter from the staging lobby. [id].tsx's removal guard
-        // passes (inGame already false) and its !inGame dismiss effect is
-        // gated on !gameQueued, so this replace is the only navigation.
-        router.replace('/queue');
       } else {
         // Reconnect re-synced us into a queue while elsewhere (e.g. home).
         router.push('/queue');
       }
-      return;
     }
-    // queue → game (rows 4/5/6): a game snapshot (match, restored lobby, or
-    // demotion lobby) arrived while the queue screen is up. Replace so the
-    // queue doesn't linger under the game and cycles can't stack.
-    if (inGame && is2v2Context && pathnameRef.current.startsWith('/queue')) {
-      hasAutoNavigated.current = true;
-      router.replace({ pathname: '/game/[id]', params: { id: 'multiplayer' } });
-    }
-  }, [on2v2Queue, inGame, is2v2Context, rootNavRef]);
+  }, [on2v2Queue, rootNavRef]);
 
   // Single owner of "enter the unified multiplayer screen". Fires for ANY
   // in-game state (waiting lobby, duel match, game start, reconnect, accepted
@@ -671,7 +636,9 @@ export default function HomeScreen() {
   // game themselves, so there's no double-push race.
   useEffect(() => {
     if (!inGame || !gameState) {
-      hasAutoNavigated.current = false;
+      // Stage 2 clears gameData. Keep ownership so a cancel or assignment
+      // cannot push another copy of the game over the existing route.
+      hasAutoNavigated.current = on2v2Queue && pathnameRef.current === '/game/multiplayer';
       return;
     }
     // A PUBLIC duel sits in `waiting` while matchmaking finds an opponent — keep
@@ -682,15 +649,9 @@ export default function HomeScreen() {
     // round actually starts (state → getready).
     if (gameState === 'waiting' && gamePublic) return;
     if (hasAutoNavigated.current) return;
-    // 2v2 queue → game transitions are owned by the effect above (replace, not
-    // push). It runs first (declaration order) and marks hasAutoNavigated; this
-    // guard covers the edge where THIS effect's deps fire on a later commit.
-    if (is2v2Context && pathnameRef.current.startsWith('/queue')) return;
     hasAutoNavigated.current = true;
     // From the queue, REPLACE so the queue screen doesn't survive under the
     // game (its sonar loops + 1Hz tick + loader GIF ran for the whole match).
-    // Same rule the 2v2 effect above already applies, and [tabs, queue, game]
-    // is documented as non-canonical.
     //
     // Everywhere else — the party create/join shells, invites, reconnect, deep
     // links — PUSH. The shells stay under the game ([tabs, shell, game]): dead
@@ -715,7 +676,7 @@ export default function HomeScreen() {
         params: { id: 'multiplayer' },
       });
     }
-  }, [inGame, gameState, gamePublic, is2v2Context]);
+  }, [inGame, gameState, gamePublic, on2v2Queue]);
 
   // Handle auto re-queue after gameCancelled (opponent left before start).
   // Preserve the original queue type so unranked players re-queue into the

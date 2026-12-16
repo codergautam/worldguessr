@@ -256,7 +256,7 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   let status = null;
   if (queueingLabel && !host) status = queueingLabel;
   else if (!host) status = `${text("waitingForHostToStart")}...`;
-  else if (is2v2 && players.length < 2 && !teammateSearch) status = text("twovtwoSoloHint");
+  else if (is2v2 && players.length < 2) status = text("twovtwoSoloHint");
   else if (!is2v2 && gameData?.partyMapUnavailable) status = text('mapNotFound');
   else if (quiz && gameData.partyQuizBlocked) status = text('quizNeedsUpdate');
   else if (!is2v2 && !pending && !enoughPlayers) status = text("singlePlayerNeeded");
@@ -295,9 +295,11 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
           {/* Rescue link in the subtitle slot: players holding a friend's
               code keep clicking 2v2 and landing here instead of the join
               screen. */}
-          {is2v2 && !teammateSearch && players.length < 2 && (
+          {is2v2 && players.length < 2 && (
             <button
               className="party-lobby__join-link"
+              disabled={teammateSearch}
+              style={teammateSearch ? { visibility: 'hidden' } : undefined}
               onClick={() => handleAction("joinPrivateGame")}
             >{text("twovtwoHaveCode")}</button>
           )}
@@ -463,7 +465,7 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
               onClick={() => handleAction("startGameHost")}
             ><FaPlay /> {text("startGame")}</button>
           )}
-          {status && <p className="party-lobby__status">{status}</p>}
+          {status && <p className="party-lobby__status" style={teammateSearch ? { visibility: 'hidden' } : undefined}>{status}</p>}
         </div>
       </div>
 

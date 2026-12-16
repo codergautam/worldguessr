@@ -57,7 +57,12 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
 
   const offset = wsService.timeOffset;
   const blocked = !verified || rejoining || probing || !focused || !!game?.race?.needsSync;
-  const party = useMemo(() => game && ({ gameData: game, seat: game.myId, timeOffset: offset, blocked }), [game, offset, blocked]);
+  const liveParty = useMemo(() => game && ({ gameData: game, seat: game.myId, timeOffset: offset, blocked }), [game, offset, blocked]);
+  // Leaving clears gameData before the screen fades out. Keep the last frame
+  // in the embed so the fade shows the round; onIntent ignores input without a game.
+  const heldParty = useRef(liveParty);
+  if (liveParty) heldParty.current = liveParty;
+  const party = liveParty ?? heldParty.current;
 
   const onIntent = useCallback((gameId: string, runId: string, raw: unknown) => {
     const state = useMultiplayerStore.getState();
@@ -136,7 +141,7 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
     <View style={styles.fill}>
       <SiteBackground style={StyleSheet.absoluteFill} />
       <View style={styles.dim} pointerEvents="none" />
-      {party && game?.runId && <QuizWebView party={party} closeLayerRef={closeLayerRef} onPartyIntent={onIntent} onExit={onEmbedExit} />}
+      {party?.gameData.runId && <QuizWebView party={party} closeLayerRef={closeLayerRef} onPartyIntent={onIntent} onExit={onEmbedExit} />}
       <BackButton style={actions} onPress={onLeave} />
       {game?.runId && focused && emotes && !game.disableEmotes && <EmoteReactions hidden={hideSocial} />}
       {game?.runId && focused && chat && !game.disableChat && !game.hostGuest && <GameChat hidden={hideSocial} stackUp={emotes && !game.disableEmotes} />}

@@ -89,7 +89,7 @@ function screenHarness(file, options = {}) {
         spring: () => animation, loop: () => animation, sequence: () => animation, delay: noop,
       },
       Easing: { out: (value) => value, cubic: noop, quad: noop, bezier: () => noop },
-      Platform: { OS: 'android', select: (values) => values.android },
+      Platform: { OS: options.os ?? 'android', select: (values) => values[options.os ?? 'android'] },
     },
     afterInteractions: { runAfterInteractions: (callback) => {
       callback();
@@ -104,7 +104,7 @@ function screenHarness(file, options = {}) {
     },
     'expo-router': {
       useRouter: () => ({ back: noop, push: options.push }), useNavigation: () => navigation, useFocusEffect: noop,
-      usePreventRemove: preventRemove,
+      usePreventRemove: preventRemove, useIsFocused: navigation.isFocused,
       Redirect: 'Redirect', useLocalSearchParams: () => options.params ?? { id: 'multiplayer' },
     },
     'expo-image': { Image: 'ExpoImage' },
@@ -267,6 +267,15 @@ it('selects the quiz route before mounting any panorama screen', () => {
   expect(screen.render().type.name).toBe('QuizPartyRoute');
 });
 
+it('keeps the quiz route through a deliberate leave so the exit fade shows the round', () => {
+  const screen = gameHarness({ mode: 'capitals', public: false, runId: 'quiz-run' });
+  const route = screen.render();
+  expect(route.type.name).toBe('QuizPartyRoute');
+  route.props.leftRef.current = true;
+  screen.state.gameData = null;
+  expect(screen.render().type.name).toBe('QuizPartyRoute');
+});
+
 describe('mobile party invitations', () => {
   function invite(url) {
     let onMessage, onUrl;
@@ -381,6 +390,18 @@ it('keeps the dimmed site photo behind the party countdown until the globe paint
   const tree = screen.render({ focused: true });
   expect(nodes(tree, 'SiteBackground')).toHaveLength(1);
   expect(nodes(tree, 'QuizWebView')).toHaveLength(1);
+  screen.unmount();
+});
+
+it('holds the last quiz frame after leaving clears the game', () => {
+  const screen = screenHarness('../src/components/quiz/QuizPartyGame.tsx', {
+    state: { gameData: { gameId: 'room', mode: 'countries', state: 'guess', runId: 'run', players: [], myId: 'me' } },
+  });
+  expect(nodes(screen.render({ focused: true }), 'QuizWebView')[0].props.party.gameData.gameId).toBe('room');
+  screen.state.gameData = null;
+  const held = nodes(screen.render({ focused: true }), 'QuizWebView');
+  expect(held).toHaveLength(1);
+  expect(held[0].props.party.gameData.gameId).toBe('room');
   screen.unmount();
 });
 
@@ -723,6 +744,16 @@ describe('mobile match intro layering', () => {
     return tree;
   }
 
+  it.each([390, 900])('fades only the 2v2 search content in at width %i', (width) => {
+    const screen = screenHarness('queue.tsx', { dimensions: { width }, state: { gameQueued: '2v2' } });
+    const tree = renderWithEffects(screen);
+    expect(opacityOf(pathTo(tree, 'BackButton'))).toBe(1);
+    expect(opacityOf(pathTo(tree, 'ExpoImage'))).toBe(0);
+    screen.finishAnimations();
+    expect(opacityOf(pathTo(tree, 'ExpoImage'))).toBe(1);
+    screen.unmount();
+  });
+
   function mountGame(overrides) {
     const screen = gameHarness({
       locations: [{ lat: 40, long: -73 }], timePerRound: 60, ...overrides,
@@ -850,6 +881,49 @@ describe('mobile match intro layering', () => {
   });
 });
 describe('mobile queue screen presentation latch', () => {
+  it.each(['ios', 'android'])('uses the same 2v2 backdrop through search and VS on %s', (os) => {
+    const queue = screenHarness('queue.tsx', { os, state: { gameQueued: '2v2' } });
+    const intro = screenHarness('../src/components/multiplayer/GetReadyOverlay.tsx', { os });
+    const vs = intro.render({
+      team2v2: true, nextEvtTime: Date.now() + 5000, timeOffset: 0,
+      round: 1, totalRounds: 5, generated: 5,
+    });
+    // Android already has the photo beneath the transparent game route.
+    for (const tree of [queue.render(), vs]) {
+      expect(nodes(tree, 'SiteBackground')).toHaveLength(os === 'ios' ? 1 : 0);
+    }
+  });
+
+  it('shows the 2v2 search in place and restores the lobby on cancel', () => {
+    const screen = screenHarness('game/[id].tsx', {
+      state: { gameQueued: '2v2', queueStage: 'opponents', inGame: false, gameData: null },
+    });
+    expect(nodes(screen.render(), 'queue')).toHaveLength(1);
+    Object.assign(screen.state, {
+      gameQueued: false, queueStage: null, inGame: true,
+      gameData: { state: 'waiting', public: false, is2v2Lobby: true, players: [] },
+    });
+    expect(nodes(screen.render(), 'MultiplayerLobby')).toHaveLength(1);
+  });
+
+  it('keeps the search through public seating and goes straight to VS on getready', () => {
+    const screen = gameHarness({ duel: true, team2v2: true, state: 'waiting' });
+    expect(nodes(screen.render(), 'queue')).toHaveLength(1);
+    screen.state.gameData.state = 'getready';
+    const tree = screen.render();
+    expect(nodes(tree, 'GetReadyOverlay')).toHaveLength(1);
+    expect(nodes(tree, 'MultiplayerLobby')).toHaveLength(0);
+    expect(nodes(tree, 'GameLoadingOverlay')).toHaveLength(0);
+  });
+
+  it('uses the ranked 2v2 presentation when the first rendered frame is already assigned', () => {
+    const screen = screenHarness('queue.tsx', { state: {
+      inGame: true, gameQueued: false, queuedAt: null,
+      gameData: { state: 'waiting', public: true, team2v2: true },
+    } });
+    expect(nodes(screen.render(), 'Text').some((node) => node.props.children === 'TWOVTWO')).toBe(true);
+  });
+
   it.each([
     { mode: 'publicDuel', label: 'RANKEDDUEL' },
     { mode: '2v2', label: 'TWOVTWO' },

@@ -127,17 +127,28 @@
    read as a void — the plate below carries its own contrast and does not need
    the page darkened underneath it.
 
-   The veil keeps its OWN entrance fade (menu→queue must ease into the dark,
-   not snap — removing this was a shipped regression). It does not endanger
-   the queue→getready veil handoff (.hb-vs-veil in globals.scss): pairing
-   takes at least one 500ms matchmaking tick plus a round trip, so no match
-   can arrive while this 0.32s fade is still running — the handoff always
-   meets a settled 0.34. */
+   The menu queues ease into the dark. The 2v2 lobby is already dimmed. */
 .wgQueue__veil {
   position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.34);
   animation: wgQueueIn 0.32s ease-out both;
+}
+
+/* Keep the lobby backdrop mounted behind the search, easing to the VS
+   dim level and back on cancel. Only the queue content changes. */
+.wgQueue--2v2 .wgQueue__veil {
+  display: none;
+}
+
+.multiplayerHome > .join-party-container {
+  transition: background-color 0.32s ease-out;
+}
+
+.multiplayerHome > .join-party-container--queue {
+  z-index: -1;
+  pointer-events: none;
+  background-color: rgba(0, 0, 0, 0.34);
 }
 
 /* --- layout ------------------------------------------------------------- */
@@ -472,6 +483,21 @@
   animation: wgQueueOut 300ms ease both;
 }
 
+/* A 2v2 match can arrive in the same tick. Reverse from the opacity
+   actually reached, even when the entrance has barely started. */
+.wgQueue--2v2 .wgQueue__stage {
+  animation: none;
+  transition: opacity 300ms ease-out;
+}
+
+@starting-style {
+  .wgQueue--2v2 .wgQueue__stage { opacity: 0; }
+}
+
+.wgQueue--2v2.wgQueue--exiting .wgQueue__stage {
+  opacity: 0;
+}
+
 @keyframes wgQueueOut {
   from { opacity: 1; }
   to   { opacity: 0; }
@@ -493,9 +519,7 @@
   animation: wgQueueOut 300ms ease both;
 }
 
-/* A ghost mounts fresh, so every child entrance would replay inside a
-   dissolving frame — cells sliding in while the stage fades out. Freeze all
-   of it: the ghost is a photograph, not a scene. */
+/* Freeze child animations while the queue dissolves. */
 .wgQueue--exiting .wgQueue__cell,
 .wgQueue--exiting .wgQueue__cellValue--arrive {
   animation: none;

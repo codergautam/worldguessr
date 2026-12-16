@@ -85,48 +85,24 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
         && !!bridgeModeRef.current;
     const queueMode = rawQueueMode || (inBridge ? bridgeModeRef.current : null);
 
-    // ── QUEUE EXIT GHOST ────────────────────────────────────────────────────
-    // When the queue resolves into a game, the queue screen used to unmount in
-    // the same commit the get-ready mounted. The BACKGROUND hands off pixel-
-    // perfect (the veils match), but a whole screen of content — radar,
-    // headline, plate, clock — vanishing in one frame reads as a jolt (user
-    // ruling Aug 14: "jarring"). So the last-rendered queue props are frozen
-    // and the screen is kept mounted for one short beat with `exiting`, which
-    // dissolves its content over the incoming get-ready. Mobile needs none of
-    // this: its queue→getready is a native 300ms route cross-fade, which is
-    // exactly the effect this recreates.
-    //
-    // ONLY when a game actually begins. A cancelled queue (back button) must
-    // not leave a ghost fading over the menu — the gate below checks the queue
-    // resolved INTO a live game, not merely ended.
-    const QUEUE_EXIT_MS = 320;
-    const [exitingQueue, setExitingQueue] = useState(null);
-    // The snapshot is written every render while TRULY queued (rawQueueMode,
-    // not queueMode — bridge frames must not overwrite it with the post-match
-    // state where gameQueued/queuedAt are already torn down). Both the bridge
-    // render and the ghost show this frozen frame, so the clock and plate
-    // cannot pop mid-handoff.
+    // Keep the same queue mounted through assignment and its fade. An
+    // instant match can interrupt the entrance before the queue is visible.
+    // Remounting a full-opacity exit copy then flashes it over VS.
     const queueSnapRef = useRef(null);
     if (rawQueueMode) queueSnapRef.current = multiplayerState;
-    const prevQueueModeRef = useRef(null);
+    const [lastQueueMode, setLastQueueMode] = useState(null);
+    const gameStarting = !!(multiplayerState?.inGame && multiplayerState?.gameData?.state
+        && multiplayerState.gameData.state !== "waiting");
+    const visibleQueue = queueMode || (gameStarting ? lastQueueMode : null);
     useEffect(() => {
-        const prevMode = prevQueueModeRef.current;
-        prevQueueModeRef.current = queueMode;
-        if (queueMode) { setExitingQueue(null); return; } // re-queued: kill any ghost
-        if (!prevMode) return;
-        // `multiplayerState` here is THIS commit's — the post-flip state, which
-        // is what the "did a game start" gate has to read. 'waiting' is
-        // excluded so 2v2's stage-1 handback into the lobby gets no ghost.
-        const gameStarting = multiplayerState?.inGame
-            && multiplayerState?.gameData?.state
-            && multiplayerState.gameData.state !== "waiting";
-        if (!gameStarting || !queueSnapRef.current) return;
-        setExitingQueue({ mode: prevMode, snapshot: queueSnapRef.current });
-        const id = setTimeout(() => setExitingQueue(null), QUEUE_EXIT_MS);
+        if (queueMode || !gameStarting) {
+            setLastQueueMode(queueMode);
+            return;
+        }
+        if (!lastQueueMode) return;
+        const id = setTimeout(() => setLastQueueMode(null), 320);
         return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on queue
-    // transitions only; multiplayerState is read as the value AT the flip.
-    }, [queueMode]);
+    }, [queueMode, gameStarting, lastQueueMode]);
 
     if (multiplayerError) {
         return (
@@ -202,33 +178,13 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
                 the player keeps the roster and the Cancel button in view.
                 No in-queue Cancel (user ruling): the navbar back button is the
                 single exit for every mode. */}
-            {queueMode && (
+            {visibleQueue && (
                 <QueueScreen
-                    key={queueMode}
-                    mode={queueMode}
-                    /* During the match-forming bridge the live state is
-                       already torn down (queuedAt/eta nulled by the game
-                       payload) — render the frozen snapshot instead so the
-                       clock and plate hold still until the intro takes over. */
-                    multiplayerState={inBridge ? (queueSnapRef.current || multiplayerState) : multiplayerState}
-                    /* Ranked reserves the plate's layout from frame one and
-                       fades the server's values in — but only for accounts,
-                       because a guest queue never receives a range or an ETA
-                       and a reserved cell would sit blank forever. */
+                    key={visibleQueue}
+                    mode={visibleQueue}
+                    multiplayerState={rawQueueMode ? multiplayerState : queueSnapRef.current}
                     signedIn={!!session?.token?.secret}
-                />
-            )}
-
-            {/* The exit ghost (see the machinery above): the queue's final
-                frame, dissolving under the incoming get-ready. Frozen props,
-                so nothing inside it can change mid-fade. */}
-            {!queueMode && exitingQueue && (
-                <QueueScreen
-                    key="queue-exit"
-                    mode={exitingQueue.mode}
-                    multiplayerState={exitingQueue.snapshot}
-                    signedIn={!!session?.token?.secret}
-                    exiting
+                    exiting={!queueMode}
                 />
             )}
 
@@ -239,12 +195,10 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
                 <BannerText position={"auto"} text={`${text("waiting")}...`} shown={multiplayerState.inGame && multiplayerState.gameData?.state === "waiting" && multiplayerState.gameData?.public} />
             )}
 
-            {/* ONE persistent dim container for both card screens. The veil's
-                dimFadeIn plays on mount (from opacity 0), so remounting it on
-                an internal card swap (join ↔ lobby) flashes the undarkened
-                background — keep it mounted and swap only the cards inside. */}
-            {(showJoinCard || inWaitingLobby || pendingCreateShell) && (
-                <div className="join-party-container">
+            {/* Share the same dim through join, lobby, team search and cancel.
+                Remounting it would flash the undimmed photo on every swap. */}
+            {(showJoinCard || inWaitingLobby || pendingCreateShell || queueMode === '2v2') && (
+                <div className={`join-party-container${queueMode === '2v2' ? ' join-party-container--queue' : ''}`}>
                     {showJoinCard && (
                         <div className="join-party-card">
                             <h2 className="join-party-title">{text("joinGame")}</h2>

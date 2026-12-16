@@ -1,6 +1,6 @@
 /** Round-1 matchup: the web's name pills, cyan VS badge, and numeric countdown. */
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Reanimated, {
   Easing,
   FadeIn,
@@ -94,10 +94,14 @@ export default function GetReadyOverlay({
 
   return (
     <View style={styles.overlay}>
-      {/* The parent hides Street View while it preloads. Until this image
-          paints, the shared root backdrop remains visible underneath. */}
-      <SiteBackground style={StyleSheet.absoluteFill} />
-      <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFill} />
+      {/* Match the queue. Only Android exposes the root photo underneath
+          the in-place 2v2 intro while Street View preloads at opacity zero. */}
+      {(!team2v2 || Platform.OS !== 'android') && (
+        <>
+          <SiteBackground style={StyleSheet.absoluteFill} />
+          <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFill} />
+        </>
+      )}
 
       <View style={styles.body}>
         {showMatchup && (

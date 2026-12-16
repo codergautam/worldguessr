@@ -4,7 +4,7 @@
  * score, the storeGame save for a signed-in player, the ad between runs.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,7 +13,6 @@ import { playChoice, quizOf } from '@shared/modes/client';
 import QuizWebView from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
 import SiteBackground from '../../src/components/SiteBackground';
-import { t } from '../../src/shared';
 import { api } from '../../src/services/api';
 import { markGameFinished, runGameInterstitial } from '../../src/services/ads';
 import { readBests, saveBest, type QuizBests } from '../../src/services/quizStore';
@@ -41,30 +40,16 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
     readBests().then(setBests);
   }, []);
 
-  // A run that has ended has nothing to lose: the X and Android back leave
-  // without asking. Play again or a reloaded page starts a run again.
-  const [ended, setEnded] = useState(false);
-
-  const leave = useCallback(() => {
-    if (ended) {
-      exit();
-      return;
-    }
-    Alert.alert(t('leaveGameTitle'), t('leaveGameMessage'), [
-      { text: t('cancel'), style: 'cancel' },
-      { text: t('leaveGameConfirm'), style: 'destructive', onPress: exit },
-    ]);
-  }, [exit, ended]);
-
+  // A solo run has nothing to lose: the X and Android back leave without asking.
   useFocusEffect(useCallback(() => {
     setActive(true);
     if (standby) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      leave();
+      exit();
       return true;
     });
     return () => { sub.remove(); setActive(false); };
-  }, [leave, standby]));
+  }, [exit, standby]));
 
   const onRun = useCallback((body: QuizRunBody) => {
     if (!secret || !navigation.isFocused()) return;
@@ -85,15 +70,12 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
 
   const onRunEnd = useCallback(() => {
     if (!navigation.isFocused()) return;
-    setEnded(true);
     markGameFinished();
   }, [navigation]);
   const onPlayAgain = useCallback(() => {
     if (!navigation.isFocused()) return Promise.resolve();
-    setEnded(false);
     return runGameInterstitial('singleplayer');
   }, [navigation]);
-  const onReady = useCallback(() => setEnded(false), []);
 
   if (!quizOf(mode)?.enabled) return <Redirect href="/quiz" />;
   const choice = playChoice(mode, region ?? '', hub?.islands ?? (params.islands === '1'));
@@ -115,11 +97,10 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
           onRunEnd={onRunEnd}
           onPlayAgain={onPlayAgain}
           onExit={exit}
-          onReady={onReady}
         />
       )}
       {/* In the band the kit keeps clear above its cards for the host's navbar. */}
-      <BackButton onPress={leave} style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]} />
+      <BackButton onPress={exit} style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]} />
     </View>
   );
 }
