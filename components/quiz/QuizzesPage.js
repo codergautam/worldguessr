@@ -15,13 +15,13 @@ import { useTranslation } from '@/components/useTranslations';
 import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, groupKey, quizKey } from '../modes/quizClient';
 import {
   HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, fmtBest, maxBest,
-  regionsOf, defaultRegion, isRegionOf, flagSrc, manyRegions, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys,
+  regionsOf, defaultRegion, isRegionOf, flagSrc, manyRegions, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys, sheetDismissal,
 } from '../../shared/modes/client.js';
 import { bestId, bestBoards, hubBoard } from '../../shared/modes/run.js';
 import sendEvent from '../utils/sendEvent';
 import nameFromCode from '../utils/nameFromCode';
 import { hubView } from './hubPreviews';
-import { SmallNationsDialog, SmallNationsInfo } from './SmallNationsInfo';
+import { SmallNationsDialog } from './SmallNationsInfo';
 import gameStorage from '../utils/localStorage';
 import { readBest } from './runStore';
 import { QuizAbout } from './QuizAbout';
@@ -159,6 +159,11 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
     };
     fromHistory(restore);
     const onPop = () => {
+      // Returning from Small nations leaves the region picker open.
+      if (pickerRef.current?.open && window.history.state?.wgQuizDialog) {
+        smallNationsRef.current?.close();
+        return;
+      }
       if (activeDialog.current?.open) closeDialog(activeDialog.current);
       else fromHistory(null);
     };
@@ -190,11 +195,15 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
   }, [open, narrow]);
   const openPicker = (ref) => {
     clearTimeout(hoverRef.current);
-    if (historyOk) window.history.pushState({ wgQuizDialog: true }, '');
+    if (historyOk) window.history.pushState({ wgQuizDialog: pickerRef.current?.open ? 'help' : true }, '');
     activeDialog.current = ref.current;
     ref.current.showModal();
   };
   const leavePicker = () => {
+    if (pickerRef.current?.open) {
+      activeDialog.current = pickerRef.current;
+      if (window.history.state?.wgQuizDialog !== 'help') return;
+    }
     if (historyOk && !starting.current && window.history.state?.wgQuizDialog) window.history.back();
   };
   // The region picker slides back down (.is-closing) before it closes; the
@@ -400,6 +409,8 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
     if (!open) return undefined;
     const sheetEl = showRef.current;
     const rows = rowsRef.current;
+    sheetEl.parentElement.style.removeProperty('--qh-swipe-time');
+    sheetEl.parentElement.style.removeProperty('--qh-swipe-ease');
     sheetEl?.focus({ preventScroll: true });
     const onKey = (e) => { if (e.key === 'Escape' && !activeDialog.current?.open) closeSheet(); };
     document.addEventListener('keydown', onKey);
@@ -411,7 +422,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
   // Swipe down to close.
   const onSheetTouchStart = (e) => {
     if (!openRef.current || pickerRef.current?.open) return;
-    dragRef.current = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, t0: performance.now(), dy: 0 };
+    dragRef.current = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, time: e.timeStamp, dy: 0, velocity: 0 };
   };
   const onSheetTouchMove = (e) => {
     const drag = dragRef.current;
@@ -421,10 +432,14 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
       dragRef.current = null;
       return;
     }
+    const dt = e.timeStamp - drag.time;
+    if (dt > 0) drag.velocity = (dy - drag.dy) / dt;
+    drag.time = e.timeStamp;
     drag.dy = Math.max(0, dy);
     if (drag.dy > 6) {
       const el = showRef.current;
       el.style.transition = 'none';
+      scrimRef.current.style.transition = 'none';
       el.style.transform = `translateY(${drag.dy}px)`;
       scrimRef.current.style.opacity = String(Math.max(0, 1 - drag.dy / (el.offsetHeight + 24)));
     }
@@ -433,15 +448,22 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
     dragRef.current = null;
     showRef.current.style.transition = '';
     showRef.current.style.transform = '';
+    scrimRef.current.style.transition = '';
     scrimRef.current.style.opacity = '';
   };
-  const onSheetTouchEnd = () => {
+  const onSheetTouchEnd = (e) => {
     const drag = dragRef.current;
     if (!drag) return;
-    const v = drag.dy / Math.max(1, performance.now() - drag.t0);
+    const v = e.timeStamp - drag.time > 80 ? 0 : drag.velocity;
     swallowRef.current = drag.dy > 8;
+    if (drag.dy > 120 || (drag.dy > 36 && v > 0.55)) {
+      const el = showRef.current;
+      const { duration, curve } = sheetDismissal(el.offsetHeight + 24 - drag.dy, v);
+      el.parentElement.style.setProperty('--qh-swipe-time', `${duration}ms`);
+      el.parentElement.style.setProperty('--qh-swipe-ease', `cubic-bezier(${curve})`);
+      closeSheet();
+    }
     resetDrag();
-    if (drag.dy > 120 || (drag.dy > 36 && v > 0.55)) closeSheet();
   };
 
   // ---- rows ----
@@ -555,6 +577,17 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
       {islands ? <IoCheckbox aria-hidden="true" /> : <IoSquareOutline aria-hidden="true" />}
       {text('quizIncludeSmallNations')}
     </button>
+  );
+
+  const boardOptions = (
+    <div className={`quizzesPage__boardOptions${showIslands || keepIslandSpace ? '' : ' is-folded'}`}>
+      {islandButton}
+      <button type="button" className={`quizzesPage__party quizzesPage__smallHelp${showIslands ? '' : ' is-gone'}`}
+        inert={!showIslands || undefined} aria-haspopup="dialog" aria-label={text('quizSmallNationsTitle')}
+        onClick={() => openPicker(smallNationsRef)}>
+        <IoInformationCircleOutline aria-hidden="true" />
+      </button>
+    </div>
   );
 
   let rowIndex = 0;
@@ -738,10 +771,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
                       </button>
                     ))}
                   </div>
-                  {showIslands && <>
-                    {islandButton}
-                    <SmallNationsInfo />
-                  </>}
+                  {showIslands && boardOptions}
                 </div>
               </dialog>
             </>
@@ -760,14 +790,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
             </div>
           </div>}
 
-          {!boardPicker && <div className={`quizzesPage__boardOptions${showIslands || keepIslandSpace ? '' : ' is-folded'}`}>
-            {islandButton}
-            <button type="button" className={`quizzesPage__party quizzesPage__smallHelp${showIslands ? '' : ' is-gone'}`}
-              inert={!showIslands || undefined} aria-haspopup="dialog" aria-label={text('quizSmallNationsTitle')}
-              onClick={() => openPicker(smallNationsRef)}>
-              <IoInformationCircleOutline aria-hidden="true" />
-            </button>
-          </div>}
+          {!boardPicker && boardOptions}
         </section>
       </div>
       <SmallNationsDialog dialogRef={smallNationsRef} onClose={leavePicker} />

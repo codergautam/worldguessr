@@ -4,7 +4,8 @@ import { MAX_SCORE } from '@mapfinder/quiz-kit/core';
 import { asset } from '@/lib/basePath';
 import { landingForBoard, landingPath } from '@/shared/modes/landings';
 import { NO_PROFILE_LINKS } from '../utils/externalLinks';
-import { quizKey, regionLabel } from '@/shared/modes/client';
+import { partyQuizLabels } from '@/shared/modes/party';
+import { quizKey, quizOf, regionLabel } from '@/shared/modes/client';
 import { QUIZ_PATHS } from '../modes/quizClient';
 
 export function resultLink(mode, region, islands) {
@@ -42,14 +43,16 @@ async function drawCard(canvas, title, result, detail, challenge) {
 
 const tierKey = { first: 'quizRaceTierFirst', few: 'quizRaceTierFew', missed: 'quizRaceNeedsWork' };
 
-export default function QuizResults({ host, mode, region, islands, result }) {
+export default function QuizResults({ host, mode, region, islands, result, onShare }) {
   const { t, lang } = host;
   const { time, score, history, tag, onRow, play, practice, fixing } = result;
   const [review, setReview] = useState(false);
   const retryCount = result.count - result.first;
   const perfect = history?.filter(row => row.points === MAX_SCORE).length;
   const board = region === 'all' ? (islands ? t('quizIslands') : '') : regionLabel(mode, region, host);
-  const title = [t(quizKey(mode)), board].filter(Boolean).join(' · ');
+  const title = quizOf(mode)?.pool === 'board' && region !== 'all'
+    ? [board, partyQuizLabels(t, mode, region).label].join(' · ')
+    : [t(quizKey(mode)), board].filter(Boolean).join(' · ');
   const value = fixing ? t('quizRaceFixScore', { found: result.first, total: result.count }) : time || score.toLocaleString(lang);
   const detail = fixing ? t('quizRaceTierFirst') : time
     ? t('quizShareFirst', { first: result.first, count: result.count })
@@ -63,7 +66,7 @@ export default function QuizResults({ host, mode, region, islands, result }) {
       {time ? <p>{detail}</p> : perfect > 0 && <p>{t('quizFullPoints', { perfect, count: history.length })}</p>}
       {best && !fixing && <strong><FaTrophy aria-hidden="true" /> {t('quizNewBest')}</strong>}
       <div className="quizResultButtons">
-        {canShare && <QuizShare t={t} title={title} mode={mode} result={value} detail={detail} time={time}
+        {canShare && <QuizShare onShare={onShare} t={t} title={title} mode={mode} result={value} detail={detail} time={time}
           url={resultLink(mode, region, islands)} />}
         <button type="button" className={`mf-btn mf-btn--${canShare ? 'secondary' : 'primary'}`} onClick={play}>{t('playAgain')}</button>
       </div>
@@ -89,15 +92,24 @@ export default function QuizResults({ host, mode, region, islands, result }) {
   );
 }
 
-function QuizShare({ t, title, mode, result, detail, time, url }) {
+function QuizShare({ t, title, mode, result, detail, time, url, onShare }) {
+  const challenge = t('quizChallenge');
+  const text = `WorldGuessr · ${title}\n${result}${time ? ' · ' : ' '}${detail}\n${challenge}`;
+  const message = text + '\n' + url;
+  if (onShare) return (
+    <button type="button" className="mf-btn mf-btn--primary" onClick={() => onShare(message)}>
+      <FaShareAlt aria-hidden="true" />{t('share')}
+    </button>
+  );
+  return <WebShare {...{ t, title, mode, result, detail, challenge, text, message, url }} />;
+}
+
+function WebShare({ t, title, mode, result, detail, challenge, text, message, url }) {
   const dialog = useRef(null);
   const canvas = useRef(null);
   const [image, setImage] = useState(null);
   const [feedback, setFeedback] = useState('');
   const pending = useRef(false);
-  const challenge = t('quizChallenge');
-  const text = `WorldGuessr · ${title}\n${result}${time ? ' · ' : ' '}${detail}\n${challenge}`;
-  const message = text + '\n' + url;
   const filename = 'worldguessr-' + mode + '.png';
 
   useEffect(() => {

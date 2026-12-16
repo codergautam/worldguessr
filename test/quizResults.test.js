@@ -14,6 +14,17 @@ const render = (mode, result) => renderToStaticMarkup(createElement(QuizResults,
 }));
 
 describe('solo quiz results', () => {
+  it('uses the board unit and a single native share action for UK regions', () => {
+    const html = renderToStaticMarkup(createElement(QuizResults, {
+      host: { ...host, countryName: () => 'United Kingdom' }, mode: 'states', region: 'GB',
+      result: { time: '0:25.5', first: 8, count: 12, practice: () => {} }, onShare: () => {},
+    }));
+    expect(html).toContain('United Kingdom · Regions');
+    expect(html).toContain('Share');
+    expect(html).toContain('Retry 4 places');
+    expect(html).not.toContain('<dialog');
+  });
+
   it('offers a retry before opening the full list', () => {
     const html = render('countries', { time: '12:08.5', first: 113, count: 155, practice: () => {} });
     expect(html).toContain('113 of 155 on the first try');

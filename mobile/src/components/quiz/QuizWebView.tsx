@@ -5,11 +5,12 @@
  * through window.__embedApply, the page posts what a run leaves behind.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { type WebViewMessageEvent } from 'react-native-webview';
 import { WebView, type WebViewHandle } from '../ui/WebView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { QUIZ_EMBED_HTML } from '../../generated/quizEmbedHtml';
+import { quizOf } from '@shared/modes/client';
+import { QUIZ_EMBED_HTML, QUIZ_HEADER, QUIZ_MAPS } from '../../generated/quizEmbedHtml';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@shared/embed/protocol';
 import { partyQuizAnalytics, soloQuizAnalytics } from '@shared/modes/quizAnalytics';
 import { logEvent } from '../../services/analytics';
@@ -24,14 +25,23 @@ import type { GameData } from '../../store/multiplayerStore';
 
 // The page is ~4 MB of script (MapLibre and its worker); slow phones need a while.
 const READY_TIMEOUT_MS = 20000;
-const QUIZ_SOURCE = { html: QUIZ_EMBED_HTML, baseUrl: SITE_URL };
+// A party can change boards without remounting the WebView.
+function quizSource(mode: string | undefined, region: string) {
+  const pool = quizOf(mode)?.pool;
+  const maps = !mode ? Object.values(QUIZ_MAPS).join('')
+    : pool === 'board' ? QUIZ_MAPS[region]
+    : QUIZ_MAPS.countries + (pool === 'shapes' ? QUIZ_MAPS.shapes : '');
+  return { html: QUIZ_HEADER + maps + QUIZ_EMBED_HTML, baseUrl: SITE_URL };
+}
 
 interface SoloProps {
   party?: undefined;
   mode: string;
   region: string;
   islands: boolean;
-  bests: QuizBests;
+  standby: boolean;
+  /** Null until local records are available. */
+  bests: QuizBests | null;
   /** board: a race's board ("islands" keeps its own best). */
   onBest: (mode: string, total: number, board?: string) => void;
   onRun: (body: QuizRunBody) => void;
@@ -54,8 +64,12 @@ const trackParty = partyQuizAnalytics(logEvent);
 
 export default function QuizWebView(props: SoloProps | PartyProps) {
   const { party } = props;
+  const mode = props.party ? undefined : props.mode;
+  const region = props.party ? '' : props.region;
+  const source = useMemo(() => quizSource(mode, region), [mode, region]);
   const webRef = useRef<WebViewHandle>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [status, setStatus] = useState<'loading' | 'waiting' | 'ready' | 'failed'>('loading');
+  const [slowLoad, setSlowLoad] = useState(false);
   // A retry remounts the WebView.
   const [attempt, setAttempt] = useState(0);
   const attemptRef = useRef(0);
@@ -105,8 +119,13 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
 
   useEffect(() => {
     if (status !== 'loading') return undefined;
+    // Avoid flashing the spinner during the navigation fade on fast loads.
+    const spinner = setTimeout(() => setSlowLoad(true), 450);
     const timer = setTimeout(fail, READY_TIMEOUT_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(spinner);
+      clearTimeout(timer);
+    };
   }, [status, attempt, fail]);
 
   // INIT already applied the settings. Repeating them on ready would fire
@@ -124,8 +143,31 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
     openLayer.current = null;
     attemptRef.current += 1;
     setAttempt(attemptRef.current);
+    setSlowLoad(false);
     setStatus('loading');
   }, []);
+
+  // Standby lets the kit prepare its map with the clock and inputs stopped.
+  const standby = !props.party && props.standby;
+  const canStart = !!props.party || props.bests !== null;
+  useEffect(() => {
+    if (status !== 'waiting' || !canStart || readyRef.current || attempt !== attemptRef.current) return;
+    const { props: current, settings: liveSettings } = latest.current;
+    sentSettings.current = liveSettings;
+    sentParty.current = current.party;
+    const init = current.party
+      ? { party: current.party }
+      : { mode: current.mode, region: current.region, islands: current.islands, bests: current.bests, standby };
+    send({ type: INBOUND.INIT, props: { ...init, ...liveSettings } });
+    if (standby) return;
+    readyRef.current = true;
+    if (!current.party) {
+      solo.current = soloQuizAnalytics(logEvent, current);
+      solo.current.start();
+      current.onReady?.();
+    }
+    setStatus('ready');
+  }, [status, canStart, standby, attempt, send]);
 
   const onMessage = useCallback((e: WebViewMessageEvent) => {
     if (attempt !== attemptRef.current) return;
@@ -135,22 +177,10 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
     } catch {
       return;
     }
-    const { props: current, settings: liveSettings } = latest.current;
+    const { props: current } = latest.current;
     if (msg?.type === OUTBOUND.READY) {
       if (readyRef.current) return;
-      readyRef.current = true;
-      setStatus('ready');
-      sentSettings.current = liveSettings;
-      sentParty.current = current.party;
-      const init = current.party
-        ? { party: current.party }
-        : { mode: current.mode, region: current.region, islands: current.islands, bests: current.bests };
-      send({ type: INBOUND.INIT, props: { ...init, ...liveSettings } });
-      if (!current.party) {
-        solo.current = soloQuizAnalytics(logEvent, current);
-        solo.current.start();
-        current.onReady?.();
-      }
+      setStatus('waiting');
       return;
     }
     if (!readyRef.current) return;
@@ -175,6 +205,9 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
       case OUTBOUND.QUIZ_RUN_END:
         solo.current?.finish();
         onRunEnd();
+        break;
+      case OUTBOUND.QUIZ_SHARE:
+        if (typeof msg.message === 'string') Share.share({ message: msg.message }).catch(() => {});
         break;
       case OUTBOUND.QUIZ_PLAY_AGAIN:
         onPlayAgain().catch(() => {}).then(() => {
@@ -213,7 +246,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         key={attempt}
         ref={webRef}
         // A real https origin for the page (its blob worker, storage and fetches).
-        source={QUIZ_SOURCE}
+        source={source}
         originWhitelist={['*']}
         onMessage={onMessage}
         onError={() => { if (attempt === attemptRef.current) fail(); }}
@@ -221,7 +254,9 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         // memory): load it again; the new page gets INIT and starts a new run.
         onContentProcessDidTerminate={() => { if (attempt === attemptRef.current) revive(); }}
         onRenderProcessGone={() => { if (attempt === attemptRef.current) revive(); }}
-        style={[styles.web, party && styles.partyWeb]}
+        style={styles.web}
+        // Keep a held pan from invoking the iOS text selection loupe.
+        textInteractionEnabled={false}
         scrollEnabled={false}
         bounces={false}
         overScrollMode="never"
@@ -236,7 +271,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         mediaPlaybackRequiresUserAction={false}
         {...(Platform.OS === 'ios' ? { allowsInlineMediaPlayback: true } : {})}
       />
-      {status === 'loading' && (
+      {status === 'loading' && (party || slowLoad) && (
         <View style={[styles.fill, styles.center]} pointerEvents="none">
           <ActivityIndicator size="large" color="#7cc4a0" />
         </View>
@@ -247,9 +282,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
 
 const styles = StyleSheet.create({
   fill: StyleSheet.absoluteFill,
-  web: { flex: 1, backgroundColor: colors.black },
-  // Let the game route's photo show through until the embedded globe fades in.
-  partyWeb: { backgroundColor: 'transparent' },
+  web: { flex: 1, backgroundColor: 'transparent' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
   failText: { color: colors.white, fontFamily: 'Lexend-Medium', fontSize: 16 },
   retry: { paddingVertical: 10, paddingHorizontal: 22, borderRadius: 12, backgroundColor: colors.primary },

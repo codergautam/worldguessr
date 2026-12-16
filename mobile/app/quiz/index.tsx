@@ -23,13 +23,14 @@ import { bestId, hubBoard } from '@shared/modes/run';
 import { QUIZ_PARTIES } from '@shared/modes/catalog';
 import {
   HUB_GROUPS, HUB_ORDER, HUB_LAUNCH_MS, MODE_LABEL_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf,
-  defaultRegion, flagSrc, hubAskKeys, isRegionOf, manyRegions, islandOption, playChoice, regionLabel, regionStoreKey, regionsOf,
+  defaultRegion, flagSrc, hubAskKeys, isRegionOf, manyRegions, islandOption, playChoice, regionLabel, regionStoreKey, regionsOf, sheetDismissal,
 } from '@shared/modes/client';
+import QuizRunScreen from './[mode]';
 import SiteBackground from '../../src/components/SiteBackground';
 import BackButton from '../../src/components/ui/BackButton';
 import WgWordmark from '../../src/components/ui/WgWordmark';
 import { Pressable } from '../../src/components/ui/SfxPressable';
-import { SmallNationsInfo, SmallNationsDialog } from '../../src/components/quiz/SmallNationsInfo';
+import { SmallNationsDialog } from '../../src/components/quiz/SmallNationsInfo';
 import { HubPreview, HubTile } from '../../src/components/quiz/hubTiles';
 import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, HUB_SHORT_LANDSCAPE_H, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
 import { colors, getCurrentLanguage, t } from '../../src/shared';
@@ -298,21 +299,22 @@ export default function QuizHubScreen() {
   };
   const region = regionFor(mode);
   const [open, setOpen] = useState(false);
-  const [previewMounted, setPreviewMounted] = useState(false);
+  const [sheetMounted, setSheetMounted] = useState(false);
+  const [closed, setClosed] = useState(true);
   const [launching, setLaunching] = useState(false);
-  // The hub stays mounted under a run (freezeOnBlur is off): its previews
-  // stop while it is not the focused screen.
+  const [playing, setPlaying] = useState(false);
+  const [warmMode, setWarmMode] = useState<string | null>(null);
   const [focused, setFocused] = useState(true);
   const launch = useRef(new Animated.Value(0)).current;
   const railExit = useRef(new Animated.Value(0)).current;
   const launchingRef = useRef(false);
+  const verified = useMultiplayerStore((s) => s.verified);
   const partyQuizVersion = useMultiplayerStore((s) => s.partyQuizVersion);
   const partyPending = useMultiplayerStore((s) => !!(s.quizCreate || s.partyJoin));
   const partyBusy = useMultiplayerStore((s) => s.inGame || !!s.gameQueued || s.awaitingPartyReplay || s.rejoiningGame);
   const [smallInfoOpen, setSmallInfoOpen] = useState(false);
   const [friendsBoard, setFriendsBoard] = useState<PartyQuizOptions | null>(null);
   const restorePartySheet = useRef(false);
-  const partyEnabled = QUIZ_PARTIES && partyQuizVersion === 2;
   const spec = quizOf(mode);
 
   // The layout and every size in it come from the window (hubLayout.ts), so
@@ -433,8 +435,11 @@ export default function QuizHubScreen() {
     sheetP.setValue(restore ? 0 : 1);
     launch.setValue(0);
     setOpen(restore);
+    setSheetMounted(restore);
+    setClosed(!restore);
     railExit.setValue(0);
     setLaunching(false);
+    setPlaying(false);
     setFocused(true);
     readBests().then(setBests);
     readHubChoices().then((c) => {
@@ -472,14 +477,20 @@ export default function QuizHubScreen() {
   // Beside the rail there is no sheet, so one left open closes (web: the
   // sheet closes when the window stops matching SHEET_QUERY).
   useEffect(() => {
-    if (!sheet) setOpen(false);
-  }, [sheet]);
-  // Only opening or closing slides the sheet; a new window size needs nothing.
+    if (!sheet) {
+      sheetP.setValue(1);
+      setOpen(false);
+      setClosed(true);
+    }
+  }, [sheet, sheetP]);
+  // Lay out the hidden sheet between interactions. A quick tap can still
+  // mount it immediately, and the carousel waits for previewOn to animate.
   useEffect(() => {
-    Animated.timing(sheetP, open
-      ? { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }
-      : { toValue: 1, duration: 380, easing: EASE_AWAY, useNativeDriver: true }).start();
-  }, [open, sheetP]);
+    if (!sheet || !focused || sheetMounted) return;
+    const idle = requestIdleCallback(() => setSheetMounted(true));
+    return () => cancelIdleCallback(idle);
+  }, [sheet, focused, sheetMounted]);
+
   // Whether the panel's content fits its frame. Then it does not scroll and
   // a swipe down anywhere on the sheet closes it; otherwise only the head
   // takes that swipe, so it never fights the scroll.
@@ -500,17 +511,24 @@ export default function QuizHubScreen() {
         islandsSlot.setValue(islandOption(id, 'all') ? 1 : 0);
         islandsOn.setValue(islandOption(id, regionFor(id)) ? 1 : 0);
       }
+      Animated.timing(sheetP, { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }).start();
+      setClosed(false);
       setOpen(true);
     } else {
       haptics.selection();
     }
     setMode(id);
     setPicking(false);
-    setPreviewMounted(true);
+    setSheetMounted(true);
   };
-  const closeSheet = useCallback(() => {
+  // Start the native animation in the release event, before rendering the closed hub.
+  const dismiss = useCallback((duration: number, easing: typeof EASE_AWAY) => {
+    Animated.timing(sheetP, { toValue: 1, duration, easing, useNativeDriver: true }).start(({ finished }) => {
+      if (finished) setClosed(true);
+    });
     setOpen(false);
-  }, []);
+  }, [sheetP]);
+  const closeSheet = useCallback(() => dismiss(380, EASE_AWAY), [dismiss]);
   // The navigator handles the fade back home.
   const back = useCallback(() => {
     if (launchingRef.current) return;
@@ -520,12 +538,13 @@ export default function QuizHubScreen() {
     else router.back();
   }, [friendsBoard, picking, open, closeSheet, closePicker, router]);
   useFocusEffect(useCallback(() => {
+    if (playing) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       back();
       return true;
     });
     return () => sub.remove();
-  }, [back]));
+  }, [back, playing]));
   const pan = useMemo(() => {
     const settle = () => Animated.timing(sheetP, { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }).start();
     return PanResponder.create({
@@ -534,12 +553,14 @@ export default function QuizHubScreen() {
       onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, g) => sheetP.setValue(Math.max(0, g.dy) / Math.max(1, closedYRef.current)),
       onPanResponderRelease: (_, g) => {
-        if (g.dy > 120 || (g.dy > 36 && g.vy > 0.55)) closeSheet();
-        else settle();
+        if (g.dy > 120 || (g.dy > 36 && g.vy > 0.55)) {
+          const { duration, curve } = sheetDismissal(closedYRef.current - g.dy, g.vy);
+          dismiss(duration, Easing.bezier(...curve));
+        } else settle();
       },
       onPanResponderTerminate: settle,
     });
-  }, [sheetP, closeSheet]);
+  }, [sheetP, dismiss]);
 
   const [bestPre, bestPost] = t('quizBest', { score: '\u0001' }).split('\u0001');
   // The word alone, for the line above a row's number (web: .quizzesPage__metaLabel).
@@ -570,30 +591,48 @@ export default function QuizHubScreen() {
     const s = t(key);
     return s && s !== key ? s : null;
   };
+  // A detached iOS route doesn't load its WebView. Keep one live map
+  // under the preview, then reveal that same instance on Play.
+  const preview = focused && (!sheet || open) && !friendsBoard && !partyBusy && !partyPending;
+  useEffect(() => {
+    if (!preview || launching) return;
+    const timer = setTimeout(() => setWarmMode(mode), 100);
+    return () => { clearTimeout(timer); setWarmMode(null); };
+  }, [preview, launching, mode]);
+
+  const exitRun = useCallback(() => {
+    setOpen(false);
+    setClosed(true);
+    sheetP.setValue(1);
+    readBests().then(setBests);
+    void logEvent('quiz_hub_view');
+    Animated.parallel([
+      Animated.timing(launch, { toValue: 0, duration: 250, easing: EASE_OUT, useNativeDriver: true }),
+      Animated.timing(railExit, { toValue: 0, duration: 250, easing: EASE_OUT, useNativeDriver: true }),
+    ]).start(({ finished }) => {
+      if (!finished) return;
+      launchingRef.current = false;
+      setPlaying(false);
+      setLaunching(false);
+    });
+  }, [sheetP, launch, railExit]);
+
   const play = async () => {
     if (launchingRef.current || useMultiplayerStore.getState().quizCreate || !spec) return;
     launchingRef.current = true;
     haptics.medium();
-    // Never navigate underneath a full-screen ad (as Singleplayer on home), and
-    // never show one while the sheet is still closing: the sheet stays up
-    // under the ad and goes with the push.
+    // Keep the preview up under a full-screen ad until it closes.
     await runGameInterstitial('singleplayer').catch(() => {});
     if (!launchingRef.current) return;
-    // Small nations join the full board only (playChoice, as on web).
-    const choice = playChoice(mode, region, islands);
-    const go = () => router.push({
-      pathname: '/quiz/[mode]',
-      params: { mode, region: choice.region, islands: choice.islands ? '1' : '0' },
-    });
     setLaunching(true);
     Animated.timing(railExit, { toValue: 1, duration: 300, easing: EASE_IN, useNativeDriver: true }).start();
     Animated.timing(launch, { toValue: 1, duration: HUB_LAUNCH_MS, easing: EASE_LAUNCH, useNativeDriver: true }).start(({ finished }) => {
-      if (finished && launchingRef.current) go();
+      if (finished && launchingRef.current) setPlaying(true);
     });
   };
 
   const playWithFriends = () => {
-    if (!focused || launchingRef.current || !partyEnabled || partyPending || partyBusy || !spec) return;
+    if (!focused || launchingRef.current || !QUIZ_PARTIES || partyPending || partyBusy || !spec) return;
     setFriendsBoard({ mode, ...playChoice(mode, region, islands), lengthChoice: 'default' });
   };
 
@@ -601,22 +640,29 @@ export default function QuizHubScreen() {
     if (!focused || !friendsBoard || launchingRef.current) return;
     const state = useMultiplayerStore.getState();
     if (state.inGame || state.gameQueued || state.awaitingPartyReplay || state.rejoiningGame || state.partyJoin || state.quizCreate) return;
+    if (action === 'create' && (!state.verified || state.partyQuizVersion !== partyQuizVersion)) return;
     if (!state.connected && !state.connecting && !wsService.isConnected) {
       Alert.alert(t('multiplayerNotConnected'), t('notConnectedReopenApp'), [{ text: t('ok') }]);
       return;
     }
-    const requestId = action === 'create' ? state.requestQuizCreate(friendsBoard) : null;
-    if (action === 'create' && !requestId) return;
+    // Older servers can host regular parties but cannot accept quiz options.
+    const createQuiz = action === 'create' && state.partyQuizVersion === 2;
+    const requestId = createQuiz ? state.requestQuizCreate(friendsBoard) : null;
+    if (createQuiz && !requestId) return;
     restorePartySheet.current = sheet && open;
     setFriendsBoard(null);
     haptics.medium();
     if (requestId) router.push({ pathname: '/party/create', params: { requestId } });
+    else if (action === 'create') router.push('/party/create');
     else router.push({ pathname: '/party/join', params: { fromQuiz: '1' } });
   };
 
   // The preview moves only while it can be seen: its sheet open, or its
   // panel beside the rail, and never under a run (web: on = shown && !busy).
-  const previewOn = !launching && focused && (!sheet || open);
+  // Once completely offscreen, prepare the initial deck again without
+  // changing the selected mode (also used when rotating to the wide hub).
+  const previewMode = sheet && closed && !open ? HUB_ORDER[0] : mode;
+  const previewOn = !launching && focused && (!sheet || !closed);
 
   // ---- the rail: the title and the rows (the same in every layout) ----
   const rail = (
@@ -718,6 +764,14 @@ export default function QuizHubScreen() {
     saveRegion(mode, r);
     closePicker();
   };
+  const smallHelp = (
+    <Pressable accessibilityRole="button" accessibilityLabel={t('quizSmallNationsTitle')}
+      disabled={!islandsShown} onPress={() => setSmallInfoOpen(true)}
+      style={styles.closeBox}>
+      <Ionicons name="information-circle-outline" size={21} color={SOFT} />
+    </Pressable>
+  );
+  const smallDialog = smallInfoOpen && <SmallNationsDialog onClose={() => setSmallInfoOpen(false)} />;
   const boardRegions = regionsOf(mode);
   const regionButtons = boardRegions.map((r, i) => (
     <Pressable
@@ -778,7 +832,7 @@ export default function QuizHubScreen() {
   const playActions = (
     <View style={styles.actions}>
       {playButton}
-      {partyEnabled && (
+      {QUIZ_PARTIES && (
         <Pressable
           sfx="ui"
           onPress={playWithFriends}
@@ -799,7 +853,7 @@ export default function QuizHubScreen() {
   );
 
   const panelQuestion = (
-      <EaseHeight>
+      <EaseHeight key={sheet ? mode : 'panel'}>
         {/* Beside the rail a newly shown mode's text fades up (web:
             .quizzesPage__aboutMode); the sheet opens on it as it is. */}
         <FadeIn key={sheet ? 'sheet' : mode} ms={220} delay={sheet ? 0 : 100} rise={sheet ? 0 : 6} style={[styles.about, { gap: L.aboutGap }, stacked && { alignItems: 'center' }, !actionsBeside && { paddingBottom: L.gap }]}>
@@ -905,11 +959,7 @@ export default function QuizHubScreen() {
               <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
               <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.optionText, { fontSize: L.optionH < 36 ? 14 : 16 }]}>{t('quizIncludeSmallNations')}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t('quizSmallNationsTitle')}
-              disabled={!islandsShown} onPress={() => setSmallInfoOpen(true)}
-              style={styles.closeBox}>
-              <Ionicons name="information-circle-outline" size={21} color={SOFT} />
-            </Pressable>
+            {smallHelp}
           </Animated.View>
         </Animated.View>
       )}
@@ -938,8 +988,7 @@ export default function QuizHubScreen() {
       onContentSizeChange={(_, h) => measurePanel('content', h)}
     >
       <View style={[styles.stage, { minHeight: L.stageMin }]}>
-        {/* On the sheet, a preview mounts the first time a sheet opens. */}
-        {(!sheet || previewMounted) && <HubPreview mode={mode} region={region} on={previewOn} compact={L.previewCompact} />}
+        <HubPreview mode={previewMode} region={regionFor(previewMode)} on={previewOn} compact={L.previewCompact} />
       </View>
 
       {actionsBeside ? (
@@ -955,7 +1004,7 @@ export default function QuizHubScreen() {
   );
 
   return (
-    <View style={styles.container} pointerEvents={launching ? 'none' : 'auto'}>
+    <View style={styles.container} pointerEvents={launching && !playing ? 'none' : 'auto'}>
       <SiteBackground style={StyleSheet.absoluteFill} />
       <View style={styles.darkOverlay} />
       {!sheet && <LinearGradient colors={['rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.6)']} style={StyleSheet.absoluteFill} />}
@@ -1014,7 +1063,7 @@ export default function QuizHubScreen() {
         )}
       </SafeAreaView>
 
-      {smallInfoOpen && <SmallNationsDialog onClose={() => setSmallInfoOpen(false)} />}
+      {!(boardPicker && picking) && smallDialog}
       <Modal supportedOrientations={['portrait', 'landscape']} visible={!!friendsBoard} transparent animationType="fade" onRequestClose={() => setFriendsBoard(null)}>
         <View style={[styles.friendsDock, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16,
           paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
@@ -1026,10 +1075,10 @@ export default function QuizHubScreen() {
                 <View style={styles.close}><Ionicons name="close" size={21} color={colors.white} /></View>
               </Pressable>
             </View>
-            <Pressable accessibilityRole="button" disabled={partyPending || partyBusy || partyQuizVersion !== 2}
-              style={({ pressed }) => [styles.friendsChoice, styles.friendsCreate, partyQuizVersion !== 2 && styles.friendsChoiceDisabled, pressed && styles.pressed]}
+            <Pressable accessibilityRole="button" disabled={partyPending || partyBusy || !verified}
+              style={({ pressed }) => [styles.friendsChoice, styles.friendsCreate, !verified && styles.friendsChoiceDisabled, pressed && styles.pressed]}
               onPress={() => enterWithFriends('create')}>
-              <Text style={styles.friendsChoiceText}>{t('createGame')}</Text>
+              <Text style={styles.friendsChoiceText}>{t('createGame')}{verified && partyQuizVersion !== 2 ? ' · ' + t('quizStreetView') : ''}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={partyPending || partyBusy}
               style={({ pressed }) => [styles.friendsChoice, pressed && styles.pressed]} onPress={() => enterWithFriends('join')}>
@@ -1067,25 +1116,32 @@ export default function QuizHubScreen() {
                     {region === r && <Ionicons name="checkmark" size={18} color="#56d364" style={{ marginLeft: 'auto' }} />}
                   </Pressable>
                 ))}
-                {compactBoard && islandsShown && <Pressable accessibilityRole="switch" accessibilityState={{ checked: islands }}
-                  onPress={() => {
-                    haptics.selection();
-                    setIslands(!islands);
-                    saveIslands(!islands);
-                    closePicker();
-                  }} style={[styles.country, { width: '100%' }]}>
-                  <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
-                  <Text style={styles.countryName}>{t('quizIncludeSmallNations')}</Text>
-                </Pressable>}
-                {compactBoard && islandsShown && <SmallNationsInfo />}
+                {compactBoard && islandsShown && (
+                  <View style={styles.smallOption}>
+                    <Pressable accessibilityRole="switch" accessibilityState={{ checked: islands }}
+                      onPress={() => {
+                        haptics.selection();
+                        setIslands(!islands);
+                        saveIslands(!islands);
+                        closePicker();
+                      }} style={[styles.country, { flexShrink: 1 }]}>
+                      <Ionicons name={islands ? 'checkbox' : 'square-outline'} size={20} color={SOFT} />
+                      <Text style={styles.countryName}>{t('quizIncludeSmallNations')}</Text>
+                    </Pressable>
+                    {smallHelp}
+                  </View>
+                )}
               </ScrollView>
             </Animated.View>
+            {smallDialog}
           </View>
         </Modal>
       )}
-      {sheet && (
+      {sheet && sheetMounted && (
         <Animated.View
           pointerEvents="box-none"
+          accessibilityElementsHidden={!open}
+          importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
           needsOffscreenAlphaCompositing={launching}
           style={[StyleSheet.absoluteFill, { opacity: Animated.subtract(1, launch) }]}
         >
@@ -1133,6 +1189,20 @@ export default function QuizHubScreen() {
               )}
             </Animated.View>
           </View>
+        </Animated.View>
+      )}
+      {focused && (launching || (preview && warmMode === mode)) && (
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { opacity: launch }]}
+          pointerEvents={playing ? 'auto' : 'none'}
+          accessibilityElementsHidden={!playing}
+          accessibilityViewIsModal={playing}
+          importantForAccessibility={playing ? 'yes' : 'no-hide-descendants'}
+        >
+          <QuizRunScreen
+            key={spec?.pool === 'board' ? mode + ':' + region : mode}
+            hub={{ mode, region, islands, standby: !playing, exit: exitRun }}
+          />
         </Animated.View>
       )}
     </View>
@@ -1279,6 +1349,7 @@ const styles = StyleSheet.create({
   pickerDock: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
   pickerBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.65)' },
   picker: { width: '100%', maxWidth: 560, backgroundColor: SHEET_BG, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 16, paddingHorizontal: 18, gap: 12 },
+  smallOption: { width: '100%', flexDirection: 'row', alignItems: 'center' },
   choices: { flexDirection: 'row', flexWrap: 'wrap' },
   country: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
   compactBoard: { minHeight: 44, justifyContent: 'center' },

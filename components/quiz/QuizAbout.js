@@ -9,11 +9,15 @@
 // quiz<Id>Intro (what the quiz is, in a line or two).
 
 import { asset } from '@/lib/basePath';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { IoClose, IoPlay } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
 import { QUIZ_IDS, QUIZ_PATHS, quizKey } from '../modes/quizClient';
 import { QUIZ_LANDINGS, landingForBoard, landingPath, landingKey } from '../../shared/modes/landings.js';
+
+// The landing planet's room: under the navbar, and this far above the title.
+const LANDING_BAND = 56;
+const LANDING_GAP = 16;
 
 // The hub's questions: quizzesFaq<n>Q / quizzesFaq<n>A.
 const FAQ = [1, 2, 3, 4];
@@ -56,9 +60,9 @@ export function QuizAbout() {
   );
 }
 
-export function QuizIntro({ mode, onPlay, leaving = false }) {
+export function QuizIntro({ mode, onPlay, leaving = false, onInsets }) {
   const { t: text } = useTranslation('common');
-  return <LandingIntro mode={mode} heading={text(quizKey(mode, 'Heading'))} intro={text(quizKey(mode, 'Intro'))} onPlay={onPlay} leaving={leaving} />;
+  return <LandingIntro mode={mode} heading={text(quizKey(mode, 'Heading'))} intro={text(quizKey(mode, 'Intro'))} onPlay={onPlay} leaving={leaving} onInsets={onInsets} />;
 }
 
 function QuizInstructions({ mode, page }) {
@@ -109,14 +113,38 @@ function QuizInstructions({ mode, page }) {
 // behind it. Also the Country Guesser page's (components/home.js).
 // `poster`: a still of the game's first view ({ src, srcSet }) covering the
 // live game; `posterOut` fades it into the live view once that has loaded.
-export function LandingIntro({ page, mode = page?.mode, heading, intro, onPlay, leaving = false, poster = null, posterOut = false }) {
+// `onInsets(insets)`: the screen the words cover, for the planet to frame
+// itself above them (the kit's insets); kept current as the window resizes.
+export function LandingIntro({ page, mode = page?.mode, heading, intro, onPlay, leaving = false, poster = null, posterOut = false, onInsets }) {
   const { t: text } = useTranslation('common');
+  const bodyRef = useRef(null);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!onInsets || !body) return undefined;
+    // offsetTop, not the box on screen: the words rise in with a transform.
+    // A phone on its side has them on the right (styles/quiz.css).
+    const measure = () => {
+      const root = body.offsetParent;
+      const side = getComputedStyle(root).getPropertyValue('--landing-side').trim() === '1';
+      onInsets(side
+        ? { top: LANDING_BAND, right: root.clientWidth - body.offsetLeft, bottom: 0, left: 0 }
+        : { top: LANDING_BAND, right: 0, bottom: root.clientHeight - body.offsetTop + LANDING_GAP, left: 0 });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(body);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [onInsets]);
   const cls = `quizLanding${poster ? ' quizLanding--poster' : ''}${leaving ? ' quizLanding--leaving' : ''}`;
   return (
     <div className={cls}>
       {poster && <img className={`quizLanding__poster${posterOut ? ' quizLanding__poster--out' : ''}`} src={poster.src} srcSet={poster.srcSet} sizes="calc(200vh + 600px)" alt="" fetchPriority="high" decoding="async" draggable={false} style={{ backgroundImage: `url(${poster.src})` }} />}
       <div className="quizLanding__wash" aria-hidden="true" />
-      <div className="quizLanding__body">
+      <div className="quizLanding__body" ref={bodyRef}>
         <h1 className="quizLanding__title">{heading}</h1>
         <p className="quizLanding__text">{intro}</p>
         <button type="button" className="quizLanding__play" onClick={onPlay} disabled={leaving} autoFocus>

@@ -20,21 +20,6 @@ import quizCss from '@/styles/quiz.css';
 // Everything the globe fetches ships in the page, so a run needs the network
 // for map tiles and flags only.
 import workerSrc from 'text:node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs';
-import countriesJson from 'text:public/modes/countries.json';
-import shapesJson from 'text:public/modes/shapes.json';
-// The States boards, one file per country (web fetches /modes/states/<cc>.json).
-import boardUS from 'text:public/modes/states/us.json';
-import boardCA from 'text:public/modes/states/ca.json';
-import boardMX from 'text:public/modes/states/mx.json';
-import boardBR from 'text:public/modes/states/br.json';
-import boardGB from 'text:public/modes/states/gb.json';
-import boardDE from 'text:public/modes/states/de.json';
-import boardFR from 'text:public/modes/states/fr.json';
-import boardES from 'text:public/modes/states/es.json';
-import boardIT from 'text:public/modes/states/it.json';
-import boardNL from 'text:public/modes/states/nl.json';
-import boardIN from 'text:public/modes/states/in.json';
-import boardAU from 'text:public/modes/states/au.json';
 import pinPng from '../public/src-v2.png';
 import lexendLatin from '../public/fonts/lexend-latin.woff2';
 import lexendLatinExt from '../public/fonts/lexend-latin-ext.woff2';
@@ -44,6 +29,7 @@ import { useTranslation } from '@/components/useTranslations';
 import nameFromCode from '@/components/utils/nameFromCode';
 import { cityIntel } from '@/components/quiz/cityIntel';
 import { translatedHost } from '@/components/quiz/translatedHost';
+import QuizResults from '@/components/quiz/QuizResults';
 import PartyQuizRenderer from '@/components/quiz/PartyQuizRenderer';
 // Facts and capital names in the player's language (web loads them from
 // /modes/facts/<lang>.json); parsed only for the run's language.
@@ -61,9 +47,6 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } cat
 
 const blobUrl = (text, type) => URL.createObjectURL(new Blob([text], { type }));
 const WORKER_URL = blobUrl(workerSrc, 'text/javascript');
-const COUNTRIES_URL = blobUrl(countriesJson, 'application/json');
-const SHAPES_URL = blobUrl(shapesJson, 'application/json');
-// A run makes a blob URL for its own country's board only, once.
 const FACTS = { de: factsDe, es: factsEs, fr: factsFr, ru: factsRu };
 const factsParsed = {};
 const factsFor = (lang) => {
@@ -73,12 +56,18 @@ const factsFor = (lang) => {
   }
   return factsParsed[k];
 };
-const BOARDS = { US: boardUS, CA: boardCA, MX: boardMX, BR: boardBR, GB: boardGB, DE: boardDE, FR: boardFR, ES: boardES, IT: boardIT, NL: boardNL, IN: boardIN, AU: boardAU };
-const boardUrls = {};
-const boardUrl = (region) => {
-  if (!boardUrls[region]) boardUrls[region] = blobUrl(BOARDS[region] || '{}', 'application/json');
-  return boardUrls[region];
-};
+// Only make a blob for a map the current run actually uses.
+const mapUrls = new Map();
+function mapUrl(id) {
+  if (!id) return undefined;
+  if (!mapUrls.has(id)) {
+    const data = document.getElementById('map-' + id);
+    if (!data) return undefined;
+    mapUrls.set(id, blobUrl(data.textContent, 'application/json'));
+    data.remove();
+  }
+  return mapUrls.get(id);
+}
 
 // A safe-area edge: the WebView's env() inset or the host's (--wg-inset-*,
 // set in applyInbound), whichever is larger. Some Android WebViews report
@@ -235,9 +224,9 @@ function Run({ run }) {
     volume: typeof run.volume === 'number' ? run.volume : 1,
     countryName: (code) => nameFromCode(code, lang),
     flagUrl: flagSrc,
-    countriesUrl: countriesUrlFor(mode, COUNTRIES_URL),
-    shapesUrl: SHAPES_URL,
-    boardUrl,
+    countriesUrl: mapUrl(countriesUrlFor(mode, 'countries')),
+    shapesUrl: quizOf(mode)?.pool === 'shapes' ? mapUrl('shapes') : undefined,
+    boardUrl: mapUrl,
     workerUrl: WORKER_URL,
     pinRenderer: pinPng,
     // A race names its board: World with the island nations has its own best.
@@ -270,18 +259,22 @@ function Run({ run }) {
     );
   }
 
+  const region = run.region || defaultRegion(run.mode);
   const Screen = isFindMode(run.mode) ? QuizFind : QuizGame;
   // Web's solo round stage (useQuizScreens), so web's rules for it apply here
   // too: its one entrance fade in place of the kit's, and the card's place on
   // tablets. A board (Languages) shows at once, as on web.
   const board = quizOf(run.mode)?.input === 'choice';
   return (
-    <div className={`wg-quiz-stage${board ? ' wg-quiz-stage--instant' : ''}`}>
+    <div className={`wg-quiz-stage wg-quiz-native${board ? ' wg-quiz-stage--instant' : ''}`}>
       <Screen
         {...host}
         mode={run.mode}
-        region={run.region || defaultRegion(run.mode)}
+        standby={!!run.standby}
+        region={region}
         islands={!!run.islands}
+        renderResults={result => <QuizResults host={host} mode={run.mode} region={region} islands={!!run.islands} result={result}
+          onShare={message => postOut({ type: OUTBOUND.QUIZ_SHARE, message })} />}
         onRunEnd={() => postOut({ type: OUTBOUND.QUIZ_RUN_END })}
         onExit={() => postOut({ type: OUTBOUND.QUIZ_EXIT })}
         onPlayAgain={(restart) => {

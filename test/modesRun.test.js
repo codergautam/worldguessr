@@ -89,14 +89,17 @@ describe('a quiz run (shared by web and mobile)', () => {
   it('has a hub line for every States country, and its other strings', () => {
     for (const r of regionsOf('states')) {
       const [own] = hubAskKeys('states', r);
-      expect(en[own], own).toBeTruthy();
+      expect(en[own], own).toContain(String(getMode('states').boardSizes[r]));
     }
     expect(hubAskKeys('shapes', 'Asia')).toEqual(['quizShapesAsk', 'quizShapesPrompt']);
     // no line under its question on the hub (the owner, Dec 9)
     expect(en.quizStatesTagline).toBeUndefined();
     for (const lang of ['de', 'es', 'fr', 'ru']) {
       const t = JSON.parse(fs.readFileSync(new URL(`../public/locales/${lang}/common.json`, import.meta.url), 'utf8'));
-      for (const k of ['quizStates', 'quizStatesPrompt', 'quizStatesTabTitle', 'quizStatesDescMeta', ...regionsOf('states').map((r) => `quizStatesAsk${r}`)]) {
+      for (const r of regionsOf('states')) {
+        expect(t[`quizStatesAsk${r}`], `${lang}: ${r}`).toContain(String(getMode('states').boardSizes[r]));
+      }
+      for (const k of ['quizStates', 'quizStatesPrompt', 'quizStatesTabTitle', 'quizStatesDescMeta']) {
         expect(t[k], `${lang}: ${k}`).toBeTruthy();
       }
     }

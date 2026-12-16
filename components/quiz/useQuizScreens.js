@@ -52,6 +52,8 @@ const PartyRound = dynamic(() => import('./KitRounds').then((m) => m.PartyRound)
 
 // The intro's fade-out (styles/quiz.css .quizLanding--leaving).
 const INTRO_OUT_MS = 220;
+// After Play the round has the whole screen again.
+const FULL_SCREEN = { top: 0, right: 0, bottom: 0, left: 0 };
 const HUB = 'quizzes';
 const RUN = 'quiz';
 const isHubPath = (p) => /^\/quizzes\/?$/.test(p || '');
@@ -84,6 +86,8 @@ export function useQuizScreens({
   const [introDone, setIntroDone] = useState(!landingMode);
   // Play starts the round at once; the intro's words fade out over it.
   const [introLeft, setIntroLeft] = useState(!landingMode);
+  // The screen the intro's words cover: the planet turns above them.
+  const [introInsets, setIntroInsets] = useState(null);
   const playFromIntro = () => {
     setIntroDone(true);
     setTimeout(() => setIntroLeft(true), INTRO_OUT_MS);
@@ -266,6 +270,7 @@ export function useQuizScreens({
             >
               <SoloRound
                 standby={!!warming || (!!solo.landing && !introDone)}
+                insets={solo.landing ? (introDone ? FULL_SCREEN : introInsets) : undefined}
                 key={`${solo.mode}:${solo.region}:${solo.islands ? 1 : 0}`}
                 mode={solo.mode}
                 region={solo.region}
@@ -275,8 +280,8 @@ export function useQuizScreens({
                 onPlayAgainSp={(then) => midgameAd(then)}
               />
               {solo?.landing && !introLeft && (landingPage
-                ? <LandingIntro page={landingPage} heading={text(landingKey(landingPage, 'Heading'))} intro={text(landingKey(landingPage, 'Intro'))} leaving={introDone} onPlay={playFromIntro} />
-                : <QuizIntro mode={solo.mode} leaving={introDone} onPlay={playFromIntro} />)}
+                ? <LandingIntro page={landingPage} heading={text(landingKey(landingPage, 'Heading'))} intro={text(landingKey(landingPage, 'Intro'))} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />
+                : <QuizIntro mode={solo.mode} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />)}
             </div>
           )}
           {(screen === HUB || hubBootRef.current) && (

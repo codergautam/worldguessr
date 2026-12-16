@@ -1,18 +1,43 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { quizOf, QUIZ_IDS } from '../shared/modes/client.js';
+import { sheetDismissal, regionsOf, quizOf, QUIZ_IDS } from '../shared/modes/client.js';
 import { OUTBOUND, INBOUND } from '../shared/embed/protocol.js';
 
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 describe('the mobile quiz hub', () => {
+  it('carries swipe velocity into the exit and spends less time on shorter exits', () => {
+    const { duration, curve } = sheetDismissal(504, 1.2);
+    expect(504 / duration * curve[1] / curve[0]).toBeCloseTo(1.2);
+    expect(sheetDismissal(180, 1.2).duration).toBeLessThan(duration);
+    expect(sheetDismissal(504, 3).duration).toBeLessThan(duration);
+    expect(sheetDismissal(504, 0).curve[1]).toBeGreaterThan(0);
+    expect(sheetDismissal(-10, 2).duration).toBe(0);
+  });
+
   // A new mode needs mobile code only when its stimulus kind is new.
   it('has a renderer for every enabled mode\'s stimulus kind', () => {
     const src = read('mobile/src/components/quiz/hubTiles.tsx');
     const views = /const VIEWS[^=]*=\s*\{([\s\S]*?)\n\};/.exec(src)[1];
     const kinds = [...views.matchAll(/^\s*(\w+):\s*\{/gm)].map((m) => m[1]);
     for (const id of QUIZ_IDS) expect(kinds, id).toContain(quizOf(id).stimulus);
+  });
+
+  it('keeps overlapping flag markers anchored to the map during a fade', () => {
+    const css = read('styles/quiz.css');
+    expect(css).toMatch(/\.mf-quiz \.maplibregl-marker\s*\{\s*position: absolute;/);
+  });
+
+  it('ships every selectable map in the native embed as a separate data block', () => {
+    const page = read('mobile/src/generated/quizEmbedHtml.ts');
+    const maps = JSON.parse(page.match(/export const QUIZ_MAPS: .*? = (.*);/)[1]);
+    for (const key of ['countries', 'shapes', ...regionsOf('states')]) {
+      const file = key.length === 2 ? 'states/' + key.toLowerCase() : key;
+      const data = maps[key].match(/^<script type="application\/json" id="map-([^"]+)">([\s\S]*)<\/script>$/);
+      expect(data[1]).toBe(key);
+      expect(data[2]).toBe(read(`public/modes/${file}.json`).replaceAll('<', '\\u003c'));
+    }
   });
 
   // One panel for the sheet and the two-column layouts, laid out by hubLayout.
@@ -51,10 +76,26 @@ describe('the mobile quiz hub', () => {
     expect(hub).toMatch(/Animated\.timing\(islandsSlot, \{ toValue: keepIslandSpace/);
   });
 
+  it('keeps party entry visible to guests on both server versions', () => {
+    const hub = read('mobile/app/quiz/index.tsx');
+    const actions = hub.slice(hub.indexOf('const playActions ='), hub.indexOf('const panelQuestion ='));
+    expect(actions).toContain('quizPlayWithFriends');
+    expect(actions).not.toMatch(/partyQuizVersion|partyEnabled|verified|secret/);
+    expect(hub).toContain("state.requestQuizCreate(friendsBoard)");
+    expect(hub).toContain("t('quizStreetView')");
+    expect(hub).toContain("router.push('/party/create')");
+    expect(hub).toContain("pathname: '/party/join'");
+  });
+
+  it('disables the iOS selection loupe in the shared quiz WebView', () => {
+    expect(read('mobile/src/components/quiz/QuizWebView.tsx')).toContain('textInteractionEnabled={false}');
+  });
+
   it('the run screen and the page speak the same messages', () => {
     const host = read('mobile/src/components/quiz/QuizWebView.tsx');
     const page = read('embed/quizEntry.jsx');
-    for (const k of ['QUIZ_BEST', 'QUIZ_RUN', 'QUIZ_RUN_END', 'QUIZ_PLAY_AGAIN', 'QUIZ_EXIT']) {
+    expect(page).toMatch(/renderResults=\{result => <QuizResults/);
+    for (const k of ['QUIZ_BEST', 'QUIZ_RUN', 'QUIZ_RUN_END', 'QUIZ_SHARE', 'QUIZ_PLAY_AGAIN', 'QUIZ_EXIT']) {
       expect(OUTBOUND[k], k).toBeTruthy();
       expect(host, k).toContain(`OUTBOUND.${k}`);
       expect(page, k).toContain(`OUTBOUND.${k}`);

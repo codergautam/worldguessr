@@ -6,6 +6,7 @@ import { canEndQuizRound, partyQuizOf } from '@shared/modes/party';
 import { useMultiplayerStore } from '../../store/multiplayerStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { wsService } from '../../services/websocket';
+import SiteBackground from '../SiteBackground';
 import GameChat from '../multiplayer/GameChat';
 import EmoteReactions from '../multiplayer/EmoteReactions';
 import BackButton from '../ui/BackButton';
@@ -128,23 +129,23 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
   }, [focused, onLeave]);
 
   const actions = [styles.actions, { top: insets.top + 8, left: insets.left + 12 }];
-  if (!party || !game?.runId) {
-    return <View style={styles.fill}><BackButton style={actions} onPress={onLeave} /></View>;
-  }
   // On phones the previous answer and final standings occupy the bottom corners.
-  const hideSocial = width < 1000 && (game.state === 'end' || (game.state === 'getready' && game.curRound > 1));
+  const hideSocial = !game || width < 1000 && (game.state === 'end' || (game.state === 'getready' && game.curRound > 1));
 
   return (
     <View style={styles.fill}>
-      <QuizWebView party={party} closeLayerRef={closeLayerRef} onPartyIntent={onIntent} onExit={onEmbedExit} />
+      <SiteBackground style={StyleSheet.absoluteFill} />
+      <View style={styles.dim} pointerEvents="none" />
+      {party && game?.runId && <QuizWebView party={party} closeLayerRef={closeLayerRef} onPartyIntent={onIntent} onExit={onEmbedExit} />}
       <BackButton style={actions} onPress={onLeave} />
-      {focused && emotes && !game.disableEmotes && <EmoteReactions hidden={hideSocial} />}
-      {focused && chat && !game.disableChat && !game.hostGuest && <GameChat hidden={hideSocial} stackUp={emotes && !game.disableEmotes} />}
+      {game?.runId && focused && emotes && !game.disableEmotes && <EmoteReactions hidden={hideSocial} />}
+      {game?.runId && focused && chat && !game.disableChat && !game.hostGuest && <GameChat hidden={hideSocial} stackUp={emotes && !game.disableEmotes} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
+  fill: { flex: 1, backgroundColor: '#0a1a0c' },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,.6)' },
   actions: { position: 'absolute' },
 });

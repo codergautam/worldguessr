@@ -1,0 +1,59 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -220,6 +220,7 @@
+       const weak = isWeakDevice();
+       const touch = window.matchMedia?.("(pointer: coarse)").matches;
+       const phone = touch && el2.clientWidth * el2.clientHeight <= 5e5;
++      const native = !!window.ReactNativeWebView;
+       const build = (modest) => new MapLibreMap({
+         container: el2,
+         style: styleFor(basemap2),
+@@ -247,7 +248,7 @@
+           failIfMajorPerformanceCaveat: false
+         } : { alpha: true },
+         doubleClickZoom,
+-        pixelRatio: modest || (navigator.deviceMemory || 8) <= 4 ? 1 : Math.min(window.devicePixelRatio || 1, phone ? 2 : 1.5),
++        pixelRatio: modest || (!native && (navigator.deviceMemory || 8) <= 4) ? 1 : Math.min(window.devicePixelRatio || 1, phone ? 2 : 1.5),
+         // Short tile cross-fade: every in-flight fade is an extra composite
+         // per tile per frame, and during a fast pan dozens are in flight at
+         // once. 100ms still hides the pop; 300ms was paying triple for it.
+@@ -302,6 +303,9 @@
+         map.scrollZoom.setZoomRate(originalEvent.ctrlKey ? 0.02 : 0.0035);
+       });
+       map.touchZoomRotate.disableRotation();
++      // A tap is a guess. A quick drag from that same spot must pan.
++      // MapLibre 6 bundles tap-drag with pinch and has no separate public switch.
++      map.touchZoomRotate._tapDragZoom.disable();
+       map.touchPitch.disable();
+       map.keyboard.disableRotation();
+       const hostCleanup = onReady2?.(map);
+@@ -327,7 +331,7 @@
+       // Sample camera motion after the intro. Resize only between gestures, since
+       // changing the backing buffer during a drag clears the canvas.
+       let resizeTimer;
+-      if (touch && map.getPixelRatio() > 1) map.once("load", () => {
++      if (!native && touch && map.getPixelRatio() > 1) map.once("load", () => {
+         let last = 0, frames = 0, slow = 0;
+         const sample = () => {
+           const now = performance.now();
+@@ -1985,7 +1989,8 @@
+     });
+     return () => mine.forEach(cancel);
+   }, [reveal?.id, ready]);
+-  const idle = !!props.idle && !leaving && !weak;
++  // A native standby map is hidden behind the hub. Don't animate it.
++  const idle = !!props.idle && !leaving && !weak && !(typeof window !== "undefined" && window.ReactNativeWebView);
+   useEffect2(() => {
+     const map = s.map;
+     if (!map || !ready || !idle || reducedMotion()) return void 0;
+@@ -2106,7 +2111,9 @@
+         basemap: style,
+         workerUrl: props.workerUrl,
+         initialCenter: () => [startLng, 18],
+-        initialZoom: 1,
++        // Load four parent tiles for the first native frame. The opening
++        // camera requests the finer imagery as soon as the globe appears.
++        initialZoom: typeof window !== "undefined" && window.ReactNativeWebView && sat ? 0.4 : 1,
+         minZoom: 0.4,
+         maxZoom: sat && props.aim ? 11 : 7,
+         backdropColor: null,

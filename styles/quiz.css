@@ -63,12 +63,12 @@
 .mainBody .wg-quiz-party-stage { background: rgba(0, 0, 0, .45); }
 .wg-quiz-party-stage .mf-quiz:has(.wg-quiz-countdown) > .mf-quiz__chip { visibility: hidden; }
 /* Bring the sky and planet in together on the map's first ready frame. */
-.wg-quiz-party-stage .mf-globe {
+:is(.wg-quiz-party-stage, .wg-quiz-native) .mf-globe {
     opacity: 0;
     transition: opacity .52s ease-in-out;
 }
-.wg-quiz-party-stage .mf-globe--in { opacity: 1; }
-.wg-quiz-party-stage .mf-globe .mf-globe__map {
+:is(.wg-quiz-party-stage, .wg-quiz-native) .mf-globe--in { opacity: 1; }
+:is(.wg-quiz-party-stage, .wg-quiz-native) .mf-globe .mf-globe__map {
     animation: none;
     opacity: 1;
     transition: opacity .35s ease-out;
@@ -618,6 +618,11 @@
         height: auto;
     }
 }
+/* The kit loads after MapLibre in the app. Keep fading markers out of
+   normal flow so they cannot push the next tap down by one pole height. */
+.mf-quiz .maplibregl-marker {
+    position: absolute;
+}
 /* Start unfurling while the pole finishes rising on a correct tap. */
 .mf-quiz .mf-pole--hit .mf-pole__stick {
     animation-duration: 220ms;
@@ -908,28 +913,39 @@
 }
 @media (max-height: 500px) {
     .mf-quiz .mf-facts--sheet .mf-facts__card {
-        max-height: calc(100dvh - var(--mf-band, 56px) - 80px);
+        max-height: calc(100dvh - var(--mf-band, 56px) - 8px - max(12px, var(--wg-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)));
     }
 }
-/* In a short bottom sheet, place the score beside the city so the fact
-   stays above the sticky Next button. */
-@media (min-width: 460px) and (max-height: 500px) {
-    .mf-quiz .mf-facts--sheet .mf-facts__body {
+/* Keep the photo above the answer on short landscape screens. */
+@media (orientation: landscape) and (max-height: 700px) {
+    .mf-quiz--capitals .mf-facts__photo {
+        display: block;
+        height: clamp(44px, 34dvh - 62px, 112px);
+    }
+}
+/* Place the score beside the city to leave room for the fact and Next. */
+@media (min-width: 460px) and (max-height: 520px) {
+    .mf-quiz .mf-facts .mf-facts__body {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 4px 16px;
         padding: 10px 14px 0;
         overflow-wrap: anywhere;
     }
-    .mf-quiz .mf-facts--sheet .mf-facts__body > * { margin: 0; }
-    .mf-facts--sheet .mf-facts__verdict,
-    .mf-facts--sheet .mf-facts__fact { grid-column: 1 / -1; }
-    .mf-facts--sheet .mf-facts__score {
+    .mf-quiz .mf-facts .mf-facts__body > * { margin: 0; }
+    .mf-facts .mf-facts__verdict,
+    .mf-facts .mf-facts__fact { grid-column: 1 / -1; }
+    .mf-facts .mf-facts__score {
         grid-area: 2 / 2 / 4;
         align-self: center;
     }
-    .mf-quiz .mf-facts--sheet .mf-facts__points { font-size: 1.5rem; }
-    .mf-quiz .mf-facts--sheet .mf-facts__foot { padding: 10px 14px 8px; }
+    .mf-quiz .mf-facts .mf-facts__points { font-size: 1.5rem; }
+    .mf-quiz .mf-facts .mf-facts__foot { padding: 10px 14px 8px; }
+}
+@media (max-height: 520px) {
+    .mf-quiz .mf-facts--side { top: max(60px, var(--wg-inset-top, 0px) + 52px); }
+    .mf-facts--side .mf-facts__scoreRow { flex-direction: column; gap: 2px; }
+    .mf-facts--side .mf-facts__score .mf-statbar { margin-top: 4px; }
 }
 /* While the planet is dragged the facts card steps back (the kit's
    .mf-facts--ghost). The kit eases that only for the card that floats
@@ -1014,11 +1030,14 @@
     opacity: 0;
     transition: opacity 280ms ease-in-out;
 }
-/* A wrong pick's arrow comes in once and then holds still. The kit also
-   rocks it back and forth for as long as it shows (mfArrowGo); the owner
-   does not want that. */
-.mf-label .mf-label__arrow svg {
-    animation: mfArrowIn 0.3s var(--mf-ease-out) backwards;
+/* Wrong picks are readable on the first frame. Animate the contents once,
+   leaving MapLibre's position and the marker's exit fade alone. */
+.mf-label--aim .mf-label__text,
+.mf-label--aim .mf-label__arrow svg {
+    animation: wgQuizPickIn 120ms var(--mf-ease-out) backwards;
+}
+@keyframes wgQuizPickIn {
+    from { transform: scale(.9); }
 }
 /* Board motion. The kit cross-fades every slot of the card on every round
    (sentence, question, all four answers): three fades at once. Here one
@@ -2763,7 +2782,7 @@
         opacity: 0;
         /* still catches taps while the sheet slides away */
         visibility: hidden;
-        transition: opacity 0.38s cubic-bezier(0.4, 0, 0.9, 0.6), visibility 0s linear 0.38s;
+        transition: opacity var(--qh-swipe-time, 0.38s) var(--qh-swipe-ease, cubic-bezier(0.4, 0, 0.9, 0.6)), visibility 0s linear var(--qh-swipe-time, 0.38s);
     }
     .quizzesPage--sheet .quizzesPage__scrim {
         opacity: 1;
@@ -2790,7 +2809,7 @@
         animation: none;
         transform: translateY(calc(100% + 24px));
         visibility: hidden;
-        transition: transform 0.38s cubic-bezier(0.4, 0, 0.9, 0.6), visibility 0s linear 0.38s;
+        transition: transform var(--qh-swipe-time, 0.38s) var(--qh-swipe-ease, cubic-bezier(0.4, 0, 0.9, 0.6)), visibility 0s linear var(--qh-swipe-time, 0.38s);
         touch-action: pan-x;
     }
     .quizzesPage--sheet .quizzesPage__show {
@@ -3412,6 +3431,27 @@
         width: auto;
     }
 }
+/* A phone on its side has no room above the words: they sit on the right and
+   the planet turns on the left (LandingIntro reads --landing-side to frame
+   it there). Country Guesser's still keeps the words under it. */
+@media (max-height: 520px) and (min-aspect-ratio: 3/2) {
+    .quizLanding:not(.quizLanding--poster) {
+        --landing-side: 1;
+        align-items: flex-end;
+        justify-content: center;
+    }
+    .quizLanding:not(.quizLanding--poster) .quizLanding__wash {
+        top: 0;
+        left: auto;
+        width: 60%;
+        height: auto;
+        background: linear-gradient(to left, rgba(2, 4, 10, 0.88), rgba(2, 4, 10, 0.62) 58%, transparent);
+    }
+    .quizLanding:not(.quizLanding--poster) .quizLanding__body {
+        width: 50%;
+        padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) 8px;
+    }
+}
 /* The region words' box is as tall as their rows (QuizzesPage sets its
    height). It eases when another mode shows a list with more or fewer rows
    (the continents, the countries of States), and the rows still to come stay
@@ -3499,10 +3539,15 @@
     background: none;
     color: #ddd;
 }
-.quizzesPage__picker .quizzesPage__islands {
+.quizzesPage__picker .quizzesPage__boardOptions {
+    margin-top: 8px;
+}
+.quizzesPage__picker .quizzesPage__boardOptions > .quizzesPage__party {
     max-width: 100%;
     min-height: 44px;
-    margin-top: 8px;
+}
+.quizzesPage__picker .quizzesPage__smallHelp svg {
+    font-size: 21px;
 }
 @media (orientation: landscape) and (max-height: 520.98px) and (max-width: 959.98px) {
     .quizzesPage__show--compact .quizzesPage__actions {

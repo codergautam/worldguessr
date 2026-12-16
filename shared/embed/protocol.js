@@ -43,6 +43,7 @@ export const OUTBOUND = {
   QUIZ_RUN: "quizRun",
   // { type } — a run reached its summary (races too, which send no QUIZ_RUN).
   QUIZ_RUN_END: "quizRunEnd",
+  QUIZ_SHARE: "quizShare",
   // { type } — Play again was pressed; the page waits for INBOUND.QUIZ_RESUME.
   QUIZ_PLAY_AGAIN: "quizPlayAgain",
   // { type } — the summary's Quizzes button: back to the hub.

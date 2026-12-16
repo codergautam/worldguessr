@@ -8,6 +8,19 @@ import { TRY_POINTS } from './score.js';
 // Start the round when the hub finishes fading out.
 export const HUB_LAUNCH_MS = 320;
 
+// Keep the release speed (px/ms) and accelerate until the sheet clears the screen.
+// A cubic with evenly spaced x controls represents this quadratic exactly.
+export function sheetDismissal(remaining, velocity) {
+  const distance = Math.max(0, remaining);
+  const speed = Math.max(0.5, Math.min(4, velocity));
+  const endSpeed = Math.sqrt(speed * speed + 2 * 0.012 * distance);
+  const slope = 2 * speed / (speed + endSpeed);
+  return {
+    duration: 2 * distance / (speed + endSpeed),
+    curve: [1 / 3, slope / 3, 2 / 3, (1 + slope) / 3],
+  };
+}
+
 // The quiz spec for a mode id, or null for classic / unknown / missing.
 export function quizOf(id) {
   return isQuizMode(id) ? getMode(id) : null;

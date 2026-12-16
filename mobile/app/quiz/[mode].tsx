@@ -11,18 +11,25 @@ import { bestId, type QuizRunBody } from '@shared/modes/run';
 import { playChoice, quizOf } from '@shared/modes/client';
 import QuizWebView from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
-import { colors, t } from '../../src/shared';
+import SiteBackground from '../../src/components/SiteBackground';
+import { t } from '../../src/shared';
 import { api } from '../../src/services/api';
 import { markGameFinished, runGameInterstitial } from '../../src/services/ads';
 import { readBests, saveBest, type QuizBests } from '../../src/services/quizStore';
 import { useAuthStore } from '../../src/store/authStore';
 
-export default function QuizRunScreen() {
+type HubRun = { mode: string; region: string; islands: boolean; standby: boolean; exit: () => void };
+
+export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
   const router = useRouter();
   const navigation = useNavigation();
-  const [focused, setFocused] = useState(() => navigation.isFocused());
+  const [active, setActive] = useState(navigation.isFocused());
   const insets = useSafeAreaInsets();
-  const { mode, region, islands } = useLocalSearchParams<{ mode: string; region?: string; islands?: string }>();
+  const params = useLocalSearchParams<{ mode: string; region?: string; islands?: string }>();
+  const { mode, region } = hub ?? params;
+  const standby = !!hub?.standby;
+  const onExit = useCallback(() => router.back(), [router]);
+  const exit = hub?.exit ?? onExit;
   const secret = useAuthStore((s) => s.secret);
   const [bests, setBests] = useState<QuizBests | null>(null);
 
@@ -36,23 +43,24 @@ export default function QuizRunScreen() {
 
   const leave = useCallback(() => {
     if (ended) {
-      router.back();
+      exit();
       return;
     }
     Alert.alert(t('leaveGameTitle'), t('leaveGameMessage'), [
       { text: t('cancel'), style: 'cancel' },
-      { text: t('leaveGameConfirm'), style: 'destructive', onPress: () => router.back() },
+      { text: t('leaveGameConfirm'), style: 'destructive', onPress: exit },
     ]);
-  }, [router, ended]);
+  }, [exit, ended]);
 
   useFocusEffect(useCallback(() => {
-    setFocused(true);
+    setActive(true);
+    if (standby) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       leave();
       return true;
     });
-    return () => { sub.remove(); setFocused(false); };
-  }, [leave]));
+    return () => { sub.remove(); setActive(false); };
+  }, [leave, standby]));
 
   const onRun = useCallback((body: QuizRunBody) => {
     if (!secret || !navigation.isFocused()) return;
@@ -71,7 +79,6 @@ export default function QuizRunScreen() {
     setBests((b) => (b ? { ...b, [bestId(m, board)]: total } : b));
   }, [navigation]);
 
-  const onExit = useCallback(() => router.back(), [router]);
   const onRunEnd = useCallback(() => {
     if (!navigation.isFocused()) return;
     setEnded(true);
@@ -85,21 +92,24 @@ export default function QuizRunScreen() {
   const onReady = useCallback(() => setEnded(false), []);
 
   if (!quizOf(mode)?.enabled) return <Redirect href="/quiz" />;
-  const choice = playChoice(mode, region ?? '', islands === '1');
+  const choice = playChoice(mode, region ?? '', hub?.islands ?? (params.islands === '1'));
 
   return (
     <View style={styles.fill}>
-      {focused && bests && (
+      <SiteBackground style={StyleSheet.absoluteFill} />
+      <View style={styles.dim} pointerEvents="none" />
+      {active && (
         <QuizWebView
           mode={mode}
           region={choice.region}
           islands={choice.islands}
           bests={bests}
+          standby={standby}
           onBest={onBest}
           onRun={onRun}
           onRunEnd={onRunEnd}
           onPlayAgain={onPlayAgain}
-          onExit={onExit}
+          onExit={exit}
           onReady={onReady}
         />
       )}
@@ -110,6 +120,7 @@ export default function QuizRunScreen() {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: colors.black },
+  fill: { flex: 1 },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,.5)' },
   back: { position: 'absolute' },
 });

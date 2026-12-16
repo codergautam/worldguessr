@@ -89,7 +89,9 @@ function useHost(session, mode) {
 // restart waits for it, so a race clock never runs under the ad (portals
 // require play to pause). `standby`: a landing page's intro is
 // over the screen, so the planet only turns and the run waits for its Play.
-export function SoloRound({ mode, region, islands, session, standby = false, onExit, onPlayAgainSp }) {
+// `insets`: the screen the intro's words cover (the planet frames itself in
+// the rest), then the whole screen once Play is pressed.
+export function SoloRound({ mode, region, islands, session, standby = false, insets, onExit, onPlayAgainSp }) {
   const host = useHost(session, mode);
   const [analytics] = useState(() => soloQuizAnalytics(sendEvent, { mode, region, islands }));
   useEffect(() => {
@@ -124,6 +126,7 @@ export function SoloRound({ mode, region, islands, session, standby = false, onE
       region={region}
       islands={islands}
       standby={standby}
+      insets={insets}
       renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} result={result} />}
       onExit={onExit}
       onRunEnd={analytics.finish}

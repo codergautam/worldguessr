@@ -10,6 +10,7 @@ export const OUTBOUND: {
   QUIZ_BEST: "quizBest";
   QUIZ_RUN: "quizRun";
   QUIZ_RUN_END: "quizRunEnd";
+  QUIZ_SHARE: "quizShare";
   QUIZ_PLAY_AGAIN: "quizPlayAgain";
   QUIZ_EXIT: "quizExit";
   QUIZ_PARTY_INTENT: "quizPartyIntent";

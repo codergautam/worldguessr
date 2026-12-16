@@ -7,7 +7,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { Image, useImage } from 'expo-image';
 import Svg, { Defs, FeColorMatrix, FeGaussianBlur, Filter, G, Image as SvgImage, Mask, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import shapesData from '@modes/shapes.json';
@@ -142,13 +142,16 @@ const PLACE_SLOTS: Slots = { ...SHAPE_SLOTS, scale: [0.35, 0.5, 1, 0.5, 0.35], o
 type Stage = { w: number; h: number };
 
 /** One card of a deck. `children` gets its slot as an animated value (0 = front). */
-function DeckItem({ pos, slots, stage, xUnit = stage.w, children }: {
-  pos: number; slots: Slots; stage: Stage; xUnit?: number; children: (fade: Animated.Value, fill: Animated.Value) => ReactNode;
+function DeckItem({ on, pos, slots, stage, xUnit = stage.w, children }: {
+  on: boolean; pos: number; slots: Slots; stage: Stage; xUnit?: number; children: (fade: Animated.Value, fill: Animated.Value) => ReactNode;
 }) {
   const p = useRef(new Animated.Value(pos)).current;
   const fade = useRef(new Animated.Value(pos)).current;
   const fill = useRef(new Animated.Value(pos === 0 ? 1 : 0)).current;
+  const lastPos = useRef(pos);
   useEffect(() => {
+    if (pos === lastPos.current) return;
+    lastPos.current = pos;
     const motion = Animated.parallel([
       Animated.timing(p, { toValue: pos, duration: 750, easing: EASE_CARD, useNativeDriver: true }),
       Animated.timing(fade, { toValue: pos, duration: 550, easing: EASE_OUT, useNativeDriver: true }),
@@ -161,10 +164,12 @@ function DeckItem({ pos, slots, stage, xUnit = stage.w, children }: {
   }, [p, fade, fill, pos, slots]);
   // A new card is dealt in from the right (web's quizHubDeal).
   const deal = useRef(new Animated.Value(0)).current;
+  const dealt = useRef(false);
   useEffect(() => {
+    if (!on || dealt.current) return;
+    dealt.current = true;
     Animated.timing(deal, { toValue: 1, duration: 600, delay: pos === 0 ? 70 : pos === 1 ? 140 : 0, easing: EASE_OUT, useNativeDriver: true }).start();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deal]);
+  }, [deal, on, pos]);
   const at = (out: number[] | string[]) => p.interpolate({ inputRange: POS, outputRange: out as number[] });
   return (
     <Animated.View
@@ -216,7 +221,7 @@ function Flag({ code, src, maxW, maxH, radius }: { code: string; src: number; ma
  * vertical strips that rise and fall in turn, the fly end swinging most
  * (web: components/ui/WavingFlag.js; the hub gives a key to the front card
  * only). The flag stays drawn under the strips, so a seam between two shows
- * the flag, never the photo. The strips are mounted only while a wave plays:
+ * the flag, never the photo. Only the front card prepares strips for its wave:
  * each holds a full copy of the flag, too many layers to keep on every card.
  */
 const CLOTH_STRIPS = 14;
@@ -244,11 +249,13 @@ const clothStrips = Array.from({ length: CLOTH_STRIPS }, (_, i) => ({
   times: clothFrames.map((frame) => i * CLOTH_STAGGER_MS + frame * CLOTH_STEP_MS),
   swing: clothCurve(CLOTH_SWING).map((s) => s * (0.2 + (0.8 * i) / (CLOTH_STRIPS - 1)) * CLOTH_AMP),
 }));
-function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
-  code: string; src: number; maxW: number; maxH: number; radius: number; waveKey: number;
+function WavingFlag({ code, src, maxW, maxH, radius, waveKey, front }: {
+  code: string; src: number; maxW: number; maxH: number; radius: number; waveKey: number; front: boolean;
 }) {
-  const [aspect, setAspect] = useState(1.5);
-  const [waving, setWaving] = useState(false);
+  // The base and every animated strip share one decoded native image.
+  const image = useImage(flagSrc(code, src), { maxWidth: src });
+  const aspect = image ? image.width / image.height : 1.5;
+  const [waving, setWaving] = useState(true);
   const width = Math.min(maxW, maxH * aspect);
   const height = width / aspect;
   const wave = useRef(new Animated.Value(0)).current;
@@ -265,39 +272,38 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
       setWaving(false);
     };
   }, [waveKey, wave]);
-  const uri = flagSrc(code, src);
+  // Reuse the strip views and their native interpolation nodes when the
+  // prepared sheet opens or the halo updates.
   const stripW = width / CLOTH_STRIPS;
+  const strips = useMemo(() => image && front && waving && clothStrips.map(({ times, swing }, i) => (
+    <Animated.View
+      key={i}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: Math.floor(i * stripW),
+        width: Math.ceil(stripW) + 1,
+        height,
+        overflow: 'hidden',
+        borderTopLeftRadius: i === 0 ? radius : 0,
+        borderBottomLeftRadius: i === 0 ? radius : 0,
+        borderTopRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
+        borderBottomRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
+        transform: [{ translateY: wave.interpolate({ inputRange: times, outputRange: swing, extrapolate: 'clamp' }) }],
+      }}
+    >
+      <Image source={image} style={{ position: 'absolute', top: 0, left: -Math.floor(i * stripW), width, height }} contentFit="cover" />
+      <Animated.View style={[styles.clothShade, { opacity: wave.interpolate({ inputRange: times, outputRange: clothShade, extrapolate: 'clamp' }) }]} />
+    </Animated.View>
+  )), [front, waving, stripW, width, height, radius, wave, image]);
   return (
     <View style={{ width, height }}>
       <Image
-        source={{ uri }}
+        source={image}
         style={{ width, height, borderRadius: radius }}
         contentFit="cover"
-        onLoad={(e) => {
-          if (e.source.width && e.source.height) setAspect(e.source.width / e.source.height);
-        }}
       />
-      {waving && clothStrips.map(({ times, swing }, i) => (
-        <Animated.View
-          key={i}
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: Math.floor(i * stripW),
-            width: Math.ceil(stripW) + 1,
-            height,
-            overflow: 'hidden',
-            borderTopLeftRadius: i === 0 ? radius : 0,
-            borderBottomLeftRadius: i === 0 ? radius : 0,
-            borderTopRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
-            borderBottomRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
-            transform: [{ translateY: wave.interpolate({ inputRange: times, outputRange: swing, extrapolate: 'clamp' }) }],
-          }}
-        >
-          <Image source={{ uri }} style={{ position: 'absolute', top: 0, left: -Math.floor(i * stripW), width, height }} contentFit="cover" />
-          <Animated.View style={[styles.clothShade, { opacity: wave.interpolate({ inputRange: times, outputRange: clothShade, extrapolate: 'clamp' }) }]} />
-        </Animated.View>
-      ))}
+      {strips}
     </View>
   );
 }
@@ -313,21 +319,23 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey }: {
  * Android caps an SVG blur at 25 device pixels, so there the picture itself
  * is tiny (20px wide): stretched, it is already a soft wash.
  */
-const HALO_BLUR = 44;
+// Blur a quarter-size surface on iOS and scale the soft result back up.
+const HALO_RESOLUTION = Platform.OS === 'ios' ? 0.25 : 1;
+const HALO_BLUR = 44 * HALO_RESOLUTION;
 const HALO_ROOM = 2 * HALO_BLUR;
-const HALO_SCALE = 1.9;
+const HALO_SCALE = 1.9 / HALO_RESOLUTION;
 function FlagHalo({ id, code, front, stage }: { id: number; code: string; front: boolean; stage: Stage }) {
   const o = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(o, { toValue: front ? 0.24 : 0, duration: 1100, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: true }).start();
   }, [o, front]);
-  const w = stage.w * 0.5;
-  const h = stage.h * 0.5;
+  const w = stage.w * 0.5 * HALO_RESOLUTION;
+  const h = stage.h * 0.5 * HALO_RESOLUTION;
   if (w < 1 || h < 1) return null;
   const W = w + 2 * HALO_ROOM;
   const H = h + 2 * HALO_ROOM;
   return (
-    <Animated.View pointerEvents="none" style={[styles.halo, { opacity: o, left: stage.w * 0.25 - HALO_ROOM, top: stage.h * 0.25 - HALO_ROOM, width: W, height: H }]}>
+    <Animated.View pointerEvents="none" style={[styles.halo, { opacity: o, left: (stage.w - W) / 2, top: (stage.h - H) / 2, width: W, height: H }]}>
       <Svg width={W} height={H}>
         <Defs>
           <RadialGradient
@@ -413,12 +421,12 @@ let haloSerial = 0;
 function FlagsPreview(props: PreviewProps) {
   const [halos, setHalos] = useState<{ id: number; code: string }[]>([]);
   const onFront = useCallback((code: string) => {
-    setHalos((h) => (h.length && h[h.length - 1].code === code ? h : [...h.slice(-2), { id: ++haloSerial, code }]));
+    setHalos((h) => (h.length && h[h.length - 1].code === code ? h : [...h.slice(-1), { id: ++haloSerial, code }]));
   }, []);
   return (
     <>
       {halos.map((h, i) => (
-        <FlagHalo key={h.id} id={h.id} code={h.code} front={i === halos.length - 1} stage={props.stage} />
+        <FlagHalo key={h.id} id={h.id} code={h.code} front={props.on && i === halos.length - 1} stage={props.stage} />
       ))}
       <FlagsHand key={props.region} {...props} onFront={onFront} />
     </>
@@ -437,7 +445,7 @@ function FlagsHand({ mode, region, on, stage, compact, onFront }: PreviewProps &
   return (
     <>
       {deck.items.map((it) => (
-        <DeckItem key={it.key} pos={it.pos} slots={FLAG_SLOTS} stage={stage} xUnit={spread}>
+        <DeckItem on={on} key={it.key} pos={it.pos} slots={FLAG_SLOTS} stage={stage} xUnit={spread}>
           {(p) => (
             <Drift phase={it.key % 3} on={on}>
               <View style={styles.flagCard}>
@@ -447,6 +455,7 @@ function FlagsHand({ mode, region, on, stage, compact, onFront }: PreviewProps &
                   maxW={box.w}
                   maxH={box.h}
                   radius={8}
+                  front={it.pos === 0}
                   waveKey={on && it.pos === 0 ? it.key : 0}
                 />
                 <Animated.View style={[styles.shade, { opacity: p.interpolate({ inputRange: POS, outputRange: [0.4, 0.4, 0, 0.4, 0.4] }) }]} />
@@ -479,7 +488,7 @@ function OutlineDeck({ list, shapes, on, stage }: { list: string[]; shapes: Reco
   return (
     <>
       {deck.items.map((it) => (
-        <DeckItem key={it.key} pos={it.pos} slots={SHAPE_SLOTS} stage={stage}>
+        <DeckItem on={on} key={it.key} pos={it.pos} slots={SHAPE_SLOTS} stage={stage}>
           {(_, fill) => (
             <View>
               <Outline code={it.value} shapes={shapes} {...box} fill="none" stroke="rgba(255, 255, 255, 0.85)" />
@@ -503,7 +512,7 @@ function CapitalsPreview({ mode, region, on, stage }: PreviewProps) {
   return (
     <>
       {deck.items.map((it) => (
-        <DeckItem key={it.key} pos={it.pos} slots={PLACE_SLOTS} stage={stage}>
+        <DeckItem on={on} key={it.key} pos={it.pos} slots={PLACE_SLOTS} stage={stage}>
           {() => (
             <View style={[styles.place, { gap: stage.h * 0.05, maxWidth: stage.w * 0.56 }]}>
               <View style={styles.placeFlag}>
@@ -584,10 +593,10 @@ function hubView(mode: string): HubView {
 }
 
 /** The mode's tile for a row or the sheet's head. */
-export function HubTile(props: TileProps) {
+export const HubTile = memo(function HubTile(props: TileProps) {
   const { Tile } = hubView(props.mode);
   return <Tile {...props} />;
-}
+});
 
 /**
  * The shown mode's preview (in the sheet or the panel): fills its stage and
