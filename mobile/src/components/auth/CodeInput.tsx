@@ -181,7 +181,9 @@ export default function CodeInput({
         autoComplete={Platform.OS === 'ios' ? 'one-time-code' : 'sms-otp'}
         // No maxLength: it cuts a pasted "1 2 3 4 5 6" to "1 2 3 " before
         // handleChange can strip the spaces. handleChange caps the length.
-        caretHidden
+        // Preserve UIKit's caret rect for the edit menu, and hide the tint instead.
+        caretHidden={Platform.OS !== 'ios'}
+        selectionColor={Platform.OS === 'ios' ? 'transparent' : undefined}
         autoCorrect={false}
         spellCheck={false}
         contextMenuHidden={false}
@@ -225,7 +227,7 @@ const styles = StyleSheet.create({
   },
   hiddenInput: {
     ...StyleSheet.absoluteFill,
-    opacity: 0,
+    // iOS excludes zero-opacity views from hit testing.
     color: 'transparent',
     fontSize: 16,
   },
