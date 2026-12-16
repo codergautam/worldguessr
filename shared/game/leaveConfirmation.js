@@ -4,13 +4,18 @@ function closeParty(game) {
     : { messageKey: 'leavePartySoloWarning', confirmKey: 'leaveParty' };
 }
 
+// Both ranked queues set duel. The server can send duelEnd before state=end.
+export function isLiveDuel(game) {
+  return !!game?.duel && game.state !== 'end' && !game.duelEnd;
+}
+
 // A ranked duel is public. A partial rejoin can omit public, so require
 // an explicit false before offering to end a match or disband a party.
 export function leaveConfirmation(game) {
   if (!game || game.is2v2Lobby) return null;
   if (game.public) {
-    if (game.state === 'end') return null;
-    return { messageKey: game.duel ? 'leaveDuelWarning' : 'leaveMatchWarning', confirmKey: 'leaveMatch' };
+    if (game.state === 'end' || game.duel) return null;
+    return { messageKey: 'leaveMatchWarning', confirmKey: 'leaveMatch' };
   }
   if (game.public !== false) return null;
   if (game.state === 'waiting' && game.players?.length === 1) return null;

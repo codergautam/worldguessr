@@ -1,17 +1,18 @@
 import HeadContent from "@/components/headContent";
 import AboutPanel from "@/components/aboutPanel";
 import { ABOUT_HOME, ABOUT_DAILY, ABOUT_COUNTRY_GUESSER } from "@/lib/aboutContent";
-import { FaArrowLeft, FaDiscord, FaBook, FaMapMarkedAlt } from "react-icons/fa";
+import { FaDiscord, FaBook, FaMapMarkedAlt } from "react-icons/fa";
 import { FaGear, FaRankingStar, FaYoutube } from "react-icons/fa6";
 import { publishSession, useSession } from "@/components/auth/auth";
 import { fetchWithFallback } from "@/components/utils/retryFetch";
+import { markStatsPending, markStatsSaved } from "@/components/utils/progressionCache";
 import 'react-responsive-modal/styles.css';
 import { useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback } from "react";
 import Navbar from "@/components/ui/navbar";
 import GameUI from "@/components/gameUI";
 import useBlinkPhase from "@/components/blink/useBlinkPhase";
 import BlinkCountdown from "@/components/blink/BlinkCountdown";
-import { leaveConfirmation, partyEntryWarning } from "@/shared/game/leaveConfirmation";
+import { isLiveDuel, leaveConfirmation, partyEntryWarning } from "@/shared/game/leaveConfirmation";
 import { isBlinkTimer, blinkCovers, timerForMode } from "@/shared/game/blink";
 import usePlaygamaPause from "@/components/usePlaygamaPause";
 import BannerText from "@/components/bannerText";
@@ -398,7 +399,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const [aboutOpen, setAboutOpen] = useState(false)
     const [mapModal, setMapModal] = useState(false)
     const [friendsModal, setFriendsModal] = useState(false)
-    // In-duel Back and Reload sit under the left HP bar.
+    // In-duel Reload sits under the left HP bar.
     // A team duel stacks two name rows in the centered pill, and a long
     // teammate name can widen it far enough left to cover the controls —
     // measure the real pill rect and drop below it only on actual overlap.
@@ -713,6 +714,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             setSession(mainSession)
         }
     }, [JSON.stringify(mainSession), inCrazyGames])
+
+    // signOut() skips its page reload when window.dontReconnect is set, so the
+    // account modal must close itself instead of showing the old account. A
+    // layout effect closes it before the signed-out frame is painted.
+    useLayoutEffect(() => {
+        if (accountModalOpen && !session?.token) setAccountModalOpen(false);
+    }, [accountModalOpen, session?.token])
 
     useEffect(() => {
         const handlePageClose = () => {
@@ -1355,6 +1363,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             setScreen('daily');
         }
         const onPop = () => {
+            if (isLiveDuel(multiplayerStateRef.current?.gameData)) return;
             if (isDailyPath(window.location.pathname)) setScreen('daily');
             else if (screenRef.current === 'daily') setScreen('home');
             // ChinaGuessr (temporary): forward to /china re-enters, back out of
@@ -2968,6 +2977,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
 
         if (action === "joinPrivateGame") {
+            if (isLiveDuel(multiplayerStateRef.current?.gameData)) return;
 
             if (args[0]) {
                 if (pendingPartyJoinRef.current) return;
@@ -3477,6 +3487,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 }
                 if (data.requestId === partyCreateRef.current) partyCreateRef.current = null;
                 if (data.host === false || data.state !== 'waiting') setPartyModalShown(false);
+                // The server writes the game into the profile history after
+                // the results go out; profile graphs wait for statsSaved.
+                if (data.state === 'end' && multiplayerStateRef.current.gameData && multiplayerStateRef.current.gameData.state !== 'end') markStatsPending();
                 // A guess made during a drop goes out now, if this is the
                 // same round and it is still open.
                 const waiting = pendingGuessRef.current;
@@ -3712,6 +3725,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         }
                     };
                 });
+            } else if (data.type === "statsSaved") {
+                markStatsSaved();
             } else if (data.type === "stampsEarned") {
                 // The stamps receipt for the game that just ended. It rides its
                 // OWN message rather than duelEnd because the grants sit behind
@@ -4161,6 +4176,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     // The player can change rooms while the invite is visible.
                     const mp = multiplayerStateRef.current;
                     const game = mp?.inGame ? mp.gameData : null;
+                    if (isLiveDuel(game)) return closeToast();
                     const messageKey = partyEntryWarning(game, code);
                     const invite = { type: 'acceptInvite', code, invitedById };
                     if (messageKey) {
@@ -4552,6 +4568,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
 
     function backBtnPressed(queueNextGame = false, nextGameType, skipConfirm = false) {
+        if (isLiveDuel(multiplayerStateRef.current?.gameData)) return;
         // Mode-screen units handle Back on their own screens.
         if (modeScreens.some((m) => m.handleBack())) return;
         // No socket (a drop the game screen is held through). The player can
@@ -6420,9 +6437,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 {duelControlsShown && (
                     <div ref={duelControlsRef} className="duelControls" style={{ top: duelControlsTop }}>
-                        <button className="gameBtn navBtn backBtn g2_red_button" aria-label={text('back')} title={text('back')} onClick={() => backBtnPressed()}>
-                            <FaArrowLeft />
-                        </button>
                         {multiplayerGameState === 'guess' && (
                             <button className="gameBtn navBtn backBtn reloadBtn" aria-label={text('resetStreetView')} title={text('resetStreetView')} onClick={() => reloadBtnPressed()}>
                                 <img src={asset("/return.png")} alt="" height={13} style={{ filter: 'invert(1)', transform: 'scale(1.5)' }} />

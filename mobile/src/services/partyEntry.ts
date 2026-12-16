@@ -1,10 +1,11 @@
 import { Alert } from 'react-native';
-import { partyEntryWarning } from '@shared/game/leaveConfirmation';
+import { isLiveDuel, partyEntryWarning } from '@shared/game/leaveConfirmation';
 import { t } from '../shared';
 import { useMultiplayerStore } from '../store/multiplayerStore';
 
 export function confirmPartyEntry(code: string, send: (fromGameId?: string) => boolean) {
   const game = useMultiplayerStore.getState().gameData;
+  if (isLiveDuel(game)) return;
   const prompt = partyEntryWarning(game, code);
   const sendEntry = () => {
     const live = useMultiplayerStore.getState();

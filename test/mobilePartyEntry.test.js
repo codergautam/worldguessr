@@ -4,7 +4,7 @@ const { send, alert, refreshSeat, skipNextRejoin } = vi.hoisted(() => ({ refresh
 vi.mock('../mobile/node_modules/react-native/index.js', () => ({ Alert: { alert } }));
 vi.mock('../mobile/src/services/websocket', () => ({ wsService: { send, setDontReconnect: vi.fn(), refreshSeat, skipNextRejoin, isVerified: true } }));
 vi.mock('../mobile/src/services/websocketConfig', () => ({ WS_QUEUE_CONFIRM_TIMEOUT_MS: 8000 }));
-vi.mock('../mobile/src/store/authStore', () => ({}));
+vi.mock('../mobile/src/store/authStore', () => ({ useAuthStore: { getState: () => ({ applyGameResult: vi.fn() }) } }));
 vi.mock('../mobile/src/shared/emotes', () => ({}));
 vi.mock('../mobile/src/shared/locale', () => ({ t: key => key }));
 vi.mock('../mobile/src/shared', () => ({ t: key => key }));
@@ -178,9 +178,28 @@ describe('mobile party entry', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it.each([{ type: 'duelEnd' }, { ...roster, state: 'end' }])('allows leaving results after $type', (result) => {
+    receive({ ...room, public: true, host: false, state: 'guess', duel: true });
+    receive(result);
+    send.mockClear();
+    store.getState().leaveGame();
+    expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'leaveGame' });
+    expect(store.getState().inGame).toBe(false);
+  });
+
+  it.each([false, true])('keeps a live duel when invited to a party (team2v2=%s)', (team2v2) => {
+    receive({ ...room, public: true, host: false, state: 'guess', duel: true, team2v2 });
+    send.mockClear();
+    confirmPartyEntry('654321', send);
+    expect(alert).not.toHaveBeenCalled();
+    store.getState().joinPrivateGame('654321', true, 'room');
+    store.getState().leaveGame();
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().inGame).toBe(true);
+  });
+
   it.each([
     [{ public: true, host: false, state: 'guess' }, 'leaveMatchWarning'],
-    [{ public: true, host: false, state: 'guess', duel: true }, 'leaveDuelWarning'],
     [{ players: [...room.players, { id: 'guest' }] }, 'disbandPartyWarning'],
   ])('warns before switching and accepts a current confirmation for %o', (game, warning) => {
     receive({ ...room, ...game });

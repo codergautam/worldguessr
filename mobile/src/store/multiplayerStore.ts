@@ -9,8 +9,10 @@
  * ws.onmessage handler, adapted for Zustand + React Native.
  */
 
+import { isLiveDuel } from '@shared/game/leaveConfirmation';
 import { create } from 'zustand';
 import { wsService } from '../services/websocket';
+import { markStatsPending, markStatsSaved } from '../services/statsSave';
 import { useAuthStore } from './authStore';
 import { EMOTE_TTL_MS, EMOTE_COOLDOWN_MS, getEmote, byLegacyIndex } from '../shared/emotes';
 import { WS_QUEUE_CONFIRM_TIMEOUT_MS } from '../services/websocketConfig';
@@ -1365,6 +1367,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   // the player to re-queue) then drop all game-scoped state. Used by the in-game
   // back button and the results-screen Play Again / Home actions.
   leaveGame: () => {
+    if (isLiveDuel(get().gameData)) return;
     // No open socket (a game held through a drop, rejoinHold.ts): the next
     // verify tells the server to drop the seat instead.
     if (!wsService.send({ type: 'leaveGame' }) && get().inGame) wsService.skipNextRejoin();
@@ -1576,6 +1579,9 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       const oldRace = previous?.race;
       if (previous?.gameId && previous.gameId === data.gameId && data.configRevision != null
         && previous.configRevision != null && data.configRevision < previous.configRevision) return;
+      // The server writes the game into the profile history after the results
+      // go out; the profile graphs wait for statsSaved.
+      if (data.state === 'end' && previous && previous.state !== 'end') markStatsPending();
       // A match (or private-game/reconnect) started — we're no longer waiting on a
       // queue ack, so retire the watchdog.
       clearQueueConfirmTimer();
@@ -1798,6 +1804,11 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         } as GameData,
       });
       if (state.awaitingPartyReplay || state.rejoiningGame) resumeLoginPartyJoin();
+      return;
+    }
+
+    if (data.type === 'statsSaved') {
+      markStatsSaved();
       return;
     }
 
@@ -2400,7 +2411,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
 
 function requestPartyJoin(code: string, viaLink: boolean, fromGameId?: string, invitedById?: string) {
   const state = useMultiplayerStore.getState();
-  if (!state.verified || state.partyJoin || state.quizCreate || state.rejoiningGame || state.awaitingPartyReplay || wsService.checkingLiveness || !wsService.isVerified
+  if (isLiveDuel(state.gameData) || !state.verified || state.partyJoin || state.quizCreate || state.rejoiningGame || state.awaitingPartyReplay || wsService.checkingLiveness || !wsService.isVerified
     || (fromGameId && fromGameId !== state.gameData?.gameId)) return false;
   const requestId = `party-join-${Date.now()}-${++nextPartyJoin}`;
   const sent = wsService.send({

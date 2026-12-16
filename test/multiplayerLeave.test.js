@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leaveConfirmation, partyEntryWarning } from '../shared/game/leaveConfirmation.js';
+import { isLiveDuel, leaveConfirmation, partyEntryWarning } from '../shared/game/leaveConfirmation.js';
 
 describe('multiplayer Back', () => {
   const guest = { public: false, state: 'guess', host: false };
@@ -11,7 +11,6 @@ describe('multiplayer Back', () => {
     expect(partyEntryWarning({ ...host, code: 111222 }, next)).toBeNull();
     expect(partyEntryWarning({ public: true, state: 'end' }, next)).toBeNull();
     expect(partyEntryWarning({ public: true, state: 'guess' }, next)).toBe('leaveMatchWarning');
-    expect(partyEntryWarning({ public: true, duel: true, state: 'getready' }, next)).toBe('leaveDuelWarning');
     for (const state of ['waiting', 'getready', 'guess', 'end']) {
       expect(partyEntryWarning({ ...host, state }, next)).toBe('disbandPartyWarning');
       expect(partyEntryWarning({ ...host, state, players: [{}] }, next)).toBe('leavePartySoloWarning');
@@ -20,12 +19,21 @@ describe('multiplayer Back', () => {
     expect(partyEntryWarning({ ...host, state: 'waiting', is2v2Lobby: true }, next)).toBe('leavePartyWarning');
   });
 
-  it.each(['waiting', 'getready', 'guess'])('confirms public exits in %s', (state) => {
+  it('keeps Back available for staging, parties and completed duels', () => {
+    for (const game of [
+      { state: 'waiting', is2v2Lobby: true }, { ...guest, teamGame: true },
+      { duel: true, state: 'end' }, { duel: true, state: 'guess', duelEnd: {} },
+    ]) expect(isLiveDuel(game)).toBe(false);
+  });
+
+  it.each(['waiting', 'getready', 'guess'])('confirms casual exits and blocks ranked exits in %s', (state) => {
     const game = { public: true, state };
     expect(leaveConfirmation(game)).toEqual({ messageKey: 'leaveMatchWarning', confirmKey: 'leaveMatch' });
     for (const team2v2 of [false, true]) {
-      expect(leaveConfirmation({ ...game, duel: true, team2v2 }))
-        .toEqual({ messageKey: 'leaveDuelWarning', confirmKey: 'leaveMatch' });
+      const duel = { ...game, duel: true, team2v2 };
+      expect(isLiveDuel(duel)).toBe(true);
+      expect(leaveConfirmation(duel)).toBeNull();
+      expect(partyEntryWarning(duel, '111222')).toBeNull();
     }
   });
 
