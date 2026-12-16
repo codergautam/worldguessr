@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from 'react';
 import Svg, { Defs, LinearGradient as SvgGradient, Polygon, Stop, Rect, RadialGradient } from 'react-native-svg';
 import { View, StyleSheet, Text, useWindowDimensions } from 'react-native';
-import Animated, { Easing, FadeIn, FadeInDown, FadeOut } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeInDown, FadeOut, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 
 export const fade = FadeIn.duration(240).easing(Easing.out(Easing.cubic));
@@ -9,13 +9,48 @@ export const leave = FadeOut.duration(170).easing(Easing.in(Easing.quad));
 export const enter = FadeInDown.duration(240).withInitialValues({ transform: [{ translateY: 8 }] });
 
 export const DashboardHeight = createContext(0);
+export const DashboardOpacity = createContext<SharedValue<number> | null>(null);
 const PanelWidth = createContext(360);
 export const usePanelWidth = () => useContext(PanelWidth);
 const cardColors = ['rgba(42,72,65,.94)', 'rgba(14,47,40,.9)'] as const;
 
-export function ProfileDashboard({ children, chart, aura }: { aura?: string; children: ReactNode; chart: ReactNode }) {
+// A card glow that blends between two colours on a shared value (0 = first,
+// 1 = second), so it moves on the same curve as whatever drives `mix`.
+export type AuraBlend = { colors: readonly [string, string]; mix: SharedValue<number> };
+
+function AuraGlow({ color, id }: { color: string; id: string }) {
+  return (
+    <Svg width="100%" height="100%">
+      <Defs><RadialGradient id={id} cx="50%" cy="0%" rx="94%" ry="54%">
+        <Stop offset="0" stopColor={color} stopOpacity={.3} />
+        <Stop offset="1" stopColor={color} stopOpacity={0} />
+      </RadialGradient></Defs>
+      <Rect width="100%" height="100%" fill={`url(#${id})`} />
+    </Svg>
+  );
+}
+
+function BlendedAura({ blend }: { blend: AuraBlend }) {
+  const first = useAnimatedStyle(() => ({ opacity: 1 - blend.mix.value }));
+  const second = useAnimatedStyle(() => ({ opacity: blend.mix.value }));
+  return <>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, first]}>
+      <AuraGlow color={blend.colors[0]} id="auraA" />
+    </Animated.View>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, second]}>
+      <AuraGlow color={blend.colors[1]} id="auraB" />
+    </Animated.View>
+  </>;
+}
+
+export function ProfileDashboard({ children, chart, aura }: { aura?: string | AuraBlend; children: ReactNode; chart: ReactNode }) {
   const viewport = useWindowDimensions();
   const available = useContext(DashboardHeight);
+  const tab = useContext(DashboardOpacity);
+  // Let the card surfaces overlap, but clear the old labels before the new ones arrive.
+  const contentStyle = useAnimatedStyle(() => ({
+    opacity: tab ? Math.max(0, (tab.value - .45) / .55) : 1,
+  }));
   const [width, setWidth] = useState(viewport.width - 20);
   const tallPortal = width >= 560 && width <= 990 && viewport.height >= 620 && viewport.width / viewport.height <= 4 / 3;
   const short = viewport.height <= 540 && width >= 610;
@@ -41,27 +76,24 @@ export function ProfileDashboard({ children, chart, aura }: { aura?: string; chi
         style={[styles.card, wide && { minHeight: height, width: summaryWidth }]}
       >
         <PanelWidth.Provider value={summaryWidth - 2 * inset - 2}>
-          {aura && <Animated.View key={aura} entering={fade} exiting={leave} pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <Svg width="100%" height="100%">
-              <Defs><RadialGradient id="aura" cx="50%" cy="0%" rx="94%" ry="54%">
-                <Stop offset="0" stopColor={aura} stopOpacity={.3} />
-                <Stop offset="1" stopColor={aura} stopOpacity={0} />
-              </RadialGradient></Defs>
-              <Rect width="100%" height="100%" fill="url(#aura)" />
-            </Svg>
+          {typeof aura === 'string' && <Animated.View key={aura} entering={fade} exiting={leave} pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <AuraGlow color={aura} id="aura" />
           </Animated.View>}
-          <View style={[
-            styles.summary, wide && { flexGrow: 1 },
+          {aura && typeof aura === 'object' && <BlendedAura blend={aura} />}
+          <Animated.View style={[
+            contentStyle, styles.summary, wide && { flexGrow: 1 },
             aura ? { paddingTop: Math.min(22, summaryWidth * .035), paddingBottom: Math.min(34, summaryWidth * .07), paddingHorizontal: inset } : styles.xp,
             short && styles.short,
-          ]}>{children}</View>
+          ]}>{children}</Animated.View>
         </PanelWidth.Provider>
       </LinearGradient>
       <LinearGradient
         colors={cardColors}
         style={[styles.card, { minHeight: chartHeight, padding: short ? 12 : wide ? 22 : 16 }, wide && { flex: 1 }]}
       >
-        <PanelWidth.Provider value={wide ? width - summaryWidth - gap : width}>{chart}</PanelWidth.Provider>
+        <PanelWidth.Provider value={wide ? width - summaryWidth - gap : width}>
+          <Animated.View style={[{ flexGrow: 1 }, contentStyle]}>{chart}</Animated.View>
+        </PanelWidth.Provider>
       </LinearGradient>
     </View>
   );
@@ -116,7 +148,9 @@ export function RankRibbon({ rank, label }: { rank: number; label: string }) {
   );
 }
 
-export function ProfileScore({ value, unit, xp = false, hasRank }: { value: number; unit: string; xp?: boolean; hasRank?: boolean }) {
+// `sizeDigits` sizes the number for at least that many characters, so scores
+// shown in turn (1v1 and 2v2) share one size.
+export function ProfileScore({ value, unit, xp = false, hasRank, sizeDigits = 0 }: { value: number; unit: string; xp?: boolean; hasRank?: boolean; sizeDigits?: number }) {
   const [shown, setShown] = useState(0);
   const last = useRef(0);
 
@@ -138,7 +172,7 @@ export function ProfileScore({ value, unit, xp = false, hasRank }: { value: numb
 
   const width = usePanelWidth();
   const available = hasRank ? width - Math.max(70, width * .22) - 22 : width * .98;
-  const size = Math.min(xp ? 52 : 64, width * (xp ? .11 : .13), available / (value.toLocaleString().length * .67 + .7));
+  const size = Math.min(xp ? 52 : 64, width * (xp ? .11 : .13), available / (Math.max(value.toLocaleString().length, sizeDigits) * .67 + .7));
   return (
     <View style={[styles.scoreRow, hasRank && { alignSelf: 'flex-start', marginLeft: '3%', marginBottom: 10 }]}>
       <View>

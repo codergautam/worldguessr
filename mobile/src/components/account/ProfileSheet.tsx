@@ -21,6 +21,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Pressable } from '../ui/SfxPressable';
 import { colors } from '../../shared';
 import { spacing } from '../../styles/theme';
@@ -118,7 +119,7 @@ export default function ProfileSheet({ visible, username, onClose }: ProfileShee
       // keeps its orientation while the sheet is up.
       supportedOrientations={['portrait', 'landscape']}
     >
-      <View style={styles.root}>
+      <GestureHandlerRootView style={styles.root}>
         <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
           <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={animateClose} />
         </Animated.View>
@@ -140,7 +141,7 @@ export default function ProfileSheet({ visible, username, onClose }: ProfileShee
             <View style={styles.handle} pointerEvents="none" />
           </View>
         </Animated.View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

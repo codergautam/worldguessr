@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { memo, useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import StampMark, { stampMarkStyle } from '../shop/StampMark';
 import { useAuthStore } from '../../store/authStore';
 import { pendingStatsSave } from '../../services/statsSave';
@@ -26,7 +27,7 @@ import { t, STARTING_ELO, formatCompact } from '../../shared';
 import { ProgressionEntry } from './shared';
 import PlayerName from '../PlayerName';
 import ProfileTab from './ProfileTab';
-import { DashboardHeight, enter, leave } from './ProfileDashboard';
+import { DashboardHeight, DashboardOpacity } from './ProfileDashboard';
 import EloTab from './EloTab';
 import GameHistoryTab from './GameHistoryTab';
 import FriendsTab from './FriendsTab';
@@ -69,6 +70,39 @@ const PUBLIC_TABS: Tab[] = [
   { key: 'profile', labelKey: 'profile', icon: '👤' },
   { key: 'elo', labelKey: 'elo', icon: '🏆' },
 ];
+
+const tabFade = { duration: 240, easing: Easing.inOut(Easing.quad), reduceMotion: ReduceMotion.Never };
+
+function TabHighlight({ active, color }: { active: boolean; color: string }) {
+  const style = useAnimatedStyle(() => ({ opacity: withTiming(active ? 1 : 0, tabFade) }));
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 14, backgroundColor: color }, style]} />;
+}
+
+// Keep visited dashboards measured. Other tabs fetch or poll while mounted,
+// so release those once their outgoing frame has faded.
+function TabPanel({ tab, active, children }: { tab: TabKey; active: boolean; children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(active);
+  const opacity = useSharedValue(active ? 1 : 0);
+  const dashboard = tab === 'profile' || tab === 'elo';
+  const style = useAnimatedStyle(() => ({
+    opacity: dashboard ? 1 - (1 - opacity.value) ** 2 : opacity.value,
+  }));
+  useEffect(() => {
+    if (active) setMounted(true);
+    opacity.value = withTiming(active ? 1 : 0, tabFade, finished => {
+      if (finished && !active && !dashboard) scheduleOnRN(setMounted, false);
+    });
+  }, [active, dashboard, opacity]);
+
+  if (!active && !mounted) return null;
+  return (
+    <Animated.View style={[!active && styles.outgoingTab, style]}
+      pointerEvents={active ? 'auto' : 'none'} accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}>
+      <DashboardOpacity.Provider value={opacity}>{children}</DashboardOpacity.Provider>
+    </Animated.View>
+  );
+}
 
 interface ProfileData {
   username: string;
@@ -171,7 +205,10 @@ interface ProfileViewProps {
   sheetDragHandlers?: GestureResponderHandlers;
 }
 
-export default function ProfileView({
+// Memoized: the account tab re-renders on every route update (a tap on the
+// home card re-sends its tab param), and the profile must not rebuild before
+// the tab fade can start.
+export default memo(function ProfileView({
   isOwnProfile,
   secret,
   user,
@@ -356,44 +393,51 @@ export default function ProfileView({
     }, [isOwnProfile, refreshAccount]),
   );
 
-  // Fetch progression data on every focus, like the totals above, so a game
-  // just played is on the graphs. A refetch of the same profile swaps in place;
-  // only a different profile shows the spinner.
+  // Fetch progression data on mount and on every focus, like the totals above,
+  // so a game just played is on the graphs. The mount load matters for the
+  // account tab, which home preloads unfocused: its first open must find the
+  // graph ready. A focus within 15s of the last request is skipped unless a
+  // game is still saving. A refetch of the same profile swaps in place; only a
+  // different profile shows the spinner.
   const progressionKey = useRef<string | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      const identifier = isOwnProfile && accountId
-        ? { userId: accountId }
-        : resolvedUsername
-          ? { username: resolvedUsername }
-          : null;
-      if (!identifier) return;
-      let current = true;
-      const key = JSON.stringify(identifier);
-      // A game whose save is still being written shows the spinner, never the
-      // graph without it.
-      const save = pendingStatsSave();
-      if (save || progressionKey.current !== key) setProgressionLoading(true);
-      Promise.resolve(save)
-        .then(() => api.userProgression(identifier))
-        .then((res) => {
-          if (!current) return;
-          progressionKey.current = key;
-          setRatingScaleV2(!!res.ratingScaleV2);
-          setProgression(res.progression || []);
-          // The 2v2 points carry no XP; the graph only reads their rating and rank.
-          setProgression2v2((res.progression2v2 || []).map((point) => ({ ...point, totalXp: 0 })));
-        })
-        .catch(() => {
-          // A failed refetch keeps the graph this profile already shows.
-          if (!current || progressionKey.current === key) return;
-          setProgression([]);
-          setProgression2v2([]);
-        })
-        .finally(() => { if (current) setProgressionLoading(false); });
-      return () => { current = false; };
-    }, [isOwnProfile, accountId, resolvedUsername]),
-  );
+  const progressionRequest = useRef({ id: 0, key: '', at: 0 });
+  const loadProgression = useCallback((skipIfFresh: boolean) => {
+    const identifier = isOwnProfile && accountId
+      ? { userId: accountId }
+      : resolvedUsername
+        ? { username: resolvedUsername }
+        : null;
+    if (!identifier) return;
+    const key = JSON.stringify(identifier);
+    // A game whose save is still being written shows the spinner, never the
+    // graph without it.
+    const save = pendingStatsSave();
+    const last = progressionRequest.current;
+    if (skipIfFresh && !save && last.key === key && Date.now() - last.at < 15000) return;
+    const id = last.id + 1;
+    progressionRequest.current = { id, key, at: Date.now() };
+    const current = () => progressionRequest.current.id === id;
+    if (save || progressionKey.current !== key) setProgressionLoading(true);
+    Promise.resolve(save)
+      .then(() => api.userProgression(identifier))
+      .then((res) => {
+        if (!current()) return;
+        progressionKey.current = key;
+        setRatingScaleV2(!!res.ratingScaleV2);
+        setProgression(res.progression || []);
+        // The 2v2 points carry no XP; the graph only reads their rating and rank.
+        setProgression2v2((res.progression2v2 || []).map((point) => ({ ...point, totalXp: 0 })));
+      })
+      .catch(() => {
+        // A failed refetch keeps the graph this profile already shows.
+        if (!current() || progressionKey.current === key) return;
+        setProgression([]);
+        setProgression2v2([]);
+      })
+      .finally(() => { if (current()) setProgressionLoading(false); });
+  }, [isOwnProfile, accountId, resolvedUsername]);
+  useEffect(() => { loadProgression(false); }, [loadProgression]);
+  useFocusEffect(useCallback(() => { loadProgression(true); }, [loadProgression]));
 
   const handleCountrySelect = (code: string) => {
     if (profileData) {
@@ -431,8 +475,8 @@ export default function ProfileView({
     : profileData;
 
   // Render tab content
-  const renderTabContent = () => {
-    switch (activeTab) {
+  const renderTabContent = (tab: TabKey) => {
+    switch (tab) {
       case 'profile':
         return (
           <ProfileTab
@@ -644,10 +688,7 @@ export default function ProfileView({
                     onTabChange?.(tab.key);
                   }}
                 >
-                  {activeTab === tab.key && (
-                    <Animated.View pointerEvents="none" entering={FadeIn.duration(180)}
-                      style={[StyleSheet.absoluteFill, { borderRadius: 14, backgroundColor: accent.primary }]} />
-                  )}
+                  <TabHighlight active={activeTab === tab.key} color={accent.primary} />
                   <Text style={styles.tabIcon}>{tab.icon}</Text>
                   <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.tabLabel, activeTab === tab.key && styles.tabLabelActive]}>
                     {t(tab.labelKey)}
@@ -665,11 +706,11 @@ export default function ProfileView({
               showsVerticalScrollIndicator={false}
             >
               <DashboardHeight.Provider value={bodyHeight}>
-                {activeTab === 'profile' || activeTab === 'elo' ? (
-                  <Animated.View key={activeTab} entering={enter} exiting={leave}>
-                    {renderTabContent()}
-                  </Animated.View>
-                ) : renderTabContent()}
+                {tabs.map(({ key }) => (
+                  <TabPanel key={key} tab={key} active={activeTab === key}>
+                    {renderTabContent(key)}
+                  </TabPanel>
+                ))}
               </DashboardHeight.Provider>
             </ScrollView>
           </View>
@@ -688,7 +729,7 @@ export default function ProfileView({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -851,6 +892,7 @@ const styles = StyleSheet.create({
   tabLabelActive: {
     fontFamily: 'Lexend-SemiBold',
   },
+  outgoingTab: { position: 'absolute', top: 0, left: 0, right: 0 },
   tabContent: {
     flex: 1,
   },

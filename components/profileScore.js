@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 
 // Counts up from 0 when the score first appears, then rolls between values
 // (1v1 to 2v2). A hidden copy of the final number holds the width, so nothing
-// beside it moves while the digits change.
-export function ProfileScore({ value, unit }) {
+// beside it moves while the digits change. `sizeDigits` sizes the number for at
+// least that many characters, so scores shown in turn share one size.
+export function ProfileScore({ value, unit, sizeDigits = 0 }) {
     const [shown, setShown] = useState(0);
     const last = useRef(0);
 
@@ -27,7 +28,7 @@ export function ProfileScore({ value, unit }) {
 
     const formatted = value?.toLocaleString() ?? '—';
     return (
-        <div className="profile-score" style={{ '--digits': formatted.length }}>
+        <div className="profile-score" style={{ '--digits': Math.max(formatted.length, sizeDigits) }}>
             <span>
                 <span>{typeof value === 'number' ? shown.toLocaleString() : '—'}</span>
                 <span aria-hidden="true">{formatted}</span>

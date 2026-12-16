@@ -14,7 +14,7 @@ import { Pressable } from '../ui/SfxPressable';
 import { getActiveLeagues, resolveLeague, type League, type ServerLeague } from '../../shared/user/leagues';
 import { t } from '../../shared';
 import type { ProgressionEntry } from './shared';
-import { ProfileDashboard, ProfileScore, RankRibbon, fade, leave, usePanelWidth } from './ProfileDashboard';
+import { ProfileDashboard, ProfileScore, RankRibbon, usePanelWidth } from './ProfileDashboard';
 import { ProgressionGraph } from './ProgressionGraph';
 
 interface EloData {
@@ -76,6 +76,8 @@ export default function EloTab({
   const teamStyle = useAnimatedStyle(() => ({
     opacity: pill.value, transform: [{ translateX: 10 * (1 - pill.value) }],
   }));
+  const soloFade = useAnimatedStyle(() => ({ opacity: 1 - pill.value }));
+  const teamFade = useAnimatedStyle(() => ({ opacity: pill.value }));
 
   if (!eloData) return null;
 
@@ -88,10 +90,16 @@ export default function EloTab({
     });
   };
 
-  const rank = (team ? eloData.rank2v2 : eloData.rank) ?? 0;
+  const soloRank = eloData.rank ?? 0;
+  const teamRank = typeof eloData.elo2v2 === 'number' ? eloData.rank2v2 ?? 0 : 0;
   const current = resolveLeague(eloData.elo, eloData.league);
+  // 1v1 and 2v2 share one size, set by the longer rating.
+  const sizeDigits = Math.max(...[eloData.elo, eloData.elo2v2]
+    .filter((n): n is number => typeof n === 'number').map((n) => n.toLocaleString().length), 0);
   return (
-    <ProfileDashboard aura={team ? '#3fc1b0' : current.color} chart={
+    // The glow and ribbon blend on the switch's own value, so they move with
+    // the summaries instead of remounting on their own timing.
+    <ProfileDashboard aura={{ colors: [current.color, '#3fc1b0'], mix: pill }} chart={
       <ProgressionGraph
         team={team}
         isPublic={isPublic}
@@ -123,46 +131,60 @@ export default function EloTab({
         <Reanimated.View style={[styles.body, soloStyle]} pointerEvents={team ? 'none' : 'auto'}
           accessibilityElementsHidden={team} importantForAccessibility={team ? 'no-hide-descendants' : 'auto'}>
           <View style={styles.hero}>
-            <ProfileScore value={eloData.elo} unit={t('elo')} />
+            <ProfileScore value={eloData.elo} unit={t('elo')} sizeDigits={sizeDigits} />
             <Text style={[styles.league, current.name === 'Legend' && styles.legend]}>{current.name}</Text>
           </View>
           <RecordBar team={false} wins={eloData.duels_wins ?? 0} draws={eloData.duels_tied ?? 0} losses={eloData.duels_losses ?? 0}
             streak={visibleStreak(eloData.winStreak)} />
           <LeagueTrack eloData={eloData} />
         </Reanimated.View>
-        <Reanimated.View style={[styles.body, { marginLeft: '-100%' }, teamStyle]} pointerEvents={team ? 'auto' : 'none'}
+        <Reanimated.View style={[styles.body, styles.teamBody, teamStyle]} pointerEvents={team ? 'auto' : 'none'}
           accessibilityElementsHidden={!team} importantForAccessibility={team ? 'auto' : 'no-hide-descendants'}>
           {typeof eloData.elo2v2 === 'number' ? <>
-            <ProfileScore value={eloData.elo2v2} unit={t('elo')} />
+            <ProfileScore value={eloData.elo2v2} unit={t('elo')} sizeDigits={sizeDigits} />
             <RecordBar team wins={eloData.team2v2_wins ?? 0} draws={eloData.team2v2_tied ?? 0} losses={eloData.team2v2_losses ?? 0}
               streak={visibleStreak(eloData.winStreak2v2)} />
           </> : <Text style={styles.unrated}>{t('eloUnrated2v2')}</Text>}
         </Reanimated.View>
       </View>
-      {(!team || typeof eloData.elo2v2 === 'number') && rank > 0 && (
-        <Reanimated.View key={String(team)} entering={fade} exiting={leave} pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <RankRibbon rank={rank} label={t('globalRank')} />
+      {soloRank > 0 && (
+        <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, soloFade]}>
+          <RankRibbon rank={soloRank} label={t('globalRank')} />
+        </Reanimated.View>
+      )}
+      {teamRank > 0 && (
+        <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, teamFade]}>
+          <RankRibbon rank={teamRank} label={t('globalRank')} />
         </Reanimated.View>
       )}
     </ProfileDashboard>
   );
 }
 
-function Streak({ streak }: { streak: NonNullable<EloData['winStreak']> }) {
+function TeamStat({ value, label }: { value: string; label: string }) {
+  const width = usePanelWidth();
+  return (
+    <View style={styles.teamStat}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.streakCount, { fontSize: Math.min(34, width * .07) }]}>{value}</Text>
+      <Text style={[styles.winRate, { fontSize: Math.min(16, Math.max(12, width * .036)) }]}>{label}</Text>
+    </View>
+  );
+}
+
+function Streak({ streak, team }: { streak: NonNullable<EloData['winStreak']>; team: boolean }) {
   const [best, setBest] = useState(false);
   const large = usePanelWidth() >= 450;
-  const label = (
+  const record = best || !streak.current;
+  const value = record ? '🏆 ' + streak.best : '🔥 ' + streak.current;
+  const title = t(record ? 'bestWinStreak' : 'winStreak');
+  const label = team ? <TeamStat value={value} label={title} /> : (
     <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.winRate, large && styles.largeRate]}>
-      {best || !streak.current ? (
-        <>🏆 <Text style={styles.streakCount}>{streak.best}</Text> {t('bestWinStreak')}</>
-      ) : (
-        <>🔥 <Text style={styles.streakCount}>{streak.current}</Text> {t('winStreak')}</>
-      )}
+      <Text style={styles.streakCount}>{value}</Text> {title}
     </Text>
   );
   if (!streak.current) return label;
   return (
-    <Pressable hitSlop={8} style={{ flexShrink: 1 }} accessibilityRole="button"
+    <Pressable hitSlop={8} style={team ? styles.streakButton : { flexShrink: 1 }} accessibilityRole="button"
       accessibilityLabel={`${t('winStreak')} ${streak.current}, ${t('bestStreakLabel')} ${streak.best}`}
       onPress={() => setBest(value => !value)}>
       {label}
@@ -179,7 +201,7 @@ function RecordBar({ team, wins, draws, losses, streak }: {
   if (!total) return <Text style={styles.winRate}>{t('noGamesPlayed')}</Text>;
   const middle = (wins + draws / 2) / total;
   return (
-    <View style={styles.record}>
+    <View style={[styles.record, team && styles.teamRecord]}>
       <View style={styles.versus}>
         <Text style={[styles.versusCount, large && styles.largeCount, { color: '#4ade80' }]}>{wins} W</Text>
         <View style={styles.trackArea}>
@@ -198,14 +220,16 @@ function RecordBar({ team, wins, draws, losses, streak }: {
         </View>
         <Text style={[styles.versusCount, large && styles.largeCount, { color: '#ff6b6b' }]}>{losses} L</Text>
       </View>
-      <View style={styles.recordStats}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.winRate, large && styles.largeRate]}>
-          <Text style={styles.streakCount}>{formatWinRate(wins, losses)}</Text> {t('win_rate')}
-        </Text>
-        {team && <Text style={[styles.winRate, large && styles.largeRate]}>
-          <Text style={styles.streakCount}>{total.toLocaleString()}</Text> {t('profileGames')}
-        </Text>}
-        {streak && <Streak streak={streak} />}
+      <View style={team ? styles.teamStats : styles.recordStats}>
+        {team ? <>
+          <TeamStat value={formatWinRate(wins, losses)} label={t('win_rate')} />
+          <TeamStat value={total.toLocaleString()} label={t('profileGames')} />
+        </> : (
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.winRate, large && styles.largeRate]}>
+            <Text style={styles.streakCount}>{formatWinRate(wins, losses)}</Text> {t('win_rate')}
+          </Text>
+        )}
+        {streak && <Streak streak={streak} team={team} />}
       </View>
     </View>
   );
@@ -297,6 +321,11 @@ const styles = StyleSheet.create({
   drawTip: { position: 'absolute', bottom: 22, width: 62, textAlign: 'center', paddingVertical: 3, borderRadius: 8, color: 'white', fontFamily: 'Lexend-Bold', fontSize: 13, backgroundColor: '#071a16f5' },
   largeCount: { fontSize: 20 },
   largeRate: { fontSize: 17 },
+  teamBody: { marginLeft: '-100%', gap: 36 },
+  teamRecord: { gap: 26 },
+  teamStats: { flexDirection: 'row', gap: 8 },
+  teamStat: { flex: 1, alignItems: 'center', gap: 4 },
+  streakButton: { flex: 1, flexDirection: 'row' },
   recordStats: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', columnGap: 16, rowGap: 4 },
   streakCount: { color: 'white', fontFamily: 'Lexend-Bold' },
   winRate: { flexShrink: 1, textAlign: 'center', fontFamily: 'Lexend', fontSize: 13, color: '#ffffffb8' },

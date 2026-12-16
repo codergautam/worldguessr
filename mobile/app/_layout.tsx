@@ -1,6 +1,6 @@
 import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Stack, usePathname, useSegments } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider, usePathname, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -218,6 +218,7 @@ export default function RootLayout() {
             safe-area + gesture context and those providers survive a crash) but
             outside StatusBar (so the status bar style is preserved). */}
         <GlobalErrorBoundary>
+          <ThemeProvider value={NAV_THEME}>
           <Stack
             screenOptions={{
               headerShown: false,
@@ -316,6 +317,7 @@ export default function RootLayout() {
             <Stack.Screen name="shop" options={{ headerShown: false }} />
             <Stack.Screen name="onboarding/play" options={{ headerShown: false }} />
           </Stack>
+          </ThemeProvider>
           <ToastProvider />
           <ActionableNotifications />
           <WsIndicator />
@@ -338,6 +340,13 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+// The stack paints its native container with the theme background, in front
+// of the root photo above. The default light theme (rgb 242) showed as a
+// white flash through every transparent screen and the tab cross-fade, so the
+// container stays clear and the photo is what shows through. Every screen sets
+// its own background explicitly.
+const NAV_THEME = { ...DarkTheme, colors: { ...DarkTheme.colors, background: 'transparent' } };
 
 const styles = StyleSheet.create({
   container: {

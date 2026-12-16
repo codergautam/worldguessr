@@ -1,5 +1,7 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
 import Animated, { Easing, FadeOut, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop, Text as Label } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -95,23 +97,29 @@ function Plot({ points, rank, mode, onChartTouch, width, height }: Pick<GraphPro
 }
 
 const TIP_HEIGHT = 54;
-const glide = { duration: 180, easing: Easing.bezier(.22, 1, .36, 1), reduceMotion: ReduceMotion.Never };
-const dissolve = { duration: 120, reduceMotion: ReduceMotion.Never };
 
 // Keep scrubbing independent of the SVG so moving a finger never redraws the series.
 function ChartCursor({ points, x, y, width, rank, mode, onChartTouch }: Pick<GraphProps, 'mode' | 'onChartTouch'> & {
   points: ProfilePoint[]; x: (value: number) => number; y: (value: number) => number; width: number; rank: boolean;
 }) {
-  const [focus, setFocus] = useState<ProfilePoint | null>(null);
-  const active = useRef<ProfilePoint | null>(null);
+  const [selected, select] = useState(-1);
+  const focus = points[selected];
+  const coords = useMemo(() => points.map(p => ({ x: x(p.x), y: y(p.y) })), [points, x, y]);
+  const touch = useSharedValue(-1);
+  const session = useSharedValue(0);
+  useEffect(() => () => {
+    // A tab switch can unmount the detector before the finger lifts.
+    session.value++;
+  }, [session]);
   const cx = useSharedValue(0);
   const cy = useSharedValue(0);
   const opacity = useSharedValue(0);
   const tipWidth = Math.min(184, width - 8);
+  const tipLeft = useSharedValue(0);
   const tipStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
     transform: [
-      { translateX: Math.max(4, Math.min(cx.value - tipWidth / 2, width - tipWidth - 4)) },
+      { translateX: tipLeft.value },
       { translateY: cy.value - TIP_HEIGHT - 12 },
     ],
   }));
@@ -120,54 +128,80 @@ function ChartCursor({ points, x, y, width, rank, mode, onChartTouch }: Pick<Gra
     transform: [{ translateX: cx.value }, { translateY: cy.value }, { scale: opacity.value }],
   }));
 
-  function inspect(px: number) {
-    let lo = 0, hi = points.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (px > (x(points[mid].x) + x(points[mid + 1].x)) / 2) lo = mid + 1;
-      else hi = mid;
-    }
-    const next = points[lo];
-    if (active.current === next) return;
-    if (active.current) {
-      cx.value = withTiming(x(next.x), glide);
-      cy.value = withTiming(y(next.y), glide);
-    } else {
-      cx.value = x(next.x);
-      cy.value = y(next.y);
-      opacity.value = withTiming(1, dissolve);
-    }
-    active.current = next;
-    setFocus(next);
-  }
-  function release() {
-    active.current = null;
-    opacity.value = withTiming(0, dissolve);
-    onChartTouch?.(true);
-  }
+  const drag = useMemo(() => Gesture.Pan().minDistance(0)
+    .onBegin(event => {
+      const id = ++session.value;
+      touch.value = event.x;
+      if (onChartTouch) scheduleOnRN(onChartTouch, false);
+      const ease = Easing.bezier(.25, .9, .35, 1).factory();
+      let index = -1;
+      let fromX = 0, fromY = 0, fromLeft = 0, toLeft = 0, start = 0;
+      // Sample the in-flight glide before retargeting it. Restarting withTiming
+      // on every touch event can cancel each step before it gets a frame.
+      function tick(now: number) {
+        'worklet';
+        if (session.value !== id) return;
+        if (index >= 0 && start >= 0) {
+          const t = Math.max(0, Math.min(1, (now - start) / 260));
+          const progress = ease(t);
+          cx.value = fromX + (coords[index].x - fromX) * progress;
+          cy.value = fromY + (coords[index].y - fromY) * progress;
+          tipLeft.value = fromLeft + (toLeft - fromLeft) * progress;
+          if (t === 1) start = -1;
+        }
+        let lo = 0, hi = coords.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (touch.value > (coords[mid].x + coords[mid + 1].x) / 2) lo = mid + 1;
+          else hi = mid;
+        }
+        if (lo !== index) {
+          // Web clamps the destination before easing, so the card starts
+          // moving as soon as the new point clears an edge.
+          toLeft = Math.max(4, Math.min(coords[lo].x - tipWidth / 2, width - tipWidth - 4));
+          if (index < 0) {
+            tipLeft.value = toLeft;
+            cx.value = coords[lo].x;
+            cy.value = coords[lo].y;
+            opacity.value = withTiming(1, { duration: 120, reduceMotion: ReduceMotion.Never });
+          }
+          fromLeft = tipLeft.value;
+          fromX = cx.value;
+          fromY = cy.value;
+          start = now;
+          index = lo;
+          scheduleOnRN(select, lo);
+        }
+        requestAnimationFrame(tick);
+      }
+      tick(performance.now());
+    })
+    .onUpdate(event => { touch.value = event.x; })
+    .onFinalize(() => {
+      session.value++;
+      opacity.value = withTiming(0, { duration: 200, easing: Easing.bezier(.42, 0, 1, 1), reduceMotion: ReduceMotion.Never });
+      if (onChartTouch) scheduleOnRN(onChartTouch, true);
+    }), [coords, onChartTouch, cx, cy, opacity, session, touch, tipLeft, tipWidth, width]);
   const lang = getCurrentLanguage();
   const date = useMemo(() => new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }), [lang]);
   const change = changeLabel(focus?.gain, rank, lang);
   return (
-    <View style={StyleSheet.absoluteFill}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={e => { onChartTouch?.(false); inspect(e.nativeEvent.locationX); }}
-      onResponderMove={e => inspect(e.nativeEvent.locationX)}
-      onResponderRelease={release} onResponderTerminate={release}
-    >
-      <Animated.View pointerEvents="none" style={[styles.dot, dotStyle]} />
-      <Animated.View pointerEvents="none" style={[styles.tip, { width: tipWidth }, tipStyle]}>
-        {focus && <>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.tipDate}>
-            {date.format(focus.x)}
-          </Text>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.tipValue}>
-            {rank ? '#' : ''}{focus.y.toLocaleString(lang)}{rank ? '' : ' ' + t(mode)}
-            {change && <Text style={{ color: change.good ? '#4ade80' : '#ff6b6b' }}>{'  ' + change.text}</Text>}
-          </Text>
-        </>}
-      </Animated.View>
-    </View>
+    <GestureDetector gesture={drag}>
+      <View style={StyleSheet.absoluteFill}>
+        <Animated.View pointerEvents="none" style={[styles.dot, dotStyle]} />
+        <Animated.View pointerEvents="none" style={[styles.tip, { width: tipWidth }, tipStyle]}>
+          {focus && <>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.tipDate}>
+              {date.format(focus.x)}
+            </Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.tipValue}>
+              {rank ? '#' : ''}{focus.y.toLocaleString(lang)}{rank ? '' : ' ' + t(mode)}
+              {change && <Text style={{ color: change.good ? '#4ade80' : '#ff6b6b' }}>{'  ' + change.text}</Text>}
+            </Text>
+          </>}
+        </Animated.View>
+      </View>
+    </GestureDetector>
   );
 }
 
@@ -206,7 +240,10 @@ export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, 
         </Pressable>
       )}
       <View style={styles.plot} onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}>
-        {width > 0 && <Animated.View key={[period, rank, team, range.start, range.end, loading, empty].join('-')}
+        {/* Keyed on the viewer's own choices only. Data arriving (loading or
+            empty flipping) swaps in place: a preloaded profile loads behind
+            home, and a remount there replayed its fade as the tab opened. */}
+        {width > 0 && <Animated.View key={[period, rank, team, range.start, range.end].join('-')}
           entering={fade} exiting={leave} style={StyleSheet.absoluteFill}>
           {empty ? (
             <View style={styles.empty}>

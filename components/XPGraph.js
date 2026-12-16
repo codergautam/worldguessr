@@ -120,23 +120,17 @@ const peakFlag = {
     }
 };
 
-// A graph dropdown. Each group is one choice (what to plot, or over what time);
-// a narrow graph puts both groups in one dropdown.
-function ChartDropdown({ label, groups }) {
+function ChartDropdown({ value, options, onChange }) {
     return (
         <details className="chart-filter" onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
-            <summary>{label}</summary>
-            <div className="chart-menu">
-                {groups.map(({ value, options, onChange }, index) => (
-                    <div key={index} role="listbox" className="chart-menu-group">
-                        {Object.entries(options).map(([key, text]) => (
-                            <button type="button" key={key} role="option" aria-selected={value === key}
-                                onClick={e => {
-                                    onChange(key);
-                                    e.currentTarget.closest('details').open = false;
-                                }}>{text}</button>
-                        ))}
-                    </div>
+            <summary>{options[value]}</summary>
+            <div className="chart-menu" role="listbox">
+                {Object.entries(options).map(([key, text]) => (
+                    <button type="button" key={key} role="option" aria-selected={value === key}
+                        onClick={e => {
+                            onChange(key);
+                            e.currentTarget.closest('details').open = false;
+                        }}>{text}</button>
                 ))}
             </div>
         </details>
@@ -304,13 +298,8 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
             <header>
                 <h3>{title}</h3>
                 <div ref={controls} className="chart-controls">
-                    <div className="chart-controls-split">
-                        <ChartDropdown label={metric.options[metric.value]} groups={[metric]} />
-                        <ChartDropdown label={periods[period]} groups={[range]} />
-                    </div>
-                    <div className="chart-controls-combined">
-                        <ChartDropdown label={periods[period]} groups={[metric, range]} />
-                    </div>
+                    <ChartDropdown {...metric} />
+                    <ChartDropdown {...range} />
                 </div>
             </header>
             {period === 'custom' && (

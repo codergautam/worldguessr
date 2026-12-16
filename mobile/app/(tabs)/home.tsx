@@ -15,7 +15,8 @@ import SiteBackground from '../../src/components/SiteBackground';
 import { Pressable } from '../../src/components/ui/SfxPressable';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, usePathname, useFocusEffect, useNavigationContainerRef } from 'expo-router';
+import { useRouter, usePathname, useFocusEffect, useNavigation, useNavigationContainerRef } from 'expo-router';
+import { runAfterInteractions } from '../../src/utils/afterInteractions';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Reanimated, {
@@ -448,6 +449,18 @@ export default function HomeScreen() {
   // would read wrong, and web's account corner doesn't slide either.
   const initialHomeRevealReady = useInitialHomeRevealReady(authLoading);
   const { style: navEntrance, complete: navEntranceComplete } = useNavEntrance(initialHomeRevealReady);
+
+  // Mount the profile tab behind home once the menu has finished entering and
+  // the JS thread is idle. A lazily mounted tab built the whole profile, decoded
+  // its photo and loaded its data inside the 200ms tab fade, so only the first
+  // open after launch stuttered. Guests' account tab is a single button.
+  const tabNavigation = useNavigation<{ preload: (name: string, params?: object) => void }>();
+  useEffect(() => {
+    if (!navEntranceComplete || !secret) return undefined;
+    // Same params as the card's navigate, so the tap changes no route state.
+    const task = runAfterInteractions(() => tabNavigation.preload('account', { tab: 'profile' }));
+    return () => task.cancel();
+  }, [navEntranceComplete, secret, tabNavigation]);
 
   // The backdrop settles from a gentle zoom while the native splash dissolves
   // over it, so app-open reads as one continuous reveal instead of a hard cut.

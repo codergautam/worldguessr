@@ -61,7 +61,7 @@ function LeagueTrack({ leagues, current, rating, nextLabel }) {
 function WinStreak({ streak }) {
     const { t } = useTranslation("common");
     const [best, setBest] = useState(false);
-    const record = <>🏆 <strong>{streak.best}</strong> {t('bestWinStreak')}</>;
+    const record = <><strong>🏆 {streak.best}</strong> {t('bestWinStreak')}</>;
     if (!streak.current) return <span className="elo-streak">{record}</span>;
     return (
         <button type="button" className="elo-streak" aria-pressed={best}
@@ -70,7 +70,7 @@ function WinStreak({ streak }) {
                 onPointerLeave={e => { if (e.pointerType === 'mouse') setBest(false); }}
                 onClick={() => setBest(value => !value)}
                 onBlur={() => setBest(false)}>
-            <span hidden={best}>🔥 <strong>{streak.current}</strong> {t('winStreak')}</span>
+            <span hidden={best}><strong>🔥 {streak.current}</strong> {t('winStreak')}</span>
             <span hidden={!best}>{record}</span>
         </button>
     );
@@ -115,6 +115,10 @@ export default function EloView({ eloData, session, isPublic = false, username =
 
     const rating = team ? eloData?.elo2v2 : eloData?.elo;
     const rated = typeof rating === 'number';
+    // 1v1 and 2v2 share one size, set by the longer rating, so the switch
+    // never resizes the number.
+    const sizeDigits = Math.max(...[eloData?.elo, eloData?.elo2v2]
+        .filter((n) => typeof n === 'number').map((n) => n.toLocaleString().length), 0);
     if (!eloData) return null;
 
     const rank = team ? eloData.rank2v2 : eloData.rank;
@@ -138,7 +142,7 @@ export default function EloView({ eloData, session, isPublic = false, username =
 
     return (
         <div className="player-dashboard">
-            <div className="player-summary elo-summary" data-switched={switched || undefined} style={{ '--aura': team ? '#3fc1b0' : current.color }}>
+            <div className="player-summary elo-summary" data-team={team} data-switched={switched || undefined} style={{ '--aura': team ? '#3fc1b0' : current.color }}>
                 <div className="elo-top">
                     <div className="elo-switch" data-team={team}>
                         {[false, true].map(value => (
@@ -155,7 +159,7 @@ export default function EloView({ eloData, session, isPublic = false, username =
                 <div className="elo-hero">
                     <div>
                         {rated ? (
-                            <ProfileScore value={rating} unit={text('elo')} />
+                            <ProfileScore value={rating} unit={text('elo')} sizeDigits={sizeDigits} />
                         ) : (
                             <div className="elo-unrated elo-rise">{text('eloUnrated2v2')}</div>
                         )}
@@ -180,7 +184,6 @@ export default function EloView({ eloData, session, isPublic = false, username =
                             </div>
                             <div key={`rate${team}`} className="elo-record-stats elo-rise">
                                 <span className="elo-winrate"><strong>{formatWinRate(wins, losses)}</strong> {text('win_rate')}</span>
-                                {/* 2v2 has no league line, so its games played sit on this line too. */}
                                 {team && <span className="elo-winrate"><strong>{teamGames.toLocaleString()}</strong> {text('profileGames')}</span>}
                                 {streak && <WinStreak streak={streak} />}
                             </div>

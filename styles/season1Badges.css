@@ -634,17 +634,11 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     font: 700 clamp(17px, 5.8cqw, 32px)/1.2 Lexend, sans-serif;
     color: white;
 }
-/* Two dropdowns side by side (what to plot, over what time); a narrow graph
-   folds them into one. */
-.chart-controls { margin-left: auto; }
-.chart-controls-split { display: flex; gap: 8px; }
-.chart-controls-combined { display: none; }
+.chart-controls { display: flex; gap: 8px; margin-left: auto; }
 @container (max-width: 520px) {
-    .chart-controls-split { display: none; }
-    .chart-controls-combined { display: block; }
+    .chart-controls .chart-filter summary { padding-inline: 9px; gap: 6px; }
+    .chart-controls .chart-filter:first-child .chart-menu { right: auto; left: 0; }
 }
-.chart-menu-group { display: grid; gap: 2px; }
-.chart-menu-group + .chart-menu-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .12); }
 .chart-filter { position: relative; }
 .chart-filter summary {
     cursor: pointer;
@@ -739,7 +733,7 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     transform: translate(-50%, calc(-100% - 12px));
     pointer-events: none;
     opacity: 0;
-    transition: opacity 120ms, left 180ms cubic-bezier(.22, 1, .36, 1), top 180ms cubic-bezier(.22, 1, .36, 1);
+    transition: opacity 200ms ease-in, left 260ms cubic-bezier(.25, .9, .35, 1), top 260ms cubic-bezier(.25, .9, .35, 1);
 }
 .chart-tip--appear { transition: none; }
 .chart-tip strong { display: block; font-size: 15px; color: white; }
@@ -1124,6 +1118,30 @@ button.elo-streak {
     margin: -6px 0;
     cursor: pointer;
 }
+/* Center the team rating and record as a group below the switch. The rating
+   keeps the 1v1 size (both are sized for the longer rating). */
+.elo-summary[data-team="true"] .elo-banner-record {
+    margin-top: clamp(8px, 10cqw - 24px, 24px);
+    gap: clamp(18px, 7cqw, 32px);
+}
+.elo-summary[data-team="true"] .elo-record-stats {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: clamp(13px, 3.6cqw, 17px);
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.elo-summary[data-team="true"] .elo-record-stats > * { flex: 1; min-width: 0; }
+.elo-summary[data-team="true"] .elo-record-stats strong {
+    display: block;
+    margin-bottom: 5px;
+    font-size: clamp(20px, 7cqw, 34px);
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
 /* Hover cross-fades between the current and the best streak in place. */
 .elo-streak span { grid-area: 1 / 1; color: inherit; transition: opacity 220ms ease, filter 220ms ease; }
 .elo-streak span[hidden] { display: block; opacity: 0; filter: blur(3px); pointer-events: none; }
