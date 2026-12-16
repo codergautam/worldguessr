@@ -344,7 +344,7 @@ export default function EmbeddedMap({
           onError={() => setStatus('failed')}
           // Results: a transparent (non-opaque) WebView. The page paints its
           // blue only once its script runs, and an opaque WebView shows a
-          // white document until then, which flashed as the map faded in.
+          // white document until then.
           style={[styles.webview, route === 'results' && styles.clear]}
           scrollEnabled={false}
           bounces={false}

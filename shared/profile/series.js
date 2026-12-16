@@ -60,6 +60,15 @@ export function formatWinRate(wins, losses) {
     return games ? Math.round(1000 * wins / games) / 10 + '%' : '—';
 }
 
+// The number on the global rank ribbon, without the '#'. Ranks from 100,000 are
+// compacted ("123K", "1.2M") so the ribbon keeps a readable size. They round
+// down, so the ribbon never shows a better rank than the player's.
+export function ribbonRank(rank) {
+    if (rank < 100000) return rank.toLocaleString();
+    if (rank < 1000000) return Math.floor(rank / 1000).toLocaleString() + 'K';
+    return (Math.floor(rank / 100000) / 10).toLocaleString() + 'M';
+}
+
 // The web canvas and native SVG use the same domain. Fit a readable number
 // of intervals, even when the series is constant or starts at rank one.
 export function valueAxis(points, rank, lang) {

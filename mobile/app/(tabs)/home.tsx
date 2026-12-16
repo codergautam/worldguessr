@@ -451,14 +451,21 @@ export default function HomeScreen() {
   const { style: navEntrance, complete: navEntranceComplete } = useNavEntrance(initialHomeRevealReady);
 
   // Mount the profile tab behind home once the menu has finished entering and
-  // the JS thread is idle. A lazily mounted tab built the whole profile, decoded
-  // its photo and loaded its data inside the 200ms tab fade, so only the first
-  // open after launch stuttered. Guests' account tab is a single button.
-  const tabNavigation = useNavigation<{ preload: (name: string, params?: object) => void }>();
+  // the JS thread is idle, so its first open does not build the profile, decode
+  // its photo and load its data inside the 200ms tab fade. Guests' account tab
+  // is a single button. Only a tab that does not exist yet is preloaded: a
+  // preload replaces an existing tab's params, which would reset its section.
+  const tabNavigation = useNavigation<{
+    preload: (name: string, params?: object) => void;
+    getState: () => { routes: { name: string }[] } | undefined;
+  }>();
   useEffect(() => {
     if (!navEntranceComplete || !secret) return undefined;
-    // Same params as the card's navigate, so the tap changes no route state.
-    const task = runAfterInteractions(() => tabNavigation.preload('account', { tab: 'profile' }));
+    const task = runAfterInteractions(() => {
+      if (tabNavigation.getState()?.routes.some((route) => route.name === 'account')) return;
+      // Same params as the card's navigate, so the tap changes no route state.
+      tabNavigation.preload('account', { tab: 'profile' });
+    });
     return () => task.cancel();
   }, [navEntranceComplete, secret, tabNavigation]);
 

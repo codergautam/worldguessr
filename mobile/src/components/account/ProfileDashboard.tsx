@@ -3,6 +3,7 @@ import Svg, { Defs, LinearGradient as SvgGradient, Polygon, Stop, Rect, RadialGr
 import { View, StyleSheet, Text, useWindowDimensions } from 'react-native';
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
+import { ribbonRank } from '@shared/profile/series';
 
 export const fade = FadeIn.duration(240).easing(Easing.out(Easing.cubic));
 export const leave = FadeOut.duration(170).easing(Easing.in(Easing.quad));
@@ -113,7 +114,7 @@ export function RankRibbon({ rank, label }: { rank: number; label: string }) {
   const panel = usePanelWidth();
   const ribbonWidth = Math.max(70, Math.min(108, panel * .22));
   const fontSize = Math.min(13, Math.max(9, panel * .029));
-  const number = '#' + rank.toLocaleString();
+  const number = '#' + ribbonRank(rank);
   const ribbon = RIBBONS.find((step) => rank <= step.upTo) ?? RIBBONS[RIBBONS.length - 1];
   const [size, setSize] = useState({ width: 0, height: 0 });
   const { width, height } = size;
@@ -143,7 +144,7 @@ export function RankRibbon({ rank, label }: { rank: number; label: string }) {
         </Svg>
       )}
       <Text numberOfLines={2} adjustsFontSizeToFit style={[styles.ribbonLabel, { fontSize, lineHeight: fontSize * 1.2 }, { color: ribbon.text }]}>{label}</Text>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.ribbonRank, { fontSize: Math.min(26, panel * .06, ribbonWidth * 1.3 / number.length) }, { color: ribbon.text }]}>{number}</Text>
+      <Text accessibilityLabel={'#' + rank.toLocaleString()} numberOfLines={1} adjustsFontSizeToFit style={[styles.ribbonRank, { fontSize: Math.min(26, panel * .06, ribbonWidth * 1.3 / number.length) }, { color: ribbon.text }]}>{number}</Text>
     </View>
   );
 }

@@ -397,10 +397,11 @@ export default memo(function ProfileView({
   // so a game just played is on the graphs. The mount load matters for the
   // account tab, which home preloads unfocused: its first open must find the
   // graph ready. A focus within 15s of the last request is skipped unless a
-  // game is still saving. A refetch of the same profile swaps in place; only a
-  // different profile shows the spinner.
+  // game is still saving, and a failed request never counts as fresh. A
+  // refetch of the same profile swaps in place; only a different profile shows
+  // the spinner.
   const progressionKey = useRef<string | null>(null);
-  const progressionRequest = useRef({ id: 0, key: '', at: 0 });
+  const progressionRequest = useRef({ id: 0, key: '', at: 0, ok: false });
   const loadProgression = useCallback((skipIfFresh: boolean) => {
     const identifier = isOwnProfile && accountId
       ? { userId: accountId }
@@ -413,9 +414,9 @@ export default memo(function ProfileView({
     // graph without it.
     const save = pendingStatsSave();
     const last = progressionRequest.current;
-    if (skipIfFresh && !save && last.key === key && Date.now() - last.at < 15000) return;
+    if (skipIfFresh && !save && last.ok && last.key === key && Date.now() - last.at < 15000) return;
     const id = last.id + 1;
-    progressionRequest.current = { id, key, at: Date.now() };
+    progressionRequest.current = { id, key, at: Date.now(), ok: false };
     const current = () => progressionRequest.current.id === id;
     if (save || progressionKey.current !== key) setProgressionLoading(true);
     Promise.resolve(save)
@@ -423,6 +424,7 @@ export default memo(function ProfileView({
       .then((res) => {
         if (!current()) return;
         progressionKey.current = key;
+        progressionRequest.current.ok = true;
         setRatingScaleV2(!!res.ratingScaleV2);
         setProgression(res.progression || []);
         // The 2v2 points carry no XP; the graph only reads their rating and rank.

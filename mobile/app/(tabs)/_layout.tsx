@@ -17,8 +17,8 @@ export default function TabLayout() {
         tabBarStyle: { display: 'none' },
         // Transparent scenes cross-fade over the root layout's photo and veil
         // (app/_layout.tsx). Every tab paints the same photo, so it holds still
-        // and only the content fades. An opaque scene background dipped each
-        // switch toward flat green, and 'shift' also slid the photo sideways.
+        // and only the content fades. An opaque scene background would show
+        // through the fade as flat colour.
         animation: 'fade',
         transitionSpec: {
           animation: 'timing',

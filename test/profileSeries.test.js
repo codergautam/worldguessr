@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { dateAxis, valueAxis, formatWinRate, joinedAgo, profileSeries } from '../shared/profile/series.js';
+import { dateAxis, valueAxis, formatWinRate, joinedAgo, profileSeries, ribbonRank } from '../shared/profile/series.js';
 
 it('shows win rate alongside the W/L bar including an unplayed state', () => {
     expect(formatWinRate(25, 15)).toBe('62.5%');
@@ -7,6 +7,15 @@ it('shows win rate alongside the W/L bar including an unplayed state', () => {
     expect(formatWinRate(0, 1)).toBe('0%');
     expect(formatWinRate(1, 0)).toBe('100%');
     expect(formatWinRate(2, 1)).toBe('66.7%');
+});
+
+it('compacts giant ribbon ranks, rounding down so a rank never looks better', () => {
+    expect(ribbonRank(1213)).toBe((1213).toLocaleString());
+    expect(ribbonRank(99999)).toBe((99999).toLocaleString());
+    expect(ribbonRank(100000)).toBe('100K');
+    expect(ribbonRank(999999)).toBe('999K');
+    expect(ribbonRank(1049999)).toBe('1M');
+    expect(ribbonRank(1250000)).toBe((1.2).toLocaleString() + 'M');
 });
 
 it('includes the entire last local day and excludes missing values', () => {

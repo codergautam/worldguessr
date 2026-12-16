@@ -148,12 +148,14 @@ export default function EloTab({
         </Reanimated.View>
       </View>
       {soloRank > 0 && (
-        <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, soloFade]}>
+        <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, soloFade]}
+          accessibilityElementsHidden={team} importantForAccessibility={team ? 'no-hide-descendants' : 'auto'}>
           <RankRibbon rank={soloRank} label={t('globalRank')} />
         </Reanimated.View>
       )}
       {teamRank > 0 && (
-        <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, teamFade]}>
+        <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, teamFade]}
+          accessibilityElementsHidden={!team} importantForAccessibility={team ? 'auto' : 'no-hide-descendants'}>
           <RankRibbon rank={teamRank} label={t('globalRank')} />
         </Reanimated.View>
       )}

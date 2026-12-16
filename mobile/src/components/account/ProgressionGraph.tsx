@@ -241,8 +241,8 @@ export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, 
       )}
       <View style={styles.plot} onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}>
         {/* Keyed on the viewer's own choices only. Data arriving (loading or
-            empty flipping) swaps in place: a preloaded profile loads behind
-            home, and a remount there replayed its fade as the tab opened. */}
+            empty flipping) swaps in place: a profile can load while hidden
+            behind home, and a keyed fade would play when it first shows. */}
         {width > 0 && <Animated.View key={[period, rank, team, range.start, range.end].join('-')}
           entering={fade} exiting={leave} style={StyleSheet.absoluteFill}>
           {empty ? (

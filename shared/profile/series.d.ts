@@ -11,6 +11,7 @@ export function profileSeries(rows: readonly { timestamp: string }[], options: {
 }, now?: number): ProfilePoint[];
 export function joinedAgo(createdAt: string | undefined, text: Parameters<typeof import("../time/timeAgo").timeAgo>[0]): string;
 export function formatWinRate(wins: number, losses: number): string;
+export function ribbonRank(rank: number): string;
 interface ChartTick { value: number; label: string }
 export function valueAxis(points: readonly ProfilePoint[], rank: boolean, lang: string): {
     low: number; high: number; ticks: ChartTick[];

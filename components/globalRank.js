@@ -1,4 +1,5 @@
 import { useTranslation } from '@/components/useTranslations'
+import { ribbonRank } from '../shared/profile/series';
 
 // The ribbon's colour, by how high the rank is: gold, silver, bronze, then
 // slate. The text is a dark shade of the ribbon's own colour, never black.
@@ -13,13 +14,13 @@ const RIBBONS = [
 export default function GlobalRank({ rank, team, label }) {
     const { t: text } = useTranslation("common");
     const ribbon = RIBBONS.find(step => rank <= step.upTo) || RIBBONS[RIBBONS.length - 1];
-    const number = rank.toLocaleString();
+    const number = ribbonRank(rank);
     return (
         <div className="elo-ribbon">
             <div style={{ '--ribbon-top': ribbon.top, '--ribbon-bottom': ribbon.bottom, color: ribbon.text, '--characters': number.length + 1 }}>
                 <div>
                     <span>{label || text('globalRank')}</span>
-                    <strong key={team} className="elo-rise">#{number}</strong>
+                    <strong key={team} className="elo-rise" title={'#' + rank.toLocaleString()}>#{number}</strong>
                 </div>
             </div>
         </div>

@@ -342,10 +342,9 @@ export default function RootLayout() {
 }
 
 // The stack paints its native container with the theme background, in front
-// of the root photo above. The default light theme (rgb 242) showed as a
-// white flash through every transparent screen and the tab cross-fade, so the
-// container stays clear and the photo is what shows through. Every screen sets
-// its own background explicitly.
+// of the root photo above. It must stay clear so transparent screens and the
+// tab cross-fade show that photo, never a theme colour. Every screen sets its
+// own background explicitly.
 const NAV_THEME = { ...DarkTheme, colors: { ...DarkTheme.colors, background: 'transparent' } };
 
 const styles = StyleSheet.create({

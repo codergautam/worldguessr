@@ -167,18 +167,28 @@ export default function ClassicEndBanner({
   // resolving. Mirrors web's findCountryLocal useEffect. Both reveals below
   // derive from it: "It was X" on a miss, "✓ X" (daily) on a hit.
   const [guessCountry, setGuessCountry] = useState<string | null>(null);
+  // Which pin the lookup above has answered for, so the headline can wait for it.
+  const lookupKey = answerCountry && guessLat != null && guessLng != null
+    ? `${answerCountry}:${guessLat}:${guessLng}`
+    : null;
+  const [resolvedLookup, setResolvedLookup] = useState<string | null>(null);
+  const countryReady = lookupKey == null || resolvedLookup === lookupKey;
   useEffect(() => {
     if (!answerCountry || guessLat == null || guessLng == null) {
       setGuessCountry(null);
       return;
     }
     let cancelled = false;
+    const key = `${answerCountry}:${guessLat}:${guessLng}`;
     findCountryLocal({ lat: guessLat, lon: guessLng })
       .then((code) => {
         if (!cancelled) setGuessCountry(code && code !== 'Unknown' ? code : null);
       })
       .catch(() => {
         if (!cancelled) setGuessCountry(null);
+      })
+      .finally(() => {
+        if (!cancelled) setResolvedLookup(key);
       });
     return () => {
       cancelled = true;
@@ -234,19 +244,31 @@ export default function ClassicEndBanner({
 
   // bannerPop on the main line (core Animated → ignores Reduce Motion, like web).
   const pop = useRef(new Animated.Value(0)).current;
+  // One pop per headline. damageHeadlineText is part of the key: HP-mode
+  // reveals swap the headline between rounds without remounting, and the new
+  // verdict must pop. The pop waits for the country lookup, which decides
+  // whether the headline is the distance or "It was X", but at most 400ms.
+  const popKey = `${distanceText}|${didGuess}|${damageHeadlineText}`;
+  const poppedKey = useRef<string | null>(null);
   useEffect(() => {
+    if (poppedKey.current === popKey) return undefined;
     pop.setValue(0);
-    Animated.timing(pop, {
-      toValue: 1,
-      duration: 400,
-      easing: Easing.bezier(0.34, 1.56, 0.64, 1),
-      useNativeDriver: true,
-    }).start();
-    // damageHeadlineText in the deps: HP-mode reveals swap the headline
-    // between rounds without remounting — the new verdict must re-pop.
-    // The country name resolves asynchronously after the reveal, so it stays
-    // out of the deps: its arrival must not restart the pop mid-flight.
-  }, [distanceText, didGuess, damageHeadlineText]);
+    const start = () => {
+      poppedKey.current = popKey;
+      Animated.timing(pop, {
+        toValue: 1,
+        duration: 400,
+        easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+        useNativeDriver: true,
+      }).start();
+    };
+    if (countryReady) {
+      start();
+      return undefined;
+    }
+    const timer = setTimeout(start, 400);
+    return () => clearTimeout(timer);
+  }, [popKey, countryReady]);
   const popStyle = {
     opacity: pop,
     transform: [
