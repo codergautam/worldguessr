@@ -201,6 +201,7 @@ const styles = StyleSheet.create({
   },
   digit: {
     width: 50,
+    flexShrink: 1,
     height: 64,
     borderWidth: 2,
     borderColor: 'transparent',

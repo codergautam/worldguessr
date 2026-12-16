@@ -33,7 +33,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { colors, t } from '../../src/shared';
 import { haptics } from '../../src/services/haptics';
+import { wsService } from '../../src/services/websocket';
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
+import { useAuthStore } from '../../src/store/authStore';
 import { useMultiplayerStore } from '../../src/store/multiplayerStore';
 import { dismissAllSafe } from '../../src/utils/navigation';
 
@@ -56,7 +58,9 @@ export default function PartyJoinScreen() {
   const inputRef = useRef<TextInputInstance>(null);
   const [code, setCode] = useState('');
   const verified = useMultiplayerStore((s) => s.verified);
+  const connecting = useMultiplayerStore((s) => s.connecting);
   const joining = useMultiplayerStore((s) => !!s.partyJoin);
+  const joinDisabled = connecting || (verified && (code.length !== 6 || joining));
 
   const joinPrivateGame = useMultiplayerStore((s) => s.joinPrivateGame);
   const joinError = useMultiplayerStore((s) => s.joinError);
@@ -75,11 +79,20 @@ export default function PartyJoinScreen() {
   }, [code]);
 
   const handleJoin = () => {
+    const { verified, connecting } = useMultiplayerStore.getState();
+    if (connecting) return;
+    if (!verified) {
+      useMultiplayerStore.setState({ connecting: true });
+      void wsService.connect(useAuthStore.getState().secret, true);
+      return;
+    }
     if (code.length !== 6) return;
     haptics.medium(); // committing to join a party
     if (joinPrivateGame(code)) ownJoin.current = useMultiplayerStore.getState().partyJoin?.requestId ?? null;
     else useMultiplayerStore.setState({ joinError: t('errorOccurredTryAgain') });
   };
+
+  const status = verified ? joinError : connecting ? null : t('multiplayerNotConnected');
 
   const close = () => {
     if (fromQuiz === '1' && router.canGoBack()) router.back();
@@ -131,22 +144,22 @@ export default function PartyJoinScreen() {
               autoFocus
             />
 
-            {joinError && <Text style={styles.errorText}>{joinError}</Text>}
+            {status && <Text style={styles.errorText} accessibilityLiveRegion="polite">{status}</Text>}
 
             <Pressable
               style={({ pressed }) => [
                 styles.joinBtn,
                 isLandscape && styles.joinBtnLandscape,
-                (!verified || code.length !== 6) && styles.joinBtnDisabled,
-                pressed && code.length === 6 && { opacity: 0.85 },
+                joinDisabled && styles.joinBtnDisabled,
+                pressed && { opacity: 0.85 },
               ]}
               onPress={handleJoin}
-              disabled={!verified || code.length !== 6 || joining}
+              disabled={joinDisabled}
             >
-              {joining ? (
+              {verified && joining ? (
                 <ActivityIndicator color={colors.white} />
               ) : (
-                <Text style={styles.joinBtnText}>{t('join')}</Text>
+                <Text style={styles.joinBtnText}>{t(connecting ? 'connecting' : verified ? 'join' : 'retry')}</Text>
               )}
             </Pressable>
           </ScrollView>
