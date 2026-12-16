@@ -49,7 +49,7 @@ const userStatsSchema = new mongoose.Schema({
   // Additional context (optional)
   triggerEvent: {
     type: String,
-    enum: ['game_completed', 'weekly_update', 'account_created', 'elo_refund'],
+    enum: ['game_completed', 'weekly_update', 'account_created', 'elo_refund', 'elo2v2_refund'],
     default: 'game_completed'
   },
   
@@ -68,7 +68,7 @@ const userStatsSchema = new mongoose.Schema({
     type: Boolean
   },
   
-  // ELO refund details (only for triggerEvent: 'elo_refund')
+  // Refund details (only for triggerEvent 'elo_refund' or 'elo2v2_refund')
   eloRefundDetails: {
     amount: { type: Number, default: null },           // Amount of ELO refunded
     bannedUserId: { type: String, default: null },     // The user who was banned

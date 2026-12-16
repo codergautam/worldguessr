@@ -104,6 +104,20 @@ describe('ranked 2v2 rating at game end', () => {
     expect(PairWins.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it('reports local bot match Elo but only writes the human account and skips pair wins', async () => {
+    const game = rankedGame();
+    game.isBotGame = true;
+    for (const id of ['a2', 'b1', 'b2']) game.ratingTeam.accountIds[id] = null;
+    game.teamScores = { a: 1200, b: 0 };
+    await game.finishTeamDuel(null);
+
+    const delta = game.ratingTeam.outcomes.a.a1;
+    expect(duelEndFor('a1')).toMatchObject({ oldElo: 1000, newElo: 1000 + delta });
+    expect(setElo2v2).toHaveBeenCalledTimes(1);
+    expect(setElo2v2).toHaveBeenCalledWith('acc_a1', delta, 1000);
+    expect(PairWins.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('an unrated game (bots, guests) writes no rating and sends no ELO fields', async () => {
     const game = rankedGame({ rated: false });
     game.teamScores = { a: 1200, b: 0 };
@@ -122,4 +136,16 @@ describe('ranked 2v2 rating at game end', () => {
       oldElo: 1050, newElo: 1050 + game.ratingTeam.outcomes.a.b2,
     });
   });
+});
+
+it.each([
+  ['2v2 lobby', { is2v2Lobby: true }, 1005, 1005],
+  ['team duel', { teamDuel: true, public: true }, 1005, 1005],
+  ['first 2v2 lobby', { is2v2Lobby: true }, null, 1000],
+  ['regular party', {}, 1005, 1000],
+])('shows the right rating in the %s roster', (_, options, elo2v2, expected) => {
+  const game = new Game('room', options);
+  const player = { id: 'p', username: 'Player', elo: 1000, elo2v2, send: vi.fn() };
+  game.addPlayer(player, true);
+  expect(player.send.mock.calls[0][0].players[0].elo).toBe(expected);
 });

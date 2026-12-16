@@ -1,19 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
-  chooseTeamPairs, teamWindowFor, pairWins2v2Id,
-  TEAM_WINDOW_START, TEAM_WINDOW_WIDENED, TEAM_OPEN_MS, TEAMMATE_OPEN_MS,
+  chooseTeammates, chooseTeamPairs, teamWindowFor, pairWins2v2Id,
+  TEAM_OPEN_MS,
 } from '../ws/matchmakingV2.js';
 
 const NOW = 1_000_000;
 const entry = (key, rating, waitedMs = 0) => ({ key, rating, queueTime: NOW - waitedMs });
 const keys = (pairs) => pairs.map(([a, b]) => [a.key, b.key]);
 
+describe('chooseTeammates', () => {
+  it('pairs the first two solos immediately at any rating and leaves only the newest odd player', () => {
+    const solos = [entry('a', 600), entry('b', 2200), entry('c', 610)];
+    expect(chooseTeammates(solos.slice(0, 1))).toEqual([]);
+    expect(keys(chooseTeammates(solos.slice(0, 2)))).toEqual([['a', 'b']]);
+    expect(keys(chooseTeammates(solos))).toEqual([['a', 'b']]);
+  });
+
+  it('balances four available solos without holding the next two', () => {
+    const solos = [1500, 900, 900, 1500, 600, 2200, 800].map((r, i) => entry(i, r));
+    const pairs = chooseTeammates(solos);
+    expect(pairs.map(([a, b]) => (a.rating + b.rating) / 2)).toEqual([1200, 1200, 1400]);
+    expect(pairs.flat().map(p => p.key).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(pairs.every(([a, b]) => a.key < b.key)).toBe(true);
+  });
+});
+
 describe('teamWindowFor', () => {
-  it('starts at the base width, widens with wait, then opens fully', () => {
-    expect(teamWindowFor(0, TEAM_OPEN_MS)).toBe(TEAM_WINDOW_START);
-    expect(teamWindowFor(TEAM_OPEN_MS / 2, TEAM_OPEN_MS)).toBe((TEAM_WINDOW_START + TEAM_WINDOW_WIDENED) / 2);
-    expect(teamWindowFor(TEAM_OPEN_MS, TEAM_OPEN_MS)).toBe(Infinity);
-    expect(teamWindowFor(TEAMMATE_OPEN_MS, TEAMMATE_OPEN_MS)).toBe(Infinity);
+  it('widens every second and opens completely at five seconds', () => {
+    expect([0, 999, 1000, 2000, 3000, 4000, 4999, 5000].map(teamWindowFor))
+      .toEqual([250, 250, 500, 750, 1000, 1250, 1250, Infinity]);
   });
 });
 
@@ -21,47 +36,44 @@ describe('chooseTeamPairs', () => {
   it('pairs the oldest entry with the closest rating, not the next in line', () => {
     const pairs = chooseTeamPairs(
       [entry('old', 1000, 5000), entry('far', 1200), entry('near', 1030)],
-      { now: NOW, openAfterMs: TEAM_OPEN_MS },
+      { now: NOW },
     );
     expect(keys(pairs)).toEqual([['old', 'near']]);
   });
 
   it('holds a fresh pair that is too far apart', () => {
-    const pairs = chooseTeamPairs([entry('a', 800), entry('b', 1400)], { now: NOW, openAfterMs: TEAM_OPEN_MS });
+    const pairs = chooseTeamPairs([entry('a', 800), entry('b', 1400)], { now: NOW });
     expect(pairs).toEqual([]);
   });
 
   it('pairs any two teams once either side has waited the open time', () => {
     const pairs = chooseTeamPairs(
       [entry('a', 600, TEAM_OPEN_MS), entry('b', 2200)],
-      { now: NOW, openAfterMs: TEAM_OPEN_MS },
+      { now: NOW },
     );
     expect(keys(pairs)).toEqual([['a', 'b']]);
   });
 
-  it('finds teammates faster than opponents', () => {
-    const solos = [entry('a', 600, TEAMMATE_OPEN_MS), entry('b', 2200)];
-    expect(chooseTeamPairs(solos, { now: NOW, openAfterMs: TEAMMATE_OPEN_MS })).toHaveLength(1);
-    expect(chooseTeamPairs(solos, { now: NOW, openAfterMs: TEAM_OPEN_MS })).toHaveLength(0);
+  it.each([1, 2, 3, 4, 5])('admits the next gap at second %i for either waiting team', second => {
+    const pair = (wait) => chooseTeamPairs(
+      [entry('a', 600), entry('b', 600 + second * 250 + 1, wait)], { now: NOW },
+    );
+    expect(pair(second * 1000 - 1)).toEqual([]);
+    expect(pair(second * 1000)).toHaveLength(1);
   });
 
-  it('never takes a blocked pair, and takes a fallback pair only when nothing else fits', () => {
-    const blocked = (a, b) => [a.key, b.key].sort().join() === 'a,b';
-    expect(chooseTeamPairs([entry('a', 1000), entry('b', 1000)], { now: NOW, openAfterMs: TEAM_OPEN_MS, blocked })).toEqual([]);
-
-    const fallback = (a, b) => [a.key, b.key].sort().join() === 'a,b';
-    const pairs = chooseTeamPairs(
-      [entry('a', 1000, 1000), entry('b', 1000), entry('c', 1200)],
-      { now: NOW, openAfterMs: TEAM_OPEN_MS, fallback },
+  it('prefers fresh opponents without making the only available rematch wait', () => {
+    const isRematch = (a, b) => a.key === 'a' && b.key === 'b';
+    const pair = (...extras) => chooseTeamPairs(
+      [entry('a', 1000), entry('b', 1000), ...extras], { now: NOW, isRematch },
     );
-    expect(keys(pairs)).toEqual([['a', 'c']]);
-    expect(keys(chooseTeamPairs([entry('a', 1000), entry('b', 1000)], { now: NOW, openAfterMs: TEAM_OPEN_MS, fallback })))
-      .toEqual([['a', 'b']]);
+    expect(keys(pair())).toEqual([['a', 'b']]);
+    expect(keys(pair(entry('c', 1200)))).toEqual([['a', 'c']]);
   });
 
   it('pairs a small pool of six completely once everyone has waited', () => {
     const pool = [1000, 1600, 1100, 900, 2000, 1500].map((r, i) => entry(`t${i}`, r, TEAM_OPEN_MS));
-    const pairs = chooseTeamPairs(pool, { now: NOW, openAfterMs: TEAM_OPEN_MS });
+    const pairs = chooseTeamPairs(pool, { now: NOW });
     expect(pairs).toHaveLength(3);
     expect(keys(pairs)[0]).toEqual(['t0', 't2']);
   });

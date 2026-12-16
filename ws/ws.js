@@ -46,7 +46,7 @@ import {
   windowFor, ratingRangeFor, chooseDuelPairs,
   recordDodge, dodgeRemaining, sweepDodges,
   decayMultiplier, readPairWins, bumpPairWins,
-  chooseTeamPairs, TEAMMATE_OPEN_MS, TEAM_OPEN_MS, pairWins2v2Id
+  chooseTeammates, chooseTeamPairs, pairWins2v2Id
 } from './matchmakingV2.js';
 import {
   createEtaStore, recordSample, sweepSamples, estimateWait, bootstrapEstimate,
@@ -184,6 +184,8 @@ fs.readFileSync('public/Crazygames_profanity_filter.txt', 'utf8').split(/\r?\n/)
 
 // init state vars
 const dev = process.env.NODE_ENV !== 'production'
+const local2v2Bots = dev && BOTS_ENABLED && process.env.LOCAL_2V2_BOTS === 'true';
+const instant2v2 = BOTS_INSTANT || local2v2Bots;
 const port = process.env.WS_PORT || 3002;
 
 // accountId -> { id: opponentAccountId, at } (prevents the same matchup twice
@@ -515,8 +517,8 @@ function stampRatingV2(game, p1, p2) {
  *   game.ratingTeam = { old: { [playerId]: rating }, accountIds: { [playerId] },
  *                       outcomes: { a, b, draw } -> { [playerId]: delta } }
  *
- * An account's first ranked 2v2 is seeded from its 1v1 rating. Bot games and
- * any seat without an account stay unrated (no ratingTeam).
+ * An account's first ranked 2v2 is seeded from its 1v1 rating. Only local
+ * bot testing can rate a match without four accounts.
  *
  * Synchronous for the same reason as stampRatingV2: it runs inside the
  * matchmaking tick. The anti-farm decay is read in the background (the four
@@ -525,7 +527,8 @@ function stampRatingV2(game, p1, p2) {
  */
 function stampTeamRating(game, rosterA, rosterB) {
   const roster = [...rosterA, ...rosterB];
-  if (game.isBotGame || roster.some((p) => p.isBot || !p.accountId)) return;
+  if (!(local2v2Bots && game.isBotGame) &&
+      (game.isBotGame || roster.some((p) => p.isBot || !p.accountId))) return;
 
   const seat = (p) => ({
     id: p.id,
@@ -550,6 +553,7 @@ function stampTeamRating(game, rosterA, rosterB) {
     },
   });
   game.ratingTeam = build(1, 1);
+  if (game.isBotGame) return; // Local bots have no account pairs to track.
 
   const day = dayKeyUTC();
   const worstWins = (winners, losers) => Promise.all(
@@ -1584,11 +1588,7 @@ app.ws('/wg', {
         player.inQueue = false;
         playersInQueue.delete(player.id);
 
-        // A cancel can race the pairing beat: pair2v2Solos just de-queued
-        // this player for the "Queueing in 3…" preview, so there's no queue
-        // entry — but the lobby's auto-queue is armed and about to queue them
-        // into the pairing they declined. Dropping the message here (the old
-        // `player.inQueue` guard) made Cancel a no-op mid-preview.
+        // A cancel can arrive before a pending auto-queue has a queue entry.
         const lobby = player.gameId ? games.get(player.gameId) : null;
         const pendingAutoQueue = !entry && lobby && !lobby.public
           && lobby.state === 'waiting' && !!lobby.autoQueue2v2At;
@@ -2323,7 +2323,7 @@ app.ws('/wg', {
         // only covers stale or hand-rolled clients. In-flight 2v2 games are
         // untouched: this guards staging-lobby creation only. Instant testing
         // mode admits guests (nothing persists for them anyway).
-        if (json.mode === '2v2' && !player.accountId && !BOTS_INSTANT) {
+        if (json.mode === '2v2' && !player.accountId && !instant2v2) {
           player.send({ type: 'toast', key: 'Link your account to play 2v2', toastType: 'error' });
           return;
         }
@@ -2660,7 +2660,7 @@ app.ws('/wg', {
           // Guests can't enter 2v2 staging lobbies (they couldn't queue from
           // one anyway — queue2v2Members re-checks). Party/team lobbies stay
           // open to guests: intra-party team games are deliberately allowed.
-          if (game.is2v2Lobby && !player.accountId && !BOTS_INSTANT) {
+          if (game.is2v2Lobby && !player.accountId && !instant2v2) {
             joinError('Link your Google account to play 2v2', {
               // Additive + backwards compatible: old bundles ignore unknown
               // fields and keep matching on the error string above (do NOT
@@ -3402,11 +3402,7 @@ try {
   // (stage 2: opponent search); a lone member queues teamId-less (stage 1:
   // teammate search). The lobby stays alive so leaveQueue can restore the
   // whole group into it — same code, same teammate.
-  function queue2v2Members(lobby) {
-    // A duo that stage 1 just paired keeps the wait its members already
-    // served, so the opponent window does not start again from zero.
-    const searchSince = lobby.autoQueue2v2At ? lobby.searchSince2v2 : null;
-    lobby.searchSince2v2 = null;
+  function queue2v2Members(lobby, searchSince = null) {
     lobby.autoQueue2v2At = null;
     lobby.queueBoundDuo = null; // consumed — must not leak into later snapshots
     // Live sockets only — grace-window zombies still hold roster seats for up
@@ -3440,7 +3436,7 @@ try {
     // snapshot must not slip a guest into the matchmaker. In-flight games
     // are untouched — this only guards queue entry. Instant testing mode
     // exempts guests.
-    if (members.some((sock) => !sock.accountId && !BOTS_INSTANT)) {
+    if (members.some((sock) => !sock.accountId && !instant2v2)) {
       for (const sock of members) {
         sock.send({ type: 'toast', key: 'Link your Google account to play 2v2', toastType: 'error' });
       }
@@ -3461,12 +3457,8 @@ try {
     }
   }
 
-  // Stage 1 of 2v2 matchmaking: pair two solo queuers into a TEAM before any
-  // opponent search happens. The second solo moves into the first's lobby
-  // (their lobby code changes — that's fine), both get snapped onto the lobby
-  // screen to see their new teammate for a moment, then the lobby auto-queues
-  // as a duo (stage 2). Once paired, a team stays a team across requeues —
-  // intentional: duos that like each other keep playing together.
+  // Stage 1: move the second solo into the first's lobby and start the
+  // opponent search in this tick, keeping the oldest player's wait.
   function pair2v2Solos(queue) {
     const solos = [];
     for (const [id, q] of queue) {
@@ -3495,33 +3487,44 @@ try {
       solos.push({ id, lobby, key: id, rating: rating2v2(p), queueTime: q.queueTime });
     }
     solos.sort((x, y) => x.queueTime - y.queueTime);
-    for (const [a, b] of chooseTeamPairs(solos, { openAfterMs: TEAMMATE_OPEN_MS })) {
+    for (const [a, b] of chooseTeammates(solos)) {
       const A = players.get(a.id);
       const B = players.get(b.id);
 
-      // De-queue both for the team-preview beat; the auto-queue re-enters them.
+      // Replace the two solo entries with a shared duo.
       A.inQueue = false;
       B.inQueue = false;
       queue.delete(a.id);
       queue.delete(b.id);
 
-      // Move B into A's lobby. removePlayer on a lone member quietly
-      // self-destructs B's old lobby (socketClosed=true suppresses the
-      // gameShutdown). The auto-queue stamp is set BEFORE the state sends so
-      // both clients receive autoQueueInMs and render "Queueing in 3…".
+      // As on Play Again, skip painting the lobby between queue stages.
       b.lobby.removePlayer(B, true);
       // Mark the pairing as matchmade: a stage-2 cancel DISSOLVES an
       // auto-paired duo (each side back to their own lobby) instead of
       // parking two strangers together like a chosen duo.
       a.lobby.autoPaired = true;
-      a.lobby.searchSince2v2 = Math.min(a.queueTime, b.queueTime);
-      a.lobby.autoQueue2v2At = Date.now() + 3000;
-      a.lobby.addPlayer(B); // sends B the lobby state — snaps them onto the lobby screen
-      A.send(a.lobby.getInitialSendState(A)); // snap A back too — they see their new teammate
+      a.lobby.queueBoundDuo = true;
+      a.lobby.addPlayer(B);
+      A.send(a.lobby.getInitialSendState(A));
+      queue2v2Members(a.lobby, Math.min(a.queueTime, b.queueTime));
     }
-    // No bot backfill here — USER RULING (July 8): bots are OPPONENTS only,
-    // never a human's 2v2 teammate. A leftover solo waits for a human, even
-    // in instant testing mode; only the stage-2 opposing team gets bots.
+    // Local solo testing only. Bots must never enter staging lobbies.
+    if (local2v2Bots) {
+      for (const { id } of solos) {
+        if (!queue.has(id) || queue.get(id).teamId) continue;
+        const bots = [createBotPlayer(), createBotPlayer(), createBotPlayer()];
+        const names = new Set();
+        for (const bot of bots) {
+          while (names.has(bot.username)) bot.username = makeBotUsername();
+          names.add(bot.username);
+        }
+        createTeamDuelGame([players.get(id), bots[0]], bots.slice(1), {
+          autoPairedTeams: { a: true, b: false },
+          teamHostIds: { a: null, b: null },
+          queueIds: [id], isBotGame: true,
+        });
+      }
+    }
   }
 
   // Stage 2 of 2v2 matchmaking: only INTACT duos (both members queued under a
@@ -3972,7 +3975,7 @@ try {
 
     // 2v2 matchmaking, two distinct stages:
     //   stage 1 — find a teammate: solo queuers are paired into a shared
-    //   lobby and shown their team for a beat before auto-queueing as a duo;
+    //   lobby and immediately queued as a duo;
     //   stage 2 — find opponents: two intact duos pair into a 4-player game.
     // Players who queue from a full duo skip stage 1 entirely.
     if (!maintenanceMode && playersInQueue.size >= 1) {
@@ -3989,18 +3992,14 @@ try {
       // missing doc, DB error), so a hold lasts about a tick by construction.
       // Instant testing mode keeps the old flow: pair first, bots for
       // leftovers.
-      const pairableTeams = (BOTS_ENABLED && !BOTS_INSTANT)
+      const pairableTeams = (BOTS_ENABLED && !instant2v2)
         ? teams.filter(team => !team.every(id => {
             const s = players.get(id);
             return s?.accountId && s.botEligibility?.team !== false;
           }))
         : teams;
 
-      // Pair teams while avoiding immediate rematches: a duo is never matched
-      // against the identical opponent duo it just fought (stamped on each
-      // player as last2v2Opponents at match creation) — UNLESS no other
-      // pairing exists and both sides have waited out a short cooldown, so a
-      // two-duo queue at low population can't deadlock forever.
+      // Prefer a different opposing duo when one is available in range.
       const duoKey = (team) => [...team].sort().join('|');
       const isRematch = (t1, t2) => {
         if (ALLOW_REMATCH) return false;
@@ -4008,22 +4007,13 @@ try {
         return t1.some(id => players.get(id)?.last2v2Opponents === k2)
             || t2.some(id => players.get(id)?.last2v2Opponents === k1);
       };
-      const cooledDown = (t) => t.every(id => {
-        const q = playersInQueue.get(id);
-        return q && Date.now() - q.queueTime > 20000;
-      });
-      // Rating-aware and fast: closest team mean inside a window that opens
-      // fully after TEAM_OPEN_MS (see chooseTeamPairs). A rematch is only a
-      // fallback, and only once both sides have cooled down.
       const teamEntries = pairableTeams.map(team => ({
         team,
         rating: team.reduce((sum, id) => sum + rating2v2(players.get(id)), 0) / team.length,
         queueTime: Math.min(...team.map(id => playersInQueue.get(id)?.queueTime ?? Date.now())),
       })).sort((x, y) => x.queueTime - y.queueTime);
       const pairs = chooseTeamPairs(teamEntries, {
-        openAfterMs: TEAM_OPEN_MS,
-        blocked: (x, y) => isRematch(x.team, y.team) && !(cooledDown(x.team) && cooledDown(y.team)),
-        fallback: (x, y) => isRematch(x.team, y.team),
+        isRematch: (x, y) => isRematch(x.team, y.team),
       }).map(([x, y]) => [x.team, y.team]);
 
       for (const [teamA, teamB] of pairs) {
@@ -4085,8 +4075,8 @@ try {
           if (duo.length !== 2) continue;
           const socks = duo.map(({ id }) => players.get(id));
           // Instant mode drops the account + newbie gates: any duo, guests included.
-          if (socks.some(s => !s || !s.inQueue || (!BOTS_INSTANT && !s.accountId))) continue;
-          if (!BOTS_INSTANT && socks.some(s => s.botEligibility?.team !== true)) continue;
+          if (socks.some(s => !s || !s.inQueue || (!instant2v2 && !s.accountId))) continue;
+          if (!instant2v2 && socks.some(s => s.botEligibility?.team !== true)) continue;
           // Same started/real-game staleness rule the pairing pass applies.
           if (socks.some(inStartedRealGame)) continue;
 

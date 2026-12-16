@@ -355,9 +355,9 @@ export default class Game {
     // BEFORE playerObj so the `player add` broadcast already carries the team
     // (covers lobby joins, mid-game joins, and end-state joins alike).
     if (this.teamGame && team !== 'a' && team !== 'b') team = this.autoAssignTeam();
-    // Team duels show the ranked 2v2 rating; an account without one yet is
+    // The 2v2 lobby and match show the same rating. A first-time player is
     // seeded from its 1v1 rating, so that is what it shows.
-    const shownElo = this.teamDuel && Number.isFinite(player.elo2v2) ? player.elo2v2 : player.elo;
+    const shownElo = (this.is2v2Lobby || this.teamDuel) && Number.isFinite(player.elo2v2) ? player.elo2v2 : player.elo;
     const playerObj = {
       username: player.username,
       accountId: player.accountId,
@@ -2018,7 +2018,7 @@ export default class Game {
     }).catch(error => {
       console.error('Error saving team party game to MongoDB:', error);
       this.saveInProgress = false;
-    });
+    }).finally(() => this.sendStatsSaved());
   }
 
   // Casual (public unranked lobby + private party) finisher: fire-and-forget save.
@@ -2030,7 +2030,24 @@ export default class Game {
     }).catch(error => {
       console.error('❌ Error saving multiplayer game to MongoDB:', error);
       this.saveInProgress = false; // Mark save as complete even on error
-    });
+    }).finally(() => this.sendStatsSaved());
+  }
+
+  // Tells each signed-in player that this game's profile history is written.
+  // Results go out before the save, so a profile opened in between waits for
+  // this message (components/utils/progressionCache.js) instead of drawing
+  // its graphs without the game. Sent after failed saves too, so nothing waits
+  // on a save that will not land. Uses the final roster so a player who has
+  // already left the results screen is still told.
+  sendStatsSaved() {
+    for (const player of this.getFinalRoster()) {
+      if (!player.accountId) continue;
+      const sock = players.get(player.id);
+      if (sock?.accountId !== player.accountId) continue;
+      try {
+        sock.send({ type: 'statsSaved' });
+      } catch (e) {}
+    }
   }
 
   // Union of the persistent snapshot and current players, keyed by id,
@@ -2079,7 +2096,7 @@ export default class Game {
       const accountId = rt.accountIds[playerId];
       const newElo = clampRating(oldElo + (Number(outcome?.[playerId]) || 0));
       results[playerId] = { oldElo, newElo };
-      setElo2v2(accountId, newElo - oldElo, oldElo);
+      if (accountId) setElo2v2(accountId, newElo - oldElo, oldElo);
       const sock = players.get(playerId);
       if (sock && sock.accountId === accountId) {
         sock.elo2v2 = newElo;
@@ -2088,7 +2105,7 @@ export default class Game {
     }
     // Anti-farm: one directional win per cross-team account pair, read back
     // by stampTeamRating at the next match.
-    if (!draw) {
+    if (!draw && !this.isBotGame) {
       const day = dayKeyUTC();
       const teamOf = (id) => this.persistentPlayerData[id]?.team ?? this.players[id]?.team;
       const ids = Object.keys(rt.old);
@@ -2184,7 +2201,8 @@ export default class Game {
         .catch(error => {
           console.error('Error saving team duel game to MongoDB:', error);
           this.saveInProgress = false;
-        });
+        })
+        .finally(() => this.sendStatsSaved());
     }
   }
 
@@ -2602,7 +2620,8 @@ export default class Game {
         .catch(error => {
           console.error('Error saving duel game to MongoDB:', error);
           this.saveInProgress = false;
-        });
+        })
+        .finally(() => this.sendStatsSaved());
     }
   }
 

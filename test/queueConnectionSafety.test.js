@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { createHeartbeat } from '../ws/heartbeat.js';
+import { isLiveDuel } from '../shared/game/leaveConfirmation.js';
 import { isQuizMode } from '../shared/modes/catalog.js';
 import { partyExtrasApplied } from '../shared/modes/party.js';
 import { PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE } from '../ws/partyOptions.js';
@@ -461,6 +462,7 @@ describe('web invite cancellation', () => {
     const sent = [];
     const state = { connected: true, verified: true, joinOptions: {} };
     const env = {
+      isLiveDuel, multiplayerStateRef: { current: state },
       multiplayerState: state, initialMultiplayerState: { joinOptions: {} }, modeScreens: [], screen: 'multiplayer', leavePrompt: null, showPublicDuelEndScreen: false,
       window: {}, ws: { send: raw => sent.push(JSON.parse(raw)) }, partyQuizVersion: 2,
       sendMessage: msg => { sent.push(msg); return true; }, sendEvent: vi.fn(),
@@ -486,6 +488,18 @@ describe('web invite cancellation', () => {
     return { env, sent, back, exit, join: code => action('joinPrivateGame', code),
       game: gate('game', 'const pendingEdit ='), error: gate('gameJoinError', "if (data.error === 'Link your Google") };
   }
+
+  it.each([false, true])('blocks Back and party switches during ranked play (team2v2=%s)', team2v2 => {
+    const c = client();
+    const gameData = { public: true, duel: true, team2v2, state: 'guess' };
+    Object.assign(c.env.multiplayerState, { inGame: true, gameData });
+    c.back();
+    c.back(false, undefined, true);
+    c.join(391272);
+    expect(c.sent).toHaveLength(0);
+    expect(c.env.setLatLong).not.toHaveBeenCalled();
+    expect(c.env.multiplayerState.gameData).toBe(gameData);
+  });
 
   it('cancels a pending join after browser Back without leaving a live room', () => {
     const c = client();

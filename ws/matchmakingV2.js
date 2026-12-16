@@ -425,47 +425,49 @@ export function chooseDuelPairs(entries, opts = {}) {
 // 2b. Ranked 2v2 pairing
 // ---------------------------------------------------------------------------
 //
-// The 2v2 pool is far smaller than 1v1, so speed comes first: the window starts
-// at ±TEAM_WINDOW_START, widens with wait, and stops limiting at all once
-// either side has waited `openAfterMs`. The expected score prices any gap that
-// is left, so a wide match is a fair rating trade, just a less even game.
-
-export const TEAM_WINDOW_START = 250;
-export const TEAM_WINDOW_WIDENED = 750;
-export const TEAMMATE_OPEN_MS = 15000;
-export const TEAM_OPEN_MS = 30000;
-
-/** Half-width of a 2v2 search window after `waitedMs`; Infinity once open. */
-export function teamWindowFor(waitedMs, openAfterMs) {
-  const waited = Number.isFinite(waitedMs) && waitedMs > 0 ? waitedMs : 0;
-  if (waited >= openAfterMs) return Infinity;
-  return TEAM_WINDOW_START + (TEAM_WINDOW_WIDENED - TEAM_WINDOW_START) * (waited / openAfterMs);
+// Solos arrive oldest first. Never wait for a closer rating or a full game.
+// With four already here, pair highest with lowest and the middle two together
+// to minimize the gap between team averages. Keep the older lobby in each pair.
+export function chooseTeammates(solos) {
+  const pairs = [];
+  for (let i = 0; i + 1 < solos.length; i += 4) {
+    const group = solos.slice(i, i + 4);
+    if (group.length < 4) {
+      pairs.push([group[0], group[1]]);
+      break;
+    }
+    const ranked = [...group].sort((a, b) => a.rating - b.rating);
+    const partner = ranked[3 - ranked.indexOf(group[0])];
+    pairs.push([group[0], partner], group.slice(1).filter(p => p !== partner));
+  }
+  return pairs;
 }
 
-/**
- * Greedy closest-rating pairing in queue order, used for both 2v2 stages
- * (solo -> teammate, team -> opponent team).
- *
- * entries: [{ key, rating, queueTime }], oldest first.
- * A pair is allowed when the gap fits the WIDER of the two windows, so the
- * longer waiter's widening is what unlocks it. `blocked(a, b)` vetoes a pair
- * outright; `fallback(a, b)` marks one usable only when nothing else fits.
- * Returns [[a, b], ...] of the original entries.
- */
-export function chooseTeamPairs(entries, { now = Date.now(), openAfterMs, blocked = () => false, fallback = () => false } = {}) {
+export const TEAM_WINDOW_START = 250;
+export const TEAM_OPEN_MS = 5000;
+
+export function teamWindowFor(waitedMs) {
+  const waited = Number.isFinite(waitedMs) && waitedMs > 0 ? waitedMs : 0;
+  if (waited >= TEAM_OPEN_MS) return Infinity;
+  return TEAM_WINDOW_START * (1 + Math.floor(waited / 1000));
+}
+
+// Oldest team gets the closest opponent in the wider search window.
+// Prefer new opponents without holding up the only available pairing.
+export function chooseTeamPairs(entries, { now = Date.now(), isRematch = () => false } = {}) {
   const pool = [...entries];
   const pairs = [];
   while (pool.length >= 2) {
     const a = pool.shift();
-    const windowA = teamWindowFor(now - a.queueTime, openAfterMs);
+    const windowA = teamWindowFor(now - a.queueTime);
     let best = -1;
     let bestRank = null;
     for (let i = 0; i < pool.length; i++) {
       const b = pool[i];
       const gap = Math.abs(a.rating - b.rating);
-      if (gap > Math.max(windowA, teamWindowFor(now - b.queueTime, openAfterMs))) continue;
-      if (blocked(a, b)) continue;
-      const rank = [fallback(a, b) ? 1 : 0, gap];
+      if (gap > Math.max(windowA, teamWindowFor(now - b.queueTime))) continue;
+      const repeat = isRematch(a, b);
+      const rank = [repeat ? 1 : 0, gap];
       if (!bestRank || rank[0] < bestRank[0] || (rank[0] === bestRank[0] && rank[1] < bestRank[1])) {
         best = i;
         bestRank = rank;

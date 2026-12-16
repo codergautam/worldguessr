@@ -7,7 +7,7 @@ import { convertDelta } from '../components/utils/ratingConversion.js';
 import { getConversionTable } from './conversionTable.js';
 import { MIGRATION_AT } from '../components/utils/ratingFlags.js';
 import { clearUserEloCaches } from './userEloCaches.js';
-import { computeEloRank } from './eloRankQuery.js';
+import { computeEloRank, computeElo2v2Rank } from './eloRankQuery.js';
 
 /**
  * Shared ELO-refund helpers.
@@ -289,13 +289,47 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
       // --- Ranked 2v2 refund: atomic add onto elo2v2. ---
       const refund2v2 = opponent2v2Refunds[opponentAccountId] || 0;
       if (refund2v2 > 0) {
+        let refunded = null;
         try {
-          await User.updateOne(
+          refunded = await User.findOneAndUpdate(
             { _id: opponentAccountId, elo2v2: { $ne: null } },
             { $inc: { elo2v2: refund2v2 } },
+            { new: true },
           );
         } catch (e) {
           console.error('[eloRefunds] 2v2 refund failed for', opponentAccountId, '-', e?.message || e);
+        }
+
+        // A point on the 2v2 graph, so the refund shows as its own step instead
+        // of being folded into the change of the next rated 2v2. Its own trigger
+        // keeps it out of the 1v1 graph and the moderators' 1v1 refund lists.
+        if (Number.isFinite(refunded?.elo2v2)) {
+          try {
+            const latest = await UserStats.findOne({ userId: opponentAccountId })
+              .sort({ timestamp: -1 })
+              .select('xpRank eloRank')
+              .lean();
+            await UserStats.create({
+              userId: opponentAccountId,
+              timestamp: new Date(),
+              totalXp: refunded.totalXp || 0,
+              xpRank: latest?.xpRank || 1,
+              elo: refunded.elo,
+              eloRank: latest?.eloRank || 1,
+              elo2v2: refunded.elo2v2,
+              elo2v2Rank: await computeElo2v2Rank(refunded.elo2v2, { cache: false }),
+              triggerEvent: 'elo2v2_refund',
+              gameId: null,
+              eloRefundDetails: {
+                amount: refund2v2,
+                bannedUserId: bannedAccountId,
+                bannedUsername: bannedUsername,
+                moderationLogId: moderationLogId ? moderationLogId.toString() : null,
+              },
+            });
+          } catch (e) {
+            console.error('[eloRefunds] 2v2 refund history failed for', opponentAccountId, '-', e?.message || e);
+          }
         }
       }
 
