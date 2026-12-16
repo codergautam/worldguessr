@@ -239,14 +239,21 @@ export default function RootLayout() {
               gestureEnabled: false,
             }}
           >
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            {/* Transparent card: the tab scenes cross-fade over the root photo
+                (app/(tabs)/_layout.tsx). */}
+            <Stack.Screen
+              name="(tabs)"
+              options={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}
+            />
             <Stack.Screen name="(auth)" options={{ headerShown: false }} />
             {/* The multiplayer flow (home → queue/party → game → results) and the
                 daily challenge all crossfade instead of sliding. Every one of these
                 screens sits on the SAME street2 backdrop, so a fade keeps the
                 backdrop continuous and only crossfades the foreground — smooth, and
                 no slide-gap ever exposes the solid green card background. */}
-            {/* queue and game/[id] are TRANSPARENT over the root backdrop above.
+            {/* queue, game/[id], party create/join and the quiz hub are
+                TRANSPARENT over the root backdrop above (their own root views
+                too, not only the card).
                 Each still paints its own copy of the same photo + veil, but a
                 freshly mounted copy is not on screen for its first frames (in a
                 dev build the bundled asset is served by Metro over HTTP, so it
@@ -266,8 +273,24 @@ export default function RootLayout() {
               }}
             />
             <Stack.Screen name="game/results" options={{ headerShown: false, animation: 'fade', animationDuration: 300 }} />
-            <Stack.Screen name="party/create" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
-            <Stack.Screen name="party/join" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
+            <Stack.Screen
+              name="party/create"
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 250,
+                contentStyle: { backgroundColor: 'transparent' },
+              }}
+            />
+            <Stack.Screen
+              name="party/join"
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 250,
+                contentStyle: { backgroundColor: 'transparent' },
+              }}
+            />
             <Stack.Screen
               name="queue"
               options={{
@@ -278,7 +301,15 @@ export default function RootLayout() {
               }}
             />
             <Stack.Screen name="daily/index" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
-            <Stack.Screen name="quiz/index" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
+            <Stack.Screen
+              name="quiz/index"
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 250,
+                contentStyle: { backgroundColor: 'transparent' },
+              }}
+            />
             <Stack.Screen name="quiz/[mode]" options={{ headerShown: false, animation: 'fade', animationDuration: 300 }} />
             <Stack.Screen name="user/[username]" options={{ headerShown: false }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />

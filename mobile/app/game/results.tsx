@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Animated,
+  Easing,
   Linking,
   Platform,
   useWindowDimensions,
@@ -48,16 +49,6 @@ import { usesPanorama } from '@shared/modes/catalog';
 import { useReviewPrompt } from '../../src/hooks/useReviewPrompt';
 
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
-import Reanimated, {
-  Easing as ReEasing,
-  Extrapolation,
-  ReduceMotion,
-  interpolate,
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withTiming,
-} from 'react-native-reanimated';
 import useCountUp from '../../src/hooks/useCountUp';
 
 // The sheet head compacts as the panel opens (smaller type, tighter padding).
@@ -239,82 +230,6 @@ function ScoreCountText({ target, style }: { target: number; style: any }) {
 function XpEarnedText({ target, style }: { target: number; style: any }) {
   const value = useCountUp(target, true, SCORE_COUNT_MS);
   return <Text style={style}>{t('xpEarnedBadge', { xp: value })}</Text>;
-}
-
-// One star of the results row. The entrance runs on the UI thread with its
-// own delay; opacity and rotation are clamped so the overshoot only scales the
-// star and never dims or swings it after it lands.
-function ResultStar({
-  index,
-  color,
-  progress,
-  glyphHeight,
-  onGlyphLayout,
-}: {
-  index: number;
-  color: StarColor;
-  progress: Animated.Value;
-  glyphHeight: number;
-  onGlyphLayout?: (height: number) => void;
-}) {
-  const entrance = useSharedValue(0);
-  useEffect(() => {
-    entrance.value = withDelay(
-      index * STAR_STAGGER_MS,
-      withTiming(1, {
-        duration: STAR_ENTRANCE_MS,
-        easing: ReEasing.out(ReEasing.back(1.6)),
-        reduceMotion: ReduceMotion.Never,
-      }),
-      ReduceMotion.Never,
-    );
-  }, []);
-  const entranceStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(entrance.value, [0, 0.35], [0, 1], Extrapolation.CLAMP),
-    transform: [
-      { scale: entrance.value },
-      { rotate: `${interpolate(entrance.value, [0, 1], [-120, 0], Extrapolation.CLAMP)}deg` },
-    ],
-  }));
-  const lerp = (from: number, to: number) =>
-    progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
-  return (
-    <Reanimated.View style={entranceStyle}>
-      {/* Expo's icon ref cannot accept JS-driven setNativeProps.
-          Resize a separate view so the native entrance above keeps
-          its own driver. Match layout size as well as painted size
-          to preserve the row gaps and the font's natural height. */}
-      <Animated.View
-        style={{
-          width: lerp(34, 26),
-          height: glyphHeight > 0
-            ? lerp(glyphHeight, glyphHeight * 26 / 34)
-            : undefined,
-          alignItems: 'center',
-          justifyContent: 'center',
-          transform: [{ scale: lerp(1, 26 / 34) }],
-        }}
-      >
-        <View style={{ width: 34, height: glyphHeight || undefined }}>
-          <Ionicons
-            name="star"
-            size={34}
-            color={color}
-            onLayout={onGlyphLayout ? ({ nativeEvent }) => {
-              // Measure the loaded glyph, then keep its layout height
-              // independent of the shrinking animated wrapper.
-              if (nativeEvent.layout.height > 0) onGlyphLayout(nativeEvent.layout.height);
-            } : undefined}
-            style={{
-              textShadowColor: color,
-              textShadowOffset: { width: 0, height: 0 },
-              textShadowRadius: 8,
-            }}
-          />
-        </View>
-      </Animated.View>
-    </Reanimated.View>
-  );
 }
 
 // Same thresholds as web's getPointsColor (3000/1500) so the points text
@@ -1082,7 +997,29 @@ export default function GameResultsScreen() {
     return () => clearTimeout(timer);
   }, [score]);
 
+  // Star entrance. Sized for the most stars a result can show: a history
+  // replay learns its score after mount, and the row only renders (and so
+  // only starts its entrance) once the details have loaded. Opacity and
+  // rotation are clamped below, so the back-out overshoot only scales the
+  // star and never dims or swings it after it lands.
+  const starAnims = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
   const [starGlyphHeight, setStarGlyphHeight] = useState(0);
+
+  useEffect(() => {
+    if (historyLoading) return;
+    starAnims.forEach((anim) => anim.setValue(0));
+    Animated.parallel(
+      starAnims.map((anim, i) =>
+        Animated.timing(anim, {
+          toValue: 1,
+          duration: STAR_ENTRANCE_MS,
+          delay: i * STAR_STAGGER_MS,
+          easing: Easing.out(Easing.back(1.6)),
+          useNativeDriver: true,
+        }),
+      ),
+    ).start();
+  }, [historyLoading]);
 
   // Round item slide-in animations
   const roundAnims = useRef(parsedRounds.map(() => new Animated.Value(0))).current;
@@ -1745,14 +1682,62 @@ export default function GameResultsScreen() {
           {/* Stars (singleplayer + multiplayer non-duel) */}
           <Animated.View style={[styles.starsRow, { marginBottom: lerp(spacing.sm, 4) }]}>
             {stars.map((starColor, i) => (
-              <ResultStar
+              <Animated.View
                 key={i}
-                index={i}
-                color={starColor}
-                progress={progress}
-                glyphHeight={starGlyphHeight}
-                onGlyphLayout={i === 0 ? setStarGlyphHeight : undefined}
-              />
+                style={{
+                  transform: [
+                    { scale: starAnims[i] },
+                    {
+                      rotate: starAnims[i].interpolate({
+                        inputRange: [0, 1],
+                        outputRange: ['-120deg', '0deg'],
+                        extrapolate: 'clamp',
+                      }),
+                    },
+                  ],
+                  opacity: starAnims[i].interpolate({
+                    inputRange: [0, 0.5],
+                    outputRange: [0, 1],
+                    extrapolate: 'clamp',
+                  }),
+                }}
+              >
+                {/* Expo's icon ref cannot accept JS-driven setNativeProps.
+                    Resize a separate view so the native entrance above keeps
+                    its own driver. Match layout size as well as painted size
+                    to preserve the row gaps and the font's natural height. */}
+                <Animated.View
+                  style={{
+                    width: lerp(34, 26),
+                    height: starGlyphHeight > 0
+                      ? lerp(starGlyphHeight, starGlyphHeight * 26 / 34)
+                      : undefined,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transform: [{ scale: lerp(1, 26 / 34) }],
+                  }}
+                >
+                  <View
+                    style={{ width: 34, height: starGlyphHeight || undefined }}
+                  >
+                    <Ionicons
+                      name="star"
+                      size={34}
+                      color={starColor}
+                      onLayout={i === 0 ? ({ nativeEvent }) => {
+                        // Measure the loaded glyph, then keep its layout height
+                        // independent of the shrinking animated wrapper.
+                        if (nativeEvent.layout.height > 0) setStarGlyphHeight(nativeEvent.layout.height);
+                      } : undefined}
+                      style={{
+                        textShadowColor: starColor,
+                        textShadowOffset: { width: 0, height: 0 },
+                        textShadowRadius: 8,
+                      }}
+                    />
+                  </View>
+                </Animated.View>
+              </Animated.View>
             ))}
           </Animated.View>
           {showXpEarned && (

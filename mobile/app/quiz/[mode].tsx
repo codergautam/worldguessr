@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, BackHandler, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { bestId, type QuizRunBody } from '@shared/modes/run';
@@ -18,7 +19,10 @@ import { markGameFinished, runGameInterstitial } from '../../src/services/ads';
 import { readBests, saveBest, type QuizBests } from '../../src/services/quizStore';
 import { useAuthStore } from '../../src/store/authStore';
 
-type HubRun = { mode: string; region: string; islands: boolean; standby: boolean; exit: () => void };
+// `veil`: the hub lays this gradient over its dim in its column layouts; the
+// run repeats it so fading in over the hub never brightens the photo.
+type HubRun = { mode: string; region: string; islands: boolean; standby: boolean; veil: boolean; exit: () => void };
+export const QUIZ_HUB_VEIL = ['rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.6)'] as const;
 
 export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
   const router = useRouter();
@@ -98,6 +102,7 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
     <View style={styles.fill}>
       <SiteBackground style={StyleSheet.absoluteFill} />
       <View style={styles.dim} pointerEvents="none" />
+      {hub?.veil && <LinearGradient colors={QUIZ_HUB_VEIL} style={StyleSheet.absoluteFill} pointerEvents="none" />}
       {active && (
         <QuizWebView
           mode={mode}

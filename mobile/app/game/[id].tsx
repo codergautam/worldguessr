@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, type RefObject, type ComponentProps } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type RefObject } from 'react';
 import {
   View,
   Text,
@@ -231,41 +231,14 @@ function buildCurrentPlayerGuesses(players: MPPlayer[], actualLocation: Location
     }));
 }
 
-function useGameStartingCountdown(nextEvtTime: number | undefined, timeOffset: number, enabled: boolean): number {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!enabled || nextEvtTime == null) return;
-    const interval = setInterval(() => setTick((tick) => tick + 1), 100);
-    return () => clearInterval(interval);
-  }, [nextEvtTime, timeOffset, enabled]);
-  // Read the deadline on the first render too; an effect-seeded zero made
-  // the ring invent a fresh "5" when joining an existing countdown.
+// The round-1 countdown as of this render. The loading cover ticks it from
+// `countdownEndsAt` itself, so the game screen never re-renders at 10 Hz;
+// reading the deadline here keeps the first frame exact (no invented "5"
+// when joining an existing countdown).
+function gameStartingCountdown(nextEvtTime: number | undefined, timeOffset: number, enabled: boolean): number {
   return enabled && nextEvtTime != null
     ? Math.max(0, Math.floor((nextEvtTime - Date.now() - timeOffset) / 100) / 10)
     : 0;
-}
-
-// Owns the 10 Hz countdown tick so it re-renders only this cover, never the
-// whole game screen while round 1's panorama is loading.
-function CountdownLoadingOverlay({
-  showCountdown,
-  nextEvtTime,
-  timeOffset,
-  countdownEnabled,
-  ...overlayProps
-}: Omit<ComponentProps<typeof GameLoadingOverlay>, 'countdown'> & {
-  showCountdown: boolean;
-  nextEvtTime: number | undefined;
-  timeOffset: number;
-  countdownEnabled: boolean;
-}) {
-  const remaining = useGameStartingCountdown(nextEvtTime, timeOffset, countdownEnabled);
-  return (
-    <GameLoadingOverlay
-      {...overlayProps}
-      countdown={showCountdown ? Math.max(0, remaining) : undefined}
-    />
-  );
 }
 
 function BetweenRoundsLeaderboard({
@@ -3360,14 +3333,20 @@ function GameScreen() {
 
       {/* ═══ LOADING BANNER OVERLAY — shared with onboarding + country guesser ═══ */}
       {!showDuelMatchupIntro && (showLoadingBanner || loadingOverlayVisible) && (
-      <CountdownLoadingOverlay
+      <GameLoadingOverlay
         opacity={mpRound1Intro && showLoadingBanner ? 1 : loadingOpacity}
         interactive={showLoadingBanner}
         // Keep the same countdown at zero while loading and fading into play.
-        showCountdown={mpRound1Intro}
-        nextEvtTime={gameData?.nextEvtTime}
-        timeOffset={timeOffset}
-        countdownEnabled={mpInitialGetReady}
+        countdown={
+          mpRound1Intro
+            ? gameStartingCountdown(gameData?.nextEvtTime, timeOffset, mpInitialGetReady)
+            : undefined
+        }
+        countdownEndsAt={
+          mpRound1Intro && mpInitialGetReady && gameData?.nextEvtTime != null
+            ? gameData.nextEvtTime - timeOffset
+            : undefined
+        }
         // Stuck-load escape hatch: after the 6s watchdog, a Retry under the
         // spinner re-loads the current pano (see mpLoadStuck above).
         onRetry={mpLoadStuck ? () => mpStreetViewRef.current?.reload() : undefined}

@@ -491,7 +491,9 @@ export default function ProfileView({
     // accent.deep under the photograph, not a literal #112b18: this colour is
     // only ever seen for the frame before the image paints and during a nav
     // slide, and on a public profile that frame should already be the subject's.
-    <View style={[styles.container, { backgroundColor: accent.deep }]}>
+    // Your own profile is a tab over the root's copy of the same photo, so it
+    // stays transparent and the tab cross-fade never dips to a flat colour.
+    <View style={[styles.container, { backgroundColor: isOwnProfile ? 'transparent' : accent.deep }]}>
       {/* THE SUBJECT'S photograph on a public profile, the reader's own on
           theirs. Passing undefined (not null) on your own profile is what hands
           the choice back to the store — see the prop docs on SiteBackground. */}

@@ -1681,7 +1681,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         };
       });
 
-      console.log('[Store] game message received — state:', data.state, 'code:', data.code, 'host:', data.host, 'players:', data.players?.length);
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[Store] game message received — state:', data.state, 'code:', data.code, 'host:', data.host, 'players:', data.players?.length);
 
       // Optimistically bump the live profile totals when a game finishes, so XP /
       // games-played update instantly without an app reload. Fire exactly once,

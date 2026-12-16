@@ -244,7 +244,7 @@ export default function PartyCreateScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a1a0c' },
+  container: { flex: 1, backgroundColor: 'transparent' },
   darkOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
   flex: { flex: 1 },
   header: {

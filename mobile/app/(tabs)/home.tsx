@@ -378,7 +378,11 @@ export default function HomeScreen() {
   const rootNavRef = useNavigationContainerRef();
   const singleplayerDefaultModeRef = useRef<Promise<string | null> | null>(null);
   const singleplayerOpeningRef = useRef(false);
-  const { user, isAuthenticated, isLoading: authLoading, secret } = useAuthStore();
+  // Field selectors: the whole-store read re-rendered home on every auth write.
+  const user = useAuthStore((s) => s.user);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const authLoading = useAuthStore((s) => s.isLoading);
+  const secret = useAuthStore((s) => s.secret);
   const updateUser = useAuthStore((s) => s.updateUser);
 
   // A streak staff restored on the account (lost to a bug), as on web
@@ -1629,7 +1633,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a1a0c',
+    backgroundColor: 'transparent',
   },
   backgroundImage: {
     ...StyleSheet.absoluteFill,

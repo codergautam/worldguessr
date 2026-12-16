@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -32,6 +33,9 @@ interface Props {
   /** When set, render the branded match-start ring countdown instead of the
    *  spinner row (casual multiplayer round 1). Fractional seconds remaining. */
   countdown?: number | null;
+  /** Local-clock deadline of `countdown`. When set, the cover ticks the
+   *  countdown itself every 100ms so its parent screen does not re-render. */
+  countdownEndsAt?: number;
   /** When set, the spinner is replaced with an error block + retry. */
   error?: string | null;
   onRetry?: () => void;
@@ -49,12 +53,22 @@ export default function GameLoadingOverlay({
   interactive = true,
   message = t('loading'),
   countdown,
+  countdownEndsAt,
   error,
   onRetry,
   retryLabel = t('back'),
   onBack,
 }: Props) {
-  const showCountdown = countdown != null && !error;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (countdownEndsAt == null) return undefined;
+    const interval = setInterval(() => setTick((tick) => tick + 1), 100);
+    return () => clearInterval(interval);
+  }, [countdownEndsAt]);
+  const seconds = countdownEndsAt != null && countdown != null
+    ? Math.max(0, Math.floor((countdownEndsAt - Date.now()) / 100) / 10)
+    : countdown;
+  const showCountdown = seconds != null && !error;
   return (
     <Animated.View
       style={[styles.overlay, showCountdown && styles.overlayOnRoot, { opacity }]}
@@ -81,7 +95,7 @@ export default function GameLoadingOverlay({
       <View style={styles.center}>
         {showCountdown ? (
           <MatchCountdown
-            seconds={countdown as number}
+            seconds={seconds as number}
             label={t('getReady')}
           />
         ) : error ? (

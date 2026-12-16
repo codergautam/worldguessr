@@ -336,7 +336,9 @@ class WebSocketService {
   send(data: object): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       const msg = JSON.stringify(data);
-      console.log('[WS] >>>>', (data as any).type, msg.length > 200 ? msg.slice(0, 200) + '...' : msg);
+      // Dev only: release builds must not serialize every frame for the log
+      // (this one also carries the login secret on 'verify').
+      if (__DEV__) console.log('[WS] >>>>', (data as any).type, msg.length > 200 ? msg.slice(0, 200) + '...' : msg);
       this.ws.send(msg);
       return true;
     }
@@ -841,7 +843,7 @@ class WebSocketService {
 
   private dispatchMessage(data: any): void {
     // Log all received messages (skip noisy ones)
-    if (data.type !== 'pong' && data.type !== 't' && data.type !== 'timeSync') {
+    if (__DEV__ && data.type !== 'pong' && data.type !== 't' && data.type !== 'timeSync') {
       console.log('[WS] <<<<', data.type, JSON.stringify(data).slice(0, 300));
     }
 

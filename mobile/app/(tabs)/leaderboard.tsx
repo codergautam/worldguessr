@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { colors, t } from '../../src/shared';
+import { t } from '../../src/shared';
 import { api } from '../../src/services/api';
 import PlayerName from '../../src/components/PlayerName';
 import { useAuthStore } from '../../src/store/authStore';
@@ -410,7 +410,9 @@ export default function LeaderboardScreen() {
               data={data.leaderboard}
               keyExtractor={(item, index) => `${index}-${item.username}`}
               renderItem={renderItem}
-              ListHeaderComponent={ListHeader}
+              // An element, not the inline component: a new component type each
+              // render remounted the header.
+              ListHeaderComponent={ListHeader()}
               contentContainerStyle={styles.listContent}
               refreshControl={
                 <RefreshControl
@@ -436,7 +438,7 @@ export default function LeaderboardScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: 'transparent',
   },
   safeArea: {
     flex: 1,

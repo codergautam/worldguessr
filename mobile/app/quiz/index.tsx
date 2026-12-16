@@ -25,7 +25,7 @@ import {
   HUB_GROUPS, HUB_ORDER, HUB_LAUNCH_MS, MODE_LABEL_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf,
   defaultRegion, flagSrc, hubAskKeys, isRegionOf, manyRegions, islandOption, playChoice, regionLabel, regionStoreKey, regionsOf, sheetDismissal,
 } from '@shared/modes/client';
-import QuizRunScreen from './[mode]';
+import QuizRunScreen, { QUIZ_HUB_VEIL } from './[mode]';
 import SiteBackground from '../../src/components/SiteBackground';
 import BackButton from '../../src/components/ui/BackButton';
 import WgWordmark from '../../src/components/ui/WgWordmark';
@@ -1007,7 +1007,7 @@ export default function QuizHubScreen() {
     <View style={styles.container} pointerEvents={launching && !playing ? 'none' : 'auto'}>
       <SiteBackground style={StyleSheet.absoluteFill} />
       <View style={styles.darkOverlay} />
-      {!sheet && <LinearGradient colors={['rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.6)']} style={StyleSheet.absoluteFill} />}
+      {!sheet && <LinearGradient colors={QUIZ_HUB_VEIL} style={StyleSheet.absoluteFill} />}
       {/* The home menu's own wash (home.tsx); beside the rail it lies on the rail's side, as on web. */}
       <Slide
         from={-60}
@@ -1201,7 +1201,7 @@ export default function QuizHubScreen() {
         >
           <QuizRunScreen
             key={spec?.pool === 'board' ? mode + ':' + region : mode}
-            hub={{ mode, region, islands, standby: !playing, exit: exitRun }}
+            hub={{ mode, region, islands, standby: !playing, veil: !sheet, exit: exitRun }}
           />
         </Animated.View>
       )}
@@ -1210,7 +1210,7 @@ export default function QuizHubScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: 'transparent' },
   flex: { flex: 1 },
   easeClip: { overflow: 'hidden', margin: -SHADOW_ROOM },
   easeRoom: { padding: SHADOW_ROOM },
