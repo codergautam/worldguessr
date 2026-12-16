@@ -529,7 +529,10 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // (below) and the duel VS intro both key off sub-second values, so it stays a
   // live number — but ONLY while state === 'getready', a 5s window with no pano
   // movement. It is 0 the rest of the round.
-  const [mpFinal5, setMpFinal5] = useState(false);   // MP remaining in (0, 5]
+  // The digits switch deadlines before the next 100ms tick. Never carry a
+  // previous countdown's red warning or ticking sound into the new round.
+  const [mpFinal5Deadline, setMpFinal5Deadline] = useState(null);
+  const mpFinal5 = mpFinal5Deadline != null && mpFinal5Deadline === multiplayerState?.gameData?.nextEvtTime;
   const [mpOver120, setMpOver120] = useState(false); // MP remaining > 120 (no-timer sentinel gate)
   const [getreadyCountdown, setGetreadyCountdown] = useState(0);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
@@ -726,7 +729,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       // to the old — so this interval costs a few comparisons, not a commit.
       // That is the whole point: the displayed digits went to <Countdown>, and
       // what is left here only has to be correct, not fast.
-      setMpFinal5(next > 0 && next <= 5);
+      setMpFinal5Deadline(!getready && next > 0 && next <= 5 ? nextEvtTime : null);
       setMpOver120(next > 120);
       // Sub-second only inside getready (5s, static screen). Parked at 0
       // otherwise so the guess phase never re-renders GameUI from the clock.

@@ -189,23 +189,39 @@ describe('Playgama local game clocks', () => {
     expect(reveal.current).toBe(45000);
   });
 
+  function mountMultiplayerClock(gameData) {
+    const source = gameUI();
+    const state = source.slice(source.indexOf('  const [mpFinal5'), source.indexOf('  const [mpOver120'));
+    const first = source.indexOf('  const mpClockRef =');
+    const last = source.indexOf('\n  useEffect(() => {\n    // fetch clue', first);
+    return hooksFor(state + source.slice(first, last) + 'return mpFinal5;', {
+      setInterval, clearInterval, timeOffset: 0, playgamaPaused: true,
+      multiplayerState: { inGame: true, gameData },
+      setMpOver120() {}, setGetreadyCountdown() {},
+    });
+  }
+
+  it('drops the getready warning before the first guess frame, even between ticks', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10000);
+    const hooks = mountMultiplayerClock({ nextEvtTime: 10200, state: 'getready' });
+    hooks.render();
+    vi.advanceTimersByTime(100);
+    hooks.render();
+    const gameData = { nextEvtTime: Date.now() + 57000, state: 'guess' };
+    expect(hooks.render({ multiplayerState: { inGame: true, gameData } })).toBe(false);
+    hooks.unmount();
+  });
+
   it('keeps the multiplayer display tied to the server deadline during platform pause', () => {
     vi.useFakeTimers();
     vi.setSystemTime(10000);
-    const source = gameUI();
-    const first = source.indexOf('  const mpClockRef =');
-    const last = source.indexOf('\n  useEffect(() => {\n    // fetch clue', first);
-    const critical = vi.fn();
-    const hooks = hooksFor(source.slice(first, last), {
-      setInterval, clearInterval, timeOffset: 0, playgamaPaused: true,
-      multiplayerState: { inGame: true, gameData: { nextEvtTime: 20000, state: 'guess' } },
-      setMpFinal5: critical, setMpOver120() {}, setGetreadyCountdown() {},
-    });
+    const hooks = mountMultiplayerClock({ nextEvtTime: 20000, state: 'guess' });
     hooks.render();
     vi.advanceTimersByTime(5000);
-    expect(critical).toHaveBeenLastCalledWith(true);
+    expect(hooks.render()).toBe(true);
     vi.advanceTimersByTime(5000);
-    expect(critical).toHaveBeenLastCalledWith(false);
+    expect(hooks.render()).toBe(false);
     expect(hooks.context.multiplayerState.gameData.nextEvtTime).toBe(20000);
     hooks.unmount();
   });
