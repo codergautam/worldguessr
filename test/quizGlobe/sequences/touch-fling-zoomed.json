@@ -1,0 +1,301 @@
+{
+ "name": "touch-fling-zoomed",
+ "mode": "countries",
+ "viewport": {
+  "width": 393,
+  "height": 852
+ },
+ "touch": true,
+ "camera": {
+  "center": [
+   12,
+   48
+  ],
+  "zoom": 4.5
+ },
+ "durationMs": 2400,
+ "events": [
+  {
+   "ms": 100,
+   "kind": "touch",
+   "type": "touchStart",
+   "points": [
+    {
+     "x": 196.5,
+     "y": 526,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 108.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 196.2,
+     "y": 524.2,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 116.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 195.6,
+     "y": 520.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 125,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 194.8,
+     "y": 515.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 133.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 193.9,
+     "y": 509,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 141.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 192.8,
+     "y": 501.7,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 150,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 191.5,
+     "y": 493.5,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 158.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 190.1,
+     "y": 484.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 166.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 188.6,
+     "y": 474.5,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 175,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 186.9,
+     "y": 463.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 183.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 185.2,
+     "y": 452.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 191.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 183.3,
+     "y": 440.2,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 200,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 181.3,
+     "y": 427.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 208.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 179.3,
+     "y": 414,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 216.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 177.1,
+     "y": 399.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 225,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 174.8,
+     "y": 385.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 233.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 172.5,
+     "y": 369.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 241.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 170,
+     "y": 353.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 250,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 167.5,
+     "y": 337.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 258.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 164.9,
+     "y": 320.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 266.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 162.2,
+     "y": 302.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 275,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 159.4,
+     "y": 284.6,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 283.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 156.5,
+     "y": 266,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 284,
+   "kind": "touch",
+   "type": "touchEnd",
+   "points": []
+  }
+ ]
+}

@@ -1,0 +1,125 @@
+{
+ "name": "keyboard-arrows",
+ "mode": "countries",
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "touch": false,
+ "durationMs": 2600,
+ "events": [
+  {
+   "ms": 100,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight"
+  },
+  {
+   "ms": 600,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 633,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 666,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 699,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 732,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 765,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 798,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 831,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 864,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 897,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowRight",
+   "autoRepeat": true
+  },
+  {
+   "ms": 900,
+   "kind": "key",
+   "type": "keyUp",
+   "key": "ArrowRight"
+  },
+  {
+   "ms": 1300,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowUp"
+  },
+  {
+   "ms": 1450,
+   "kind": "key",
+   "type": "keyUp",
+   "key": "ArrowUp"
+  },
+  {
+   "ms": 1700,
+   "kind": "key",
+   "type": "keyDown",
+   "key": "ArrowLeft"
+  },
+  {
+   "ms": 2100,
+   "kind": "key",
+   "type": "keyUp",
+   "key": "ArrowLeft"
+  }
+ ],
+ "camera": {
+  "center": [
+   5,
+   40
+  ],
+  "zoom": 2.19
+ }
+}

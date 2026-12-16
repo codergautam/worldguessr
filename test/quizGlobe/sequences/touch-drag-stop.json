@@ -1,0 +1,469 @@
+{
+ "name": "touch-drag-stop",
+ "mode": "countries",
+ "viewport": {
+  "width": 393,
+  "height": 852
+ },
+ "touch": true,
+ "durationMs": 1400,
+ "events": [
+  {
+   "ms": 100,
+   "kind": "touch",
+   "type": "touchStart",
+   "points": [
+    {
+     "x": 96.5,
+     "y": 426,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 116.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 96.9,
+     "y": 425.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 133.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 98.1,
+     "y": 425.2,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 150,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 100,
+     "y": 424.2,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 166.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 102.7,
+     "y": 422.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 183.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 106,
+     "y": 421.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 200,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 109.8,
+     "y": 419.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 216.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 114.3,
+     "y": 417.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 233.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 119.2,
+     "y": 414.6,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 250,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 124.6,
+     "y": 411.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 266.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 130.5,
+     "y": 409,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 283.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 136.6,
+     "y": 405.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 300,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 143.2,
+     "y": 402.7,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 316.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 150,
+     "y": 399.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 333.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 157,
+     "y": 395.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 350,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 164.2,
+     "y": 392.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 366.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 171.6,
+     "y": 388.5,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 383.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 179,
+     "y": 384.7,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 400,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 186.5,
+     "y": 381,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 416.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 194,
+     "y": 377.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 433.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 201.4,
+     "y": 373.5,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 450,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 208.8,
+     "y": 369.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 466.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 216,
+     "y": 366.2,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 483.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 223,
+     "y": 362.7,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 500,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 229.8,
+     "y": 359.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 516.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 236.4,
+     "y": 356.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 533.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 242.5,
+     "y": 353,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 550,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 248.4,
+     "y": 350.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 566.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 253.8,
+     "y": 347.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 583.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 258.7,
+     "y": 344.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 600,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 263.2,
+     "y": 342.7,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 616.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 267,
+     "y": 340.7,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 633.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 270.3,
+     "y": 339.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 650,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 273,
+     "y": 337.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 666.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 274.9,
+     "y": 336.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 683.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 276.1,
+     "y": 336.2,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 700,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 276.5,
+     "y": 336,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 904,
+   "kind": "touch",
+   "type": "touchEnd",
+   "points": []
+  }
+ ],
+ "camera": {
+  "center": [
+   5,
+   40
+  ],
+  "zoom": 2.19
+ }
+}

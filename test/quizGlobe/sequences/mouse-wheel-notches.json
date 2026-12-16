@@ -1,0 +1,64 @@
+{
+ "name": "mouse-wheel-notches",
+ "mode": "countries",
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "touch": false,
+ "durationMs": 2200,
+ "events": [
+  {
+   "ms": 100,
+   "kind": "wheel",
+   "x": 640,
+   "y": 400,
+   "deltaX": 0,
+   "deltaY": -100,
+   "modifiers": 0
+  },
+  {
+   "ms": 220,
+   "kind": "wheel",
+   "x": 640,
+   "y": 400,
+   "deltaX": 0,
+   "deltaY": -100,
+   "modifiers": 0
+  },
+  {
+   "ms": 340,
+   "kind": "wheel",
+   "x": 640,
+   "y": 400,
+   "deltaX": 0,
+   "deltaY": -100,
+   "modifiers": 0
+  },
+  {
+   "ms": 1000,
+   "kind": "wheel",
+   "x": 640,
+   "y": 400,
+   "deltaX": 0,
+   "deltaY": 100,
+   "modifiers": 0
+  },
+  {
+   "ms": 1140,
+   "kind": "wheel",
+   "x": 640,
+   "y": 400,
+   "deltaX": 0,
+   "deltaY": 100,
+   "modifiers": 0
+  }
+ ],
+ "camera": {
+  "center": [
+   5,
+   40
+  ],
+  "zoom": 2.19
+ }
+}

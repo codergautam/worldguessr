@@ -89,6 +89,23 @@ const textPlugin = {
   },
 };
 
+// QUIZ_GLOBE=wg: "maplibre-gl" resolves to lib/quizGlobe/index.js for every
+// importer outside lib/quizGlobe, and the style spec that lib/quizGlobe
+// evaluates with resolves from maplibre-gl's own dependencies.
+const quizGlobeDir = path.join(root, 'lib/quizGlobe');
+const quizGlobePlugin = {
+  name: 'quiz-globe',
+  setup(b) {
+    const maplibreDir = path.dirname(fs.realpathSync(path.join(root, 'node_modules/maplibre-gl/package.json')));
+    const inside = (importer) => importer.startsWith(quizGlobeDir + path.sep);
+    b.onResolve({ filter: /^maplibre-gl$/ }, (args) => (inside(args.importer) ? undefined : { path: path.join(quizGlobeDir, 'index.js') }));
+    b.onResolve({ filter: /^@maplibre\/maplibre-gl-style-spec$/ }, (args) => {
+      if (!inside(args.importer) || args.resolveDir === maplibreDir) return undefined;
+      return b.resolve(args.path, { kind: args.kind, resolveDir: maplibreDir });
+    });
+  },
+};
+
 // One esbuild config shared by every bundle — only the entry differs.
 async function buildBundle({ entry, head = '', out, exportName, maps }) {
   const result = await esbuild.build({
@@ -131,7 +148,7 @@ async function buildBundle({ entry, head = '', out, exportName, maps }) {
       '.woff2': 'dataurl',
       '.css': 'text',
     },
-    plugins: [textPlugin, resolvePlugin, cssMinifyPlugin],
+    plugins: [textPlugin, resolvePlugin, cssMinifyPlugin, ...(process.env.QUIZ_GLOBE === 'wg' ? [quizGlobePlugin] : [])],
     logLevel: 'info',
   });
 

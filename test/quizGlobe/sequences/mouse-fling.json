@@ -1,0 +1,147 @@
+{
+ "name": "mouse-fling",
+ "mode": "countries",
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "touch": false,
+ "durationMs": 2600,
+ "events": [
+  {
+   "ms": 80,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 440,
+   "y": 400,
+   "buttons": 0
+  },
+  {
+   "ms": 100,
+   "kind": "mouse",
+   "type": "mousePressed",
+   "x": 440,
+   "y": 400,
+   "buttons": 1
+  },
+  {
+   "ms": 116.7,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 449,
+   "y": 400.9,
+   "buttons": 1
+  },
+  {
+   "ms": 133.3,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 465.3,
+   "y": 402.4,
+   "buttons": 1
+  },
+  {
+   "ms": 150,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 486.6,
+   "y": 404.4,
+   "buttons": 1
+  },
+  {
+   "ms": 166.7,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 511.7,
+   "y": 406.8,
+   "buttons": 1
+  },
+  {
+   "ms": 183.3,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 540.2,
+   "y": 409.5,
+   "buttons": 1
+  },
+  {
+   "ms": 200,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 571.7,
+   "y": 412.5,
+   "buttons": 1
+  },
+  {
+   "ms": 216.7,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 606,
+   "y": 415.8,
+   "buttons": 1
+  },
+  {
+   "ms": 233.3,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 642.8,
+   "y": 419.3,
+   "buttons": 1
+  },
+  {
+   "ms": 250,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 681.9,
+   "y": 423,
+   "buttons": 1
+  },
+  {
+   "ms": 266.7,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 723.4,
+   "y": 427,
+   "buttons": 1
+  },
+  {
+   "ms": 283.3,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 766.9,
+   "y": 431.1,
+   "buttons": 1
+  },
+  {
+   "ms": 300,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 812.5,
+   "y": 435.5,
+   "buttons": 1
+  },
+  {
+   "ms": 316.7,
+   "kind": "mouse",
+   "type": "mouseMoved",
+   "x": 860,
+   "y": 440,
+   "buttons": 1
+  },
+  {
+   "ms": 322,
+   "kind": "mouse",
+   "type": "mouseReleased",
+   "x": 860,
+   "y": 440,
+   "buttons": 0
+  }
+ ],
+ "camera": {
+  "center": [
+   5,
+   40
+  ],
+  "zoom": 2.19
+ }
+}

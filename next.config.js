@@ -2,6 +2,7 @@
 // const process = require('process');
 // const CopyWebpackPlugin = require('copy-webpack-plugin');
 
+import fs from 'fs';
 import path from 'path';
 import process from 'process';
 import { execSync } from 'child_process';
@@ -83,6 +84,18 @@ const nextConfig = {
             config.watchOptions = {
                 ...config.watchOptions,
                 ignored: /[\\/](\.git|\.next[^\\/]*)[\\/]|[\\/]node_modules[\\/](?![\s\S]*@mapfinder[\\/]quiz-kit)/,
+            };
+        }
+        // QUIZ_GLOBE=wg: "maplibre-gl" resolves to lib/quizGlobe/index.js (which
+        // imports the real module by its dist path, so the exact-match alias
+        // never captures it), and the style spec lib/quizGlobe evaluates with
+        // resolves from maplibre-gl's own dependencies.
+        if (process.env.QUIZ_GLOBE === 'wg') {
+            const maplibreDir = path.dirname(fs.realpathSync(path.join(__dirname, 'node_modules/maplibre-gl/package.json')));
+            config.resolve.alias = {
+                ...config.resolve.alias,
+                'maplibre-gl$': path.join(__dirname, 'lib/quizGlobe/index.js'),
+                '@maplibre/maplibre-gl-style-spec$': path.join(maplibreDir, '../@maplibre/maplibre-gl-style-spec/dist/index.mjs'),
             };
         }
         return config

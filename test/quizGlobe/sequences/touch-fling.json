@@ -1,0 +1,409 @@
+{
+ "name": "touch-fling",
+ "mode": "countries",
+ "viewport": {
+  "width": 393,
+  "height": 852
+ },
+ "touch": true,
+ "durationMs": 2600,
+ "events": [
+  {
+   "ms": 100,
+   "kind": "touch",
+   "type": "touchStart",
+   "points": [
+    {
+     "x": 316.5,
+     "y": 466,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 108.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 315.4,
+     "y": 465.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 116.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 313.1,
+     "y": 465.6,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 125,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 310.1,
+     "y": 465.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 133.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 306.3,
+     "y": 464.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 141.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 301.9,
+     "y": 464.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 150,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 297,
+     "y": 463.8,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 158.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 291.5,
+     "y": 463.2,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 166.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 285.6,
+     "y": 462.6,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 175,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 279.2,
+     "y": 461.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 183.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 272.3,
+     "y": 461.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 191.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 265,
+     "y": 460.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 200,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 257.4,
+     "y": 459.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 208.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 249.3,
+     "y": 458.5,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 216.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 240.8,
+     "y": 457.6,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 225,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 232,
+     "y": 456.6,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 233.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 222.8,
+     "y": 455.6,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 241.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 213.2,
+     "y": 454.5,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 250,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 203.4,
+     "y": 453.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 258.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 193.1,
+     "y": 452.3,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 266.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 182.6,
+     "y": 451.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 275,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 171.7,
+     "y": 449.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 283.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 160.5,
+     "y": 448.7,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 291.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 149,
+     "y": 447.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 300,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 137.2,
+     "y": 446.1,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 308.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 125.1,
+     "y": 444.7,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 316.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 112.7,
+     "y": 443.4,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 325,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 100,
+     "y": 441.9,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 333.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 87.1,
+     "y": 440.5,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 341.7,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 73.8,
+     "y": 439,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 350,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 60.3,
+     "y": 437.5,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 358.3,
+   "kind": "touch",
+   "type": "touchMove",
+   "points": [
+    {
+     "x": 46.5,
+     "y": 436,
+     "id": 1
+    }
+   ]
+  },
+  {
+   "ms": 364,
+   "kind": "touch",
+   "type": "touchEnd",
+   "points": []
+  }
+ ],
+ "camera": {
+  "center": [
+   5,
+   40
+  ],
+  "zoom": 2.19
+ }
+}
