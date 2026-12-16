@@ -334,7 +334,7 @@ export default function EmbeddedMap({
   }
 
   return (
-    <View style={[styles.container, style]}>
+    <View style={[styles.container, route === 'results' && styles.clear, style]}>
       <Animated.View style={[styles.webview, { opacity: mapOpacity }]}>
         <WebView
           ref={webRef}
@@ -367,7 +367,7 @@ export default function EmbeddedMap({
         />
       </Animated.View>
       {status === 'loading' && (
-        <View style={styles.loading} pointerEvents="none">
+        <View style={[styles.loading, route === 'results' && styles.clear]} pointerEvents="none">
           <ActivityIndicator size="large" color="#7cc4a0" />
         </View>
       )}
@@ -387,4 +387,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#aadaff',
   },
+  // Results cold-starts this page on every visit: wait over the screen's own
+  // backdrop instead of a bright blue panel, then fade the map in.
+  clear: { backgroundColor: 'transparent' },
 });

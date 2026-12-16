@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -198,6 +199,15 @@ export function getExpandedMapHeight(width: number, height: number): number {
   );
 }
 
+// Animate the clip on the UI thread. Moving the contents by the opposite
+// distance keeps the WebView fixed under the player's finger.
+export function useMapClip(slide: Animated.Value, height: number) {
+  return useMemo(() => [
+    slide.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }),
+    slide.interpolate({ inputRange: [0, 1], outputRange: [-height, 0] }),
+  ], [slide, height]);
+}
+
 // Hint + minimum Guess + collapse arrow + gaps + side padding.
 const MIN_ROW_WIDTH_BESIDE_HUD = 300;
 
@@ -315,9 +325,7 @@ function GameSurface(
   // the full-screen show-answer reveal. Add the top inset back so the reveal is
   // genuinely edge-to-edge (harmless overshoot if `height` already covers it).
   const fullMapHeight = height + insets.top;
-  // mapSlideAnim value for the open mini-map. Because mapHeight interpolates to a
-  // CONSTANT full-height range, the mini state is this fraction — so reveal can
-  // animate the height smoothly from mini → full instead of jumping.
+  // Fraction of the full-screen map revealed while placing a pin.
   const miniFraction = fullMapHeight > 0 ? expandedMapHeight / fullMapHeight : 0.5;
 
   // Keep the collapse arrow clear of the top-right HUD on short screens — see
@@ -506,15 +514,6 @@ function GameSurface(
 
   const isCountryVariant = variant === 'country' || variant === 'continent';
 
-  // Map fade — tracks `mapSlideAnim` for pin (height + presence) but for
-  // country / continent we want NO slide-up, NO double-zoom. Snap the
-  // height immediately so the map view occupies its full footprint, and
-  // crossfade its opacity in/out via `mapOpacity`. Round transitions for
-  // country mode use the loading-banner cover, so the map's static height
-  // never produces a jump.
-  // `mapOpacity` runs 0 -> 1 during reveal and drives the scrim's inverse
-  // opacity (max 0.55, not 1). Capping the scrim well below 1 means the
-  // map is partially visible from the very first frame.
   // The pin-variant map keeps its WebView full-screen and only resizes an in-page
   // band on reveal. We hold the clip at its current size until the embed signals —
   // PRECISELY, not on a guessed timer — that the in-page resize is finished, then
@@ -562,12 +561,7 @@ function GameSurface(
   }, [showPanoOnResult]);
 
   const mapOpacity = useRef(new Animated.Value(0)).current;
-  // Result → next-round map exits happen entirely under the loading cover
-  // (beginRoundTransition) and are never meant to be seen — but the cover's
-  // fade-out is native-driven while these exits animate height/opacity on the
-  // JS thread, which the round advance keeps busy. Under that load a 200ms
-  // exit can still be mid-flight when the cover lifts, flashing a sliver of
-  // the result map sliding out. Snap exits instead of animating them.
+  // Snap exits under the loading cover so the previous result never peeks through.
   const wasShowingResult = useRef(false);
   useEffect(() => {
     const exitingResult = wasShowingResult.current && !isShowingResult;
@@ -589,34 +583,20 @@ function GameSurface(
         // Snappy fade-in (still smooth), quick fade-out.
         duration: isShowingResult ? 550 : 260,
         easing: Easing.inOut(Easing.ease),
-        // JS-driven to match the overlay's animated `height` prop on the same
-        // node (mixing native + JS drivers on one view is unsupported).
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
       return;
     }
 
-    // Pin variant. The map WebView is kept FULL-SCREEN at all times (see the map
-    // overlay JSX) and merely clipped to a bottom band while guessing — so the
-    // result reveal is a pure clip change with NO WebView resize. That's what
-    // lets us snap straight to a full-screen map in ONE frame: instant, with no
-    // reflow glitch and no flash. Leaflet then flies to the answer underneath.
-    // The result→next-round exit happens under the loading cover (see
-    // beginRoundTransition) and is snapped, not animated (exitingResult below),
-    // so the height collapse can never outlive the cover.
     mapOpacity.setValue(1);
     if (isShowingResult && !showPanoOnResult) {
-      // Slide the clip up to full ONLY once the embed says its in-page resize is
-      // done (so an un-resized map is never revealed). The embed has pinned the
-      // guessing content in place (no re-center jump), so this is a clean slide
-      // that just reveals more map above — and since the WebView is already
-      // full-size, the height animation does no per-frame re-fit, staying smooth.
+      // Leaflet has anchored the pin before we reveal the rest of the map.
       if (mapRevealReady) {
         Animated.timing(mapSlideAnim, {
           toValue: 1,
           duration: 300,
           easing: Easing.out(Easing.cubic),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }).start();
       }
     } else if (isShowingResult && showPanoOnResult) {
@@ -625,14 +605,14 @@ function GameSurface(
         toValue: 0,
         duration: 300,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     } else if (miniMapShown) {
       Animated.spring(mapSlideAnim, {
         toValue: miniFraction,
         friction: 10,
         tension: 80,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     } else if (exitingResult) {
       // Hidden behind the loading cover — snap (see note above the effect).
@@ -643,10 +623,10 @@ function GameSurface(
         toValue: 0,
         duration: 200,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     }
-  }, [miniMapShown, isShowingResult, isCountryVariant, showPanoOnResult, mapRevealReady]);
+  }, [miniMapShown, isShowingResult, isCountryVariant, showPanoOnResult, mapRevealReady, miniFraction, mapSlideAnim, mapOpacity]);
 
   // Map button row spring.
   // stopAnimation() first so a rapid re-open never stacks on an in-flight
@@ -708,12 +688,7 @@ function GameSurface(
   }, [streetViewLoaded, miniMapShown, isShowingResult, variant]);
 
   // ── Derived ────────────────────────────────────────────────────────────
-  const mapHeight = mapSlideAnim.interpolate({
-    inputRange: [0, 1],
-    // CONSTANT range (not swapped on result) so reveal animates mini→full
-    // smoothly (mapSlideAnim miniFraction → 1) instead of jumping.
-    outputRange: [0, fullMapHeight],
-  });
+  const [clipY, mapY] = useMapClip(mapSlideAnim, fullMapHeight);
 
   const showFab =
     variant === 'pin' && !showLoadingBanner && !miniMapShown && !isShowingResult && !hideInputs;
@@ -906,36 +881,15 @@ function GameSurface(
           </SafeAreaView>
         )}
 
-        {/* Map overlay — for pin variant, animates height (slide-up); for
-            country/continent, the height is snapped to full and the whole
-            overlay fades in (web `mapFadeReveal` parity) — slow & smooth, no
-            slide, no dim. */}
         <Animated.View
           style={[
             styles.mapOverlay,
-            { height: mapHeight },
+            { height: fullMapHeight, transform: [{ translateY: clipY }] },
             isCountryVariant && { opacity: mapOpacity },
           ]}
           pointerEvents={miniMapShown || isShowingResult ? 'auto' : 'none'}
         >
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 0,
-              left: 0,
-              right: 0,
-              // The WebView's native frame is kept FULL-SCREEN and bottom-anchored
-              // at ALL times; the outer clip above reveals only its bottom band
-              // while guessing and snaps to full on result. Because the native
-              // frame never resizes, the result reveal can't produce the WebView's
-              // "content snaps to top:0 then reflows" flicker. The map is drawn into
-              // a bottom band INSIDE the page (mapBandFraction) so the guessing fit
-              // is identical to the old mini-map, and the reveal is just a CSS
-              // expand of an already-full WebView. Full height includes the top
-              // inset so the revealed map reaches under the Android status bar.
-              height: fullMapHeight,
-            }}
-          >
+          <Animated.View style={{ flex: 1, transform: [{ translateY: mapY }] }}>
             {mapMounted && (
               // All variants render the web Leaflet map via the embed WebView.
               // Country/continent place guesses via buttons → interactive=false.
@@ -970,8 +924,7 @@ function GameSurface(
                 onRevealReady={handleRevealReady}
               />
             )}
-          </View>
-
+          </Animated.View>
         </Animated.View>
 
         {/* Pin variant: Guess + collapse buttons above the open mini-map. */}

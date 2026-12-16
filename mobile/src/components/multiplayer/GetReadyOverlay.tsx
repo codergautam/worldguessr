@@ -50,7 +50,9 @@ export default function GetReadyOverlay({
   isPlacement,
   onRetry,
 }: GetReadyOverlayProps) {
-  const [seconds, setSeconds] = useState(() => Math.max(0, (nextEvtTime - Date.now() - timeOffset) / 1000));
+  // Whole seconds: the overlay only shows the ceiling, so the 100ms poll
+  // re-renders once per displayed number instead of ten times a second.
+  const [seconds, setSeconds] = useState(() => Math.max(0, Math.ceil((nextEvtTime - Date.now() - timeOffset) / 1000)));
   const { width, height } = useWindowDimensions();
   const stacked = width <= 830 && height >= width;
   const me = players?.find((p) => p.id === myId);
@@ -68,7 +70,7 @@ export default function GetReadyOverlay({
 
   useEffect(() => {
     const update = () => {
-      setSeconds(Math.max(0, (nextEvtTime - Date.now() - timeOffset) / 1000));
+      setSeconds(Math.max(0, Math.ceil((nextEvtTime - Date.now() - timeOffset) / 1000)));
     };
     update();
     const interval = setInterval(update, 100);

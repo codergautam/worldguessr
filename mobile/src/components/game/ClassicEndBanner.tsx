@@ -244,7 +244,9 @@ export default function ClassicEndBanner({
     }).start();
     // damageHeadlineText in the deps: HP-mode reveals swap the headline
     // between rounds without remounting — the new verdict must re-pop.
-  }, [wrongCountryName, distanceText, didGuess, damageHeadlineText]);
+    // The country name resolves asynchronously after the reveal, so it stays
+    // out of the deps: its arrival must not restart the pop mid-flight.
+  }, [distanceText, didGuess, damageHeadlineText]);
   const popStyle = {
     opacity: pop,
     transform: [
