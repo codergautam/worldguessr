@@ -258,7 +258,6 @@ export default function LeaderboardScreen() {
                       </Pressable>
                       <Text style={styles.activityNoteText}>
                         {t(data.inactiveShown ? 'leaderboardInactiveShown'
-                          : session && data.myRankHidden ? 'leaderboardInactiveYou'
                           : 'leaderboardInactiveNote', { days: data.activityWindowDays })}
                       </Text>
                       <Pressable

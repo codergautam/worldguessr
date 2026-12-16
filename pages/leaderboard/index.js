@@ -195,7 +195,6 @@ const Leaderboard = ({ }) => {
                       <FiX size={22} aria-hidden />
                     </button>
                     {text(leaderboardData.inactiveShown ? 'leaderboardInactiveShown'
-                      : session && leaderboardData.myRankHidden ? 'leaderboardInactiveYou'
                       : 'leaderboardInactiveNote', { days: leaderboardData.activityWindowDays })}
                     <button
                       type="button"
