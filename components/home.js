@@ -133,7 +133,7 @@ const CustomStreetView = dynamic(() => import("./streetview/customStreetView"), 
 // import getTimeString, { getMaintenanceDate } from "./maintenanceTime";
 // import MaintenanceBanner from "./MaintenanceBanner";
 import BannerAd from "./bannerAd";
-import { findAdType } from "./bannerAdPlaywire";
+import { findAdType, inGameAdTypes } from "./bannerAdPlaywire";
 import useAdFree from "@/lib/adFree";
 import GameDistributionBanner from "./bannerAdGameDistribution";
 import PlaygamaBanner from "./bannerAdPlaygama";
@@ -146,7 +146,6 @@ import { isCrazyGamesHost } from "@/components/utils/getPlatform";
 // this 5000+ line component.
 const HOME_AD_TYPES_SHORT = [[300, 250]];
 const HOME_AD_TYPES_TALL = [[320, 50], [300, 250]];
-const MULTIPLAYER_AD_TYPES_LEADERBOARD = [[728, 90]];
 // Stable identity for absent history (see gameUI.js EMPTY_ARRAY).
 const EMPTY_ARRAY = [];
 
@@ -6435,7 +6434,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     <div className={`topAdFixed ${multiplayerTimerShownForAd ? 'moreDown' : ''}`}>
                         <BannerAd
                             selectorId="pw-game-ad"
-                            showAdvertisementText={false} screenH={height} types={MULTIPLAYER_AD_TYPES_LEADERBOARD} screenW={Math.max(400, width - 450)} vertThresh={0.3} />
+                            showAdvertisementText={false} screenH={height} types={inGameAdTypes(Math.max(400, width - 450), height)} screenW={Math.max(400, width - 450)} vertThresh={0.3} />
                     </div>
                 }
                 {inGameDistribution && screen === 'home' && onboardingCompleted === true && (

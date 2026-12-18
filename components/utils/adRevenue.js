@@ -19,7 +19,10 @@
 //
 // Aggregated, never one event per impression (~59M impressions a month):
 // flushed ~60s after the first unsent impression and on tab hide / pagehide
-// as ONE `ad_revenue_estimate` event. Not `ad_impression`: GA4 only processes
+// as one `ad_revenue_estimate` event per slot and creative size seen since
+// the last flush (`ad_placement`: the slot's selectorId such as pw-game-ad
+// or pw-home-ad; `ad_size`: the rendered size such as 320x50), so revenue
+// can be compared per slot and size. Not `ad_impression`: GA4 only processes
 // that for app streams or linked AdSense / Ad Manager accounts.
 //
 // Started only from loadRampScript() (utils/playwire.js) before RAMP loads, so
@@ -86,25 +89,32 @@ const round6 = (v) => Math.round(v * 1e6) / 1e6;
 export function createRevenueTracker({ send, now = () => Date.now(), scale = REVENUE_SCALE }) {
   let pending = []; // rendered, waiting up to MATCH_MS for a late bidWon
   let earlyWins = []; // bidWon that came before its render
-  let totals = { impressions: 0, prebid: 0, estimated: 0 };
+  let totals = new Map(); // "placement|size" -> { placement, size, impressions, prebid, estimated }
 
   const settle = (imp) => {
-    totals.impressions += 1;
-    if (imp.wonCpm !== null) totals.prebid += (imp.wonCpm / 1000) * scale;
-    else if (imp.floorCpm > 0) totals.estimated += (imp.floorCpm / 1000) * scale;
+    const key = `${imp.placement}|${imp.size}`;
+    let g = totals.get(key);
+    if (!g) {
+      g = { placement: imp.placement, size: imp.size, impressions: 0, prebid: 0, estimated: 0 };
+      totals.set(key, g);
+    }
+    g.impressions += 1;
+    if (imp.wonCpm !== null) g.prebid += (imp.wonCpm / 1000) * scale;
+    else if (imp.floorCpm > 0) g.estimated += (imp.floorCpm / 1000) * scale;
   };
 
   return {
     // A filled impression of the slot Prebid may call any of `codes` (its
     // element id and ad unit path; one code is fine); floorCpm = the best
-    // Prebid bid of its latest auction (0 when none).
-    render(codes, floorCpm) {
+    // Prebid bid of its latest auction (0 when none); placement and size
+    // label the event it is reported in.
+    render(codes, floorCpm, { placement = 'unknown', size = 'unknown' } = {}) {
       const t = now();
       const units = Array.isArray(codes) ? codes : [codes];
       earlyWins = earlyWins.filter((w) => t - w.at <= MATCH_MS);
       const i = earlyWins.findIndex((w) => units.includes(w.unit));
       const wonCpm = i >= 0 ? earlyWins.splice(i, 1)[0].cpm : null;
-      pending.push({ units, at: t, floorCpm: floorCpm > 0 ? floorCpm : 0, wonCpm });
+      pending.push({ units, at: t, floorCpm: floorCpm > 0 ? floorCpm : 0, wonCpm, placement, size });
     },
     // A Prebid win of adUnitCode `unit` at `cpm` (USD): goes to the newest
     // unmatched render with that code inside MATCH_MS, else waits for its
@@ -121,7 +131,7 @@ export function createRevenueTracker({ send, now = () => Date.now(), scale = REV
       earlyWins.push({ unit, cpm, at: t });
     },
     // Settle every render older than MATCH_MS (all of them when `all`) and
-    // send one event if anything settled. Returns how many renders are still
+    // send one event per placement and size that settled. Returns how many renders are still
     // waiting, so the caller knows whether to flush again later.
     flush(all) {
       const t = now();
@@ -131,22 +141,39 @@ export function createRevenueTracker({ send, now = () => Date.now(), scale = REV
         else waiting.push(p);
       }
       pending = waiting;
-      if (totals.impressions > 0) {
-        const value = round6(totals.prebid + totals.estimated);
+      for (const g of totals.values()) {
+        const value = round6(g.prebid + g.estimated);
         send({
           ad_revenue: value,
           value,
           currency: 'USD',
-          impressions: totals.impressions,
-          prebid_value: round6(totals.prebid),
-          estimated_value: round6(totals.estimated),
+          impressions: g.impressions,
+          prebid_value: round6(g.prebid),
+          estimated_value: round6(g.estimated),
           ad_platform: 'playwire',
+          ad_placement: g.placement,
+          ad_size: g.size,
         });
-        totals = { impressions: 0, prebid: 0, estimated: 0 };
       }
+      totals = new Map();
       return pending.length;
     },
   };
+}
+
+// The slot a rendered GPT element sits in: the nearest ancestor (or itself)
+// carrying bannerAdPlaywire.js's per-declare id `<selectorId>-<n>`.
+export function placementOf(el) {
+  for (let node = el; node && node.id !== undefined; node = node.parentElement) {
+    const m = /^(pw-[a-z0-9-]+?)-\d+$/.exec(node.id || '');
+    if (m) return m[1];
+  }
+  return 'unknown';
+}
+
+// GPT's rendered size ([w, h]) as "WxH".
+export function sizeLabel(size) {
+  return Array.isArray(size) && size.length === 2 ? `${size[0]}x${size[1]}` : 'unknown';
 }
 
 function bidsForUnit(pbjs, unit) {
@@ -245,7 +272,9 @@ export function startAdRevenueTracking() {
           } catch (e) { /* no bids for this code */ }
         }
         if (event.isEmpty) return;
-        tracker.render(codes, floorCpm);
+        let placement = 'unknown';
+        try { placement = placementOf(document.getElementById(id)); } catch (e) { /* label only */ }
+        tracker.render(codes, floorCpm, { placement, size: sizeLabel(event.size) });
         arm();
       } catch (e) { /* analytics only */ }
     };

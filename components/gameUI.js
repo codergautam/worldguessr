@@ -22,6 +22,7 @@ import sendEvent from "./utils/sendEvent";
 import { recordAnsweredRound } from "./utils/attribution";
 import { duckAudio, playSfx, preloadSfx, stopSfx } from "./utils/audio";
 import BannerAd from "./bannerAd";
+import { inGameAdTypes } from "./bannerAdPlaywire";
 import { adSlotComing } from "./utils/adArm";
 import useAdFree from "@/lib/adFree";
 import CrazyGamesBanner from "./bannerAdCrazyGames";
@@ -1032,7 +1033,9 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   const [miniMapTilesLoaded, setMiniMapTilesLoaded] = useState(false);
   const onboardingActive = !!(onboarding && !onboarding.completed);
   // Keep the same slot through answer reveals and subsequent panorama loads.
-  const [bannerWidth, bannerHeight] = AD_TYPES_LEADERBOARD[0];
+  const playwireAdScreenW = Math.max(400, width-450);
+  const playwireAdTypes = inGameAdTypes(playwireAdScreenW, height);
+  const [bannerWidth, bannerHeight] = playwireAdTypes[0];
   const canShowPlaywire = !multiplayerState && !adFree && !singlePlayerRound?.done
     && !inCrazyGames && !inCoolMathGames && !inGameDistribution
     && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X && !process.env.NEXT_PUBLIC_SCHOOLGUESSR;
@@ -1776,7 +1779,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     <div className={`topAdFixed ${(multiplayerTimerShown || onboardingTimerShown || singlePlayerRound)?'moreDown':''}`}>
       <BannerAd
         selectorId="pw-game-ad"
-        showAdvertisementText={false} screenH={height} types={AD_TYPES_LEADERBOARD} screenW={Math.max(400, width-450)} vertThresh={0.3} />
+        showAdvertisementText={false} screenH={height} types={playwireAdTypes} screenW={playwireAdScreenW} vertThresh={0.3} />
     </div>
 )}
 
