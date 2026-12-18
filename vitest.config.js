@@ -14,10 +14,15 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('.', import.meta.url)),
+      // The quiz kit's map module is WG's own globe engine, as in the Next
+      // and embed builds.
+      'maplibre-gl': fileURLToPath(new URL('./lib/globe/index.js', import.meta.url)),
     },
   },
   test: {
     environment: 'node',
+    // Bundled rather than loaded by Node, so the alias above reaches the kit.
+    server: { deps: { inline: ['@mapfinder/quiz-kit'] } },
     include: ['test/**/*.test.js'],
     globals: false,
     exclude: [

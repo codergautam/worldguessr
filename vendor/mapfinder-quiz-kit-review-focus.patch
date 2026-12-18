@@ -1,0 +1,172 @@
+diff -ru a/package/dist/index.js b/package/dist/index.js
+--- a/package/dist/index.js	2026-12-17 03:02:46
++++ b/package/dist/index.js	2026-12-17 03:02:46
+@@ -1787,6 +1787,31 @@
+       watch?.disconnect();
+     };
+   }, [props.overview, ready]);
++  // `focus`: a Review row was tapped. The globe flies to that place, framed in
++  // the room the results card leaves.
++  useEffect2(() => {
++    const map = s.map;
++    const f = props.focus;
++    if (!map || !ready || !f) return void 0;
++    map.stop();
++    const pad = dockedInsets(map) ?? ins();
++    const c = map.getContainer();
++    const capNorm = REVEAL_MAX_ZOOM - (c.clientWidth < 640 ? 1 : 0);
++    let center = f.lat != null ? [f.lng, f.lat] : null;
++    let norm = s.homeNorm + 1;
++    if (f.bounds) {
++      const b = new LngLatBounds(f.bounds[0], f.bounds[1]);
++      center ??= [(b.getWest() + b.getEast()) / 2, (b.getSouth() + b.getNorth()) / 2];
++      const x = (pad.left + pad.right) / 2 + 48;
++      const y = (pad.top + pad.bottom) / 2 + 48;
++      const cam = x * 2 < c.clientWidth && y * 2 < c.clientHeight ? map.cameraForBounds(b, { padding: { top: y, bottom: y, left: x, right: x }, bearing: 0 }) : null;
++      if (cam?.zoom != null && cam.center) norm = cam.zoom - latScale(LngLat.convert(cam.center).lat);
++    }
++    if (!center) return void 0;
++    norm = Math.min(capNorm, Math.max(s.homeNorm, norm));
++    map.flyTo({ center, zoom: norm + latScale(center[1]), pitch: 0, bearing: 0, padding: pad, duration: reducedMotion() ? 0 : 1100, curve: 1.3, essential: true });
++    return void 0;
++  }, [props.focus?.key, ready]);
+   // Country names while the host asks for them (props.names: Capitals, once
+   // its answer card is up; names during a guess would give answers away).
+   // The layer stays hidden (its tiles unfetched) until first asked for.
+@@ -3383,12 +3408,13 @@
+ function QuizRoundTag({ round, flagUrl, shapes, countryName, lang }) {
+   const spec = getMode(round.mode);
+   if (!spec) return null;
+-  const answer = spec.target === "language" ? languageName(round.lang, lang) : countryName(round.country || "");
++  const capital = spec.id === "capitals" && round.text;
++  const answer = capital || (spec.target === "language" ? languageName(round.lang, lang) : countryName(round.country || ""));
+   const shape = spec.stimulus === "outline" ? shapes?.[round.country || ""] : null;
+   return /* @__PURE__ */ jsxs5("span", { className: "mf-roundtag", children: [
+     (spec.stimulus === "flag" || spec.id === "capitals") && round.country && /* @__PURE__ */ jsx5("img", { className: "mf-thumb", src: flagUrl(round.country, 40), alt: "" }),
+     shape && /* @__PURE__ */ jsx5("svg", { className: "mf-thumb", viewBox: shape.viewBox, "aria-hidden": true, children: /* @__PURE__ */ jsx5("path", { d: shape.d, fillRule: "evenodd", fill: "currentColor" }) }),
+-    spec.stimulus === "text" && round.text && /* @__PURE__ */ jsx5("span", { className: "mf-thumb mf-thumb--text", lang: round.lang, dir: "auto", children: round.text.slice(0, 24) }),
++    spec.stimulus === "text" && round.text && !capital && /* @__PURE__ */ jsx5("span", { className: "mf-thumb mf-thumb--text", lang: round.lang, dir: "auto", children: round.text.slice(0, 24) }),
+     /* @__PURE__ */ jsx5("span", { className: "mf-roundtag__answer", children: answer })
+   ] });
+ }
+@@ -3412,9 +3438,9 @@
+   return own && own !== key ? own : en;
+ }
+ var summaryTone = (p) => p === 5e3 ? "perfect" : p >= 3500 ? "first" : p >= 1500 ? "few" : "missed";
+-function QuizSummary({ renderResults, history, total, best, t, onPlayAgain, onExit, tag, onRow, activeRow = null, onAllRounds, onReview }) {
++function QuizSummary({ renderResults, history, total, best, t, onPlayAgain, onExit, tag, onRow, activeRow = null, onAllRounds, onReview, onFocus }) {
+   return /* @__PURE__ */ jsx5("div", { className: "mf-summary", children: /* @__PURE__ */ jsxs5("div", { className: "mf-plate mf-summary__card", children: renderResults ? renderResults({
+-    score: total, best, history, tag, onRow, play: onPlayAgain, onReview
++    score: total, best, history, tag, onRow, play: onPlayAgain, onReview, onFocus
+   }) : [
+     /* @__PURE__ */ jsxs5("div", { className: "mf-summary__head", children: [
+       /* @__PURE__ */ jsx5("p", { className: `mf-summary__total mf-num${total > 0 && total >= best ? " mf-summary__total--best" : ""}`, children: /* @__PURE__ */ jsx5(CountUp, { value: total, from: 0, ms: 1100 }) }),
+@@ -3620,6 +3646,7 @@
+   const [recap, setRecap] = useState6(null);
+   // A host's results card has its Review open: the globe shows how each place went.
+   const [reviewing, setReviewing] = useState6(false);
++  const [focus, setFocus] = useState6(null);
+   const [shownTier, setShownTier] = useState6(null);
+   const [runKey, setRunKey] = useState6(0);
+   const [reconcileKey, setReconcileKey] = useState6(0);
+@@ -3704,6 +3731,7 @@
+     setToast(null);
+     setRecap(null);
+     setReviewing(false);
++    setFocus(null);
+     streakRef.current = 0;
+     lastAtRef.current = b.carryMs ?? 0;
+     setRunKey((k) => k + 1);
+@@ -3906,15 +3934,16 @@
+         openId: runKey,
+         reveal,
+         interactive: phase === "run" && !leaving && !standby && (!party || partyReady && party.playing && !party.blocked && !!code),
+-        painted: props.renderResults && phase === "recap" && !reviewing ? [] : painted,
++        painted,
+         mutedCodes,
+         labels,
+         stamp,
+         hint,
+         splash,
+-        discs: props.renderResults && (phase === "recap" && !reviewing || phase === "done") ? undefined : discs,
++        discs: props.renderResults && phase === "done" ? undefined : discs,
+         overview: phase === "recap" || party?.ended ? `recap-${runKey}${reviewing ? ":review" : ""}` : null,
+         overviewFit: phase === "recap" && !party ? reviewing : void 0,
++        focus: phase === "recap" && !party ? focus : null,
+         onPick,
+         onLanded
+       }
+@@ -3982,7 +4011,14 @@
+       time: formatMs(recap.elapsedMs, true), first: recap.first, count: recap.codes.length,
+       fixing: recap.fixing, newBest: recap.newBest, play: () => restart(fresh()),
+       practice: recap.mistakes.length ? practice : undefined,
+-      onReview: setReviewing,
++      onReview: (open) => {
++        setReviewing(open);
++        setFocus(null);
++      },
++      onFocus: (code) => {
++        const spot = pool.get(code);
++        setFocus({ key: `${code}:${Date.now()}`, lat: spot?.lat, lng: spot?.long, bounds: countries?.bounds(code) ?? null });
++      },
+       rows: () => recap.all.filter((f) => recap.codes.includes(f.code)).map((f) => ({
+         code: f.code, name: name(f.code), tier: f.tier, time: raceSecs(f.took), flag: flags ? flagUrl(f.code, 40) : null
+       }))
+@@ -4107,11 +4143,15 @@
+   const [best, setBest] = useState7(0);
+   // A host's results card has its Review open: the globe shows how each round went.
+   const [reviewing, setReviewing] = useState7(false);
+-  const [reviewed, setReviewed] = useState7(false);
++  const [focus, setFocus] = useState7(null);
+   const review = (open) => {
+     setReviewing(open);
+-    if (open) setReviewed(true);
++    setFocus(null);
+   };
++  const focusOn = (code) => {
++    const r = rounds.find((x) => x.country === code);
++    setFocus({ key: `${code}:${Date.now()}`, lat: r?.lat, lng: r?.long, bounds: countries?.bounds(code) ?? null });
++  };
+   const [hintFor, setHintFor] = useState7(null);
+   const [toast, setToast] = useState7(null);
+   const startRef = useRef7(0);
+@@ -4143,7 +4183,7 @@
+     setLabels(EMPTY2);
+     setToast(null);
+     setReviewing(false);
+-    setReviewed(false);
++    setFocus(null);
+     setRunKey((k) => k + 1);
+     setBest(readBest?.(spec.id) ?? 0);
+     startRef.current = Date.now();
+@@ -4336,7 +4376,7 @@
+   if (!spec) return null;
+   const score = history.reduce((s, h) => s + h.points, 0);
+   const chipScore = found && chipFor !== found.id && landedId !== found.id ? score - found.points : score;
+-  const painted = props.renderResults && phase === "done" && !reviewing ? [] : history.map((h) => ({ code: h.country || "", tier: tierOfRow(h) }));
++  const painted = history.map((h) => ({ code: h.country || "", tier: tierOfRow(h) }));
+   const doneTier = new Map(history.map((h) => [h.country || "", tierOfRow(h)]));
+   const discs = spec.target === "country" ? MICRO_STATES.flatMap((code) => {
+     const c = CAPITALS[code];
+@@ -4371,9 +4411,10 @@
+         roundKey: roundId,
+         insets: props.insets ?? null,
+         homeFill: 0.48,
+-        discs: props.renderResults && (phase === "recap" || phase === "done" && !reviewing) ? undefined : discs,
+-        overview: phase === "done" && reviewed ? `review-${runKey}${reviewing ? ":open" : ""}` : null,
+-        overviewFit: phase === "done" && reviewed ? reviewing : void 0,
++        discs: props.renderResults && phase === "recap" ? undefined : discs,
++        overview: phase === "done" ? `review-${runKey}${reviewing ? ":open" : ""}` : null,
++        overviewFit: phase === "done" ? reviewing : void 0,
++        focus: phase === "done" ? focus : null,
+         openAt: rounds[0] ? { lat: rounds[0].lat, lng: rounds[0].long } : null,
+         reveal,
+         interactive: phase === "guess" && !leaving,
+@@ -4451,6 +4492,7 @@
+         onPlayAgain: restart,
+         onExit,
+         onReview: review,
++        onFocus: focusOn,
+         tag: (row) => /* @__PURE__ */ jsx7(QuizRoundTag, { round: row, flagUrl, shapes, countryName: name, lang })
+       }
+     )

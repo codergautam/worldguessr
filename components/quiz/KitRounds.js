@@ -6,10 +6,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
-// MapLibre's stylesheet loads with this chunk, never on the pages that have
-// no globe. The kit's own sheets are in pages/_app.js (the placeholder needs
-// them before this chunk arrives) and out-specify MapLibre's, so order is free.
-import 'maplibre-gl/dist/maplibre-gl.css';
 import { useTranslation } from '@/components/useTranslations';
 import { asset } from '@/lib/basePath';
 import sendEvent from '../utils/sendEvent';
@@ -21,15 +17,12 @@ import { HIDE_ACCOUNT_UI } from '../utils/accountUi';
 import { readBest, saveBest, postRun } from './runStore';
 import { cityIntel } from './cityIntel';
 import { translatedHost } from './translatedHost';
+import { devQuizShortProps } from '@/shared/dev/quizDevShort';
 import QuizResults from './QuizResults';
 import PartyQuizRenderer from './PartyQuizRenderer';
 
 const RoundOverScreen = dynamic(() => import('../roundOverScreen'), { ssr: false });
 
-// MapLibre 6 finds its worker next to its own import.meta.url, which webpack
-// rewrites; point it at the file in the one maplibre-gl copy (the kit's peer
-// resolves to WG's own node_modules/maplibre-gl).
-const WORKER_URL = new URL('../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href;
 // Sounds in play are the kit's own MapFinder tones; WG only passes its volume
 // setting (0 = muted). The hub and menus keep WG's click sound.
 
@@ -75,7 +68,6 @@ function useHost(session, mode) {
     shapesUrl: asset('/modes/shapes.json'),
     // A board mode's file for its region (States: one country's states).
     boardUrl: (region) => asset(`/modes/states/${region.toLowerCase()}.json`),
-    workerUrl: WORKER_URL,
     pinRenderer: asset('/src-v2.png'),
     hideAccountUi: HIDE_ACCOUNT_UI,
     readBest,
@@ -85,18 +77,42 @@ function useHost(session, mode) {
   }), [text, lang, session, mode, volume, translated]);
 }
 
+// Dev only: `?quizShort=3` makes solo runs short and `?quizShort=end-mixed`
+// opens each on its end screen (shared/dev/quizDevShort.js lists them) until
+// `?quizShort=0`. These runs save no best and post no run.
+export const DEV_SHORT_KEY = 'wg_dev_quiz_short';
+function devShort() {
+  if (process.env.NODE_ENV === 'production') return null;
+  try {
+    const asked = new URLSearchParams(window.location.search).get('quizShort');
+    if (asked !== null) window.localStorage.setItem(DEV_SHORT_KEY, asked);
+    return devQuizShortProps(window.localStorage.getItem(DEV_SHORT_KEY));
+  } catch {
+    return null;
+  }
+}
+const noop = () => {};
+
 // A singleplayer run. `onPlayAgainSp(then)` is the ad between games: the
 // restart waits for it, so a race clock never runs under the ad (portals
 // require play to pause). `standby`: a landing page's intro is
 // over the screen, so the planet only turns and the run waits for its Play.
 // `insets`: the screen the intro's words cover (the planet frames itself in
 // the rest), then the whole screen once Play is pressed.
-export function SoloRound({ mode, region, islands, session, standby = false, insets, onExit, onPlayAgainSp }) {
+export function SoloRound({ mode, region, islands, session, standby = false, insets, onExit, onPlayAgainSp, onPlaying }) {
   const host = useHost(session, mode);
+  const [short] = useState(devShort);
   const [analytics] = useState(() => soloQuizAnalytics(sendEvent, { mode, region, islands }));
   useEffect(() => {
     if (!standby) analytics.start();
   }, [standby, analytics]);
+  // `onPlaying(active)`: the run is in play (portal gameplay events). False
+  // in standby, on the end screen and through the ad before a replay.
+  const [ended, setEnded] = useState(false);
+  useEffect(() => {
+    onPlaying?.(!standby && !ended);
+  }, [standby, ended]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPlaying?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const Run = isFindMode(mode) ? QuizFind : QuizGame;
   // Play Again during the ad: one ad per press, and no restart once the
   // player has left the run (Back under the ad).
@@ -109,6 +125,7 @@ export function SoloRound({ mode, region, islands, session, standby = false, ins
   const playAgain = (restart) => {
     const resume = () => {
       restart();
+      setEnded(false);
       analytics.replay();
     };
     if (!onPlayAgainSp) return resume();
@@ -122,6 +139,7 @@ export function SoloRound({ mode, region, islands, session, standby = false, ins
   return (
     <Run
       {...host}
+      {...(short ? { ...short, saveBest: noop, postRun: noop } : null)}
       mode={mode}
       region={region}
       islands={islands}
@@ -129,7 +147,10 @@ export function SoloRound({ mode, region, islands, session, standby = false, ins
       insets={insets}
       renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} result={result} />}
       onExit={onExit}
-      onRunEnd={analytics.finish}
+      onRunEnd={() => {
+        setEnded(true);
+        analytics.finish();
+      }}
       onPlayAgain={playAgain}
     />
   );
@@ -139,7 +160,7 @@ const trackParty = partyQuizAnalytics(sendEvent);
 
 // The quiz owns standings and host controls. The web app owns the socket
 // and its full round-by-round review map.
-export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, options, backBtnPressed, reviewBackRef, blocked }) {
+export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, options, backBtnPressed, reviewBackRef, blocked, leaving }) {
   const gd = multiplayerState?.inGame ? multiplayerState.gameData : null;
   const host = useHost(session, gd?.mode);
   useEffect(() => { trackParty(gd); }, [gd]);
@@ -171,25 +192,28 @@ export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, opti
       return false;
     }
   };
-  if (reviewing) {
-    // RoundOverScreen reads the room's raw roundHistory from multiplayerState
-    // and converts its nested locations and guesses into map coordinates.
-    return (
-      <RoundOverScreen
-        duel={false} multiplayerState={multiplayerState} gameId={gd.code} session={session} options={options}
-        points={gd.players?.find(p => p.id === gd.myId)?.score || 0} maxPoints={gd.rounds * 5000}
-        button2Text={host.t('back')} button2Press={() => setReviewRun(null)}
-      />
-    );
-  }
+  // The breakdown opens over the standings, which stay mounted: rebuilding
+  // the quiz on Back replayed its globe, last reveal and end card.
   return (
-    <PartyQuizRenderer
-      {...{ host, send, timeOffset }}
-      onExit={gd.host ? () => backBtnPressed() : undefined}
-      onReview={() => setReviewRun(gd.runId)}
-      gameData={gd}
-      myId={gd.myId}
-      blocked={blocked || needsSync || ws?.readyState !== 1}
-    />
+    <>
+      <PartyQuizRenderer
+        {...{ host, send, timeOffset }}
+        onExit={gd.host ? () => backBtnPressed() : undefined}
+        onReview={() => setReviewRun(gd.runId)}
+        gameData={gd}
+        myId={gd.myId}
+        blocked={blocked || needsSync || ws?.readyState !== 1}
+        leaving={leaving}
+      />
+      {reviewing && !leaving && (
+        // RoundOverScreen reads the room's raw roundHistory from multiplayerState
+        // and converts its nested locations and guesses into map coordinates.
+        <RoundOverScreen
+          duel={false} multiplayerState={multiplayerState} gameId={gd.code} session={session} options={options}
+          points={gd.players?.find(p => p.id === gd.myId)?.score || 0} maxPoints={gd.rounds * 5000}
+          button2Text={host.t('back')} button2Press={() => setReviewRun(null)}
+        />
+      )}
+    </>
   );
 }

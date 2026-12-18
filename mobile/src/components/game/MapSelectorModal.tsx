@@ -409,8 +409,9 @@ export default function MapSelectorModal({
       Animated.timing(sheetAnim, { toValue: SHEET_HEIGHT, duration: 250, useNativeDriver: true }),
       fade,
     ]);
-    exit.start(({ finished }) => {
-      if (finished) onClose();
+    exit.start(() => {
+      closingRef.current = false;
+      onClose();
     });
   }, [SHEET_HEIGHT, onClose, onSave]);
 
@@ -441,11 +442,13 @@ export default function MapSelectorModal({
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, g) => g.dy > 10 && Math.abs(g.dy) > Math.abs(g.dx),
+      // Ignored while closing: setValue or a spring would stop the exit.
+      onMoveShouldSetPanResponder: (_, g) => !closingRef.current && g.dy > 10 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderMove: (_, g) => {
-        if (g.dy > 0) sheetAnim.setValue(g.dy);
+        if (!closingRef.current && g.dy > 0) sheetAnim.setValue(g.dy);
       },
       onPanResponderRelease: (_, g) => {
+        if (closingRef.current) return;
         if (g.dy > 120 || g.vy > 0.5) {
           animateCloseRef.current();
         } else {

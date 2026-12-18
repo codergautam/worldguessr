@@ -13,6 +13,7 @@ import { quizOf } from '@shared/modes/client';
 import { QUIZ_EMBED_HTML, QUIZ_HEADER, QUIZ_MAPS } from '../../generated/quizEmbedHtml';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@shared/embed/protocol';
 import { partyQuizAnalytics, soloQuizAnalytics } from '@shared/modes/quizAnalytics';
+import { devQuizShort } from '../../services/quizDevShort';
 import { logEvent } from '../../services/analytics';
 import type { QuizRunBody } from '@shared/modes/run';
 import { Pressable } from '../ui/SfxPressable';
@@ -157,7 +158,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
     sentParty.current = current.party;
     const init = current.party
       ? { party: current.party }
-      : { mode: current.mode, region: current.region, islands: current.islands, bests: current.bests, standby };
+      : { mode: current.mode, region: current.region, islands: current.islands, bests: current.bests, standby, devShort: devQuizShort() };
     send({ type: INBOUND.INIT, props: { ...init, ...liveSettings } });
     if (standby) return;
     readyRef.current = true;
@@ -218,10 +219,6 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         break;
       case OUTBOUND.QUIZ_EXIT:
         onExit();
-        break;
-      // TEMPORARY (globe frame-rate diagnosis).
-      case 'DEBUG':
-        console.log('[quiz page]', JSON.stringify(msg));
         break;
     }
   }, [attempt, send]);

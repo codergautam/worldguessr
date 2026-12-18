@@ -34,10 +34,21 @@ function clearHold() {
   heldPlace = null;
 }
 
+// Ends a hold that no replay settles: nothing is held any more, and the
+// service's budget follows the screen again (useWebSocket's inMultiplayer).
+// A replay is settled by the store's `game` handler instead, which reads
+// rejoiningGame first.
+function endHold() {
+  clearHold();
+  const state = useMultiplayerStore.getState();
+  wsService.setInGame(state.inGame || !!state.gameData || !!state.gameQueued);
+  if (state.rejoiningGame) useMultiplayerStore.setState({ rejoiningGame: false });
+}
+
 // The rejoin failed: the game comes off the screen (game/[id]'s `!inGame`
 // effect pops home) and the retry goes on with the full home budget.
 function giveUp(key: 'connectionLostRecov' | 'rejoinFailed') {
-  clearHold();
+  endHold();
   const state = useMultiplayerStore.getState();
   // The game already went another way (the player's own exit, a shutdown).
   if (!state.inGame) return;
@@ -65,7 +76,7 @@ export function rejoinPending(): boolean {
  */
 export function holdGame(): boolean {
   const state = useMultiplayerStore.getState();
-  if (hold && !state.inGame) clearHold();
+  if (hold && !state.inGame) endHold();
   if (hold) {
     // A second drop before the rejoin was settled. The first deadline stands,
     // unless a verify reply had stopped it.
@@ -124,7 +135,7 @@ export function holdMessage(data: any): Place[] {
   if (!hold) return [];
   const state = useMultiplayerStore.getState();
   if (!state.inGame) {
-    clearHold();
+    endHold();
     return [];
   }
   if (data.type === 'verify') {
@@ -166,7 +177,7 @@ export function holdMessage(data: any): Place[] {
     return waiting.place.final ? [{ ...waiting.place, final: false }, waiting.place] : [waiting.place];
   }
   if (data.type === 'gameShutdown') {
-    clearHold();
+    endHold();
     // The game on screen ended while we were away (the store ignores a
     // shutdown for a finished public game).
     if (!(state.gameData?.public && state.gameData?.state === 'end')) {

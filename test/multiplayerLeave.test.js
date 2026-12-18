@@ -33,7 +33,7 @@ describe('multiplayer Back', () => {
       const duel = { ...game, duel: true, team2v2 };
       expect(isLiveDuel(duel)).toBe(true);
       expect(leaveConfirmation(duel)).toBeNull();
-      expect(partyEntryWarning(duel, '111222')).toBeNull();
+      expect(partyEntryWarning(duel, '111222')).toBe('acceptInviteWarning');
     }
   });
 

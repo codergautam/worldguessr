@@ -99,7 +99,10 @@ export default function AccountView({ accountData, setAccountData, eloData, sess
     const xpRank = progression?.progression?.at(-1)?.xpRank;
 
     const rows = [
-        [FaClock, text('profileJoined'), joinedAgo(accountData.createdAt, text)],
+        [FaClock, text('profileJoined'), <>
+            <Season0Badges profileData={accountData} text={text} variant="compact" />
+            {joinedAgo(accountData.createdAt, text)}
+        </>],
         [FaGamepad, text('profileGames'), (accountData.gamesLen || accountData.gamesPlayed || 0).toLocaleString(lang)],
         [FaHourglassHalf, text('profileTime'), formatPlayTime(eloData?.playTimeSeconds, text)],
     ];
@@ -121,7 +124,6 @@ export default function AccountView({ accountData, setAccountData, eloData, sess
                         </div>
                     ))}
                 </div>
-                <Season0Badges profileData={accountData} text={text} variant="compact" />
                 {!isPublic && <div className="player-edit">
                     {isForcedNameChange ? (
                         // Forced name change - always show button, ignore cooldowns

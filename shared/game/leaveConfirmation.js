@@ -35,6 +35,8 @@ export function leaveConfirmation(game) {
 // Back during a match would only return everyone to the same lobby.
 export function partyEntryWarning(game, code) {
   if (!game || (game.code != null && String(game.code) === String(code))) return null;
+  // Joining from a live ranked duel forfeits it on the server.
+  if (isLiveDuel(game)) return 'acceptInviteWarning';
   if (game.public !== false) return leaveConfirmation(game)?.messageKey ?? null;
   return game.host && !game.is2v2Lobby ? closeParty(game).messageKey : 'leavePartyWarning';
 }

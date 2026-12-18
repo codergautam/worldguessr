@@ -1,7 +1,7 @@
 import { ProfileDashboard, ProfileScore, RankRibbon } from './ProfileDashboard';
 import { ProgressionGraph } from './ProgressionGraph';
 import { formatPlayTime, joinedAgo } from '@shared/profile/series';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import {
   View,
   Text,
@@ -238,60 +238,65 @@ export default function ProfileTab({
         <ProfileScore value={profileData.totalXp ?? 0} unit={t('xp')} xp hasRank={xpRank > 0} />
         {xpRank > 0 && <RankRibbon rank={xpRank} label={t('xpRank')} />}
         <View style={styles.facts}>
-          <Fact icon="time-outline" label={t('profileJoined')} value={joinedAgo(profileData.createdAt, t)} />
+          <Fact
+            icon="time-outline"
+            label={t('profileJoined')}
+            value={joinedAgo(profileData.createdAt, t)}
+            trailing={isOg && (
+              <Pressable
+                style={[styles.ogBadge, ogCardOpen && styles.ogBadgeOpen]}
+                onPress={() => setOgCardOpen((v) => !v)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`OG — ${t('ogBadgeLabel')}`}
+                accessibilityState={{ expanded: ogCardOpen }}
+              >
+                <Ionicons name="star" size={11} color="#ffd700" />
+                <Text style={styles.ogBadgeText}>OG</Text>
+              </Pressable>
+            )}
+          />
+          {isOg && ogCardOpen && (
+            <View style={styles.ogCard}>
+              {joinedMonth && (
+                <View style={styles.ogCardRow}>
+                  <Text style={styles.ogCardRowLabel}>{t('ogCardJoined')}</Text>
+                  <Text style={styles.ogCardRowValue}>{joinedMonth}</Text>
+                </View>
+              )}
+              {hasSeason0Final && (
+                <View style={styles.ogCardRow}>
+                  <Text style={styles.ogCardRowLabel}>{t('ogCardFinal')}</Text>
+                  <Text style={styles.ogCardRowValue}>{Math.round(finalRaw).toLocaleString()}</Text>
+                </View>
+              )}
+              {hasSeason0Rank && (
+                <View style={styles.ogCardRow}>
+                  <Text style={styles.ogCardRowLabel}>{t('ogCardRank')}</Text>
+                  <Text style={styles.ogCardRowValue}>#{Math.round(rankRaw).toLocaleString()}</Text>
+                </View>
+              )}
+              {hasSeasonPeak && (
+                <View style={styles.ogCardRow}>
+                  <Text style={styles.ogCardRowLabel}>{t('ogCardPeak')}</Text>
+                  <Text style={styles.ogCardRowValue}>{Math.round(peakRaw).toLocaleString()}</Text>
+                </View>
+              )}
+              {seasonPeakLeague && (
+                <View style={styles.ogCardRow}>
+                  <Text style={styles.ogCardRowLabel}>{t('ogCardPeakLeague')}</Text>
+                  <Text style={styles.ogCardRowValue}>{seasonPeakLeague}</Text>
+                </View>
+              )}
+              <Text style={styles.ogCardNote}>{t('ogBadgeNote')}</Text>
+            </View>
+          )}
           <Fact icon="game-controller" label={t('profileGames')} value={gamesCount.toLocaleString()} />
           <Fact icon="hourglass-outline" label={t('profileTime')} value={formatPlayTime(playTimeSeconds, t)} />
           {viewingPublicProfile && profileData.profileViews != null && (
             <Fact icon="people" label={t('profileViews')} value={profileData.profileViews.toLocaleString()} />
           )}
         </View>
-        {isOg && (
-          <Pressable
-            style={[styles.ogBadge, ogCardOpen && styles.ogBadgeOpen]}
-            onPress={() => setOgCardOpen((v) => !v)}
-            accessibilityRole="button"
-            accessibilityLabel={`OG — ${t('ogBadgeLabel')}`}
-            accessibilityState={{ expanded: ogCardOpen }}
-          >
-            <Ionicons name="star" size={11} color="#ffd700" />
-            <Text style={styles.ogBadgeText}>OG</Text>
-          </Pressable>
-        )}
-        {isOg && ogCardOpen && (
-          <View style={styles.ogCard}>
-            {joinedMonth && (
-              <View style={styles.ogCardRow}>
-                <Text style={styles.ogCardRowLabel}>{t('ogCardJoined')}</Text>
-                <Text style={styles.ogCardRowValue}>{joinedMonth}</Text>
-              </View>
-            )}
-            {hasSeason0Final && (
-              <View style={styles.ogCardRow}>
-                <Text style={styles.ogCardRowLabel}>{t('ogCardFinal')}</Text>
-                <Text style={styles.ogCardRowValue}>{Math.round(finalRaw).toLocaleString()}</Text>
-              </View>
-            )}
-            {hasSeason0Rank && (
-              <View style={styles.ogCardRow}>
-                <Text style={styles.ogCardRowLabel}>{t('ogCardRank')}</Text>
-                <Text style={styles.ogCardRowValue}>#{Math.round(rankRaw).toLocaleString()}</Text>
-              </View>
-            )}
-            {hasSeasonPeak && (
-              <View style={styles.ogCardRow}>
-                <Text style={styles.ogCardRowLabel}>{t('ogCardPeak')}</Text>
-                <Text style={styles.ogCardRowValue}>{Math.round(peakRaw).toLocaleString()}</Text>
-              </View>
-            )}
-            {seasonPeakLeague && (
-              <View style={styles.ogCardRow}>
-                <Text style={styles.ogCardRowLabel}>{t('ogCardPeakLeague')}</Text>
-                <Text style={styles.ogCardRowValue}>{seasonPeakLeague}</Text>
-              </View>
-            )}
-            <Text style={styles.ogCardNote}>{t('ogBadgeNote')}</Text>
-          </View>
-        )}
         {isOwnProfile && (
           <View style={styles.actions}>
             {(profileData.pendingNameChange || profileData.canChangeUsername) && (
@@ -513,12 +518,20 @@ export default function ProfileTab({
   );
 }
 
-function Fact({ icon, label, value }: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string }) {
+function Fact({ icon, label, value, trailing }: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string; trailing?: ReactNode }) {
   return (
     <View style={styles.fact}>
       <Ionicons name={icon} size={22} color="white" />
-      <Text style={styles.label}>{label}</Text>
-      <Text style={styles.value}>{value}</Text>
+      <Text style={[styles.label, trailing ? styles.labelKeep : null]}>{label}</Text>
+      {trailing ? (
+        // Where the row is tight the badge drops under the value (wrap-reverse); the label never breaks mid-word.
+        <View style={styles.valueGroup}>
+          {trailing}
+          <Text style={styles.value}>{value}</Text>
+        </View>
+      ) : (
+        <Text style={[styles.value, styles.valueCap]}>{value}</Text>
+      )}
     </View>
   );
 }
@@ -527,7 +540,10 @@ const styles = StyleSheet.create({
   facts: { width: '96%', maxWidth: 540, gap: 16 },
   fact: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   label: { color: '#fff', fontSize: 16, fontFamily: 'Lexend-Medium', flex: 1 },
-  value: { color: '#fff', fontSize: 17, fontFamily: 'Lexend-Bold', textAlign: 'right', maxWidth: '50%' },
+  labelKeep: { flexShrink: 0, flexBasis: 'auto' },
+  value: { color: '#fff', fontSize: 17, fontFamily: 'Lexend-Bold', textAlign: 'right' },
+  valueCap: { maxWidth: '50%' },
+  valueGroup: { flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap-reverse', alignItems: 'center', justifyContent: 'flex-end', columnGap: 8, rowGap: 4 },
   ogBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -552,14 +568,13 @@ const styles = StyleSheet.create({
   // The detail remains inline on mobile because a hover popover has no stable
   // touch equivalent. It opens directly under the joined row that owns it.
   ogCard: {
-    marginTop: 8,
     gap: 5,
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 215, 0, 0.3)',
-    backgroundColor: 'rgba(8, 10, 9, 0.96)',
+    backgroundColor: '#080a09',
   },
   ogCardRow: {
     flexDirection: 'row',
@@ -570,7 +585,7 @@ const styles = StyleSheet.create({
   ogCardRowLabel: {
     color: 'rgba(255, 255, 255, 0.55)',
     fontSize: 13,
-    fontFamily: 'Lexend-Regular',
+    fontFamily: 'Lexend',
   },
   ogCardRowValue: {
     color: 'rgba(255, 255, 255, 0.95)',
@@ -587,7 +602,7 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.5)',
     fontSize: 11,
     lineHeight: 16,
-    fontFamily: 'Lexend-Regular',
+    fontFamily: 'Lexend',
   },
   actions: { marginTop: 12, flexDirection: 'row', gap: 10, width: '100%', maxWidth: 580 },
   edit: {

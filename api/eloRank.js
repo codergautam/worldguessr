@@ -44,18 +44,27 @@ export default async function handler(req, res) {
     let user;
     let foundBySecret = false;
 
-    // Read the record and its history version together. A cached account
-    // can predate the game save even after a successful rating write. Keep
-    // schema defaults for legacy accounts missing ELO or a duel counter.
+    // Keep schema defaults for legacy accounts missing ELO or a duel counter.
     const fields = 'banned pendingNameChange playTimeSince playTimeMs totalGamesPlayed elo elo2v2 ratedGames ratedGames2v2 ' +
       'duels_wins duels_losses duels_tied team2v2_wins team2v2_losses team2v2_tied';
+    // The explicit keys are load-bearing: serverUtils/userEloCaches.js clears
+    // all three after every rating write. A keyless .cache() could never be
+    // cleared. A cached account can predate its latest game save by up to
+    // 120s, so the profile history it keys can be that stale too.
+    // .cache() exists only where recachegoose is initialised.
+    const cached = (query, key) => (typeof query.cache === 'function' ? query.cache(120, key) : query);
     if (secret && typeof secret === 'string') {
-      user = await User.findOne({ secret }).select(fields);
+      user = await cached(User.findOne({ secret }).select(fields), `eloRank_secret_${secret}`);
       if (user) foundBySecret = true;
     } else if (id && typeof id === 'string' && mongoose.Types.ObjectId.isValid(id)) {
-      user = await User.findById(id).select(fields);
+      // Lowercased: isValid() accepts uppercase hex, and the clear side
+      // derives its key from _id.toString(), which is always lowercase.
+      user = await cached(User.findById(id).select(fields), `eloRank_id_${id.toLowerCase()}`);
     } else if (username && typeof username === 'string') {
-      user = await User.findOne({ username }).collation(USERNAME_COLLATION).select(fields);
+      // Lowercased: USERNAME_COLLATION makes this lookup case-insensitive, so
+      // every casing must share one clearable entry.
+      user = await cached(User.findOne({ username }).collation(USERNAME_COLLATION).select(fields),
+        `eloRank_name_${username.toLowerCase()}`);
     }
 
     if (!user) {

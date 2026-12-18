@@ -452,9 +452,14 @@ export function teamWindowFor(waitedMs) {
   return TEAM_WINDOW_START * (1 + Math.floor(waited / 1000));
 }
 
+// A duo never meets the duo it just played until both have waited this long,
+// so a two-duo queue cannot deadlock but never rematches straight away.
+export const TEAM_REMATCH_COOLDOWN_MS = 20000;
+
 // Oldest team gets the closest opponent in the wider search window.
-// Prefer new opponents without holding up the only available pairing.
+// Prefer new opponents; a rematch is only allowed once both are cooled down.
 export function chooseTeamPairs(entries, { now = Date.now(), isRematch = () => false } = {}) {
+  const cooledDown = (e) => now - e.queueTime > TEAM_REMATCH_COOLDOWN_MS;
   const pool = [...entries];
   const pairs = [];
   while (pool.length >= 2) {
@@ -467,6 +472,7 @@ export function chooseTeamPairs(entries, { now = Date.now(), isRematch = () => f
       const gap = Math.abs(a.rating - b.rating);
       if (gap > Math.max(windowA, teamWindowFor(now - b.queueTime))) continue;
       const repeat = isRematch(a, b);
+      if (repeat && !(cooledDown(a) && cooledDown(b))) continue;
       const rank = [repeat ? 1 : 0, gap];
       if (!bestRank || rank[0] < bestRank[0] || (rank[0] === bestRank[0] && rank[1] < bestRank[1])) {
         best = i;

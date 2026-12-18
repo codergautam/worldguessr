@@ -4,7 +4,7 @@ import Game from '../ws/classes/Game.js';
 import MapModel from '../models/Map.js';
 import { getMode } from '../shared/modes/catalog.js';
 import { prepareQuizOptions } from '../ws/partyOptions.js';
-import { acceptPick, createRace, depart, expire, hasQuorum, resumeRace, standings } from '../ws/partyRace.js';
+import { acceptPick, awayChanged, createRace, depart, expire, hasQuorum, resumeRace, standings } from '../ws/partyRace.js';
 
 const startAt = 1_000;
 
@@ -41,23 +41,51 @@ test('picks accept only consecutive matching targets from the current run and se
   assert.equal(second.seats[1].count, 0);
 });
 
-test('the first finish opens a capped window and the deadline is exclusive', () => {
-  const race = setup(['US'], ['a', 'b', 'c']);
+test('half the racers finishing opens a capped window and the deadline is exclusive', () => {
+  const race = setup(['US'], ['a', 'b', 'c', 'd']);
   const first = pick(race, 'a', 0, startAt + 2_000);
-  assert.equal(first.deadlineAt, startAt + 32_000);
+  assert.equal(first.deadlineAt, race.hardDeadlineAt);
   assert.equal(first.hardDeadlineAt, startAt + 120_000);
+  const half = pick(first, 'b', 0, startAt + 5_000);
+  assert.equal(half.deadlineAt, startAt + 65_000);
 
-  const deadline = first.deadlineAt;
-  const second = pick(first, 'b', 0, deadline - 1);
-  assert.equal(second.seats[1].elapsedMs, 31_999);
-  assert.equal(second.deadlineAt, deadline);
-  assert.equal(pick(second, 'c', 0, deadline), second);
-  assert.equal(pick(second, 'c', 0, deadline + 1), second);
+  const deadline = half.deadlineAt;
+  const third = pick(half, 'c', 0, deadline - 1);
+  assert.equal(third.seats[2].elapsedMs, 64_999);
+  assert.equal(third.deadlineAt, deadline);
+  assert.equal(pick(third, 'd', 0, deadline), third);
+  assert.equal(pick(third, 'd', 0, deadline + 1), third);
 
-  const nearHardStop = pick(race, 'a', 0, race.hardDeadlineAt - 1);
-  assert.equal(nearHardStop.deadlineAt, race.hardDeadlineAt);
-  assert.equal(pick(race, 'a', 0, race.hardDeadlineAt), race);
+  const duel = setup(['US'], ['a', 'b']);
+  assert.equal(pick(duel, 'a', 0, startAt + 2_000).deadlineAt, startAt + 62_000);
+  const nearHardStop = pick(duel, 'a', 0, duel.hardDeadlineAt - 1);
+  assert.equal(nearHardStop.deadlineAt, duel.hardDeadlineAt);
+  assert.equal(pick(duel, 'a', 0, duel.hardDeadlineAt), duel);
   assert.equal(setup(['US', 'CA', 'MX', 'BR', 'AR', 'CL', 'PE']).hardDeadlineAt, startAt + 140_000);
+});
+
+test('a departure that leaves half the racers finished opens the window', () => {
+  let race = pick(setup(['US'], ['a', 'b', 'c']), 'a', 0, startAt + 1_000);
+  assert.equal(race.deadlineAt, race.hardDeadlineAt);
+  race = depart(race, 'b', startAt + 3_000);
+  assert.equal(race.deadlineAt, startAt + 63_000);
+  assert.equal(race.endedAt, null);
+});
+
+test('seats gone past the reconnect grace do not hold the closing countdown back', () => {
+  const away = new Set(['c']);
+  let race = setup(['US'], ['a', 'b', 'c']);
+  assert.equal(pick(race, 'a', 0, startAt + 1_000).deadlineAt, race.hardDeadlineAt);
+  race = acceptPick(race, 'a', { runId: race.runId, index: 0, choice: 'US' }, startAt + 1_000, away);
+  assert.equal(race.deadlineAt, startAt + 61_000);
+
+  let late = pick(setup(['US'], ['a', 'b', 'c']), 'a', 0, startAt + 1_000);
+  assert.equal(awayChanged(late, startAt + 2_000, new Set()), late);
+  late = awayChanged(late, startAt + 40_000, away);
+  assert.equal(late.deadlineAt, startAt + 100_000);
+  assert.equal(awayChanged(late, startAt + 41_000, away), late);
+  const gone = new Set(['a']);
+  assert.equal(acceptPick(setup(['US'], ['a', 'b']), 'a', { runId: 'run-1', index: 0, choice: 'US' }, startAt, gone).deadlineAt, startAt + 60_000);
 });
 
 test('equal finish times tie in seat order and everyone finishing ends early', () => {

@@ -58,6 +58,9 @@ const resolvePlugin = {
     b.onResolve({ filter: /^\.\.?\/.*utils\/audio$/ }, () => ({
       path: path.join(root, 'embed/shims/audio.js'),
     }));
+    // The quiz kit imports its map from "maplibre-gl"; WorldGuessr's own globe
+    // engine stands in for it.
+    b.onResolve({ filter: /^maplibre-gl$/ }, () => ({ path: path.join(root, 'lib/globe/index.js') }));
     b.onResolve({ filter: /^(@\/|next\/dynamic$|next\/router$|@googlemaps\/js-api-loader$)/ }, (args) => {
       if (SHIMS[args.path]) return { path: SHIMS[args.path] };
       if (!args.path.startsWith('@/')) return undefined;

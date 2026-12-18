@@ -27,6 +27,10 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
   const [probing, setProbing] = useState(() => wsService.checkingLiveness);
   const router = useRouter();
   const sentRace = useRef<{ gameId: string; runId: string; snapshot: number; next: number } | null>(null);
+  // One review screen per tap burst: a second intent before this screen
+  // loses focus would push another copy.
+  const reviewOpen = useRef(false);
+  useEffect(() => { if (focused) reviewOpen.current = false; }, [focused]);
 
   useEffect(() => {
     const state = AppState.addEventListener('change', (next) => {
@@ -74,7 +78,8 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
     const quiz = partyQuizOf(gd.mode);
     if (!quiz || !me || pick.runId !== runId) return;
     if (pick.type === 'reviewRounds') {
-      if (gd.state !== 'end' || quiz.race || !gd.roundHistory?.length) return;
+      if (gd.state !== 'end' || quiz.race || !gd.roundHistory?.length || reviewOpen.current) return;
+      reviewOpen.current = true;
       // Open the completed rounds read-only. Back returns to standings,
       // and a new party run dismisses the review via the live room identity.
       router.push({

@@ -163,8 +163,15 @@ function screenHarness(file, options = {}) {
     state, dimensions, alert, navigation, preventRemove, dismiss: mocks.navigation.dismissAllSafe, exports: loadedModule.exports,
     render: (props = {}) => {
       cursor = 0;
-      const tree = loadedModule.exports[options.exportName ?? "default"](props);
+      let tree = loadedModule.exports[options.exportName ?? "default"](props);
       if (!tree) return tree;
+      // GameRoute keeps its screens in one View (the quiz route fades out in a
+      // ReanimatedView over the lobby): look through both to the screen.
+      const kids = (node) => [node?.props?.children].flat().filter(Boolean);
+      if (tree.type === 'View' && kids(tree).some((c) => c.type?.name === 'GameScreen' || c.type === 'ReanimatedView')) {
+        tree = kids(tree)[0];
+        if (tree.type === 'ReanimatedView') tree = kids(tree)[0];
+      }
       return ['GameScreen', 'StreetViewWebView'].includes(tree.type?.name) ? tree.type(tree.props) : tree;
     },
     renderChildFirstFrame: (node) => {

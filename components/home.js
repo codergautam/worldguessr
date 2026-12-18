@@ -2511,6 +2511,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const quizScreens = useQuizScreens({
         screen, setScreen, initialScreen, skipUrlSync,
         inGame: !!multiplayerState?.inGame,
+        partyMode: multiplayerState?.inGame ? multiplayerState.gameData?.mode : null,
         session, options,
         partyEnabled: !!multiplayerState?.connected && partyQuizVersion >= 2 && !maintenance,
         midgameAd: (then) => crazyMidgame(then),
@@ -2520,6 +2521,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const modeScreens = [quizScreens];
     modeScreensRef.current = modeScreens;
     const hasMenuWash = modeScreens.some((m) => m.hasMenuWash);
+    const modeScreenPlaying = modeScreens.some((m) => m.playing);
     useLayoutEffect(() => {
         if (screen !== 'home') setKeepNavWash(hasMenuWash);
     }, [screen, hasMenuWash]);
@@ -3193,6 +3195,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             const isInGameplay = ((screen === "singleplayer" || screen === "countryGuesser") && singlePlayerRound && !singlePlayerRound.done && !showAnswer) ||
                 (screen === "onboarding" && onboarding && !onboarding.completed && !showAnswer) ||
                 (screen === "daily" && dailyPhase === "game") ||
+                modeScreenPlaying ||
                 (multiplayerState?.inGame && multiplayerState?.gameData?.state === "guess");
 
             // Next Round clears showAnswer before the commercial resolves.
@@ -3213,7 +3216,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 } catch (e) { }
             }
         }
-    }, [screen, inCrazyGames, singlePlayerRound, onboarding, showAnswer, dailyPhase, multiplayerState?.inGame, multiplayerState?.gameData?.state, loading])
+    }, [screen, inCrazyGames, singlePlayerRound, onboarding, showAnswer, dailyPhase, modeScreenPlaying, multiplayerState?.inGame, multiplayerState?.gameData?.state, loading])
 
     useEffect(() => {
         // Wait for verified (not just connected) to ensure verify message was received by server
@@ -4176,7 +4179,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     // The player can change rooms while the invite is visible.
                     const mp = multiplayerStateRef.current;
                     const game = mp?.inGame ? mp.gameData : null;
-                    if (isLiveDuel(game)) return closeToast();
                     const messageKey = partyEntryWarning(game, code);
                     const invite = { type: 'acceptInvite', code, invitedById };
                     if (messageKey) {
@@ -5375,6 +5377,24 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const multiplayerGameUiShown = !!(
         multiplayerState?.inGame && ['guess', 'getready', 'end'].includes(multiplayerGameState)
     );
+    // Back to the lobby: a mode screen keeps its last frame, mounted in the
+    // same slot, for one short fade over the lobby's entrance. It used to
+    // vanish in one frame. Leaving the party still unmounts it at once.
+    const partyScreenShown = multiplayerGameUiShown && !!partyModeScreen;
+    const partyFrameRef = useRef(null);
+    const [, setPartyExitDone] = useState(0);
+    const partyBackToLobby = !partyScreenShown && !!partyFrameRef.current
+        && !!multiplayerState?.inGame && multiplayerGameState === 'waiting';
+    if (partyScreenShown) partyFrameRef.current = { screen: partyModeScreen, state: multiplayerState };
+    else if (!partyBackToLobby) partyFrameRef.current = null;
+    useEffect(() => {
+        if (!partyBackToLobby) return;
+        const id = setTimeout(() => {
+            partyFrameRef.current = null;
+            setPartyExitDone((n) => n + 1);
+        }, 320);
+        return () => clearTimeout(id);
+    }, [partyBackToLobby]);
     // Public duels can emit one short `waiting` snapshot after pairing and
     // before Game.start() advances them to `getready`. Keep the queue's ad
     // instance alive through that bridge too — otherwise the creative would
@@ -6665,7 +6685,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                             navSlideOutThen(() => handleMultiplayerAction("unrankedDuel"), { keepCorner: true });
                                                         }} />
                                                     {!HIDE_ACCOUNT_UI && (
-                                                        <ModeItem className="home__mode--2v2" icon={<IoPeopleOutline />} label={text("twovtwo")} onClick={() => {
+                                                        <ModeItem className="home__mode--2v2" icon={<IoPeopleOutline />} label={text("twovtwoDuel")} onClick={() => {
                                                             if (!session?.token?.secret) {
                                                                 openLoginUpsell('2v2');
                                                                 return;
@@ -6884,7 +6904,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         </>
                     }
                 >
-                    <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{leaveConfirm ? text(leaveConfirm.messageKey) : ""}</p>
+                    <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{leaveConfirm ? text(leaveConfirm.messageKey, { from: leaveConfirm.from }) : ""}</p>
                 </Modal>
 
                 {connectionErrorModalShown && <AlertModal
@@ -7030,7 +7050,8 @@ blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSin
                     />
                 </div>}
 
-                {multiplayerGameUiShown && partyModeScreen && partyModeScreen.renderParty({ multiplayerState, ws, timeOffset, backBtnPressed, blocked: !multiplayerState.connected || rejoinPending() })}
+                {partyScreenShown ? partyModeScreen.renderParty({ multiplayerState, ws, timeOffset, backBtnPressed, blocked: !multiplayerState.connected || rejoinPending() })
+                    : partyBackToLobby && partyFrameRef.current.screen.renderParty({ multiplayerState: partyFrameRef.current.state, ws, timeOffset, backBtnPressed, blocked: true, leaving: true })}
                 {multiplayerGameUiShown && !partyModeScreen && (
                     <GameUI
                         inCoolMathGames={inCoolMathGames}

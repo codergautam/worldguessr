@@ -26,7 +26,7 @@ describe('the mobile quiz hub', () => {
 
   it('keeps overlapping flag markers anchored to the map during a fade', () => {
     const css = read('styles/quiz.css');
-    expect(css).toMatch(/\.mf-quiz \.maplibregl-marker\s*\{\s*position: absolute;/);
+    expect(css).toMatch(/\.mf-quiz \.wg-globe-marker\s*\{\s*position: absolute;/);
   });
 
   it('ships every selectable map in the native embed as a separate data block', () => {

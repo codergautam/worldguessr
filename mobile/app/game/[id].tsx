@@ -511,8 +511,19 @@ export default function GameRoute() {
   // GameScreen's empty cover.
   const quizLeftRef = useRef(false);
   if (id === 'multiplayer' && teamSearch && focused) return <QueueScreen />;
-  return id !== 'singleplayer' && (quizActive || quizLeftRef.current)
-    ? <QuizPartyRoute leftRef={quizLeftRef} /> : <GameScreen />;
+  const quizShown = id !== 'singleplayer' && (quizActive || quizLeftRef.current);
+  // Back to the lobby: the quiz's last frame fades out over the lobby as it
+  // comes in, instead of the two swapping in one frame.
+  return (
+    <View style={styles.routeFill}>
+      {!quizShown && <GameScreen />}
+      {quizShown && (
+        <Reanimated.View style={StyleSheet.absoluteFill} exiting={FadeOut.duration(320).reduceMotion(ReduceMotion.Never)}>
+          <QuizPartyRoute leftRef={quizLeftRef} />
+        </Reanimated.View>
+      )}
+    </View>
+  );
 }
 
 function GameScreen() {
@@ -1052,7 +1063,7 @@ function GameScreen() {
   const [revealExitTick, setRevealExitTick] = useState(0);
   const mapBtnsAnim = useRef(new Animated.Value(0)).current; // 0 = hidden, 1 = shown
   const bannerSlideAnim = useRef(new Animated.Value(300)).current;
-  const fabScaleAnim = useRef(new Animated.Value(1)).current;
+  const fabEnterAnim = useRef(new Animated.Value(1)).current;
   const singleplayerTopRightAnim = useRef(new Animated.Value(1)).current;
   const hasCompletedInitialReveal = useRef(!showLoadingBanner);
 
@@ -1337,11 +1348,11 @@ function GameScreen() {
   useEffect(() => {
     if (!isLoading && !miniMapShown && !gameState.isShowingResult && !fabHasAnimated.current) {
       fabHasAnimated.current = true;
-      fabScaleAnim.setValue(0);
-      Animated.spring(fabScaleAnim, {
+      fabEnterAnim.setValue(0);
+      Animated.timing(fabEnterAnim, {
         toValue: 1,
-        friction: 5,
-        tension: 80,
+        duration: 260,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
     }
@@ -3168,7 +3179,8 @@ function GameScreen() {
               style={[
                 styles.guessFab,
                 {
-                  transform: [{ scale: fabScaleAnim }],
+                  opacity: fabEnterAnim,
+                  transform: [{ scale: fabEnterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
                   bottom: Math.max(insets.bottom, 20) + 20,
                   right: Math.max(insets.right, 60),
                 },
@@ -3401,6 +3413,7 @@ function GameScreen() {
 }
 
 const styles = StyleSheet.create({
+  routeFill: { flex: 1 },
   // No colour of its own: the route is transparent over the root backdrop
   // (app/_layout.tsx). The scene (pano) and every cover above it are opaque
   // once painted; the frames before the countdown cover's own SiteBackground

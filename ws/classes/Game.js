@@ -47,7 +47,7 @@ import { DEFAULT_MODE, getMode, isQuizMode } from '../../shared/modes/catalog.js
 import { scoreGuess, scoreGuessDetailed } from '../../shared/modes/score.js';
 import { generateRounds, choicePoint } from '../../shared/modes/rounds.js';
 import { generatePartyRaceOrder, PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE } from '../partyOptions.js';
-import { acceptPick, createRace, depart, expire, hasQuorum, raceSnapshot, resumeRace, standings } from '../partyRace.js';
+import { acceptPick, awayChanged, createRace, depart, expire, hasQuorum, raceSnapshot, resumeRace, standings } from '../partyRace.js';
 const COUNTRY_INDEX = buildCountryIndex(borders);
 
 // The quiz fields a round location may carry, for the saved Game doc. Returns
@@ -1427,6 +1427,14 @@ export default class Game {
     });
   }
 
+  // A quiz party keeps a dropped player's seat for the rest of its run while
+  // anyone else is still connected. The run ends on its own clock; then the
+  // disconnect purge removes the seat as usual (a host's disbands the party).
+  keepsDroppedQuizSeat(playerId) {
+    return !!this.runId && isQuizMode(this.mode) && ['getready', 'guess'].includes(this.state) && !!this.players[playerId] &&
+      Object.keys(this.players).some(id => id !== playerId && players.get(id) && !players.get(id).disconnected);
+  }
+
   // Seats whose player is connected or still in the reconnect grace (the
   // disconnect purge deletes the Player when that ends).
   heldPartyIds() {
@@ -1459,9 +1467,11 @@ export default class Game {
     if (this.state !== 'guess') return;
 
     const previous = this.race;
+    const away = this.awayRacers(now);
     let next = expire(previous, now);
-    if (next === previous && playerId) {
-      next = pick ? acceptPick(previous, playerId, pick, now) : depart(previous, playerId, now);
+    if (next === previous) {
+      if (!playerId) next = awayChanged(previous, now, away);
+      else next = pick ? acceptPick(previous, playerId, pick, now, away) : depart(previous, playerId, now, away);
     }
     if (next === previous) {
       if (pick) this.resyncPartyRace(playerId, now);
@@ -1490,6 +1500,14 @@ export default class Game {
         }
       }, 100);
     }
+  }
+
+  // Race seats whose player has been gone past the 30s reconnect grace.
+  awayRacers(now) {
+    return new Set(this.race.seats.filter(seat => {
+      const player = players.get(seat.id);
+      return !player || (player.disconnected && now - player.disconnectTime > 30000);
+    }).map(seat => seat.id));
   }
 
   flushPartyRace() {
@@ -1619,14 +1637,14 @@ export default class Game {
           // buttons dead-clicked for everyone left). Same stale-final issue
           // would collapse the getready breather.
           if (this.state !== 'guess') return;
-          // Team modes (2v2 duels AND team parties): exclude LONG-disconnected
-          // members from the timer rules below. Within the 30s reconnect grace
-          // a dropout still holds the round open (they may be back any
-          // second); past it they are only kept for late rejoin (the purge's
-          // team rejoin exception) and must not force full-length rounds on
-          // the live players.
+          // Team modes (2v2 duels AND team parties) and quiz parties: exclude
+          // LONG-disconnected members from the timer rules below. Within the
+          // 30s reconnect grace a dropout still holds the round open (they may
+          // be back any second); past it they are only kept for late rejoin
+          // (the purge's team and quiz holds) and must not force full-length
+          // rounds on the live players.
           const holdsRounds = (p) => {
-            if (!this.teamDuel && !this.teamGame) return true;
+            if (!this.teamDuel && !this.teamGame && !(this.runId && isQuizMode(this.mode))) return true;
             const sock = players.get(p.id);
             return !(sock?.disconnected && Date.now() - sock.disconnectTime > 30000);
           };
@@ -1715,8 +1733,10 @@ export default class Game {
             // they keep lastGuesser along with parties — the crowd wording is
             // literally correct there. Team duels never reach this branch
             // (the team arm above returns).
+            // Quiz parties skip it: the round chip already counts down, and
+            // the toast would cover it.
             const pObj = players.get(finalPlayer.id);
-            pObj.send({
+            if (!(this.runId && isQuizMode(this.mode))) pObj.send({
               type: 'toast',
               key: this.public && this.duel ? 'opponentLocked' : 'lastGuesser',
               s: postGuessSeconds,
@@ -3182,19 +3202,23 @@ export default class Game {
           team: player.team || null,
           elo: { before: null, after: null, change: null }
         }));
+      const quiz = isQuizMode(this.mode);
       if (!raceResults) {
         playerSummaries.sort((a, b) => b.totalPoints - a.totalPoints);
         // INDIVIDUAL point rank — even in teamGame parties (a winning-team
         // member can rank below a losing-team member). Team W/L lives in
         // result.winningTeam; see the finalRank caution in models/Game.js.
-        playerSummaries.forEach((player, index) => { player.finalRank = index + 1; });
+        playerSummaries.forEach((player, index) => {
+          const previous = playerSummaries[index - 1];
+          player.finalRank = quiz && previous?.totalPoints === player.totalPoints ? previous.finalRank : index + 1;
+        });
       }
 
       const summaryFor = (player) => playerSummaries.find(p => p.accountId === player.accountId);
 
       // Team parties resolve win/loss by team, not by personal rank.
       const teamEnd = this.teamGame ? this.lastTeamEnd : null;
-      const raceDraw = raceResults?.[1]?.rank === 1;
+      const quizDraw = quiz && playerSummaries[1]?.finalRank === 1;
       const teamResultFor = (player) =>
         teamEnd?.draw ? 'draw' : (player.team === teamEnd?.winningTeam ? 'win' : 'loss');
 
@@ -3205,8 +3229,8 @@ export default class Game {
         participants: allPlayers,
         playerSummaries,
         result: {
-          winner: raceDraw ? null : playerSummaries[0]?.accountId ?? null,
-          isDraw: raceResults ? raceDraw : teamEnd
+          winner: quizDraw ? null : playerSummaries[0]?.accountId ?? null,
+          isDraw: quiz ? quizDraw : teamEnd
             ? teamEnd.draw
             : playerSummaries.length >= 2 && playerSummaries[0].totalPoints === playerSummaries[1].totalPoints,
           ...(teamEnd ? { winningTeam: teamEnd.winningTeam, teamScores: teamEnd.teamScores } : {}),
@@ -3229,7 +3253,7 @@ export default class Game {
             accountId: player.accountId,
             payload: {
               gameType,
-              result: teamEnd ? teamResultFor(player) : (summaryFor(player).finalRank === 1 ? (raceDraw ? 'draw' : 'win') : 'loss'),
+              result: teamEnd ? teamResultFor(player) : (summaryFor(player).finalRank === 1 ? (quizDraw ? 'draw' : 'win') : 'loss'),
               finalScore: summaryFor(player).totalPoints || 0,
               duration: this.endTime - (this.race?.startAt ?? this.startTime),
               playerCount: playerSummaries.length

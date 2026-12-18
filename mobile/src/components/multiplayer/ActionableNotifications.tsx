@@ -79,7 +79,7 @@ export default function ActionableNotifications() {
           icon="game-controller"
           accentColor={colors.primary}
           message={t('youGotInvite', { from: inv.invitedByName })}
-          onAccept={() => confirmPartyEntry(inv.code, (fromGameId) => acceptGameInvite(inv.code, inv.invitedById, fromGameId))}
+          onAccept={() => confirmPartyEntry(inv.code, (fromGameId) => acceptGameInvite(inv.code, inv.invitedById, fromGameId), inv.invitedByName)}
           onDecline={() => clearGameInvite(inv.code)}
         />
       ))}

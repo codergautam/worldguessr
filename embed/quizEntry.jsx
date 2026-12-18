@@ -7,19 +7,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
-// TEMPORARY (globe frame-rate diagnosis): the probe times the map's own render.
-import { Map as GlMap } from 'maplibre-gl';
-// MapLibre, the kit's screens, its theme, then WG's sheet last. Web's order
+// The kit's screens, its theme, then WG's sheet last. Web's order
 // is not the same (pages/_app.js loads WG's sheet before the kit's), so an
 // override in styles/quiz.css must outrank the kit's rule to work on web;
 // here it would win by its place alone.
-import maplibreCss from 'maplibre-gl/dist/maplibre-gl.css';
 import kitCss from '@mapfinder/quiz-kit/quiz-kit.css';
 import themeCss from '@mapfinder/quiz-kit/themes/mapfinder.css';
 import quizCss from '@/styles/quiz.css';
 // Everything the globe fetches ships in the page, so a run needs the network
 // for map tiles and flags only.
-import workerSrc from 'text:node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs';
 import pinPng from '../public/src-v2.png';
 import lexendLatin from '../public/fonts/lexend-latin.woff2';
 import lexendLatinExt from '../public/fonts/lexend-latin-ext.woff2';
@@ -39,6 +35,7 @@ import factsFr from 'text:public/modes/facts/fr.json';
 import factsRu from 'text:public/modes/facts/ru.json';
 import { countriesUrlFor, defaultRegion, flagSrc, isFindMode, quizOf } from '@/shared/modes/client';
 import { bestId, isBetter, runBody } from '@/shared/modes/run';
+import { devQuizShortProps } from '@/shared/dev/quizDevShort';
 import { INBOUND, OUTBOUND, APPLY_FN } from '@/shared/embed/protocol';
 
 // The page's audio session mixes with the app's music instead of interrupting
@@ -46,7 +43,6 @@ import { INBOUND, OUTBOUND, APPLY_FN } from '@/shared/embed/protocol';
 try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) {}
 
 const blobUrl = (text, type) => URL.createObjectURL(new Blob([text], { type }));
-const WORKER_URL = blobUrl(workerSrc, 'text/javascript');
 const FACTS = { de: factsDe, es: factsEs, fr: factsFr, ru: factsRu };
 const factsParsed = {};
 const factsFor = (lang) => {
@@ -83,7 +79,7 @@ style.textContent =
   face(rubikCyrillicExt, 'U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F') +
   face(lexendLatinExt, 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF') +
   face(lexendLatin, 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD') +
-  maplibreCss + kitCss + themeCss + quizCss +
+  kitCss + themeCss + quizCss +
   'html,body,#root{height:100%;margin:0;padding:0;background:transparent;overflow:hidden;}' +
   // The page is full screen in the app, so the top safe-area inset is real
   // here (on web it is 0). Under 1000px wide the chip's and the Find and
@@ -124,95 +120,6 @@ function postOut(msg) {
   return false;
 }
 
-// TEMPORARY (globe frame-rate diagnosis): the host asks for it in a dev build.
-// Every 2 seconds it reports how long each part of a frame took. It changes
-// nothing on screen.
-function startProbe() {
-  const now = () => performance.now();
-  const n = { frames: 0, slow: 0, worst: 0, worstRender: 0, renders: 0, renderMs: 0, renderMax: 0, texN: 0, texMs: 0, finN: 0, finMs: 0, moves: 0, moveMs: 0, touches: 0, frameRender: 0 };
-  let map = null;
-  let gl = null;
-  const hook = (m) => {
-    map = m;
-    gl = m.painter && m.painter.context && m.painter.context.gl;
-    if (gl) {
-      ['texImage2D', 'texSubImage2D'].forEach((name) => {
-        const real = gl[name];
-        gl[name] = function () {
-          const t = now();
-          const out = real.apply(this, arguments);
-          n.texN += 1;
-          n.texMs += now() - t;
-          return out;
-        };
-      });
-    }
-    const fire = m.fire;
-    m.fire = function (e) {
-      if ((typeof e === 'string' ? e : e && e.type) !== 'move') return fire.apply(this, arguments);
-      const t = now();
-      const out = fire.apply(this, arguments);
-      n.moves += 1;
-      n.moveMs += now() - t;
-      return out;
-    };
-  };
-  const render = GlMap.prototype._render;
-  GlMap.prototype._render = function () {
-    if (map !== this) hook(this);
-    const t = now();
-    const out = render.apply(this, arguments);
-    const ms = now() - t;
-    n.renders += 1;
-    n.renderMs += ms;
-    n.renderMax = Math.max(n.renderMax, ms);
-    n.frameRender += ms;
-    // Every 8th frame, wait for the graphics chip to finish: its real cost.
-    if (gl && n.renders % 8 === 0) {
-      const f = now();
-      gl.finish();
-      n.finN += 1;
-      n.finMs += now() - f;
-    }
-    return out;
-  };
-  window.addEventListener('touchmove', () => { n.touches += 1; }, { passive: true, capture: true });
-  let last = now();
-  const tick = (t) => {
-    const gap = t - last;
-    last = t;
-    n.frames += 1;
-    if (gap > 20) n.slow += 1;
-    if (gap > n.worst) {
-      n.worst = gap;
-      n.worstRender = n.frameRender;
-    }
-    n.frameRender = 0;
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-  const r1 = (x) => Math.round(x * 10) / 10;
-  setInterval(() => {
-    const c = document.querySelector('.maplibregl-canvas');
-    postOut({
-      type: 'DEBUG',
-      fps: n.frames / 2,
-      slow: n.slow,
-      worst: Math.round(n.worst),
-      worstRender: Math.round(n.worstRender),
-      renders: n.renders,
-      renderAvg: r1(n.renderMs / (n.renders || 1)),
-      renderMax: Math.round(n.renderMax),
-      gpuAvg: r1(n.finMs / (n.finN || 1)),
-      tex: n.texN + ' in ' + Math.round(n.texMs) + 'ms',
-      moveAvg: r1(n.moveMs / (n.moves || 1)),
-      touches: n.touches,
-      canvas: c ? c.width + 'x' + c.height : 'none',
-    });
-    Object.keys(n).forEach((k) => { n[k] = 0; });
-  }, 2000);
-}
-
 function Run({ run }) {
   const { t, lang } = useTranslation('common');
   const mode = run.party?.gameData?.mode ?? run.mode;
@@ -227,7 +134,6 @@ function Run({ run }) {
     countriesUrl: mapUrl(countriesUrlFor(mode, 'countries')),
     shapesUrl: quizOf(mode)?.pool === 'shapes' ? mapUrl('shapes') : undefined,
     boardUrl: mapUrl,
-    workerUrl: WORKER_URL,
     pinRenderer: pinPng,
     // A race names its board: World with the island nations has its own best.
     readBest: (mode, board) => bestsRef.current[bestId(mode, board)] || 0,
@@ -242,6 +148,8 @@ function Run({ run }) {
     },
     ...translatedHost({ lang, data: factsFor(lang), load: () => Promise.resolve(factsFor(lang)), cityIntel }),
   }), [t, lang, mode, run.volume]);
+  // Dev builds' short runs and instant ends (`devShort`) save no best and post no run.
+  const dev = useMemo(() => devQuizShortProps(run.devShort), [run.devShort]);
 
   if (run.party) {
     const { gameData, seat, timeOffset, blocked } = run.party;
@@ -270,6 +178,7 @@ function Run({ run }) {
       <Screen
         {...host}
         mode={run.mode}
+        {...(dev ? { ...dev, saveBest: () => {}, postRun: () => {} } : null)}
         standby={!!run.standby}
         region={region}
         islands={!!run.islands}
@@ -279,6 +188,7 @@ function Run({ run }) {
         onExit={() => postOut({ type: OUTBOUND.QUIZ_EXIT })}
         onPlayAgain={(restart) => {
           // The host may show an ad first; the run restarts when it says so.
+          if (window.__quizRestart) return;
           window.__quizRestart = restart;
           postOut({ type: OUTBOUND.QUIZ_PLAY_AGAIN });
         }}
@@ -315,10 +225,6 @@ function App() {
       ['top', 'right', 'bottom', 'left'].forEach((side) => root.setProperty(`--wg-inset-${side}`, px(insets[side]) + 'px'));
       root.setProperty('--mf-float-top', px(insets.top) + 60 + 'px');
       root.setProperty('--mf-float-bottom', px(insets.bottom) + 12 + 'px');
-    }
-    if (props.debug && !window.__quizProbe) {
-      window.__quizProbe = true;
-      startProbe();
     }
     if (props.lang && LANGS.includes(props.lang)) {
       // The globe's reveal names read the page's language (kit quizStyle).

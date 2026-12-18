@@ -1604,6 +1604,10 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
           queueMyId: data.myId,
           enteringGameCode: false,
           joinError: null,
+          rejoiningGame: false,
+          awaitingPartyReplay: false,
+          ...(createdQuiz ? { quizCreate: null, quizCreateError: null } : null),
+          ...(joinedParty ? { partyJoin: null, gameInvites: state.gameInvites.filter((invite) => invite.code !== state.partyJoin?.code) } : null),
         });
         return;
       }
@@ -2411,7 +2415,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
 
 function requestPartyJoin(code: string, viaLink: boolean, fromGameId?: string, invitedById?: string) {
   const state = useMultiplayerStore.getState();
-  if (isLiveDuel(state.gameData) || !state.verified || state.partyJoin || state.quizCreate || state.rejoiningGame || state.awaitingPartyReplay || wsService.checkingLiveness || !wsService.isVerified
+  if (!state.verified || state.partyJoin || state.quizCreate || state.rejoiningGame || state.awaitingPartyReplay || wsService.checkingLiveness || !wsService.isVerified
     || (fromGameId && fromGameId !== state.gameData?.gameId)) return false;
   const requestId = `party-join-${Date.now()}-${++nextPartyJoin}`;
   const sent = wsService.send({

@@ -59,8 +59,39 @@
     z-index: 101;
     animation: wgQuizStageOut 180ms ease-in-out forwards;
 }
+/* The map's credit, which the imagery and label licences require. Inside the
+   globe, so the cards, sheets and end screens drawn over the globe cover it.
+   The imagery is NASA's Blue Marble (GIBS), with Sentinel-2 cloudless by EOX
+   and Mapzen terrain when zoomed in; the Capitals names are OpenFreeMap's
+   OpenMapTiles tiles. */
+.mf-globe--satellite.mf-globe--in::after {
+    content: "NASA\00A0\00B7  Sentinel-2 by EOX\00A0\00B7  \00A9\00A0 OpenStreetMap";
+    position: absolute;
+    right: max(8px, env(safe-area-inset-right, 0px), var(--wg-inset-right, 0px));
+    bottom: max(4px, env(safe-area-inset-bottom, 0px), var(--wg-inset-bottom, 0px));
+    max-width: calc(100% - 16px);
+    font-family: lexend, "Lexend Fallback", sans-serif;
+    font-size: 10px;
+    line-height: 1.3;
+    text-align: right;
+    text-wrap: balance;
+    color: rgba(255, 255, 255, .55);
+    text-shadow: 0 0 3px rgba(0, 0, 0, .8);
+    pointer-events: none;
+    user-select: none;
+}
 /* Match the lobby dim until the map loads. The app already dims its photo. */
 .mainBody .wg-quiz-party-stage { background: rgba(0, 0, 0, .45); }
+/* The next round has begun: the facts card leaves as it does in a solo run. */
+.wg-quiz-party-stage[data-facts-exit] .mf-facts__card {
+    pointer-events: none;
+    animation: mfFactsOut .42s ease-in-out forwards;
+}
+/* Back to the lobby: the last frame fades out over the lobby's entrance. */
+.wg-quiz-party-stage[data-leaving] {
+    opacity: 0;
+    transition: opacity 300ms ease-out;
+}
 .wg-quiz-party-stage .mf-quiz:has(.wg-quiz-countdown) > .mf-quiz__chip { visibility: hidden; }
 /* Bring the sky and planet in together on the map's first ready frame. */
 :is(.wg-quiz-party-stage, .wg-quiz-native) .mf-globe {
@@ -128,16 +159,34 @@
     white-space: nowrap;
 }
 .wg-quiz-roster__name small { color: var(--mf-target, #4ade80); }
-.wg-quiz-party-results .mf-recap {
-    width: min(100%, 28rem);
-    margin-inline: auto;
+/* The party end card docks where the solo results card does (the kit's
+   recapdock): left of the globe from 640px, along the bottom on phones. It
+   leads with this player's place and one sentence, then everyone. */
+.wg-quiz-party-results h2 {
+    margin: 0;
+    font: 500 14px/1.3 var(--mf-font-body);
+    color: rgba(255, 255, 255, 0.72);
 }
-.wg-quiz-party-results h2,
+.wg-quiz-party-results__place {
+    margin: 2px 0 0;
+    font: 800 clamp(40px, 12vw, 52px)/1.05 var(--mf-font-body);
+    letter-spacing: -0.03em;
+    color: var(--mf-gold, #ffce56);
+}
+.wg-quiz-party-results__detail {
+    margin: 4px 0 14px;
+    font: 500 15px/1.35 var(--mf-font-body);
+    color: #fff;
+}
+.wg-quiz-party-results h2 + .wg-quiz-party-results__detail { margin-top: 6px; }
 .wg-quiz-race-standings__dialog h2 {
     margin: 0 0 10px;
     font-size: 1.3rem;
     font-weight: 700;
 }
+.wg-quiz-roster li[data-medal="gold"] > .mf-num:first-child { color: var(--mf-gold, #ffce56); }
+.wg-quiz-roster li[data-medal="silver"] > .mf-num:first-child { color: #d6dde2; }
+.wg-quiz-roster li[data-medal="bronze"] > .mf-num:first-child { color: #d9a066; }
 .wg-quiz-party-results .mf-recap__actions {
     flex-flow: row wrap;
     gap: 8px;
@@ -298,7 +347,6 @@
 .wg-quiz-companions__entry + .wg-quiz-companions__entry { border-left: 1px solid var(--mf-tone-3); padding-left: 11px; }
 .wg-quiz-companions__rank { flex: none; opacity: .6; }
 .wg-quiz-companions__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wg-quiz-companions__locked { color: var(--mf-target, #4ade80); }
 .wg-quiz-companions__chevron {
     flex: none;
     width: 5px;
@@ -508,6 +556,14 @@
 .wg-quiz-stage .mf-quiz__chip {
     top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
 }
+/* Solo rounds: the time and points line is a tenth larger than the chip's
+   base size, as on the Street View timer (.timer__main-row). */
+.wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz-chip__row { font-size: 1.1em; }
+/* An untimed scored chip is wide enough for "50,000 Points" on that line
+   (7.6em plus the side padding), so it keeps one width as the score grows. */
+.wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz:not(.mf-quiz--race) .mf-quiz-chip:not(.mf-quiz-chip--timed) {
+    min-width: max(var(--mf-chip-min, 9em), calc(7.6em + 32px));
+}
 /* Short phones also need the stacked layout when the space between the
    two corners would squeeze the question down to a few letters. */
 @media (max-width: 999px) and (min-height: 500.02px), (max-width: 540px) {
@@ -521,6 +577,14 @@
         min-width: 8.4em;
         padding: 5px 14px;
         font-size: 1rem;
+    }
+    /* Solo rounds grow with the window like the Street View timer, from
+       1rem on phones to 1.1rem from 880px, and stay in the navbar's row. */
+    .wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz .mf-quiz-chip {
+        font-size: clamp(1rem, 2vw, 1.1rem);
+    }
+    .wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz:not(.mf-quiz--race) .mf-quiz-chip:not(.mf-quiz-chip--timed) {
+        min-width: max(8.4em, calc(7.6em + 28px));
     }
     /* The race's chip holds two short numbers (the count and the clock):
        they share one line. A scored round's chip keeps two lines: "Round
@@ -622,9 +686,9 @@
         height: auto;
     }
 }
-/* The kit loads after MapLibre in the app. Keep fading markers out of
-   normal flow so they cannot push the next tap down by one pole height. */
-.mf-quiz .maplibregl-marker {
+/* Keep fading markers out of normal flow so they cannot push the next tap
+   down by one pole height. */
+.mf-quiz .wg-globe-marker {
     position: absolute;
 }
 /* Start unfurling while the pole finishes rising on a correct tap. */
@@ -638,8 +702,13 @@
     animation-delay: 180ms;
 }
 /* Keep the card steady. Only the tails of the two fades overlap, so
-   the old fact is nearly gone when the new one starts to appear. */
+   the old fact is nearly gone when the new one starts to appear.
+   border-box: the kit eases this box's height to its measured offsetHeight,
+   which includes the padding. The app's page has no global border-box
+   reset, so content-box added the padding again and the card grew 8px too
+   tall, then snapped back when the kit cleared the height. */
 .mf-race-prompt {
+    box-sizing: border-box;
     overflow: clip;
     padding-bottom: 8px;
     margin-bottom: -8px;
@@ -677,10 +746,10 @@
     animation: none;
 }
 .mf-race-prompt .mf-swap__out {
-    animation: quizPromptOut 110ms ease-in both;
+    animation: quizPromptOut 140ms ease-in both;
 }
 .mf-race-prompt .mf-swap__out + .mf-swap__in {
-    animation: quizPromptIn 220ms cubic-bezier(0.22, 0.7, 0.32, 1) 85ms both;
+    animation: quizPromptIn 275ms cubic-bezier(0.22, 0.7, 0.32, 1) 105ms both;
 }
 @keyframes quizPromptOut {
     to { opacity: 0; transform: translateX(-10px); }
@@ -800,29 +869,73 @@
 @media (max-width: 360px) {
     .quizResult .quizResultLinks button { font-size: 13px; gap: 5px; }
 }
+/* Review slides open and closed: the panel's row grows from 0 to the list's height. */
+.quizReviewPanel {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 340ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
+}
+.quizReviewPanel.is-open { grid-template-rows: 1fr; opacity: 1; }
+.quizReviewPanel > div { min-height: 0; overflow: hidden; }
+.quizReviewKey {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 20px;
+    margin: 12px 0 4px;
+    font: 500 12px/1.3 var(--mf-font-body);
+    color: rgba(255, 255, 255, 0.62);
+}
+.quizReviewKey span { color: inherit; }
+.quizReviewKey > span { display: inline-flex; align-items: center; gap: 7px; }
+.quizReviewKey b { font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+.quizReviewDot {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--quiz-tier);
+}
+.quizReviewDot--first { --quiz-tier: #4ade80; }
+.quizReviewDot--few { --quiz-tier: #fbbf24; }
+.quizReviewDot--missed { --quiz-tier: #f43f5e; }
 .quizReview {
-    margin: 12px 0 0;
+    margin: 6px 0 0;
     padding: 0;
     max-height: 36dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
-    font: 500 13px/1.35 var(--mf-font-body);
+    font: 500 14px/1.35 var(--mf-font-body);
     font-variant-numeric: tabular-nums;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
 }
 .quizReview li, .quizReview button {
     display: flex;
     width: 100%;
     min-height: 38px;
     align-items: center;
-    gap: 8px;
-    padding: 0;
+    gap: 10px;
+    padding: 0 8px;
     text-align: left;
 }
-.quizReview li + li { border-top: 1px solid rgba(255, 255, 255, 0.1); }
-.quizReview li > span:first-child, .quizReview button > span:first-child { flex: 1; min-width: 0; }
-.quizReview li > span:nth-child(3) { width: 4em; text-align: right; opacity: 0.75; }
+.quizReview li:has(> button) { padding: 0; }
+.quizReview .mf-roundtag, .quizReviewName { flex: 1; min-width: 0; }
+.quizReviewName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quizReviewFlag { flex: 0 0 auto; width: 22px; height: 15px; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15); }
+.quizReviewValue { flex: 0 0 auto; min-width: 3.5em; text-align: right; color: rgba(255, 255, 255, 0.7); }
+.quizReview button { border-radius: 8px; transition: background 150ms ease; }
 .quizReview button:hover { background: rgba(255, 255, 255, 0.06); }
-.quizReview .mf-roundtag { flex-wrap: wrap; row-gap: 2px; }
+.quizReview button[aria-pressed=true] { background: rgba(255, 255, 255, 0.1); }
+/* Flags and outlines share one box, so every name starts on the same line. */
+.quizReview .mf-roundtag .mf-thumb:not(.mf-thumb--text) { width: 22px; height: 15px; }
+.quizReview .mf-roundtag svg.mf-thumb { height: 20px; color: rgba(255, 255, 255, 0.85); }
+.quizResultScore--fixed { font-size: clamp(28px, 9vw, 36px); }
+/* Docked across a phone's bottom, a shorter list leaves the globe room above the card. */
+@media (max-width: 639px) {
+    .quizReview { max-height: 26dvh; }
+}
 .quizReview .mf-thumb--text, .quizReview .mf-roundtag__answer { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 
 @media (max-height: 400px) {

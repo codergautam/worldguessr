@@ -27,7 +27,7 @@ describe('solo quiz results', () => {
 
   it('offers a retry before opening the full list', () => {
     const html = render('countries', { time: '12:08.5', first: 113, count: 155, practice: () => {} });
-    expect(html).toContain('113 of 155 on the first try');
+    expect(html).not.toContain('first try');
     expect(html).toContain('Share');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('Retry 42 places');
@@ -54,7 +54,7 @@ describe('solo quiz results', () => {
 
   it('does not share the cumulative time from a practice run', () => {
     const html = render('states', { fixing: true, time: '8:03', first: 4, count: 7 });
-    expect(html).toContain('4 of 7');
+    expect(html).toContain('4 of 7 fixed');
     expect(html).not.toContain('8:03');
     expect(html).not.toContain('quizShare');
   });

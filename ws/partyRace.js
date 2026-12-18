@@ -1,8 +1,7 @@
 import { standings } from '../shared/modes/partyRaceStandings.js';
+import { RACE_CLOSING_MS } from '../shared/modes/party.js';
 
 export { standings };
-
-const CLOSING_MS = 30_000;
 
 export function hasQuorum(starterIds, connectedIds) {
   const connected = new Set(connectedIds);
@@ -32,13 +31,24 @@ function isOpen(race, now) {
   return race.endedAt === null && now >= race.startAt && now < race.deadlineAt;
 }
 
-function updateSeat(race, seat, changes, now, deadlineAt = race.deadlineAt) {
-  const seats = race.seats.map(row => row === seat ? { ...row, ...changes } : row);
-  const ended = seats.every(row => row.left || row.elapsedMs !== null);
-  return { ...race, seats, deadlineAt, endedAt: ended ? now : null };
+// Once half the players still racing have finished, the rest get
+// RACE_CLOSING_MS; until then deadlineAt stays at the hard limit. `away`:
+// unfinished seats whose player is gone past the reconnect grace. They keep
+// their seat for a rejoin but do not hold the countdown back.
+function closeAtHalf(race, seats, now, away) {
+  if (race.deadlineAt !== race.hardDeadlineAt) return race.deadlineAt;
+  const racing = seats.filter(row => !row.left && (row.elapsedMs !== null || !away.has(row.id)));
+  const finished = racing.filter(row => row.elapsedMs !== null).length;
+  return finished > 0 && finished * 2 >= racing.length ? Math.min(race.hardDeadlineAt, now + RACE_CLOSING_MS) : race.deadlineAt;
 }
 
-export function acceptPick(race, playerId, pick, now) {
+function updateSeat(race, seat, changes, now, away) {
+  const seats = race.seats.map(row => row === seat ? { ...row, ...changes } : row);
+  const ended = seats.every(row => row.left || row.elapsedMs !== null);
+  return { ...race, seats, deadlineAt: closeAtHalf(race, seats, now, away), endedAt: ended ? now : null };
+}
+
+export function acceptPick(race, playerId, pick, now, away = new Set()) {
   if (!isOpen(race, now) || pick?.runId !== race.runId) return race;
 
   const seat = race.seats.find(row => row.id === playerId);
@@ -46,21 +56,22 @@ export function acceptPick(race, playerId, pick, now) {
       seat.count !== pick.index || race.order[seat.count] !== pick.choice) return race;
 
   const count = seat.count + 1;
-  const finished = count === race.order.length;
-  let deadlineAt = race.deadlineAt;
-  if (finished && !race.seats.some(row => row.elapsedMs !== null)) {
-    deadlineAt = Math.min(race.hardDeadlineAt, now + CLOSING_MS);
-  }
-
-  const elapsedMs = finished ? now - race.startAt : null;
-  return updateSeat(race, seat, { count, advancedAt: now, elapsedMs }, now, deadlineAt);
+  const elapsedMs = count === race.order.length ? now - race.startAt : null;
+  return updateSeat(race, seat, { count, advancedAt: now, elapsedMs }, now, away);
 }
 
-export function depart(race, playerId, now) {
+export function depart(race, playerId, now, away = new Set()) {
   if (!isOpen(race, now)) return race;
 
   const seat = race.seats.find(row => row.id === playerId);
-  return seat && !seat.left ? updateSeat(race, seat, { left: true }, now) : race;
+  return seat && !seat.left ? updateSeat(race, seat, { left: true }, now, away) : race;
+}
+
+// A seat went away (past the reconnect grace) without a pick or a leave.
+export function awayChanged(race, now, away) {
+  if (!isOpen(race, now)) return race;
+  const deadlineAt = closeAtHalf(race, race.seats, now, away);
+  return deadlineAt === race.deadlineAt ? race : { ...race, deadlineAt };
 }
 
 export function expire(race, now) {

@@ -13,7 +13,7 @@ const host = {
 
 function renderScored(mode, snapshot = {}, blocked = false) {
   const state = {
-    gameId: 'room', runId: 'run', mode, state: 'guess', curRound: 1, rounds: 1,
+    gameId: 'room', runId: 'run', mode, region: 'all', state: 'guess', curRound: 1, rounds: 1,
     timePerRound: 60_000, nextEvtTime: Date.now() + 60_000,
     locations: [{ mode, country: 'FR', text: 'Paris', lat: 48.85, long: 2.35 }],
     players: [{ id: 'me', score: 0, guess: [48.86, 2.35] }],
@@ -32,7 +32,7 @@ describe('party quiz kit rendering', () => {
     host, myId: 'me', send: () => true, blocked, onReview: () => {},
     onExit: changes.host === false ? undefined : () => {},
     gameData: {
-      gameId: 'room', runId: 'run', mode: 'capitals', host: true, public: false,
+      gameId: 'room', runId: 'run', mode: 'capitals', region: 'all', host: true, public: false,
       state: 'guess', curRound: 1, rounds: 1, timePerRound: 86_400_000, nextEvtTime: Date.now() + 86_400_000,
       locations: [{ mode: 'capitals', country: 'FR', text: 'Paris', lat: 48.85, long: 2.35 }],
       players: [{ id: 'me', username: 'Maya', score: 50, final: true }, { id: 'other', username: 'Leo', score: 50 }],
@@ -55,7 +55,7 @@ describe('party quiz kit rendering', () => {
   it('uses the same final standings and review action for hosts and guests with completed rounds', () => {
     const end = { state: 'end', roundHistory: [{ round: 1, players: {} }] };
     const result = scored(end);
-    expect(result).toMatch(/finalScores.*>1<.*Maya.*>1<.*Leo.*roundBreakdown.*quizPartyBack/);
+    expect(result).toMatch(/<h2>quizCapitals<\/h2>.*results__place">quizPlace_one<.*quizPartyTie.*>1<.*>you<.*>1<.*Leo.*roundBreakdown.*quizPartyBack/);
     const guest = scored({ ...end, host: false });
     expect(guest).toMatch(/roundBreakdown.*waitingForHostToStart/);
     expect(guest).not.toContain('quizPartyBack');
@@ -77,6 +77,18 @@ describe('party quiz kit rendering', () => {
     expect(html).not.toMatch(/mf-hint|quizPartyHintCost/);
   });
 
+  it('keeps elapsed time during reconnect grace and counts down the last minute even without a finisher', () => {
+    const startAt = Date.now() - 30_000;
+    const seats = [{ id: 'me', count: 1, elapsedMs: null }, { id: 'other', count: 2, elapsedMs: 20000 },
+      { id: 'away', count: 0, elapsedMs: null }];
+    const render = (deadlineAt, racers) => scored({
+      mode: 'shapes', players: seats.map(s => ({ id: s.id, disconnected: s.id === 'away' })),
+      race: { runId: 'run', order: ['FR', 'JP'], seats: racers, progress: { me: 1 }, startAt, deadlineAt, hardDeadlineAt: deadlineAt },
+    });
+    expect(render(startAt + 2_000_000, seats)).not.toContain('quizPartyRemaining');
+    expect(render(Date.now() + 40_000, [seats[0], seats[2]])).toContain('quizPartyRemaining');
+  });
+
   it('uses the race countdown, live standings and finish times for Shapes', () => {
     const seats = [{ id: 'me', username: 'Maya', count: 1 }, { id: 'other', username: 'Leo', count: 0 }];
     const race = { runId: 'run', order: ['FR', 'JP'], seats, progress: { me: 1 }, startAt: Date.now(), deadlineAt: Date.now() + 60_000 };
@@ -86,8 +98,12 @@ describe('party quiz kit rendering', () => {
     expect(html).toContain('mf-quiz--race');
     const header = html.split('wg-quiz-race-head')[1].split('wg-quiz-companions__entries')[0];
     expect(header).toMatch(/quizPartyStandings.*quizPartyPlace<.*#1.*quizPartyFound<.*1 \/ 2.*>time<.*0:00/);
-    const closing = scored({ ...room, race: { ...race, standings: [{ ...seats[1], elapsedMs: 6000, rank: 1 }, { ...seats[0], rank: 2 }] } });
+    const closing = scored({ ...room, race: { ...race, hardDeadlineAt: race.deadlineAt + 60_000, standings: [{ ...seats[1], elapsedMs: 6000, rank: 1 }, { ...seats[0], rank: 2 }] } });
     expect(closing).toMatch(/quizPartyPlace<.*#2.*quizPartyRemaining</);
+    // Half the racers finished within a minute of the hard limit: the server
+    // leaves deadlineAt at the limit, and the clock still counts down to it.
+    const capped = scored({ ...room, race: { ...race, hardDeadlineAt: race.deadlineAt, seats: [{ ...seats[1], count: 2, elapsedMs: 6000 }, seats[0]] } });
+    expect(capped).toMatch(/quizPartyPlace<.*#2.*quizPartyRemaining</);
     expect(html).not.toContain('mf-quiz__chip');
     expect(html).not.toMatch(/wg-quiz-party-guess|wg-quiz-party-end-round|quizPartyHintCost/);
     const standings = [{ ...seats[0], count: 2, rank: 1, elapsedMs: 63456 }, { ...seats[1], rank: 2 }];
@@ -95,6 +111,34 @@ describe('party quiz kit rendering', () => {
     expect(finished.split('</button>')[0]).toMatch(/>1:03</);
     expect(finished).toContain('1:03.456');
     expect(scored({ ...room, state: 'end', race: { ...race, standings } })).toContain('1:03.456');
+  });
+
+  it('leads the end card with this player\'s place and one sentence about it', () => {
+    const says = { ...host, lang: 'en', t: (key, vars) => (vars ? `${key}(${Object.values(vars).join('|')})` : key) };
+    const end = (gameData) => renderToStaticMarkup(createElement(PartyQuizRenderer, {
+      host: says, myId: 'me', send: () => true, onReview: () => {}, onExit: () => {},
+      gameData: { gameId: 'room', runId: 'run', region: 'all', host: true, state: 'end', curRound: 1, rounds: 1, ...gameData },
+    }));
+    const race = (seats) => {
+      const order = ['FR', 'JP'];
+      const r = { runId: 'run', order, seats, progress: {}, startAt: 0, deadlineAt: 1, hardDeadlineAt: 1 };
+      return end({ mode: 'shapes', raceCount: 2, race: r, players: seats.map(({ id }) => ({ id, username: id === 'me' ? 'Maya' : 'Leo' })) });
+    };
+    const leo = { id: 'other', count: 2, advancedAt: 1, elapsedMs: 6000, left: false };
+    const behind = race([leo, { id: 'me', count: 2, advancedAt: 2, elapsedMs: 23400, left: false }]);
+    expect(behind).toMatch(/results__place">quizPlace_two\(2\)<.*quizPartyBehind\(17\.4s\|Leo\)/);
+    const short = race([leo, { id: 'me', count: 1, advancedAt: 2, elapsedMs: null, left: false },
+      { id: 'gone', count: 0, advancedAt: null, elapsedMs: null, left: true }]);
+    expect(short).toMatch(/quizPartyToGo\(1\).*quizPartyFoundCount\(1\).*quizPartyLeftEarly/);
+    const winnerLeft = race([{ ...leo, left: true }, { id: 'me', count: 2, advancedAt: 2, elapsedMs: 23400, left: false }]);
+    expect(winnerLeft).toMatch(/quizPlace_two\(2\)<.*quizPartyBehind\(17\.4s\|Leo\)/);
+    const nobody = race([{ id: 'other', count: 0, advancedAt: null, elapsedMs: null, left: false }, { id: 'me', count: 0, advancedAt: null, elapsedMs: null, left: false }]);
+    expect(nobody).toContain('quizPartyTimesUp');
+    expect(nobody).not.toContain('quizPartyTie');
+    const close = race([{ ...leo, elapsedMs: 6020 }, { id: 'me', count: 2, advancedAt: 2, elapsedMs: 6000, left: false }]);
+    expect(close).toContain('quizPartyWonBy(0.1s)');
+    const won = end({ mode: 'capitals', players: [{ id: 'me', username: 'Maya', score: 80 }, { id: 'other', username: 'Leo', score: 50 }] });
+    expect(won).toMatch(/quizPlace_one\(1\)<.*quizPartyWonBy\(quizPartyPoints\(30\)\)/);
   });
 
   it('shows the clock when the host closes an untimed scored round', () => {

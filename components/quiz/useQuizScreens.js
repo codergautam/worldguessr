@@ -50,6 +50,11 @@ const PartyRound = dynamic(() => import('./KitRounds').then((m) => m.PartyRound)
   loading: () => <div className="wg-quiz-stage wg-quiz-party-stage" />,
 });
 
+// Set once a solo run has started on this page (client navigation keeps it,
+// a reload clears it). The hub's Play shows the between-games ad only after
+// that, so a player's first quiz never opens behind an ad.
+let soloRunStarted = false;
+
 // The intro's fade-out (styles/quiz.css .quizLanding--leaving).
 const INTRO_OUT_MS = 220;
 // After Play the round has the whole screen again.
@@ -62,7 +67,7 @@ const isQuizPath = (p) => isHubPath(p) || !!quizModeFromPath(p) || !!landingFrom
 // few app services a quiz needs (ads between games, starting a party, the
 // party's own Back, session/options for saving and the end screen).
 export function useQuizScreens({
-  screen, setScreen, initialScreen, skipUrlSync, inGame,
+  screen, setScreen, initialScreen, skipUrlSync, inGame, partyMode,
   session, options, partyEnabled, startParty, joinParty, midgameAd,
 }) {
   const { t: text } = useTranslation('common');
@@ -103,6 +108,12 @@ export function useQuizScreens({
   const visitRef = useRef(0);
   // The hub reopens on the mode last played.
   const lastModeRef = useRef(null);
+  // The solo run's clock is running (not standby, not on its end screen).
+  const [soloPlaying, setSoloPlaying] = useState(false);
+  const onSoloPlaying = (playing) => {
+    if (playing) soloRunStarted = true;
+    setSoloPlaying(playing);
+  };
 
   const owns = (s) => s === HUB || s === RUN;
 
@@ -173,15 +184,19 @@ export function useQuizScreens({
 
   // Warm the round screens (globe, kit CSS) while the hub is open, so Play
   // opens straight onto the globe instead of a loading frame.
+  // A quiz party's lobby warms them too: a guest who joined by code never
+  // saw the hub, and the countdown would open on an empty stage.
   useEffect(() => {
-    if (owns(screen)) import('./KitRounds').catch(() => {});
-  }, [screen]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (owns(screen) || isQuizMode(partyMode)) import('./KitRounds').catch(() => {});
+  }, [screen, partyMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     // Is this screen one of ours? (The wordmark's new-location shortcut and
     // other Street View chrome stay out of it.)
     owns,
     hasMenuWash: screen === HUB,
+    // Is a run being played right now? (Portal gameplayStart / gameplayStop.)
+    playing: screen === RUN && soloPlaying,
     // Did the player arrive on one of our landing pages? (No tutorial.)
     isLanding: (initial) => initial === HUB || QUIZ_IDS.includes(initial) || !!landingOf(initial),
     openHub: () => openHub(),
@@ -278,6 +293,7 @@ export function useQuizScreens({
                 session={session}
                 onExit={() => openHub()}
                 onPlayAgainSp={(then) => midgameAd(then)}
+                onPlaying={onSoloPlaying}
               />
               {solo?.landing && !introLeft && (landingPage
                 ? <LandingIntro page={landingPage} heading={text(landingKey(landingPage, 'Heading'))} intro={text(landingKey(landingPage, 'Intro'))} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />
@@ -300,7 +316,9 @@ export function useQuizScreens({
                 launchTimerRef.current = setTimeout(() => {
                   launchTimerRef.current = null;
                   const visit = visitRef.current;
-                  midgameAd(() => { if (visitRef.current === visit) openRun(mode, { region, islands }); });
+                  const go = () => { if (visitRef.current === visit) openRun(mode, { region, islands }); };
+                  if (soloRunStarted) midgameAd(go);
+                  else go();
                 }, HUB_LAUNCH_MS);
               }}
               onJoinParty={(mode) => {
@@ -317,11 +335,11 @@ export function useQuizScreens({
         </>
       );
     },
-    renderParty({ multiplayerState, ws, timeOffset, backBtnPressed, blocked }) {
+    renderParty({ multiplayerState, ws, timeOffset, backBtnPressed, blocked, leaving }) {
       return (
         <PartyRound
           reviewBackRef={reviewBackRef}
-          multiplayerState={multiplayerState} ws={ws} timeOffset={timeOffset} blocked={blocked}
+          multiplayerState={multiplayerState} ws={ws} timeOffset={timeOffset} blocked={blocked} leaving={leaving}
           session={session} options={options} backBtnPressed={backBtnPressed}
         />
       );

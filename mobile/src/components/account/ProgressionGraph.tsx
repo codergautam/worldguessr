@@ -1,16 +1,19 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import Animated, { Easing, FadeOut, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop, Text as Label } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { profileSeries, dateAxis, valueAxis, type ProfileMetric, type ProfilePoint, type Period } from '@shared/profile/series';
+import { createProfileZoom } from '@shared/profile/zoom';
+import { dateAxis, type ProfileMetric, type ProfilePoint, type Period } from '@shared/profile/series';
 import { getCurrentLanguage, t } from '../../shared';
 import { Pressable } from '../ui/SfxPressable';
 import type { ProgressionEntry } from './shared';
 import { ChartCalendar, type DateRange } from './ChartCalendar';
 import { enter, fade, leave, usePanelWidth } from './ProfileDashboard';
+
+const useProfileZoom = createProfileZoom({ useMemo, useState, useEffect, useRef });
 
 interface GraphProps {
   data: ProgressionEntry[];
@@ -31,8 +34,8 @@ function changeLabel(gain: number | undefined, rank: boolean, lang: string) {
   return { text: (gain > 0 ? '+' : '−') + amount, good: gain > 0 };
 }
 
-function Plot({ points, rank, mode, onChartTouch, width, height }: Pick<GraphProps, 'mode' | 'onChartTouch'> & {
-  points: ProfilePoint[]; rank: boolean; width: number; height: number;
+function Plot({ points, axis, moving, rank, mode, onChartTouch, width, height }: Pick<GraphProps, 'mode' | 'onChartTouch'> & ReturnType<typeof useProfileZoom> & {
+  rank: boolean; width: number; height: number;
 }) {
   const peak = mode === 'elo' && !rank;
   const lang = getCurrentLanguage();
@@ -43,7 +46,7 @@ function Plot({ points, rank, mode, onChartTouch, width, height }: Pick<GraphPro
     const top = TIP_HEIGHT + 12 - 14;
     const start = points[0].x;
     const end = points[points.length - 1].x;
-    const { low, high, ticks } = valueAxis(points, rank, lang);
+    const { low, high, ticks } = axis;
     const left = Math.max(...ticks.map(tick => tick.label.length)) * 8 + 10;
     const x = (time: number) => end === start ? (left + right) / 2 : left + (right - left) * ((time - start) / (end - start));
     const y = (n: number) => top + (bottom - top) * (rank ? n - low : high - n) / (high - low);
@@ -51,13 +54,13 @@ function Plot({ points, rank, mode, onChartTouch, width, height }: Pick<GraphPro
     const labels = dateAxis(start, end, lang);
     const dates = right - left < 235 && labels.length === 3 ? [labels[0], labels[2]] : labels;
     return { left, right, bottom, x, y, path, ticks, dates };
-  }, [points, width, height, rank, lang]);
+  }, [points, axis, width, height, rank, lang]);
   const { left, right, bottom, x, y, path, ticks, dates } = plot;
   const latest = points[points.length - 1];
   // The highest point of a rating line carries a flag.
   let best = 0;
   points.forEach((point, index) => { if (point.y > points[best].y) best = index; });
-  const flag = peak && points.length >= 3 && width > 0 ? {
+  const flag = peak && !points[best].edge && points.length >= 3 && width > 0 ? {
     x: x(points[best].x), y: y(points[best].y),
     text: t('eloBest') + ' ' + points[best].y.toLocaleString(lang),
   } : null;
@@ -91,7 +94,7 @@ function Plot({ points, rank, mode, onChartTouch, width, height }: Pick<GraphPro
           </Label>
         </>}
       </Svg>}
-      <ChartCursor points={points} x={x} y={y} width={width} rank={rank} mode={mode} onChartTouch={onChartTouch} />
+      {!moving && <ChartCursor points={points} x={x} y={y} width={width} rank={rank} mode={mode} onChartTouch={onChartTouch} />}
     </View>
   );
 }
@@ -214,7 +217,8 @@ export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, 
   const [range, setRange] = useState<DateRange>({ start: '', end: '' });
   const close = () => setMenu(null);
   const periods = { alltime: t('chartAllTime'), '7days': t('graphRange7DShort'), '30days': t('graphRange30DShort'), custom: t('chartCustom') };
-  const points = useMemo(() => profileSeries(data, { mode, rank, period, ratingScaleV2, ...range }), [data, mode, rank, period, ratingScaleV2, range]);
+  const graph = useProfileZoom(data, { mode, rank, period, ratingScaleV2, ...range }, getCurrentLanguage());
+  const { points } = graph;
   const latest = points[points.length - 1];
   const empty = loading || !latest || points[0].x === latest.x;
   const title = mode === 'xp' ? t(rank ? 'rankOverTime' : 'xpOverTime') : t(rank ? 'eloRankOverTime' : 'eloOverTime');
@@ -243,7 +247,7 @@ export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, 
         {/* Keyed on the viewer's own choices only. Data arriving (loading or
             empty flipping) swaps in place: a profile can load while hidden
             behind home, and a keyed fade would play when it first shows. */}
-        {width > 0 && <Animated.View key={[period, rank, team, range.start, range.end].join('-')}
+        {width > 0 && <Animated.View key={[rank, team].join('-')}
           entering={fade} exiting={leave} style={StyleSheet.absoluteFill}>
           {empty ? (
             <View style={styles.empty}>
@@ -267,7 +271,7 @@ export const ProgressionGraph = memo(function ProgressionGraph({ data, loading, 
               )}
             </View>
           ) : (
-            <Plot width={width} height={height} points={points} mode={mode} rank={rank} onChartTouch={onChartTouch} />
+            <Plot width={width} height={height} {...graph} mode={mode} rank={rank} onChartTouch={onChartTouch} />
           )}
         </Animated.View>}
       </View>

@@ -127,8 +127,8 @@ test.each(['countries', 'states', 'shapes'])('party %s saves standings once per 
     delete game.players.c;
     game.stepPartyRace(startAt + 1000, 'c');
     game.stepPartyRace(startAt + 1234, 'a', { runId, index: 0, choice });
-    game.stepPartyRace(startAt + 50000);
-    game.stepPartyRace(startAt + 51000);
+    game.stepPartyRace(startAt + 70000);
+    game.stepPartyRace(startAt + 71000);
     game.resetGame();
     await vi.waitFor(() => expect(game.saveInProgress).toBe(false));
     expect(saved).toHaveLength(gameCount);

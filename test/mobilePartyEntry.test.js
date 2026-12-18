@@ -55,6 +55,15 @@ describe('mobile party join cancellation', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('settles a join and a rejoin answered by a queue-bound duo lobby', () => {
+    store.getState().joinPrivateGame('123456', true);
+    const { requestId } = store.getState().partyJoin;
+    store.setState({ rejoiningGame: true, awaitingPartyReplay: true });
+    receive({ type: 'game', gameId: 'lobby', code: '123456', myId: 'me', requestId,
+      is2v2Lobby: true, state: 'waiting', queueBoundDuo: true, players: [{ id: 'me' }] });
+    expect(store.getState()).toMatchObject({ gameQueued: '2v2', partyJoin: null, rejoiningGame: false, awaitingPartyReplay: false });
+  });
+
   it('ignores a delayed destination after leaving during a room switch', () => {
     receive(room);
     store.getState().joinPrivateGame('654321', true, room.gameId);
@@ -187,15 +196,26 @@ describe('mobile party entry', () => {
     expect(store.getState().inGame).toBe(false);
   });
 
-  it.each([false, true])('keeps a live duel when invited to a party (team2v2=%s)', (team2v2) => {
+  it.each([false, true])('confirms the forfeit before joining a party from a live duel (team2v2=%s)', (team2v2) => {
     receive({ ...room, public: true, host: false, state: 'guess', duel: true, team2v2 });
     send.mockClear();
-    confirmPartyEntry('654321', send);
-    expect(alert).not.toHaveBeenCalled();
-    store.getState().joinPrivateGame('654321', true, 'room');
+    confirmPartyEntry('654321', send, 'Friend');
+    expect(alert.mock.calls[0][1]).toBe('acceptInviteWarning');
+    expect(send).not.toHaveBeenCalled();
+    alert.mock.calls[0][2][1].onPress();
+    expect(send).toHaveBeenCalledExactlyOnceWith('room');
+    alert.mockClear();
+    confirmPartyEntry('654321', vi.fn(() => true));
+    expect(alert.mock.calls[0][1]).toBe('leaveMatchWarning');
+  });
+
+  it('joins a party from a live duel once confirmed, but Back still cannot leave it', () => {
+    receive({ ...room, public: true, host: false, state: 'guess', duel: true });
+    send.mockClear();
     store.getState().leaveGame();
     expect(send).not.toHaveBeenCalled();
-    expect(store.getState().inGame).toBe(true);
+    expect(store.getState().joinPrivateGame('654321', true, 'room')).not.toBe(false);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'joinPrivateGame', gameCode: '654321' }));
   });
 
   it.each([

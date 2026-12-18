@@ -452,7 +452,7 @@ function GameSurface(
   const mapSlideAnim = useRef(new Animated.Value(0)).current;
   const mapBtnsAnim = useRef(new Animated.Value(0)).current;
   const bannerSlideAnim = useRef(new Animated.Value(300)).current;
-  const fabScaleAnim = useRef(new Animated.Value(1)).current;
+  const fabEnterAnim = useRef(new Animated.Value(1)).current;
 
   const hasCompletedInitialReveal = useRef(false);
   const isManualFadeIn = useRef(false);
@@ -674,17 +674,17 @@ function GameSurface(
     }
   }, [isShowingResult, isCountryVariant]);
 
-  // FAB pop-in (pin variant only)
+  // FAB grow-in (pin variant only), first appearance only
   useEffect(() => {
     if (variant !== 'pin') return;
     if (!streetViewLoaded || miniMapShown || isShowingResult) return;
     if (fabHasAnimated.current) return;
     fabHasAnimated.current = true;
-    fabScaleAnim.setValue(0);
-    Animated.spring(fabScaleAnim, {
+    fabEnterAnim.setValue(0);
+    Animated.timing(fabEnterAnim, {
       toValue: 1,
-      friction: 5,
-      tension: 80,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
   }, [streetViewLoaded, miniMapShown, isShowingResult, variant]);
@@ -1038,7 +1038,7 @@ function GameSurface(
         )}
 
         {/* Pin variant: floating Guess FAB when map is closed. Fades in/out
-            with the rest of the input UI; the spring scale only fires the
+            with the rest of the input UI; the slight grow only runs the
             very first time so re-shows after a result feel light. */}
         {showFab && (
           <Animated.View
@@ -1046,7 +1046,7 @@ function GameSurface(
               styles.guessFab,
               {
                 opacity: inputsFade,
-                transform: [{ scale: fabScaleAnim }],
+                transform: [{ scale: fabEnterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
                 bottom: Math.max(insets.bottom, 20) + 20,
                 // Match singleplayer's `60` minimum so the FAB clears the
                 // WebView's right-edge Street View controls instead of

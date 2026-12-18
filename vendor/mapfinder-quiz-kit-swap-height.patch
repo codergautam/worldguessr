@@ -1,0 +1,20 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -2303,7 +2303,7 @@
+ // src/ui/motion.tsx
+ import { useEffect as useEffect3, useLayoutEffect as useLayoutEffect2, useRef as useRef3, useState as useState2 } from "react";
+ import { Fragment as Fragment3, jsx as jsx3, jsxs as jsxs3 } from "react/jsx-runtime";
+-var HEIGHT_MS = 320;
++var HEIGHT_MS = 400;
+ var reduced = () => false;
+ function usePresence(show, exitMs) {
+   const [kept, setKept] = useState2(show);
+@@ -2369,7 +2369,7 @@
+     box.style.overflow = "clip";
+     box.style.height = `${from}px`;
+     void box.offsetHeight;
+-    box.style.transition = `height ${HEIGHT_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
++    box.style.transition = `height ${HEIGHT_MS}ms cubic-bezier(0.33, 1, 0.68, 1)`;
+     box.style.height = `${to}px`;
+     const release2 = (h) => {
+       box.style.transition = "";

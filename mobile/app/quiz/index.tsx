@@ -56,11 +56,26 @@ const EASE_LAUNCH = Easing.bezier(0.42, 0, 0.58, 1);
 const RULE_WIDTH = 64;
 // A slot or a text block that grows or folds (web: 0.32s var(--qh-ease-out)).
 const FOLD_MS = 320;
+// The sheet's carousel starts this far into its 500ms slide.
+const PREVIEW_AFTER_OPEN_MS = 100;
+// The hidden globe waits this long after the sheet is up, until the
+// preview's cards have been dealt (hubTiles DeckItem: 140ms delay + 600ms
+// from PREVIEW_AFTER_OPEN_MS).
+const WARM_AFTER_SHEET_MS = 300;
 
 const DIM = 'rgba(255, 255, 255, 0.78)';
 const SOFT = 'rgba(255, 255, 255, 0.85)';
 // The sheet's surface (opaque: the list must not show through).
 const SHEET_BG = 'rgb(12, 14, 13)';
+// TEMP sheet frame-rate test, remove before commit. Each stage adds to the last:
+// 'bare' the surface and its head only; 'shadow' + the drop shadow;
+// 'panel' + the carousel, text and buttons; 'full' + the hidden globe (normal).
+// 'nocarousel' is 'full' without the carousel.
+const SHEET_TEST = 'full' as 'bare' | 'shadow' | 'panel' | 'full' | 'nocarousel';
+const TEST_SHADOW = SHEET_TEST !== 'bare';
+const TEST_PANEL = SHEET_TEST === 'panel' || SHEET_TEST === 'full' || SHEET_TEST === 'nocarousel';
+const TEST_MAP = SHEET_TEST === 'full' || SHEET_TEST === 'nocarousel';
+const TEST_CAROUSEL = SHEET_TEST !== 'nocarousel';
 const GOLD = '#ffd700';
 // The room between a row's name and its record (web: .quizzesPage__end).
 const RECORD_GAP = 12;
@@ -299,6 +314,8 @@ export default function QuizHubScreen() {
   };
   const region = regionFor(mode);
   const [open, setOpen] = useState(false);
+  // The sheet is open and has finished sliding up.
+  const [sheetIn, setSheetIn] = useState(false);
   const [sheetMounted, setSheetMounted] = useState(false);
   const [closed, setClosed] = useState(true);
   const [launching, setLaunching] = useState(false);
@@ -435,6 +452,7 @@ export default function QuizHubScreen() {
     sheetP.setValue(restore ? 0 : 1);
     launch.setValue(0);
     setOpen(restore);
+    setSheetIn(restore);
     setSheetMounted(restore);
     setClosed(!restore);
     railExit.setValue(0);
@@ -480,6 +498,7 @@ export default function QuizHubScreen() {
     if (!sheet) {
       sheetP.setValue(1);
       setOpen(false);
+      setSheetIn(false);
       setClosed(true);
     }
   }, [sheet, sheetP]);
@@ -511,7 +530,9 @@ export default function QuizHubScreen() {
         islandsSlot.setValue(islandOption(id, 'all') ? 1 : 0);
         islandsOn.setValue(islandOption(id, regionFor(id)) ? 1 : 0);
       }
-      Animated.timing(sheetP, { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }).start();
+      Animated.timing(sheetP, { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }).start(({ finished }) => {
+        if (finished) setSheetIn(true);
+      });
       setClosed(false);
       setOpen(true);
     } else {
@@ -527,6 +548,7 @@ export default function QuizHubScreen() {
       if (finished) setClosed(true);
     });
     setOpen(false);
+    setSheetIn(false);
   }, [sheetP]);
   const closeSheet = useCallback(() => dismiss(380, EASE_AWAY), [dismiss]);
   // The navigator handles the fade back home.
@@ -546,7 +568,9 @@ export default function QuizHubScreen() {
     return () => sub.remove();
   }, [back, playing]));
   const pan = useMemo(() => {
-    const settle = () => Animated.timing(sheetP, { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }).start();
+    const settle = () => Animated.timing(sheetP, { toValue: 0, duration: 500, easing: EASE_CARD, useNativeDriver: true }).start(({ finished }) => {
+      if (finished) setSheetIn(true);
+    });
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
       // a drag that has begun stays the sheet's
@@ -593,15 +617,23 @@ export default function QuizHubScreen() {
   };
   // A detached iOS route doesn't load its WebView. Keep one live map
   // under the preview, then reveal that same instance on Play.
-  const preview = focused && (!sheet || open) && !friendsBoard && !partyBusy && !partyPending;
+  // Making the WebView and handing it its ~4 MB page holds the UI thread for
+  // several frames, which would stall the sheet's native slide or the deal,
+  // so it is made only once the sheet is up and its cards are dealt. It stays
+  // through a close: reopening the same mode makes nothing.
+  const warmable = TEST_MAP && focused && !friendsBoard && !partyBusy && !partyPending;
+  const warmReady = !sheet || sheetIn;
   useEffect(() => {
-    if (!preview || launching) return;
-    const timer = setTimeout(() => setWarmMode(mode), 100);
-    return () => { clearTimeout(timer); setWarmMode(null); };
-  }, [preview, launching, mode]);
+    if (!warmable || launching || !warmReady) return;
+    const timer = setTimeout(() => setWarmMode(mode), sheet ? WARM_AFTER_SHEET_MS : 100);
+    return () => clearTimeout(timer);
+  }, [warmable, launching, warmReady, sheet, mode]);
+  // Another mode, a run or a party drops it.
+  useEffect(() => () => setWarmMode(null), [warmable, launching, mode]);
 
   const exitRun = useCallback(() => {
     setOpen(false);
+    setSheetIn(false);
     setClosed(true);
     sheetP.setValue(1);
     readBests().then(setBests);
@@ -661,8 +693,20 @@ export default function QuizHubScreen() {
   // panel beside the rail, and never under a run (web: on = shown && !busy).
   // Once completely offscreen, prepare the initial deck again without
   // changing the selected mode (also used when rotating to the wide hub).
+  // In the sheet it starts once the sheet is nearly up: dealing, waving and
+  // drifting during the fast part of the slide drop its frames. It keeps
+  // moving as it closes.
+  const [sheetNear, setSheetNear] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setSheetNear(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSheetNear(true), PREVIEW_AFTER_OPEN_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
   const previewMode = sheet && closed && !open ? HUB_ORDER[0] : mode;
-  const previewOn = !launching && focused && (!sheet || !closed);
+  const previewOn = !launching && focused && (!sheet || sheetNear || (!open && !closed));
 
   // ---- the rail: the title and the rows (the same in every layout) ----
   const rail = (
@@ -988,7 +1032,7 @@ export default function QuizHubScreen() {
       onContentSizeChange={(_, h) => measurePanel('content', h)}
     >
       <View style={[styles.stage, { minHeight: L.stageMin }]}>
-        <HubPreview mode={previewMode} region={regionFor(previewMode)} on={previewOn} compact={L.previewCompact} />
+        {(!sheet || TEST_CAROUSEL) && <HubPreview mode={previewMode} region={regionFor(previewMode)} on={previewOn} compact={L.previewCompact} />}
       </View>
 
       {actionsBeside ? (
@@ -1156,7 +1200,7 @@ export default function QuizHubScreen() {
               {...(panelFits ? pan.panHandlers : null)}
               pointerEvents={open ? 'auto' : 'none'}
               accessibilityViewIsModal={open}
-              style={[styles.sheetShadow, {
+              style={[styles.sheetShadow, !TEST_SHADOW && { shadowOpacity: 0 }, {
                 height: L.sheetH,
                 transform: [{ translateY: sheetP.interpolate({ inputRange: [0, 1], outputRange: [0, closedY], extrapolate: 'clamp' }) }],
               }]}
@@ -1184,14 +1228,14 @@ export default function QuizHubScreen() {
                       </Pressable>
                     </View>
                   </View>
-                  {panel}
+                  {TEST_PANEL && panel}
                 </View>
               )}
             </Animated.View>
           </View>
         </Animated.View>
       )}
-      {focused && (launching || (preview && warmMode === mode)) && (
+      {focused && (launching || (warmable && warmMode === mode)) && (
         <Animated.View
           style={[StyleSheet.absoluteFill, { opacity: launch }]}
           pointerEvents={playing ? 'auto' : 'none'}

@@ -70,6 +70,9 @@ const nextConfig = {
         // by construction and this forward is no longer needed.
     },
     webpack: (config, { dev }) => {
+        // The quiz kit imports its map from "maplibre-gl"; WorldGuessr's own
+        // globe engine stands in for it.
+        config.resolve.alias = { ...config.resolve.alias, 'maplibre-gl$': path.join(__dirname, 'lib/globe/index.js') };
         // @mapfinder/quiz-kit is a vendored tarball that gets swapped in place
         // during development. webpack treats node_modules packages as immutable
         // (keyed by name + version), so a swapped build would never reach a

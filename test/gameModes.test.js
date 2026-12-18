@@ -5,6 +5,7 @@
 // is spied).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import ActiveGame from '../ws/classes/Game.js';
+import User from '../models/User.js';
 import SavedGame from '../models/Game.js';
 import calcPoints from '../components/calcPoints.js';
 import { QUIZ_COUNTRY_BY_CODE } from '../shared/modes/data/countries.js';
@@ -224,6 +225,20 @@ describe('choice modes', () => {
 
 describe('party save', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('saves the same tied Capitals places and draw as the results screen', async () => {
+    const game = liveGame({ mode: 'capitals', players: [
+      { id: 'a', accountId: 'a', score: 5000 }, { id: 'b', accountId: 'b', score: 5000 },
+      { id: 'c', accountId: 'c', score: 3000 }, { id: 'd', accountId: 'd', score: 3000 },
+    ] });
+    vi.spyOn(User, 'findOne').mockResolvedValue({});
+    const save = vi.spyOn(game, 'persistGame').mockResolvedValue();
+    await game.saveUnrankedMultiplayerToMongoDB();
+    const [{ playerSummaries, result, statsRecords }] = save.mock.calls[0];
+    expect(playerSummaries.map(p => p.finalRank)).toEqual([1, 1, 3, 3]);
+    expect(result).toMatchObject({ winner: null, isDraw: true });
+    expect(statsRecords.map(s => s.payload.result)).toEqual(['draw', 'draw', 'loss', 'loss']);
+  });
 
   it('persists mode, region, the quiz location fields and choices through mongoose strict mode', async () => {
     let saved = null;
