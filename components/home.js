@@ -2,7 +2,7 @@ import { isPokiBuild, reportPokiGameplay } from "./utils/poki";
 import HeadContent from "@/components/headContent";
 import AboutPanel from "@/components/aboutPanel";
 import { ABOUT_HOME, ABOUT_DAILY, ABOUT_COUNTRY_GUESSER } from "@/lib/aboutContent";
-import { FaDiscord, FaBook, FaMapMarkedAlt } from "react-icons/fa";
+import { FaDiscord, FaMapMarkedAlt } from "react-icons/fa";
 import { FaGear, FaRankingStar, FaYoutube } from "react-icons/fa6";
 import { publishSession, useSession } from "@/components/auth/auth";
 import { fetchWithFallback } from "@/components/utils/retryFetch";
@@ -394,7 +394,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     }, [])
     const [hintShown, setHintShown] = useState(false)
     const [countryStreak, setCountryStreak] = useState(0)
-    const [countryGuessrStreak, setCgStreak] = useState(0)
     const [settingsModal, setSettingsModal] = useState(false)
     // About panel (components/aboutPanel.js): opened from the settings footer.
     const [aboutOpen, setAboutOpen] = useState(false)
@@ -746,7 +745,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // }, [screen])
 
 
-    const [config, setConfig] = useState(null);
     const [eloData, setEloData] = useState(null);
 
     // Use session data for initial display only, then fetch fresh data when modal opens
@@ -815,7 +813,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     }, []);
     useEffect(() => {
         const clientConfigData = clientConfig();
-        setConfig(clientConfigData);
         window.cConfig = clientConfigData;
 
         if (window.location.search.includes("app=true")) {
@@ -982,8 +979,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             setMultiplayerChatEnabled(gameStorage.getItem('multiplayerChatEnabled') !== 'false');
                             const savedStreak = parseInt(gameStorage.getItem('countryStreak'));
                             if (!isNaN(savedStreak)) setCountryStreak(savedStreak);
-                            const savedCgStreak = parseInt(gameStorage.getItem('countryGuessrStreak'));
-                            if (!isNaN(savedCgStreak)) setCgStreak(savedCgStreak);
                         } catch (e) { }
 
                         crazyAuthListener().then(() => {

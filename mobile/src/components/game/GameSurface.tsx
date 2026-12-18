@@ -25,7 +25,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors } from '../../shared';
 import { t } from '../../shared/locale';
-import { borderRadius, fontSizes, spacing } from '../../styles/theme';
+import { fontSizes, spacing } from '../../styles/theme';
 import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 import { gameUiScale, isTabletSize } from '../../styles/responsive';
 import StreetViewWebView, { StreetViewHandle } from './StreetViewWebView';
@@ -722,10 +722,6 @@ function GameSurface(
     });
     return () => fade.stop();
   }, [showCountryInputs, showFab, inputsFade]);
-
-  // For non-pin variants on result, show the actual location pin on the map.
-  const actualPosition =
-    isShowingResult && location ? { lat: location.lat, lng: location.long } : undefined;
 
   // For pin variant, also show the player's guess pin on result.
   const computedGuessPosition =

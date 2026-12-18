@@ -3168,9 +3168,6 @@ function GameScreen() {
         {/* ═══ FLOATING GUESS FAB - bottom right when map hidden ═══ */}
         {/* Matches web: .g2_mobile_guess button with map icon + "Guess" text */}
         {showFab && (() => {
-          const myPlayer = isMultiplayer && gameData
-            ? gameData.players.find((p) => p.id === gameData.myId)
-            : undefined;
           const locked = false;
 
           const fabText =  t('guess');

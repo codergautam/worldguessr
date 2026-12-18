@@ -6,8 +6,6 @@ import path from 'path';
 import process from 'process';
 import { execSync } from 'child_process';
 
-const pathBuilder = (subpath) => path.join(process.cwd(), subpath);
-
 // Get commit hash and build time
 const getCommitHash = () => {
     try {

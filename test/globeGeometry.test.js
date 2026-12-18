@@ -75,13 +75,6 @@ function insideSome(tris, p) {
   return tris.some(([a, b, c]) => dot(cross(a, b), p) >= 0 && dot(cross(b, c), p) >= 0 && dot(cross(c, a), p) >= 0);
 }
 
-function time(label, fn) {
-  const t0 = performance.now();
-  const out = fn();
-  console.log(`${label}: ${(performance.now() - t0).toFixed(0)}ms`);
-  return out;
-}
-
 describe('lonLatToXyz', () => {
   it('follows the globe convention', () => {
     const close = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-12, `${a} vs ${b}`));
@@ -93,8 +86,7 @@ describe('lonLatToXyz', () => {
 });
 
 describe('buildFill on countries.json', () => {
-  const fill = time('buildFill countries.json', () => buildFill(countries));
-  console.log(`  fill: ${fill.positions.length / 3} vertices, ${fill.indices.length / 3} triangles`);
+  const fill = buildFill(countries);
 
   it('emits consistent arrays and a triangle for every feature', () => {
     assert.equal(fill.feature.length, fill.positions.length / 3);
@@ -188,8 +180,7 @@ describe('buildFill on states boards and overlays', () => {
 });
 
 describe('buildLines', () => {
-  const lines = time('buildLines countries.json', () => buildLines(countries));
-  console.log(`  lines: ${lines.data.length / LINE_STRIDE} vertices, ${lines.indices.length / 3} triangles`);
+  const lines = buildLines(countries);
   const v = (i) => ({
     cur: vec(lines.data, i, 0, LINE_STRIDE),
     prev: vec(lines.data, i, 3, LINE_STRIDE),

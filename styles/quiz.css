@@ -1141,14 +1141,14 @@
 .mf-quiz .mf-btn.mf-btn--secondary:disabled {
     box-shadow: none;
 }
-/* MapLibre controls the marker's inline opacity for globe occlusion.
+/* The globe engine sets the marker's inline opacity for globe occlusion.
    Fade its contents before the marker is removed at 320ms. */
 .mf-label--out > span {
     opacity: 0;
     transition: opacity 280ms ease-in-out;
 }
 /* WebKit drops the arrow's shadow while its SVG animates. Move the painted
-   marker together, leaving MapLibre's inline transform intact. */
+   marker together, leaving the engine's inline transform intact. */
 .mf-label--aim .mf-label__text,
 .mf-label--aim .mf-label__arrow svg {
     animation: none;

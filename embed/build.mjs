@@ -188,8 +188,8 @@ if (wanted('sv')) await buildBundle({
   exportName: 'SV_EMBED_HTML',
 });
 
-// Quiz bundle: the kit's round screens (@mapfinder/quiz-kit, the MapLibre
-// globe) behind embed/quizEntry.jsx. The mobile hub is native; this is a run.
+// Quiz bundle: the kit's round screens (@mapfinder/quiz-kit on WG's globe
+// engine) behind embed/quizEntry.jsx. The mobile hub is native; this is a run.
 if (wanted('quiz')) {
   // Keep maps separate so a solo WebView only receives the selected geography.
   const modes = path.join(root, 'public/modes');

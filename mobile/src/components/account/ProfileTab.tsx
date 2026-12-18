@@ -1,7 +1,7 @@
 import { ProfileDashboard, ProfileScore, RankRibbon } from './ProfileDashboard';
 import { ProgressionGraph } from './ProgressionGraph';
 import { formatPlayTime, joinedAgo } from '@shared/profile/series';
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   View,
   Text,
@@ -100,7 +100,6 @@ export default function ProfileTab({
   onScrollEnable,
   viewingPublicProfile,
 }: ProfileTabProps) {
-  const [changingName, setChangingName] = useState(false);
   const [nameModalVisible, setNameModalVisible] = useState(false);
   const [newUsername, setNewUsername] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
@@ -303,16 +302,11 @@ export default function ProfileTab({
               <Pressable
                 style={[styles.edit, profileData.pendingNameChange && { backgroundColor: '#bd6216' }]}
                 onPress={handleChangeName}
-                disabled={changingName}
               >
-                {changingName ? <ActivityIndicator color="white" /> : (
-                  <>
-                    <Ionicons name={profileData.pendingNameChange ? 'warning' : 'pencil'} size={17} color="white" />
-                    <Text style={styles.editLabel} adjustsFontSizeToFit numberOfLines={2}>
-                      {t(profileData.pendingNameChange ? 'changeNameRequired' : 'changeName')}
-                    </Text>
-                  </>
-                )}
+                <Ionicons name={profileData.pendingNameChange ? 'warning' : 'pencil'} size={17} color="white" />
+                <Text style={styles.editLabel} adjustsFontSizeToFit numberOfLines={2}>
+                  {t(profileData.pendingNameChange ? 'changeNameRequired' : 'changeName')}
+                </Text>
               </Pressable>
             )}
             <Pressable style={styles.edit} onPress={onChangeFlag}>

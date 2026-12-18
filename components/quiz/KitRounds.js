@@ -1,7 +1,7 @@
 // The round screens come from @mapfinder/quiz-kit; this file is WG's side of
 // the contract: text, sounds, asset URLs, the pin, saving, and the party's
 // socket and chrome. Client only (useQuizScreens loads it with ssr:false), so
-// MapLibre stays out of the home bundle and never runs during prerender.
+// the globe engine stays out of the home bundle and never runs during prerender.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';

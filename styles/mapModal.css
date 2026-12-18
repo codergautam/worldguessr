@@ -827,20 +827,29 @@
 }
 
 .map-tile__heart {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px 6px;
+  gap: 4px;
+  padding: 4px 8px;
   background: rgba(110, 20, 30, 0.65);
   border: 1px solid rgba(220, 53, 69, 0.55);
   border-radius: 8px;
   color: #ff6b7a;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
   transition: var(--map-transition);
   white-space: nowrap;
   justify-content: center;
+}
+
+/* A finger-sized tap area around the pill, so a near miss doesn't open the
+   map. Not on a disabled pill, which would swallow taps meant for the card. */
+.map-tile__heart:not(.disabled)::after {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
 }
 
 .map-tile__heart:hover:not(.disabled) {
@@ -1120,11 +1129,6 @@
 
   .map-tile__actions {
     gap: 4px;
-  }
-
-  .map-tile__heart {
-    padding: 2px 5px;
-    font-size: 0.7rem;
   }
 
   .map-back-btn,
