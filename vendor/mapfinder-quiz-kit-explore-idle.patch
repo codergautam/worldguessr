@@ -1,0 +1,57 @@
+diff -ru a/package/dist/index.js b/package/dist/index.js
+--- a/package/dist/index.js	2026-12-17 23:10:21
++++ b/package/dist/index.js	2026-12-17 23:10:31
+@@ -1979,30 +1979,41 @@
+     if ((live.current.region ?? "all") !== "all") return;
+     let on = true;
+     let drifting = false;
++    let held = false;
+     let resume;
++    // The drift waits until the globe has been left alone this long after the
++    // player last touched it (a fling's glide included), so exploring before
++    // Play is never pulled away.
++    const QUIET_MS = 3e3;
++    const waitQuiet = () => {
++      clearTimeout(resume);
++      resume = setTimeout(step, QUIET_MS);
++    };
+     const step = () => {
+       if (!on || s.revealing) return;
+       if (map.isMoving()) {
+         map.once("moveend", () => {
+-          if (on) resume = setTimeout(step, 400);
++          if (on) waitQuiet();
+         });
+         return;
+       }
+       const c = map.getCenter();
+       drifting = true;
++      held = false;
+       map.easeTo({ center: [c.lng - 24, c.lat], duration: 6e3, easing: (t) => t, essential: true });
+       map.once("moveend", () => {
+         drifting = false;
+-        if (on && !map.isMoving()) step();
++        if (on && !held && !map.isMoving()) step();
+       });
+     };
+     const hold = () => {
+-      clearTimeout(resume);
+-      resume = setTimeout(step, 2600);
++      held = true;
++      waitQuiet();
+     };
+     map.on("mousedown", hold);
+     map.on("touchstart", hold);
+     map.on("wheel", hold);
++    map.on("dragend", hold);
+     resume = setTimeout(step, 2600);
+     return () => {
+       on = false;
+@@ -2010,6 +2021,7 @@
+       map.off("mousedown", hold);
+       map.off("touchstart", hold);
+       map.off("wheel", hold);
++      map.off("dragend", hold);
+       if (drifting) map.stop();
+     };
+   }, [idle, ready]);

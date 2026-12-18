@@ -1704,7 +1704,7 @@ export default class Game {
           // other non-team multiplayer modes keep the existing 20s window.
           let remainingCount = 0;
           let finalPlayer = null;
-          for (const p of Object.values(this.players)) {
+          for (const p of counted) {
             if (!p.final) {
               remainingCount++;
               finalPlayer = p;

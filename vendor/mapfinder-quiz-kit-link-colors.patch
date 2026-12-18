@@ -1,0 +1,56 @@
+diff -ru a/package/dist/index.js b/package/dist/index.js
+--- a/package/dist/index.js	2026-12-17 23:07:23
++++ b/package/dist/index.js	2026-12-17 23:07:23
+@@ -549,6 +549,10 @@
+   return m ? Number(m[1]) : 1;
+ };
+ var tierFill = (p, t) => t === "few" ? p.few : t === "missed" ? p.missed : p.answer;
++// An overview line's colour from its round's points: red for none, amber
++// halfway, green near full marks, as the results list colours its rows.
++// Lines without points keep the reveal arc's colour.
++var linkColor = (plain) => ["case", ["has", "points"], ["interpolate", ["linear"], ["get", "points"], 0, "#f43f5e", 2500, "#fbbf24", 5e3, "#4ade80"], plain];
+ var NAMES_SOURCE = "quiz-names";
+ var NAMES_LAYER = "quiz-names";
+ var CITIES_LAYER = "quiz-names-cities";
+@@ -653,8 +657,8 @@
+       { id: "quiz-borders", type: "line", source: bordersUrl ? "borders" : "countries", filter: ["!=", ["get", "sea"], true], layout: { "line-join": "round", "line-cap": "round", visibility: showBorders ? "visible" : "none" }, paint: { "line-color": p.border, ...bordersUrl ? {} : { "line-opacity": ["case", ["boolean", ["feature-state", "muted"], false], 0.46, 1] }, "line-width": sat ? ["interpolate", ["linear"], ["zoom"], 2, 1.3, 6, 2.6] : ["interpolate", ["linear"], ["zoom"], 1, 0.5, 5, 1.4] } },
+       { id: "quiz-arc-glow", type: "line", source: "arc", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": p["arc-glow"], "line-width": 9, "line-opacity": 0.22, "line-blur": 6, "line-opacity-transition": fade(400) } },
+       { id: "quiz-arc", type: "line", source: "arc", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": p.arc, "line-width": 2.4, "line-dasharray": [2, 1.6], "line-opacity": 0.95, "line-opacity-transition": fade(400) } },
+-      { id: "quiz-links-glow", type: "line", source: "links", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": p["arc-glow"], "line-width": 8, "line-opacity": 0, "line-blur": 6, "line-opacity-transition": fade(500) } },
+-      { id: "quiz-links", type: "line", source: "links", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": p.arc, "line-width": 2.2, "line-dasharray": [2, 1.6], "line-opacity": 0, "line-opacity-transition": fade(500) } },
++      { id: "quiz-links-glow", type: "line", source: "links", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": linkColor(p["arc-glow"]), "line-width": 8, "line-opacity": 0, "line-blur": 6, "line-opacity-transition": fade(500) } },
++      { id: "quiz-links", type: "line", source: "links", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": linkColor(p.arc), "line-width": 2.2, "line-dasharray": [2, 1.6], "line-opacity": 0, "line-opacity-transition": fade(500) } },
+       { id: "quiz-arc-head-glow", type: "circle", source: "arcHead", paint: { "circle-radius": 12, "circle-color": p["arc-glow"], "circle-opacity": 0.4, "circle-blur": 1, "circle-pitch-alignment": "map" } },
+       { id: "quiz-arc-head", type: "circle", source: "arcHead", paint: { "circle-radius": 4.5, "circle-color": p.arc, "circle-blur": 0.3, "circle-pitch-alignment": "map" } },
+       { id: "quiz-celebrate", type: "line", source: "celebrate", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-opacity": ["get", "opacity"], "line-width": 2.5 } },
+@@ -1600,10 +1604,10 @@
+     const t2 = later(520, () => NAME_LAYERS.forEach((id) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", "none")));
+     return () => cancel(t2);
+   }, [names, ready]);
+-  // props.links: [{ from: [lng, lat], to: [lng, lat] }], dashed lines like
++  // props.links: [{ from: [lng, lat], to: [lng, lat], points? }], dashed lines like
+   // the reveal's arc (a run's overview: every guess to its answer). They fade
+   // in once the overview's flight is under way, and fade out before clearing.
+-  const linksKey = (props.links ?? []).map((l) => `${l.from.join()}>${l.to.join()}`).join("|");
++  const linksKey = (props.links ?? []).map((l) => `${l.from.join()}>${l.to.join()}:${l.points ?? ""}`).join("|");
+   useEffect2(() => {
+     const map = s.map;
+     if (!map || !ready) return void 0;
+@@ -1619,7 +1623,7 @@
+       const t2 = later(520, () => setOverlay(map, "links", EMPTY));
+       return () => cancel(t2);
+     }
+-    setOverlay(map, "links", { type: "FeatureCollection", features: list.map((l) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: greatCircle(l.from, l.to) } })) });
++    setOverlay(map, "links", { type: "FeatureCollection", features: list.map((l) => ({ type: "Feature", properties: l.points == null ? {} : { points: l.points }, geometry: { type: "LineString", coordinates: greatCircle(l.from, l.to) } })) });
+     const t = later(reducedMotion() ? 0 : 450, () => show(1));
+     return () => cancel(t);
+   }, [linksKey, ready]);
+@@ -4756,7 +4760,7 @@
+         marks: party ? partyGuessMarks(mp, party, t) : phase !== "done" ? playMarks : focusRow ? void 0 : recapMarks,
+         marksOverview: !party && phase === "done",
+         names: phase === "reveal" && landed && !closing || phase === "done" && !!focusRow,
+-        links: phase === "done" && !focusRow ? history.filter((h) => h.guessLat != null && h.guessLong != null && h.points < 5e3).map((h) => ({ from: [h.guessLong, h.guessLat], to: [h.long, h.lat] })) : EMPTY3,
++        links: phase === "done" && !focusRow ? history.filter((h) => h.guessLat != null && h.guessLong != null && h.points < 5e3).map((h) => ({ from: [h.guessLong, h.guessLat], to: [h.long, h.lat], points: h.points })) : EMPTY3,
+         reveal: phase === "done" ? recapReveal : reveal,
+         interactive: phase === "guess" && !leaving && !standby && (!party || partyPin.guessing && !partyClock.over),
+         onPick,

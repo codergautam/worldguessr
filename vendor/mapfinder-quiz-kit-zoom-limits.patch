@@ -1,0 +1,12 @@
+diff -ru a/package/dist/index.js b/package/dist/index.js
+--- a/package/dist/index.js	2026-12-17 22:58:06
++++ b/package/dist/index.js	2026-12-17 22:58:06
+@@ -2090,7 +2090,7 @@
+         initialCenter: () => [startLng, 18],
+         initialZoom: 1,
+         minZoom: 0.4,
+-        maxZoom: sat && props.aim ? 11 : 7,
++        maxZoom: sat && props.aim ? 8 : 6,
+         backdropColor: null,
+         backdropClassName: "mf-space",
+         backdrop,
