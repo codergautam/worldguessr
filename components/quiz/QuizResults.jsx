@@ -6,18 +6,18 @@ import { landingForBoard, landingPath } from '@/shared/modes/landings';
 import { NO_PROFILE_LINKS } from '../utils/externalLinks';
 import { partyQuizLabels } from '@/shared/modes/party';
 import { quizKey, quizOf, regionLabel } from '@/shared/modes/client';
-import { QUIZ_PATHS } from '../modes/quizClient';
+import { QUIZ_PATHS, quizUrl } from '../modes/quizClient';
 
 export function resultLink(mode, region, islands) {
   const page = landingForBoard(mode, region);
   const path = page ? landingPath(page) : QUIZ_PATHS[mode];
-  return 'https://www.worldguessr.com' + path + (region === 'all' && islands ? '?islands=1' : '');
+  return 'https://www.worldguessr.com' + quizUrl(path, '', region === 'all' && islands);
 }
 
-async function drawCard(canvas, title, result, detail, challenge) {
+async function drawCard(canvas, title, result, detail, challenge, src = asset('/world-tile.jpg')) {
   const globe = new Image();
-  globe.src = asset('/world-tile.jpg');
-  await Promise.all([globe.decode().catch(() => {}), document.fonts.ready]);
+  globe.src = src;
+  await Promise.all([globe.decode().catch(() => {}), document.fonts.ready, document.fonts.load('56px "Jockey One"')]);
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, 1200, 630);
@@ -157,7 +157,15 @@ function QuizShare({ t, title, mode, result, detail, time, url, onShare }) {
   const text = `WorldGuessr · ${title}\n${result}${detail ? ' ' + detail : ''}\n${challenge}`;
   const message = text + '\n' + url;
   if (onShare) return (
-    <button type="button" className="mf-btn mf-btn--primary" onClick={() => onShare(message)}>
+    <button type="button" className="mf-btn mf-btn--primary" onClick={async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await onShare(message, (canvas, src) => drawCard(canvas, title, result, detail, challenge, src));
+      } finally {
+        button.disabled = false;
+      }
+    }}>
       <FaShareAlt aria-hidden="true" />{t('share')}
     </button>
   );

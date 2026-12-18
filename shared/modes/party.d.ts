@@ -1,6 +1,9 @@
 import type { ModeSpec, QuizRound } from '@mapfinder/quiz-kit/core';
 
 export declare function partyQuizOf(id: string | null | undefined): ModeSpec | null;
+export declare function partyStartStatus(players: readonly { disconnected?: boolean; team?: string | null }[], teamGame: boolean): {
+  enoughPlayers: boolean; teamBlocked: boolean;
+};
 
 export type PartyExtras = {
   team?: { enabled: boolean; scoring: 'closest' | 'average'; allowTeamPick: boolean };

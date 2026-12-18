@@ -44,6 +44,12 @@ export const QUIZ_IDS = Object.values(MODES)
   .filter((m) => m.id !== 'classic' && m.enabled)
   .map((m) => m.id);
 
+const PATH_RE = new RegExp(`^/quizzes/(${QUIZ_IDS.join('|')})/?$`);
+export function quizModeFromPath(pathname) {
+  const m = PATH_RE.exec(pathname || '');
+  return m ? m[1] : null;
+}
+
 // A mode's strings follow one convention, so a new mode only adds its text
 // (public/locales/en/common.json): quiz<Id> (its name), quiz<Id>Prompt (the
 // round's question and the one line on the Quizzes page), quiz<Id>TabTitle and quiz<Id>DescMeta (its landing page).

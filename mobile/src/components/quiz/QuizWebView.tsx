@@ -5,7 +5,7 @@
  * through window.__embedApply, the page posts what a run leaves behind.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ActivityIndicator, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { type WebViewMessageEvent } from 'react-native-webview';
 import { WebView, type WebViewHandle } from '../ui/WebView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +14,7 @@ import { QUIZ_EMBED_HTML, QUIZ_HEADER, QUIZ_MAPS } from '../../generated/quizEmb
 import { INBOUND, OUTBOUND, APPLY_FN } from '@shared/embed/protocol';
 import { partyQuizAnalytics, soloQuizAnalytics } from '@shared/modes/quizAnalytics';
 import { devQuizShort } from '../../services/quizDevShort';
+import { shareQuizResult } from '../../services/quizShare';
 import { logEvent } from '../../services/analytics';
 import type { QuizRunBody } from '@shared/modes/run';
 import { Pressable } from '../ui/SfxPressable';
@@ -208,7 +209,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         onRunEnd();
         break;
       case OUTBOUND.QUIZ_SHARE:
-        if (typeof msg.message === 'string') Share.share({ message: msg.message }).catch(() => {});
+        if (typeof msg.message === 'string') shareQuizResult(msg.message, msg.image).catch(() => {});
         break;
       case OUTBOUND.QUIZ_PLAY_AGAIN:
         onPlayAgain().catch(() => {}).then(() => {

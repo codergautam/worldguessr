@@ -186,6 +186,10 @@ Prefer single-file or single-test runs during iteration. Full suites are for the
 
 ## 11. Project Learnings
 
+- When a disconnected seat stays rejoinable past grace, recheck the round clock once per disconnect. Test untimed Capitals and classic team parties with no further guesses. (Corrected 2026-12-18.)
+
+- Send a party removal notice after gameShutdown, which clears the mobile toast queue. Replay both messages through the older app's store and check the notice survives. (Corrected 2026-12-18.)
+
 - States and Shapes both use the outline stimulus. Only the shapes pool loads country silhouettes. Verify a named States target and a Shapes silhouette after the board loads and submit a pick in each. (Corrected 2026-12-14.)
 
 - Center the web lobby title and game code, keep the 1px borders and center the artwork, name, shortcuts and Edit Options as one group. On narrow screens center the shortcuts on a separate line below the map and Edit Options. Keep Small nations only in Edit Options, compact under the count. On phone web, center Edit Options with rounded corners and space on every side. Use master’s centered title, save checkmark and short explanation below Classic and Team Duel. Separate groups with space, avoid repeated dividers, and give Rounds and Timer their own rows. (Corrected 2026-12-14.)

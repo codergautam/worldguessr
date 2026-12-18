@@ -108,6 +108,7 @@ describe('active game cosmetic snapshots', () => {
 
   it('freezes cosmetics when a team-party match starts', () => {
     const game = new ActiveGame('team_party_cosmetics_test', { rounds: 0 });
+    game.connectedPartyIds = () => ['a', 'b'];
     game.teamGame = true;
     game.locations = [];
     game.players = {

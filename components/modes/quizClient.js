@@ -6,17 +6,20 @@ import { quizOf, flagSrc, QUIZ_IDS } from '../../shared/modes/client.js';
 
 // The pure helpers live in shared/modes/client.js (mobile imports them too).
 export {
-  quizOf, isFindMode, QUIZ_IDS, quizKey, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, groupKey, flagSrc, quizRoundFields,
+  quizOf, isFindMode, QUIZ_IDS, quizModeFromPath, quizKey, MODE_LABEL_KEYS, MODE_PROMPT_KEYS, groupKey, flagSrc, quizRoundFields,
 } from '../../shared/modes/client.js';
 
 // Shareable landing paths, under the hub's own (pages/quizzes/<mode>.js).
 // English paths only for now.
 export const QUIZ_PATHS = Object.fromEntries(QUIZ_IDS.map((id) => [id, `/quizzes/${id}`]));
 
-const PATH_RE = new RegExp(`^/quizzes/(${QUIZ_IDS.join('|')})/?$`);
-export function quizModeFromPath(pathname) {
-  const m = PATH_RE.exec(pathname || '');
-  return m ? m[1] : null;
+// Keep portal parameters intact when changing boards or leaving the quiz.
+export function quizUrl(path, search, islands) {
+  const params = new URLSearchParams(search);
+  if (islands) params.set('islands', '1');
+  else params.delete('islands');
+  const query = params.toString();
+  return query ? path + '?' + query : path;
 }
 
 // Warm whatever the next round will show so it can appear with no cover:

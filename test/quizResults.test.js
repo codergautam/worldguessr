@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import QuizResults, { resultLink } from '../components/quiz/QuizResults.jsx';
+import { quizUrl } from '../components/modes/quizClient.js';
 import en from '../public/locales/en/common.json';
 
 const host = {
@@ -14,6 +15,16 @@ const render = (mode, result) => renderToStaticMarkup(createElement(QuizResults,
 }));
 
 describe('solo quiz results', () => {
+  it('keeps the World board choice on reload without leaking it into other URLs', () => {
+    const path = '/quizzes/countries';
+    const selected = quizUrl(path, '?crazygames=true&foo=1', true);
+    expect(selected).toBe(path + '?crazygames=true&foo=1&islands=1');
+    const search = new URL(selected, 'https://www.worldguessr.com').search;
+    expect(quizUrl(path, search, false)).toBe(path + '?crazygames=true&foo=1');
+    expect(quizUrl('/quizzes', search)).toBe('/quizzes?crazygames=true&foo=1');
+    expect(quizUrl('/', '?islands=1')).toBe('/');
+  });
+
   it('uses the board unit and a single native share action for UK regions', () => {
     const html = renderToStaticMarkup(createElement(QuizResults, {
       host: { ...host, countryName: () => 'United Kingdom' }, mode: 'states', region: 'GB',

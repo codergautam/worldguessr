@@ -1163,19 +1163,22 @@ function queueJoinRateLimited(player) {
 // gameJoinError strings verbatim, so the sentence IS the message.
 const TEAM_GATE_SENTENCE = 'Play team games on worldguessr.com for now';
 
-// Remove every member whose client did not announce `flag` in verify, BEFORE a
+// Remove every member whose client lacks the required capability BEFORE a
 // host setting flips the party to a surface those clients cannot render. The
 // host (who sent the setting) always has the flag, so is never removed.
 // Searching clients are skipped (mirrors kickPlayer: never strand a queue).
-function evictMembersLacking(game, host, flag, sentence) {
+function evictMembersLacking(game, host, flag, sentence, required = true) {
   for (const pid of Object.keys(game.players)) {
+    // Earlier removals can also prune missing sockets from the roster.
+    if (pid === host.id || !game.players[pid]) continue;
     const member = players.get(pid);
-    if (member?.[flag]) continue;
+    if (member?.[flag] === required) continue;
     if (member?.inQueue || playersInQueue.has(pid)) continue;
     const memberName = game.players[pid].username;
     if (member) {
-      member.send({ type: 'toast', key: sentence, toastType: 'error' });
+      // gameShutdown clears the native toast queue, including on older apps.
       game.removePlayer(member);
+      member.send({ type: 'toast', key: sentence, toastType: 'error' });
     } else {
       // Roster entry whose socket is already gone — just drop it.
       delete game.players[pid];
@@ -2441,7 +2444,7 @@ app.ws('/wg', {
         let optionsChanged = false;
         let regenerateMap = false;
         if (mode !== DEFAULT_MODE) {
-          if (!versioned || player.partyQuizVersion !== PARTY_QUIZ_VERSION || !QUIZ_PARTIES || game.partyQuizBlocked()) {
+          if (!versioned || player.partyQuizVersion !== PARTY_QUIZ_VERSION || !QUIZ_PARTIES) {
             if (versioned) reject('quizUnsupported', QUIZ_GATE_SENTENCE);
             return;
           }
@@ -2452,6 +2455,10 @@ app.ws('/wg', {
           }
           if (mode !== game.mode || !game.partyReady() ||
               JSON.stringify(game.partyPreferences[mode]) !== JSON.stringify(result.preference)) {
+            // Only a validated switch may remove seats. No quiz state goes to old clients.
+            if (game.mode === DEFAULT_MODE) {
+              evictMembersLacking(game, player, 'partyQuizVersion', QUIZ_GATE_SENTENCE, PARTY_QUIZ_VERSION);
+            }
             commitQuizOptions(game, result);
             optionsChanged = true;
           }
@@ -3107,13 +3114,14 @@ app.ws('/wg', {
         // the reconnect grace instead of teammates waiting on a ghost
         // ("waiting for 1 player…" with no clue who or why). Roster seats
         // serialize wholesale, so a plain flag rides every later snapshot;
-        // rejoinGame clears it. Broadcast only mid-game — waiting lobbies
-        // resolve departures via eviction/purge, not indicators.
+        // rejoinGame clears it. Waiting parties only need the changed seat.
         const dcSeat = dcGame.players[player.id];
         if (dcSeat) {
           dcSeat.disconnected = true;
-          if (dcGame.state !== 'waiting' || (!dcGame.public && !dcGame.duel && !dcGame.is2v2Lobby)) {
+          if (dcGame.state !== 'waiting') {
             dcGame.sendStateUpdate();
+          } else if (!dcGame.public && !dcGame.duel && !dcGame.is2v2Lobby) {
+            dcGame.sendAllPlayers({ type: 'player', action: 'update', id: player.id, patch: { disconnected: true } });
           }
         }
 
@@ -4285,12 +4293,11 @@ try {
         //  - never the host: the host-leave disband rule is deliberate, so a
         //    host dropout must still reach removePlayer after the 30s grace.
         const dcGame = player.gameId ? games.get(player.gameId) : null;
-        if (dcGame?.keepsDroppedQuizSeat(player.id)) continue;
         const teamHold = dcGame?.teamDuel
           ? dcGame.state !== 'end'
           : !!dcGame?.teamGame && ['getready', 'guess'].includes(dcGame.state);
         const rosterEntry = teamHold ? dcGame.players[player.id] : null;
-        if (rosterEntry?.team && !rosterEntry.host && dcGame.teamMembers(rosterEntry.team)
+        const keepTeamSeat = rosterEntry?.team && !rosterEntry.host && dcGame.teamMembers(rosterEntry.team)
               .some(m => {
                 if (m.id === player.id) return false;
                 // "Still in the game" = an actual LIVE socket. A fellow
@@ -4299,7 +4306,14 @@ try {
                 // roster entry whose Player object is already gone.
                 const mate = players.get(m.id);
                 return mate && !mate.disconnected;
-              })) {
+              });
+        if (keepTeamSeat || dcGame?.keepsDroppedQuizSeat(player.id)) {
+          // Retained seats bypass removePlayer, so recheck the round clock
+          // once when each disconnect stops counting toward the round.
+          if (!dcGame.race && player.roundGraceCheckedAt !== player.disconnectTime) {
+            dcGame.checkRemaining();
+            player.roundGraceCheckedAt = player.disconnectTime;
+          }
           continue;
         }
         disconnectedPlayers.delete(accountId);

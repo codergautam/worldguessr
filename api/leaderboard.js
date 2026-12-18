@@ -266,6 +266,11 @@ async function handle2v2(req, res, myUsername) {
         return row && { ...row, elo: user.elo2v2, eloToday: 0 };
       })
       .filter(Boolean);
+    // Match the rank query below: tied scores have the same number of players ahead.
+    for (const [index, row] of leaderboard.entries()) {
+      const previous = leaderboard[index - 1];
+      row.rank = previous?.elo === row.elo ? previous.rank : index + 1;
+    }
     setCachedData(cacheKey, leaderboard);
   }
 
@@ -281,10 +286,14 @@ async function handle2v2(req, res, myUsername) {
       myNameGlow = user.cosmetics?.equipped?.nameGlow || null;
       if (Number.isFinite(user.elo2v2)) {
         myScore = user.elo2v2;
-        myRank = await User.countDocuments({ ...population, elo2v2: { $gt: myScore } }).maxTimeMS(5000) + 1;
         if (!includeInactive) {
-          const cutoff = Date.now() - RANKED_ACTIVITY_WINDOW_MS;
-          myRankHidden = !user.lastRanked2v2At || new Date(user.lastRanked2v2At).getTime() < cutoff;
+          myRankHidden = !user.lastRanked2v2At || user.lastRanked2v2At < activity.lastRanked2v2At.$gte;
+        }
+        if (!myRankHidden && !user.banned && !user.pendingNameChange) {
+          // Keep the personal card in sync with the cached list between refreshes.
+          const row = leaderboard.find(entry => entry.username === user.username);
+          myScore = row?.elo ?? myScore;
+          myRank = row?.rank ?? await User.countDocuments({ ...population, elo2v2: { $gt: myScore } }).maxTimeMS(5000) + 1;
         }
       }
     }

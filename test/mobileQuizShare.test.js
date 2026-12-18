@@ -1,0 +1,70 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { platform, share, send, moduleFor, write, stale, recent } = vi.hoisted(() => ({
+  platform: { OS: 'ios' }, share: vi.fn(), send: vi.fn(), moduleFor: vi.fn(), write: vi.fn(),
+  stale: vi.fn(), recent: vi.fn(),
+}));
+vi.mock('../mobile/node_modules/react-native/index.js', () => ({ Platform: platform, Share: { share } }));
+vi.mock('../mobile/node_modules/expo/build/Expo.js', () => ({ requireOptionalNativeModule: moduleFor }));
+vi.mock('../mobile/node_modules/expo-file-system/build/index.js', () => ({
+  Paths: { cache: 'cache' },
+  Directory: class {
+    create() {}
+    list() {
+      return [{ modificationTime: Date.now() - 86400001, delete: stale }, { modificationTime: Date.now(), delete: recent }];
+    }
+  },
+  File: class {
+    constructor(dir, name) {
+      this.uri = 'file:///' + name;
+      this.contentUri = 'content://provider/' + name;
+      this.write = write;
+    }
+  },
+}));
+const { shareQuizResult } = await import('../mobile/src/services/quizShare.ts');
+const message = 'WorldGuessr\n0:25.5\nhttps://www.worldguessr.com/quizzes/countries';
+const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+const image = 'data:image/png;base64,' + data;
+
+describe('native quiz sharing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    platform.OS = 'ios';
+    moduleFor.mockReturnValue({ share: send });
+  });
+
+  it('passes a named PNG and the full challenge to iOS and leaves recently shared files readable', async () => {
+    share.mockResolvedValueOnce({ action: 'dismissedAction' });
+    await shareQuizResult(message, image);
+    expect(write).toHaveBeenCalledWith(data, { encoding: 'base64' });
+    expect(stale).toHaveBeenCalledOnce();
+    expect(recent).not.toHaveBeenCalled();
+    expect(share).toHaveBeenCalledExactlyOnceWith({ message, url: expect.stringMatching(/^file:.*\.png$/) });
+    expect(moduleFor).not.toHaveBeenCalled();
+  });
+
+  it('shares an Android content URI and caption together', async () => {
+    platform.OS = 'android';
+    await shareQuizResult(message, image);
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^content:.*\.png$/), message);
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 'file:///private', 'data:image/png;base64,bad', image + 'a'.repeat(5000000)])('falls back without opening arbitrary URLs or writing invalid images (%#)', async value => {
+    await shareQuizResult(message, value);
+    expect(write).not.toHaveBeenCalled();
+    expect(share).toHaveBeenCalledExactlyOnceWith({ message });
+  });
+
+  it('keeps text sharing on Android builds without the module and on file errors', async () => {
+    platform.OS = 'android';
+    moduleFor.mockReturnValueOnce(null);
+    await shareQuizResult(message, image);
+    expect(write).not.toHaveBeenCalled();
+    write.mockRejectedValueOnce(new Error('disk full'));
+    await shareQuizResult(message, image);
+    expect(send).not.toHaveBeenCalled();
+    expect(share.mock.calls).toEqual([[{ message }], [{ message }]]);
+  });
+});

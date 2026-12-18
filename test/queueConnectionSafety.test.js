@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHeartbeat } from '../ws/heartbeat.js';
 import { isLiveDuel } from '../shared/game/leaveConfirmation.js';
-import { isQuizMode } from '../shared/modes/catalog.js';
-import { partyExtrasApplied } from '../shared/modes/party.js';
-import { PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE } from '../ws/partyOptions.js';
+import { DEFAULT_MODE, QUIZ_PARTIES, isQuizMode } from '../shared/modes/catalog.js';
+import { partyExtrasApplied, partyStartStatus } from '../shared/modes/party.js';
+import { PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE, classicPreference, prepareClassicOptions, preparePartyComms, prepareQuizOptions } from '../ws/partyOptions.js';
+import Game from '../ws/classes/Game.js';
+import { players } from '../serverUtils/states.js';
 
 const require = createRequire(import.meta.url);
 const eslintRequire = createRequire(require.resolve('eslint'));
@@ -104,6 +106,163 @@ function harness() {
   return { env, close, message, upgrade, addPlayer, send, resetRateWindow, reconnect, banIp };
 }
 
+describe('private lobby compatibility', () => {
+  afterEach(() => players.clear());
+
+  function lobby() {
+    const h = harness();
+    Object.assign(h.env, { players, DEFAULT_MODE, QUIZ_PARTIES, classicPreference, prepareClassicOptions, preparePartyComms, prepareQuizOptions });
+    for (const name of ['commitQuizOptions', 'rejectPartyOptions', 'evictMembersLacking', 'isDodgeableExit']) {
+      const node = server.nodes.find(n => n.type === 'FunctionDeclaration' && n.id.name === name);
+      h.env[name] = runInNewContext(`(${server.text(node)})`, h.env);
+    }
+    const game = new Game('party');
+    game.locations = Array(game.rounds).fill({});
+    h.env.games.set(game.id, game);
+    const join = (id, partyQuizVersion = PARTY_QUIZ_VERSION) => {
+      const p = Object.assign(h.addPlayer(id), { partyQuizVersion });
+      game.addPlayer(p, id === 'host');
+      return p;
+    };
+    const host = join('host');
+    host.send.mockClear();
+    const save = (patch, sender = host) => h.message(sender.ws, new TextEncoder().encode(JSON.stringify({
+      type: 'setPrivateGameOptions', gameId: game.id, configRevision: game.configRevision, mode: 'countries', ...patch,
+    })), false);
+    const purge = server.nodes.find(n => n.type === 'ForOfStatement' && server.text(n.right) === 'disconnectedPlayers'
+      && server.text(n).includes('keepsDroppedQuizSeat'));
+    return { game, host, join, save, close: h.close, purge: () => runInNewContext(server.text(purge), h.env) };
+  }
+
+  it.each([false, true])('requires two connected players and a live opponent for team play (%s)', team => {
+    const { game, host, join, close } = lobby();
+    const guest = join('guest');
+    if (team) {
+      join('ally');
+      game.teamGame = true;
+      game.players.host.team = game.players.ally.team = 'a';
+      game.players.guest.team = 'b';
+    }
+    close(guest.ws, 1000, null);
+    expect(partyStartStatus(Object.values(game.players), team)).toMatchObject({ enoughPlayers: team, teamBlocked: team });
+    game.start(host);
+    expect(game.state).toBe('waiting');
+    guest.ws = { send: vi.fn() };
+    guest.disconnected = false;
+    game.rejoinGame(guest);
+    expect(partyStartStatus(Object.values(game.players), team)).toEqual({ enoughPlayers: true, teamBlocked: false });
+    game.start(host);
+    expect(game.state).toBe('getready');
+  });
+
+  it('advances an untimed classic team party as both held seats expire without another guess', () => {
+    const { game, host, join, close, purge } = lobby();
+    const a = join('ally');
+    const b = join('rival');
+    const opponent = join('opponent');
+    game.teamGame = true;
+    game.players.host.team = game.players.ally.team = 'a';
+    game.players.opponent.team = game.players.rival.team = 'b';
+    game.timePerRound = 86400000;
+    game.start(host);
+    expect(game.state).toBe('getready');
+    game.state = 'guess';
+    game.nextEvtTime = Date.now() + game.timePerRound;
+    close(a.ws, 1000, null);
+    close(b.ws, 1000, null);
+    game.setGuess(host.id, [1, 1], true, 1);
+    game.setGuess(opponent.id, [1, 1], true, 1);
+    const recheck = vi.spyOn(game, 'checkRemaining');
+    purge();
+    expect(game.nextEvtTime - Date.now()).toBeGreaterThan(80000000);
+    expect(recheck).not.toHaveBeenCalled();
+    a.disconnectTime -= 31000;
+    purge();
+    expect(game.nextEvtTime - Date.now()).toBeLessThanOrEqual(20000);
+    expect(game.nextEvtTime - Date.now()).toBeGreaterThan(19000);
+    b.disconnectTime -= 31000;
+    purge();
+    purge();
+    expect(game.nextEvtTime - Date.now()).toBeLessThanOrEqual(1000);
+    expect(recheck).toHaveBeenCalledTimes(2);
+    expect(Object.keys(game.players)).toHaveLength(4);
+    expect(players.get(a.id)).toBe(a);
+    expect(players.get(b.id)).toBe(b);
+  });
+
+  it('advances untimed Capitals on grace expiry with no further player actions', async () => {
+    const { game, host, join, save, close, purge } = lobby();
+    const other = join('other');
+    join('last');
+    await save({ mode: 'capitals', timePerRound: 86400 });
+    game.start(host);
+    game.state = 'guess';
+    game.nextEvtTime = Date.now() + game.timePerRound;
+    close(host.ws, 1000, null);
+    close(other.ws, 1000, null);
+    game.setGuess('last', [1, 1], true, 1);
+    purge();
+    expect(game.nextEvtTime - Date.now()).toBeGreaterThan(80000000);
+    host.disconnectTime -= 31000;
+    purge();
+    expect(game.nextEvtTime - Date.now()).toBeGreaterThan(14000);
+    expect(game.nextEvtTime - Date.now()).toBeLessThanOrEqual(15000);
+    other.disconnectTime -= 31000;
+    purge();
+    expect(game.nextEvtTime - Date.now()).toBeLessThanOrEqual(1000);
+    expect(Object.keys(game.players)).toHaveLength(3);
+  });
+
+  it('sends only roster changes to existing members during joins, drops, reconnects and departures', () => {
+    const { game, host, join, close } = lobby();
+    const guest = join('guest');
+    expect(guest.send).toHaveBeenCalledWith(expect.objectContaining({ type: 'game', myId: guest.id }));
+    close(guest.ws, 1000, null);
+    guest.ws = { send: vi.fn() };
+    guest.disconnected = false;
+    game.rejoinGame(guest);
+    game.removePlayer(guest);
+    expect(host.send.mock.calls.map(([m]) => [m.type, m.action, m.patch?.disconnected])).toEqual([
+      ['player', 'add', undefined], ['player', 'update', true], ['player', 'update', false], ['player', 'remove', undefined],
+    ]);
+  });
+
+  it.each(['countries', 'capitals', 'shapes', 'states'])('removes only unsupported clients before broadcasting %s', async mode => {
+    const { game, host, join, save } = lobby();
+    const current = join('current');
+    const old = [join('legacy', 0), join('previous', 1)];
+    expect(game.getInitialSendState(host).partyQuizBlocked).toBe(false);
+    for (const p of old) p.send.mockClear();
+    await save({ mode });
+    expect(Object.keys(game.players)).toEqual(['host', 'current']);
+    for (const p of old) {
+      expect(p.gameId).toBeNull();
+      expect(p.send.mock.calls.slice(-2).map(([m]) => m)).toEqual([
+        { type: 'gameShutdown' },
+        { type: 'toast', key: QUIZ_GATE_SENTENCE, toastType: 'error' },
+      ]);
+      expect(p.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'game', mode }));
+    }
+    expect(current.send).toHaveBeenCalledWith(expect.objectContaining({ type: 'game', mode, configRevision: 1 }));
+    expect(host.send).toHaveBeenCalledWith(expect.objectContaining({ type: 'partyOptionsAccepted', configRevision: 1 }));
+  });
+
+  it('keeps older clients for Classic edits and rejected or unauthorized switches', async () => {
+    const { game, host, join, save } = lobby();
+    const old = join('legacy', 0);
+    await save({ mode: 'classic', disableChat: true });
+    expect(host.send).toHaveBeenCalledWith(expect.objectContaining({ type: 'partyOptionsAccepted' }));
+    await save({ region: 'invalid' });
+    await save({ configRevision: -1 });
+    await save({}, old);
+    host.partyQuizVersion = 0;
+    await save({});
+    expect(game.mode).toBe('classic');
+    expect(old.gameId).toBe(game.id);
+    expect(old.send).not.toHaveBeenCalledWith({ type: 'gameShutdown' });
+  });
+});
+
 describe('web party options confirmation', () => {
   const home = readNodes('../components/home.js');
   const finish = home.nodes.find(n => n.type === 'VariableDeclarator' && n.id.name === 'finishPartyEdit').init.arguments[0];
@@ -112,6 +271,27 @@ describe('web party options confirmation', () => {
   const onTimeout = home.nodes.find(n => n.type === 'CallExpression' && n.callee.name === 'setTimeout'
     && home.text(n).includes('partyOptionsResync')).arguments[0];
   const team = { enabled: true, scoring: 'average', allowTeamPick: true };
+
+  it('keeps Maps and invites open on a lobby refresh and closes them at countdown', () => {
+    const handler = home.nodes.find(n => n.type === 'IfStatement' && home.text(n.test) === 'data.type === "game"').consequent;
+    const room = { gameId: 'party', state: 'waiting', public: false };
+    const env = {
+      multiplayerStateRef: { current: { gameData: room } }, pendingGuessRef: {}, pendingOptionsRef: {},
+      cancelledRoomRef: {}, partyCreateRef: {}, window: { dispatchEvent: vi.fn() }, CustomEvent,
+      partyLogin: { keepsLoginOpen: () => false }, clearQueueConfirmWatchdog: vi.fn(),
+    };
+    for (const name of home.text(handler).match(/\bset[A-Z]\w+/g)) env[name] = vi.fn();
+    const receive = runInNewContext(`(data => ${home.text(handler)})`, env);
+    receive({ type: 'game', gameId: room.gameId, state: 'waiting', ready: true });
+    expect(env.setMultiplayerState).toHaveBeenCalled();
+    for (const close of [env.setSelectCountryModalShown, env.setAccountModalOpen, env.window.dispatchEvent]) {
+      expect(close).not.toHaveBeenCalled();
+    }
+    receive({ type: 'game', gameId: room.gameId, state: 'getready' });
+    expect(env.setSelectCountryModalShown).toHaveBeenCalledWith(false);
+    expect(env.setAccountModalOpen).toHaveBeenCalledWith(false);
+    expect(env.window.dispatchEvent).toHaveBeenCalledOnce();
+  });
 
   function save(changes) {
     const room = { gameId: 'room', host: true, state: 'waiting', configRevision: 2, teamGame: false, allowGuests: true };

@@ -17,6 +17,8 @@ import quizCss from '@/styles/quiz.css';
 // Everything the globe fetches ships in the page, so a run needs the network
 // for map tiles and flags only.
 import pinPng from '../public/src-v2.png';
+import shareGlobe from '../public/world-tile.jpg';
+import jockeyOne from '../public/fonts/jockey-one-latin.woff2';
 import lexendLatin from '../public/fonts/lexend-latin.woff2';
 import lexendLatinExt from '../public/fonts/lexend-latin-ext.woff2';
 import rubikCyrillic from '../public/fonts/rubik-cyrillic.woff2';
@@ -75,6 +77,7 @@ const face = (src, range) =>
   `@font-face{font-family:Lexend;font-weight:100 900;src:url(${src}) format("woff2");unicode-range:${range}}`;
 const style = document.createElement('style');
 style.textContent =
+  `@font-face{font-family:"Jockey One";src:url(${jockeyOne}) format("woff2")}` +
   face(rubikCyrillic, 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116') +
   face(rubikCyrillicExt, 'U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F') +
   face(lexendLatinExt, 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF') +
@@ -118,6 +121,28 @@ function postOut(msg) {
     return true;
   } catch (e) {}
   return false;
+}
+
+// Only the Share tap allocates a canvas or sends an image over the bridge.
+async function shareResult(message, draw) {
+  const payload = { type: OUTBOUND.QUIZ_SHARE, message };
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 630;
+    const blob = await draw(canvas, shareGlobe);
+    if (blob) {
+      const image = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.readAsDataURL(blob);
+      });
+      if (image && postOut({ ...payload, image })) return;
+    }
+  } catch {
+    // A WebView that cannot export a PNG can still share the challenge.
+  }
+  postOut(payload);
 }
 
 function Run({ run }) {
@@ -183,7 +208,7 @@ function Run({ run }) {
         region={region}
         islands={!!run.islands}
         renderResults={result => <QuizResults host={host} mode={run.mode} region={region} islands={!!run.islands} result={result}
-          onShare={message => postOut({ type: OUTBOUND.QUIZ_SHARE, message })} />}
+          onShare={shareResult} />}
         onRunEnd={() => postOut({ type: OUTBOUND.QUIZ_RUN_END })}
         onExit={() => postOut({ type: OUTBOUND.QUIZ_EXIT })}
         onPlayAgain={(restart) => {

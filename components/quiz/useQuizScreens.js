@@ -11,7 +11,7 @@ import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@/components/useTranslations';
 import { isQuizMode, QUIZ_PARTIES } from '../../shared/modes/catalog.js';
-import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey } from '../modes/quizClient';
+import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey, quizUrl } from '../modes/quizClient';
 import { HUB_LAUNCH_MS, playChoice } from '../../shared/modes/client.js';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 import { QuizIntro, LandingIntro } from './QuizAbout';
@@ -130,11 +130,12 @@ export function useQuizScreens({
   // The Quizzes page's sheet has its own history entry (Back closes it); a
   // new screen takes that entry's place instead of stacking on it.
   const writeUrl = (path, state) => {
-    // The query stays: CrazyGames is recognised by its ?crazygames (getPlatform).
-    window.history[onSheetEntry() || window.history.state?.wgQuizDialog ? 'replaceState' : 'pushState'](state, '', path + window.location.search);
+    const url = quizUrl(path, window.location.search, state.islands);
+    if (window.location.pathname + window.location.search === url) return;
+    window.history[onSheetEntry() || window.history.state?.wgQuizDialog ? 'replaceState' : 'pushState'](state, '', url);
   };
   const pushUrl = (path, state) => {
-    if (skipUrlSync || typeof window === 'undefined' || window.location.pathname === path) return;
+    if (skipUrlSync || typeof window === 'undefined') return;
     writeUrl(path, state);
   };
   // The hub's Back: closes its sheet when one is open.
@@ -151,7 +152,7 @@ export function useQuizScreens({
     const choice = playChoice(mode, region, islands);
     if (!fromLanding) {
       const page = landingForBoard(mode, choice.region);
-      pushUrl(page ? landingPath(page) : QUIZ_PATHS[mode], { wgQuiz: mode, islands: choice.islands });
+      pushUrl(page ? landingPath(page) : QUIZ_PATHS[mode], { wgQuiz: mode, islands: choice.region === 'all' && choice.islands });
     }
     lastModeRef.current = mode;
     setRun({ mode, ...choice });

@@ -11,7 +11,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { DEFAULT_MODE, NO_TIMER_SECONDS, QUIZ_PARTIES, usesPanorama } from '@shared/modes/catalog';
 import { HUB_ORDER, playChoice } from '@shared/modes/client';
-import { partyQuizLabels, partyQuizOf, type QuizPreference } from '@shared/modes/party';
+import { partyQuizLabels, partyQuizOf, partyStartStatus, type QuizPreference } from '@shared/modes/party';
 import {
   View,
   Text,
@@ -282,7 +282,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   const teamA = teamGame ? roster.filter((p) => p.team === 'a') : [];
   const teamB = teamGame ? roster.filter((p) => p.team === 'b') : [];
   const unassigned = teamGame ? roster.filter((p) => p.team !== 'a' && p.team !== 'b') : [];
-  const teamBlocked = teamGame && (teamA.length === 0 || teamB.length === 0);
+  const { enoughPlayers, teamBlocked } = partyStartStatus(roster, teamGame);
   // Web parity (partyLobby.js generatingBlocked): locations generate while the
   // lobby sits open, and MID-GAME broadcasts never re-send them (only start()
   // and end() include `locations`) — so a game started early leaves every
@@ -292,8 +292,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   // (matching web's `rounds > generated` undefined semantics).
   const generatingBlocked = game?.ready === false || (usesPanorama(activeMode) &&
     typeof serverRounds === 'number' && typeof generated === 'number' && generated < serverRounds);
-  const connectedSeats = players?.filter((player) => !player.disconnected).length ?? 0;
-  const startDisabled = connectedSeats < 2 || teamBlocked || generatingBlocked || partyControlsBlocked;
+  const startDisabled = !enoughPlayers || teamBlocked || generatingBlocked || partyControlsBlocked;
   const canMove = (p: { id: string }) => !!(isHost || (allowTeamPick && p.id === myId));
 
   // Pulse the row that just switched columns (optimistic move or broadcast) —
@@ -411,7 +410,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   };
 
   const handleStart = () => {
-    if (connectedSeats < 2) {
+    if (!enoughPlayers) {
       Alert.alert(t('needPlayersTitle'), t('needMorePlayers'));
       return;
     }
@@ -891,7 +890,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
             >
               {!startDisabled && <Ionicons name="play" size={17} color={colors.white} />}
               <Text style={[styles.startBtnText, editInFooter && styles.optionsBtnText]}>
-                {connectedSeats < 2
+                {!enoughPlayers
                   ? t('waitingForPlayersShort')
                   : teamBlocked
                     ? t('teamNeedsPlayers')

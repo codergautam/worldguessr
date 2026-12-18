@@ -8,6 +8,14 @@ export function partyQuizOf(id) {
   return spec?.partyRace ? { ...spec, race: true } : spec;
 }
 
+export function partyStartStatus(players, teamGame) {
+  const connected = players.filter(player => !player.disconnected);
+  return {
+    enoughPlayers: connected.length >= 2,
+    teamBlocked: teamGame && (!connected.some(p => p.team === 'a') || !connected.some(p => p.team === 'b')),
+  };
+}
+
 // A team update advances the accepted board revision. Guest access is
 // broadcast separately at the same revision, so check both values too.
 export function partyExtrasApplied(room, acceptedRevision, { team, allowGuests }) {

@@ -70,6 +70,16 @@
             {
               "scheme": "https",
               "host": "worldguessr.com",
+              "path": "/quizzes"
+            },
+            {
+              "scheme": "https",
+              "host": "worldguessr.com",
+              "pathPrefix": "/quizzes/"
+            },
+            {
+              "scheme": "https",
+              "host": "worldguessr.com",
               "path": "/map"
             },
             {
@@ -96,6 +106,16 @@
               "scheme": "https",
               "host": "www.worldguessr.com",
               "path": "/daily"
+            },
+            {
+              "scheme": "https",
+              "host": "www.worldguessr.com",
+              "path": "/quizzes"
+            },
+            {
+              "scheme": "https",
+              "host": "www.worldguessr.com",
+              "pathPrefix": "/quizzes/"
             },
             {
               "scheme": "https",

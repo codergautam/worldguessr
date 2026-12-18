@@ -8,6 +8,8 @@
           "/",
           "/discourse-sso",
           "/daily",
+          "/quizzes",
+          "/quizzes/*",
           "/map",
           "/map/*",
           "/user",

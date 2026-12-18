@@ -12,7 +12,7 @@ import Modal from './ui/Modal';
 import QrCode from './ui/QrCode';
 import styles from '@/styles/partyLobby.module.css';
 import { MODE_LABEL_KEYS } from './modes/quizClient';
-import { partyQuizLabels, partyQuizOf } from '../shared/modes/party';
+import { partyQuizLabels, partyQuizOf, partyStartStatus } from '../shared/modes/party';
 import { regionLabel } from '../shared/modes/client';
 import PartyGameTile from './partyGameTile';
 import nameFromCode from './utils/nameFromCode';
@@ -98,7 +98,6 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   const qrLink = qrCode ? getPartyLink(qrCode, inCrazyGames) : null;
   const generatingBlocked = pending || !(gameData?.ready ?? (gameData?.rounds <= gameData?.generated));
   const quiz = partyQuizOf(gameData?.mode);
-  const enoughPlayers = (quiz ? players.filter(player => !player.disconnected) : players).length >= 2;
   const isLoggedIn = !!session?.token?.secret;
 
   // ── Intra-party team mode. All team UI is gated !is2v2 && !pending so the
@@ -109,7 +108,7 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   // Server invariant says this is always empty — render defensively anyway so
   // no payload ordering can ever drop a player from the roster.
   const unassigned = teamGame ? players.filter((p) => p.team !== 'a' && p.team !== 'b') : [];
-  const teamBlocked = teamGame && (teamA.length === 0 || teamB.length === 0);
+  const { enoughPlayers, teamBlocked } = partyStartStatus(players, teamGame);
   const canMove = (p) => !!(host || (gameData?.allowTeamPick && p.id === myId));
 
   // Pulse the row that just switched columns (optimistic move or broadcast).

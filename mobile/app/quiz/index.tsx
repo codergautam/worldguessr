@@ -67,15 +67,6 @@ const DIM = 'rgba(255, 255, 255, 0.78)';
 const SOFT = 'rgba(255, 255, 255, 0.85)';
 // The sheet's surface (opaque: the list must not show through).
 const SHEET_BG = 'rgb(12, 14, 13)';
-// TEMP sheet frame-rate test, remove before commit. Each stage adds to the last:
-// 'bare' the surface and its head only; 'shadow' + the drop shadow;
-// 'panel' + the carousel, text and buttons; 'full' + the hidden globe (normal).
-// 'nocarousel' is 'full' without the carousel.
-const SHEET_TEST = 'full' as 'bare' | 'shadow' | 'panel' | 'full' | 'nocarousel';
-const TEST_SHADOW = SHEET_TEST !== 'bare';
-const TEST_PANEL = SHEET_TEST === 'panel' || SHEET_TEST === 'full' || SHEET_TEST === 'nocarousel';
-const TEST_MAP = SHEET_TEST === 'full' || SHEET_TEST === 'nocarousel';
-const TEST_CAROUSEL = SHEET_TEST !== 'nocarousel';
 const GOLD = '#ffd700';
 // The room between a row's name and its record (web: .quizzesPage__end).
 const RECORD_GAP = 12;
@@ -621,7 +612,7 @@ export default function QuizHubScreen() {
   // several frames, which would stall the sheet's native slide or the deal,
   // so it is made only once the sheet is up and its cards are dealt. It stays
   // through a close: reopening the same mode makes nothing.
-  const warmable = TEST_MAP && focused && !friendsBoard && !partyBusy && !partyPending;
+  const warmable = focused && !friendsBoard && !partyBusy && !partyPending;
   const warmReady = !sheet || sheetIn;
   useEffect(() => {
     if (!warmable || launching || !warmReady) return;
@@ -1032,7 +1023,7 @@ export default function QuizHubScreen() {
       onContentSizeChange={(_, h) => measurePanel('content', h)}
     >
       <View style={[styles.stage, { minHeight: L.stageMin }]}>
-        {(!sheet || TEST_CAROUSEL) && <HubPreview mode={previewMode} region={regionFor(previewMode)} on={previewOn} compact={L.previewCompact} />}
+        <HubPreview mode={previewMode} region={regionFor(previewMode)} on={previewOn} compact={L.previewCompact} />
       </View>
 
       {actionsBeside ? (
@@ -1200,7 +1191,7 @@ export default function QuizHubScreen() {
               {...(panelFits ? pan.panHandlers : null)}
               pointerEvents={open ? 'auto' : 'none'}
               accessibilityViewIsModal={open}
-              style={[styles.sheetShadow, !TEST_SHADOW && { shadowOpacity: 0 }, {
+              style={[styles.sheetShadow, {
                 height: L.sheetH,
                 transform: [{ translateY: sheetP.interpolate({ inputRange: [0, 1], outputRange: [0, closedY], extrapolate: 'clamp' }) }],
               }]}
@@ -1228,7 +1219,7 @@ export default function QuizHubScreen() {
                       </Pressable>
                     </View>
                   </View>
-                  {TEST_PANEL && panel}
+                  {panel}
                 </View>
               )}
             </Animated.View>
