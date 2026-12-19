@@ -17,7 +17,7 @@ export function resultLink(mode, region, islands) {
 // The share card leads with the challenge, then the score to beat and the
 // quiz's name. Long lines wrap (up to two) instead of squeezing, and the stack
 // is centred above the wordmark.
-async function drawCard(canvas, { headline, result, detail, quiz }, src = asset('/world-tile.jpg')) {
+async function drawCard(canvas, { headline, result, detail, quiz, placement, date }, src = asset('/world-tile.jpg')) {
   const globe = new Image();
   globe.src = src;
   await Promise.all([globe.decode().catch(() => {}), document.fonts.ready, document.fonts.load('56px "Jockey One"')]);
@@ -47,9 +47,10 @@ async function drawCard(canvas, { headline, result, detail, quiz }, src = asset(
     { font: '800 132px Lexend, sans-serif', color: '#ffce56', size: 132, lead: 132, gap: 28, lines: [result] },
     detail && { font: '500 38px Lexend, sans-serif', color: '#fff', size: 38, lead: 46, gap: 8, lines: [detail] },
     { font: '600 38px Lexend, sans-serif', color: '#a7efbc', size: 38, lead: 48, gap: 34, lines: wrap(quiz, '600 38px Lexend, sans-serif') },
+    placement && { font: '600 28px Lexend, sans-serif', color: '#ffce56', size: 28, lead: 34, gap: 16, lines: [placement] },
   ].filter(Boolean);
   const height = blocks.reduce((sum, b) => sum + (b.gap || 0) + b.size + (b.lines.length - 1) * b.lead, 0);
-  let y = Math.max(56, (500 - height) / 2);
+  let y = Math.max(20, (500 - height) / 2);
   for (const block of blocks) {
     ctx.font = block.font;
     ctx.fillStyle = block.color;
@@ -60,6 +61,12 @@ async function drawCard(canvas, { headline, result, detail, quiz }, src = asset(
   ctx.font = '48px "Jockey One", sans-serif';
   ctx.fillStyle = '#fff';
   ctx.fillText('WorldGuessr', 64, 572);
+  const divider = 64 + ctx.measureText('WorldGuessr').width + 24;
+  ctx.fillStyle = '#ffffff66';
+  ctx.fillRect(divider, 540, 2, 32);
+  ctx.font = '500 28px Lexend, sans-serif';
+  ctx.fillStyle = '#c3d3c9';
+  ctx.fillText(date, divider + 24, 566);
   return new Promise(resolve => canvas.toBlob(resolve));
 }
 
@@ -140,6 +147,7 @@ export default function QuizResults({ host, mode, region, islands, rank, result,
   const value = fixing ? t('quizRaceFixedScore', { found: result.first, total: result.count }) : time || score.toLocaleString(lang);
   const detail = time ? '' : '/ ' + (history.length * MAX_SCORE).toLocaleString(lang);
   const best = result.newBest ?? (!time && score > 0 && score >= result.best);
+  const placement = !fixing && rank >= 1 && rank <= 10 ? t('quizPlacement', { rank }) : '';
   const canShare = !fixing && !NO_PROFILE_LINKS;
   const shown = useRoll(value, lang);
   return (
@@ -152,9 +160,9 @@ export default function QuizResults({ host, mode, region, islands, rank, result,
       <p className="quizResultCheer">{t(cheer(fixing, time, score, history?.length * MAX_SCORE))}</p>
       {!time && perfect > 0 && <p>{t('quizFullPoints', { perfect, count: history.length })}</p>}
       {best && !fixing && <strong><FaTrophy aria-hidden="true" /> {t('quizNewBest')}</strong>}
-      {!fixing && rank >= 1 && rank <= 10 && <strong role="status">{t('quizPlacement', { rank })}</strong>}
+      {placement && <strong role="status">{placement}</strong>}
       <div className="quizResultButtons">
-        {canShare && <QuizShare onShare={onShare} t={t} mode={mode} quiz={quizName(t, mode, region)} result={value}
+        {canShare && <QuizShare onShare={onShare} t={t} lang={lang} placement={placement} mode={mode} quiz={quizName(t, mode, region)} result={value}
           max={time ? '' : (history.length * MAX_SCORE).toLocaleString(lang)} detail={detail} url={resultLink(mode, region, islands)} />}
         <button type="button" className={`mf-btn mf-btn--${canShare ? 'secondary' : 'primary'}`} onClick={play}>{t('playAgain')}</button>
       </div>
@@ -223,8 +231,9 @@ export function QuizReview({ open, instant, t, lang, time, rows, history, tag, o
   );
 }
 
-function QuizShare({ t, mode, quiz, result, max, detail, url, onShare }) {
-  const card = { headline: t(max ? 'quizBeatScore' : 'quizBeatTime'), result, detail, quiz };
+function QuizShare({ t, lang, placement, mode, quiz, result, max, detail, url, onShare }) {
+  const [date] = useState(() => new Date().toLocaleDateString(lang, { year: 'numeric', month: 'short', day: 'numeric' }));
+  const card = { headline: t(max ? 'quizBeatScore' : 'quizBeatTime'), result, detail, quiz, placement, date };
   const text = max ? t('quizShareScore', { score: result, max, quiz }) : t('quizShareTime', { time: result, quiz });
   const message = text + '\n' + url;
   if (onShare) return (
@@ -254,6 +263,7 @@ function WebShare({ t, mode, card, text, message, url }) {
   useEffect(() => {
     let active = true;
     let src;
+    setImage(null);
     drawCard(canvas.current, card).then(blob => {
       if (!active || !blob) return;
       src = URL.createObjectURL(blob);
@@ -265,7 +275,7 @@ function WebShare({ t, mode, card, text, message, url }) {
     };
     // The card is rebuilt each render; redraw only when its text changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [card.headline, card.result, card.detail, card.quiz, filename]);
+  }, [card.headline, card.result, card.detail, card.quiz, card.placement, card.date, filename]);
 
   useEffect(() => {
     if (feedback !== 'copied') return;
@@ -314,7 +324,7 @@ function WebShare({ t, mode, card, text, message, url }) {
         onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
         <div>
           <button type="button" className="quizShareClose" aria-label={t('close')} onClick={() => dialog.current.close()}><FaTimes /></button>
-          <canvas ref={canvas} width="1200" height="630" role="img" aria-label={text} />
+          <canvas ref={canvas} width="1200" height="630" role="img" aria-label={[text, card.placement, card.date].filter(Boolean).join(' ')} />
           <div className="quizShareButtons">
             {image && <a download={filename} href={image.src} className="mf-btn mf-btn--secondary">{t('quizSaveImage')}</a>}
             <button type="button" className="mf-btn mf-btn--primary" onClick={copy}>{t('quizCopyResult')}</button>

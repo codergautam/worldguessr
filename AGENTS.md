@@ -345,6 +345,7 @@ These repository-specific rules are additional non-negotiables:
 - In saved quiz History, center only the wordmark and keep Back at its original 40px height on desktop and mobile.
 - Enlarge the solo race counter and timer only on desktop web at 1000px and wider. Keep the existing size on smaller screens.
 - Use the localized “Can you beat my score?” for the iOS quiz share preview. Keep Android’s result and quiz name separated by a plain hyphen. Share the full challenge and URL on both platforms.
+- Use the localized “#1 worldwide today!” for earned ranks on solo quiz result cards and share images. Keep “Last 24 hours” on the leaderboard dialog.
 - Keep the web menu’s NEW! badge close to Quizzes with compact padding. Center the pill on the visible letters, which sit slightly below the flex row’s center. (Corrected 2026-12-18.)
 - Party login takes over idle sessions. Check actual roster seats, queues and solo play. Preserve socket verification across lobby and game resets, and report solo play only after a replay ad finishes.
 - An account with no 2v2 rating shows, is matched on and starts its first rated 2v2 at 500 (`ENTRY_RATING`, through `rating2v2` in `components/utils/eloSystem.js`), never its 1v1 rating. (Corrected 2026-12-19.)
