@@ -206,6 +206,61 @@ function nodes(tree, type) {
   ];
 }
 
+describe('mobile solo quiz rewards', () => {
+  function quizSave(mode = 'states') {
+    const auth = { secret: 'me', user: { totalXp: 1000, totalGamesPlayed: 10 }, applyGameResult: vi.fn() };
+    const useAuthStore = Object.assign(selector => selector(auth), { getState: () => auth });
+    const storeGame = vi.fn().mockResolvedValue({ success: true, rank: 3 });
+    const screen = screenHarness('quiz/[mode].tsx', {
+      params: { mode }, modules: { authStore: { useAuthStore }, api: { api: { storeGame } } },
+    });
+    return { auth, storeGame, onRun: nodes(screen.render(), 'QuizWebView')[0].props.onRun };
+  }
+
+  it.each([
+    ['states', { rounds: [], race: { first: 10, count: 12 } }, 108],
+    ['countries', { rounds: [], race: { first: 155, count: 155 } }, 500],
+    ['shapes', { rounds: [{ points: 5000 }, { points: 500 }] }, 30],
+    ['capitals', { rounds: [{ points: 999 }, { points: 0 }] }, 19],
+  ])('applies the saved %s reward once and returns the placement', async (mode, body, xp) => {
+    const { auth, storeGame, onRun } = quizSave(mode);
+    expect(await onRun(body)).toBe(3);
+    expect(storeGame).toHaveBeenCalledExactlyOnceWith('me', body);
+    expect(auth.applyGameResult).toHaveBeenCalledExactlyOnceWith({ xp, gamesPlayed: 1 });
+  });
+
+  it('does not apply a failed save or a late response to another account', async () => {
+    const { auth, storeGame, onRun } = quizSave();
+    const body = { rounds: [], race: { first: 12, count: 12 } };
+    storeGame.mockRejectedValueOnce(new Error('offline'));
+    expect(await onRun(body)).toBeUndefined();
+    storeGame.mockResolvedValueOnce({ success: false });
+    expect(await onRun(body)).toBeUndefined();
+    const saving = onRun(body);
+    auth.secret = 'other';
+    expect(await saving).toBeUndefined();
+    expect(auth.applyGameResult).not.toHaveBeenCalled();
+  });
+
+  it('counts both runs when Play Again finishes before the first save responds', async () => {
+    const { auth, onRun } = quizSave();
+    auth.applyGameResult.mockImplementation(({ xp }) => {
+      auth.user = { totalXp: auth.user.totalXp + xp, totalGamesPlayed: auth.user.totalGamesPlayed + 1 };
+    });
+    const body = { rounds: [], race: { first: 12, count: 12 } };
+    await Promise.all([onRun(body), onRun(body)]);
+    expect(auth.user).toEqual({ totalXp: 1240, totalGamesPlayed: 12 });
+  });
+
+  it('keeps the rank without double counting a race already reflected by a profile refresh', async () => {
+    const { auth, onRun } = quizSave();
+    const saving = onRun({ rounds: [], race: { first: 12, count: 12 } });
+    auth.user = { totalXp: 1120, totalGamesPlayed: 11 };
+    expect(await saving).toBe(3);
+    expect(auth.applyGameResult).not.toHaveBeenCalled();
+  });
+});
+
 describe('mobile quiz links', () => {
   async function openQuiz(params) {
     const screen = screenHarness('quiz/[mode].tsx', {

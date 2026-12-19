@@ -3,7 +3,7 @@
  * screens in QuizWebView. This screen keeps what a run leaves behind: the best
  * score, the storeGame save for a signed-in player, the ad between runs.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
@@ -53,13 +53,28 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
     return () => { sub.remove(); setActive(false); };
   }, [exit, standby]));
 
+  const savedRuns = useRef(0);
   const onRun = useCallback((body: QuizRunBody) => {
     if (!secret || !navigation.isFocused()) return;
-    // The server's own caps (api/storeGame.js): 20 a round, 500 a game.
-    const xp = Math.min(500, body.rounds.reduce((sum, r) => sum + Math.min(20, Math.floor((r.points || 0) / 50)), 0));
+    const before = useAuthStore.getState().user;
+    const savedBefore = savedRuns.current;
+    // Match api/storeGame.js. Races send finds instead of scored rounds.
+    const { race } = body;
+    const earned = race
+      ? race.first * 10 + (race.count - race.first) * 4
+      : body.rounds.reduce((sum, r) => sum + Math.min(20, Math.floor((r.points || 0) / 50)), 0);
+    const xp = Math.min(500, earned);
     return api.storeGame(secret, body)
-      .then(({ rank }) => {
-        useAuthStore.getState().applyGameResult({ xp, gamesPlayed: 1 });
+      .then(({ success, rank }) => {
+        const auth = useAuthStore.getState();
+        if (!success || auth.secret !== secret) return;
+        // A profile refresh can see the save before its rank arrives. Exclude
+        // other runs that finished saving in the meantime (Play Again).
+        const otherRuns = savedRuns.current - savedBefore;
+        savedRuns.current++;
+        if (before && auth.user && auth.user.totalGamesPlayed > before.totalGamesPlayed + otherRuns &&
+            auth.user.totalXp >= before.totalXp + xp) return rank;
+        auth.applyGameResult({ xp, gamesPlayed: 1 });
         return rank;
       })
       .catch(() => undefined);
