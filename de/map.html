@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en" translate="no" class="notranslate" style="background-color:#000000"><head><meta charSet="utf-8" data-next-head=""/><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" data-next-head=""/><title data-next-head="">Community-Karten - WorldGuessr</title><meta name="description" content="Explore the world on WorldGuessr, a free GeoGuessr alternative." data-next-head=""/><link rel="icon" type="image/x-icon" href="/fef00656129743768437b7589b7c48b1/icon.ico" data-next-head=""/><meta name="google" content="notranslate"/><link rel="preload" href="/fef00656129743768437b7589b7c48b1/street2.webp" as="image" type="image/webp" fetchpriority="high"/><link data-next-font="" rel="preconnect" href="/" crossorigin="anonymous"/><link rel="preload" href="/fef00656129743768437b7589b7c48b1/_next/static/css/6d4474fa9f03cc7e.css" as="style"/><link rel="preload" href="/fef00656129743768437b7589b7c48b1/_next/static/css/baab4b7ea317f655.css" as="style"/><script>
+<!DOCTYPE html><html lang="en" translate="no" class="notranslate" style="background-color:#000000"><head><meta charSet="utf-8" data-next-head=""/><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" data-next-head=""/><title data-next-head="">Community-Karten - WorldGuessr</title><meta name="description" content="Explore the world on WorldGuessr, a free GeoGuessr alternative." data-next-head=""/><link rel="icon" type="image/x-icon" href="/fef00656129743768437b7589b7c48b1/icon.ico" data-next-head=""/><meta name="google" content="notranslate"/><link rel="preload" href="/fef00656129743768437b7589b7c48b1/street2.webp" as="image" type="image/webp" fetchPriority="high"/><link data-next-font="" rel="preconnect" href="/" crossorigin="anonymous"/><link rel="preload" href="/fef00656129743768437b7589b7c48b1/_next/static/css/4508baef73eb6754.css" as="style"/><link rel="preload" href="/fef00656129743768437b7589b7c48b1/_next/static/css/b28074cfe2595082.css" as="style"/><script>
               window.dataLayer = window.dataLayer || [];
               window.gtag = function(){dataLayer.push(arguments);}
               gtag('js', new Date());
@@ -57,9 +57,6 @@
               from { opacity: 0; }
               to { opacity: 1; }
             }
-            @media (prefers-reduced-motion: reduce) {
-              html.site-bg-swap body::before { animation: none; }
-            }
             html.wg-welcome-pending body::after {
               content: '';
               position: fixed;
@@ -76,63 +73,4 @@
             html.wg-welcome-pending .banner-text {
               visibility: hidden;
             }
-          </style><link rel="stylesheet" href="/fef00656129743768437b7589b7c48b1/_next/static/css/6d4474fa9f03cc7e.css" data-n-g=""/><link rel="stylesheet" href="/fef00656129743768437b7589b7c48b1/_next/static/css/baab4b7ea317f655.css" data-n-p=""/><noscript data-n-css=""></noscript><script defer="" noModule="" src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/polyfills-42372ed130431b0a.js"></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/webpack-c35b1c19d59a718d.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/framework-fcad2c0942378c42.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/main-42bfd8f994bb6a88.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/pages/_app-b038455a7ce01ef5.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/606f3222-d06444588a701cd6.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/35e4d72e-433785080ac9cc06.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/7553-d825dffd730ff833.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/4454-5ebdef8889993974.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/993-c8f316d8af130cc8.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/1903-e459f550172ddf5c.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/pages/de/map-f6f31c6a4b26a6db.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/ubszMwxh0ZaWjDy35zI03/_buildManifest.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/ubszMwxh0ZaWjDy35zI03/_ssgManifest.js" defer=""></script></head><body class="mainBody notranslate" translate="no" style="background-color:#000000"><div id="__next"><div class="MapPage_container__xYWXo"><style>
-          .mainBody {
-            user-select: auto !important;
-            overflow: auto !important;
-          }
-          /* The vertical scrollbar comes and goes on this page (the map data
-             arrives after mount and the page grows), and on Windows each
-             toggle changes the viewport width and shifts the centred column.
-             Reserve the gutter so the width never moves. */
-          html, .mainBody {
-            scrollbar-gutter: stable;
-          }
-
-          .custom-marker {
-            background: none !important;
-            border: none !important;
-          }
-
-          .custom-marker div:hover {
-            transform: scale(1.2);
-          }
-
-          .marker-cluster {
-            background-color: rgba(255, 255, 255, 0.8);
-            border: 2px solid #4CAF50;
-            border-radius: 50%;
-            text-align: center;
-            font-size: 12px;
-            font-weight: bold;
-            line-height: 36px;
-            color: #333;
-            cursor: pointer;
-          }
-
-          .marker-cluster-small {
-            background-color: rgba(76, 175, 80, 0.8);
-            color: white;
-          }
-
-          .marker-cluster-medium {
-            background-color: rgba(255, 152, 0, 0.8);
-            color: white;
-          }
-
-          .marker-cluster-large {
-            background-color: rgba(244, 67, 54, 0.8);
-            color: white;
-          }
-
-          .marker-cluster div {
-            width: 36px;
-            height: 36px;
-            margin-left: 2px;
-            margin-top: 2px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-          }
-        </style><main class="MapPage_main__9rDnn"><div class="navbar hidden navbarColor "><div class="nonHome shown"><h1 class="navbar__title desktop">WorldGuessr</h1><h1 class="navbar__title mobile">WG</h1><div style="display:contents;visibility:visible"><button class="gameBtn navBtn backBtn g2_red_button desktop">Zurück</button><button class="gameBtn navBtn backBtn g2_red_button mobile" aria-label="Zurück"><svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="1em" width="1em" xmlns="http://www.w3.org/2000/svg"><path d="M257.5 445.1l-22.2 22.2c-9.4 9.4-24.6 9.4-33.9 0L7 273c-9.4-9.4-9.4-24.6 0-33.9L201.4 44.7c9.4-9.4 24.6-9.4 33.9 0l22.2 22.2c9.5 9.5 9.3 25-.4 34.3L136.6 216H424c13.3 0 24 10.7 24 24v32c0 13.3-10.7 24-24 24H136.6l120.5 114.8c9.8 9.3 10 24.8.4 34.3z"></path></svg></button></div></div><div class="navbar__right"></div></div><div class="MapPage_branding__HuPlP" data-nosnippet=""><h1>WorldGuessr</h1><center><button class="MapPage_backButton__hUtxm">← <!-- -->Zurück zum Spiel</button></center></div></main></div></div><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}},"page":"/de/map","query":{},"buildId":"ubszMwxh0ZaWjDy35zI03","assetPrefix":"/fef00656129743768437b7589b7c48b1","nextExport":true,"autoExport":true,"isFallback":false,"scriptLoader":[]}</script></body></html>
+          </style><link rel="stylesheet" href="/fef00656129743768437b7589b7c48b1/_next/static/css/4508baef73eb6754.css" data-n-g=""/><link rel="stylesheet" href="/fef00656129743768437b7589b7c48b1/_next/static/css/b28074cfe2595082.css" data-n-p=""/><noscript data-n-css=""></noscript><script defer="" noModule="" src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/polyfills-42372ed130431b0a.js"></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/webpack-7104e3124747fe16.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/framework-fcad2c0942378c42.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/main-42bfd8f994bb6a88.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/pages/_app-c3f18821fba994bc.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/606f3222-50e3f9f44f40339e.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/35e4d72e-e3ce17bab29a407a.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/6464-bab0cc12a78a699b.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/5316-40612c0ff7a1fec1.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/4454-5ebdef8889993974.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/993-7c9e4c2b55d43a93.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/2255-79f24c4a3f117616.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/chunks/pages/de/map-a1e254ded2261b86.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/axrgG8t2LGz_cABCH8kUs/_buildManifest.js" defer=""></script><script src="/fef00656129743768437b7589b7c48b1/_next/static/axrgG8t2LGz_cABCH8kUs/_ssgManifest.js" defer=""></script></head><body class="mainBody notranslate" translate="no" style="background-color:#000000"><div id="__next"><style>.mainBody { user-select: auto !important; }</style><div class="maps-page MapPage_page__7OUYW"><div class="MapPage_scroll__SryzM"><div><header class="MapPage_topbar___2kD0"><button class="MapPage_back__pnrZv" aria-label="Zurück zum Spiel" title="Zurück zum Spiel"><svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" height="1em" width="1em" xmlns="http://www.w3.org/2000/svg"><path d="M257.5 445.1l-22.2 22.2c-9.4 9.4-24.6 9.4-33.9 0L7 273c-9.4-9.4-9.4-24.6 0-33.9L201.4 44.7c9.4-9.4 24.6-9.4 33.9 0l22.2 22.2c9.5 9.5 9.3 25-.4 34.3L136.6 216H424c13.3 0 24 10.7 24 24v32c0 13.3-10.7 24-24 24H136.6l120.5 114.8c9.8 9.3 10 24.8.4 34.3z"></path></svg></button><button class="MapPage_wordmark__iLowZ">WorldGuessr</button></header></div></div></div></div><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}},"page":"/de/map","query":{},"buildId":"axrgG8t2LGz_cABCH8kUs","assetPrefix":"/fef00656129743768437b7589b7c48b1","nextExport":true,"autoExport":true,"isFallback":false,"scriptLoader":[]}</script></body></html>
