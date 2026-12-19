@@ -1530,7 +1530,8 @@
 
 .matchStats {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   color: #8b949e;
   font-size: 0.85rem;
   margin-bottom: 8px;

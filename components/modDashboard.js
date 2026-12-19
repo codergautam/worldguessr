@@ -2081,8 +2081,9 @@ export default function ModDashboard({ session }) {
                           </span>
                         </div>
                         <div className={styles.matchStats}>
+                          <span>1v1 Elo: {match.elo || STARTING_ELO}</span>
+                          <span>2v2 Elo: {match.elo2v2 ?? '—'}</span>
                           <span>XP: {match.totalXp?.toLocaleString() || 0}</span>
-                          <span>Elo: {match.elo || STARTING_ELO}</span>
                           <span>Joined: {new Date(match.created_at).toLocaleDateString()}</span>
                         </div>
                         {/* {match.email && (
@@ -2132,8 +2133,9 @@ export default function ModDashboard({ session }) {
                     </div>
 
                     <div className={styles.userStats}>
+                      <span>1v1 Elo: {targetUser.elo}</span>
+                      <span>2v2 Elo: {targetUser.elo2v2 ?? '—'}</span>
                       <span>XP: {targetUser.totalXp?.toLocaleString()}</span>
-                      <span>Elo: {targetUser.elo}</span>
                       <span>Games: {targetUser.totalGamesPlayed}</span>
                       <span>Joined: {new Date(targetUser.created_at).toLocaleDateString()}</span>
                     </div>
@@ -2971,7 +2973,8 @@ export default function ModDashboard({ session }) {
                     <thead>
                       <tr>
                         <th>Player</th>
-                        <th>ELO</th>
+                        <th>1v1 Elo</th>
+                        <th>2v2 Elo</th>
                         <th>{suspectsMinPoints}+ Rounds</th>
                         <th>Total Rounds</th>
                         <th>High %</th>
@@ -2998,6 +3001,7 @@ export default function ModDashboard({ session }) {
                             </span>
                           </td>
                           <td>{s.elo}</td>
+                          <td>{s.elo2v2 ?? '—'}</td>
                           <td className={styles.suspectHighlight}>{s.highRounds}</td>
                           <td>{s.totalRounds}</td>
                           <td className={s.highRoundPct >= 50 ? styles.suspectDanger : ''}>{s.highRoundPct}%</td>

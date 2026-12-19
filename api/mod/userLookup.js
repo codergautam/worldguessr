@@ -4,6 +4,9 @@ import Report from '../../models/Report.js';
 import ModerationLog from '../../models/ModerationLog.js';
 import NameChangeRequest from '../../models/NameChangeRequest.js';
 import UserStats from '../../models/UserStats.js';
+import { rating2v2 } from '../../components/utils/eloSystem.js';
+
+const SEARCH_FIELDS = '_id username totalXp elo elo2v2 banned banType pendingNameChange staff created_at';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -68,7 +71,7 @@ export default async function handler(req, res) {
       if (isObjectId) {
         // Search by account ID
         const userById = await User.findById(searchTerm)
-          .select('_id username totalXp elo banned banType pendingNameChange staff created_at')
+          .select(SEARCH_FIELDS)
           .lean();
         if (userById) {
           currentNameMatches = [userById];
@@ -78,7 +81,7 @@ export default async function handler(req, res) {
         currentNameMatches = await User.find({
           email: { $regex: new RegExp(searchTerm, 'i') }
         })
-          .select('_id username totalXp elo banned banType pendingNameChange staff created_at')
+          .select(SEARCH_FIELDS)
           .limit(10)
           .lean();
       } else {
@@ -86,7 +89,7 @@ export default async function handler(req, res) {
         currentNameMatches = await User.find({
           username: { $regex: new RegExp(searchTerm, 'i') }
         })
-          .select('_id username totalXp elo banned banType pendingNameChange staff created_at')
+          .select(SEARCH_FIELDS)
           .limit(10)
           .lean();
       }
@@ -113,7 +116,7 @@ export default async function handler(req, res) {
       const pastNameUsers = await User.find({
         _id: { $in: pastNameAccountIds.filter(id => !currentMatchIds.includes(id)) }
       })
-        .select('_id username totalXp elo banned banType pendingNameChange staff created_at')
+        .select(SEARCH_FIELDS)
         .limit(10)
         .lean();
 
@@ -139,7 +142,7 @@ export default async function handler(req, res) {
       ];
 
       return res.status(200).json({
-        searchResults: allMatches,
+        searchResults: allMatches.map(user => ({ ...user, elo2v2: rating2v2(user) })),
         totalMatches: allMatches.length
       });
     }
@@ -235,6 +238,7 @@ export default async function handler(req, res) {
               username: match.user.username,
               totalXp: match.user.totalXp,
               elo: match.user.elo,
+              elo2v2: rating2v2(match.user),
               banned: match.user.banned,
               banType: match.user.banType,
               pendingNameChange: match.user.pendingNameChange,
@@ -299,6 +303,7 @@ async function buildUserResponse(targetUser) {
       totalXp: targetUser.totalXp,
       totalGamesPlayed: targetUser.totalGamesPlayed,
       elo: targetUser.elo,
+      elo2v2: rating2v2(targetUser),
       created_at: targetUser.created_at,
       banned: targetUser.banned,
       banType: targetUser.banType || 'none',

@@ -1,6 +1,7 @@
 import User from '../../models/User.js';
 import Game from '../../models/Game.js';
 import Report from '../../models/Report.js';
+import { rating2v2 } from '../../components/utils/eloSystem.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -85,7 +86,7 @@ export default async function handler(req, res) {
     const accountIds = suspects.map(s => s.accountId);
     const users = await User.find(
       { _id: { $in: accountIds } },
-      { _id: 1, banned: 1, banType: 1, elo: 1 }
+      { _id: 1, banned: 1, banType: 1, elo: 1, elo2v2: 1 }
     ).lean();
 
     const userMap = {};
@@ -118,6 +119,7 @@ export default async function handler(req, res) {
       banned: userMap[s.accountId]?.banned || false,
       banType: userMap[s.accountId]?.banType || null,
       elo: userMap[s.accountId]?.elo || 0,
+      elo2v2: userMap[s.accountId] ? rating2v2(userMap[s.accountId]) : null,
       pendingReports: pendingMap[s.accountId] || 0
     }));
 

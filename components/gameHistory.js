@@ -64,8 +64,9 @@ export default function GameHistory(props) {
             gap: '15px',
             flexWrap: 'wrap'
           }}>
+            <span>1v1 Elo: {targetUserData.elo}</span>
+            <span>2v2 Elo: {targetUserData.elo2v2 ?? '—'}</span>
             <span>Total XP: {targetUserData.totalXp?.toLocaleString()}</span>
-            <span>Elo: {targetUserData.elo}</span>
             <span>Games: {targetUserData.totalGamesPlayed}</span>
             <span>Joined: {new Date(targetUserData.created_at).toLocaleDateString()}</span>
             {targetUserData.banned && <span style={{color: '#f44336', fontWeight: 'bold'}}>BANNED</span>}
