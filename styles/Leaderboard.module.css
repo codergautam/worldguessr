@@ -286,7 +286,6 @@
     linear-gradient(180deg, rgba(12, 16, 34, 0.82) 0%, rgba(6, 9, 20, 0.86) 100%),
     linear-gradient(135deg, rgba(76, 175, 80, 0.08) 0%, rgba(0, 0, 0, 0) 60%);
   border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow:
     0 8px 32px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -544,7 +543,7 @@
 /* Heads the duo list, below the Your duos card. */
 .sectionLabel {
   margin: 0.75rem 0.5rem 1rem;
-  font-size: 1.75rem;
+  font-size: 1.35rem;
   font-weight: 700;
   text-align: center;
   color: white;
@@ -768,8 +767,13 @@
      four actually change on :hover. */
   transition: background 0.3s ease, transform 0.3s ease,
               box-shadow 0.3s ease, border-color 0.3s ease;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  /* Rows come in one by one, top first (--row is set per row, capped). */
+  /* No outline: only the viewer's own duo row is outlined. */
+  border: 1px solid transparent;
+}
+
+/* When a board opens, its rows come in one by one, top first (--row is set per
+   row, capped). Rows a show/hide inactive switch adds keep their quick fade. */
+.revealing .leaderboardItem {
   animation: rowIn 520ms cubic-bezier(0.22, 1, 0.36, 1) calc(120ms + var(--row, 0) * 60ms) backwards;
 }
 
@@ -788,12 +792,10 @@
   background: rgba(255, 255, 255, 0.08);
   transform: translateX(8px) scale(1.02);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
-  border-color: rgba(255, 255, 255, 0.1);
 }
 
 /* Ranks 1 to 3 wear their medal's colour: a tinted row, the score in that
-   colour, and a sheen that crosses the row on hover.
-   First place is a little taller. */
+   colour, and a sheen that crosses the row on hover. */
 .tier1 { --tier: 255, 200, 40; }
 .tier2 { --tier: 205, 214, 228; }
 .tier3 { --tier: 222, 136, 74; }
@@ -823,22 +825,11 @@
   animation: shimmer 1000ms ease-in-out;
 }
 
-.tier1 {
-  padding-top: 1.3rem;
-  padding-bottom: 1.3rem;
-}
-
-.tier1 .username {
-  font-size: 1.2rem;
-  font-weight: 700;
-}
-
 .topThree .score {
   color: rgb(var(--tier));
 }
 
 .tier1 .score {
-  font-size: 1.55rem;
   text-shadow: 0 0 14px rgba(var(--tier), 0.45);
 }
 
@@ -865,9 +856,6 @@
 }
 
 .medal1 {
-  width: 42px;
-  height: 42px;
-  font-size: 1.2rem;
   background: linear-gradient(145deg, #FFE580 0%, #F2B705 100%);
   color: #4a3500;
   box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.6), inset 0 -2px 4px rgba(0, 0, 0, 0.18), 0 0 16px rgba(242, 183, 5, 0.55);
@@ -895,6 +883,7 @@
   gap: 4px 12px;
   margin: -0.5rem 0.5rem 1rem;
   font-size: 0.85rem;
+  text-align: center;
   color: rgba(255, 255, 255, 0.6);
 }
 
@@ -1098,7 +1087,7 @@
   }
 
   .sectionLabel {
-    font-size: 1.4rem;
+    font-size: 1.15rem;
   }
 
   .myDuoRow .rankBadge {

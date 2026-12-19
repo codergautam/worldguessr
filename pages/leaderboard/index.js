@@ -260,6 +260,19 @@ const Leaderboard = ({ }) => {
 
   const boardRef = useRef(null);
   const rowsBefore = useRef(null);
+  // A board that opens plays its row-by-row entrance once; rows a show/hide
+  // inactive switch adds later get only their own fade.
+  const boardKey = queryFor({ ...view, showInactive: false });
+  const boardShown = (!loading || refreshing) && !error;
+  const revealedBoard = useRef(null);
+  const [revealing, setRevealing] = useState(null);
+  useLayoutEffect(() => {
+    if (!boardShown || revealedBoard.current === boardKey) return undefined;
+    revealedBoard.current = boardKey;
+    setRevealing(boardKey);
+    const id = setTimeout(() => setRevealing(null), 1800);
+    return () => clearTimeout(id);
+  }, [boardShown, boardKey]);
   const lastStatus = useRef(result.status);
   const boardOf = (mode, pastDay, country) => `${mode}|${pastDay}|${country}`;
   // Where each row (and the Your Rank card) sits in the board just before the
@@ -459,11 +472,11 @@ const Leaderboard = ({ }) => {
         )}
 
 
-        {(!loading || refreshing) && !error && (
+        {boardShown && (
           <div
-            key={queryFor({ ...view, showInactive: false })}
+            key={boardKey}
             ref={boardRef}
-            className={`${styles.leaderboardContainer} ${refreshing ? styles.refreshing : ''}`}
+            className={`${styles.leaderboardContainer} ${refreshing ? styles.refreshing : ''} ${revealing === boardKey ? styles.revealing : ''}`}
           >
             {session && result.forMode === 'duos' && leaderboardData?.myDuos?.length > 0 && (
               <div className={`${styles.myRankCard} ${styles.myDuosCard}`}>
@@ -518,8 +531,8 @@ const Leaderboard = ({ }) => {
                 <div className={styles.activityLine}>
                   <span key={String(view.showInactive)} className={styles.activityLabel}>
                     {view.showInactive
-                      ? withFallback(text, 'leaderboardAllPlayers', 'All players')
-                      : withFallback(text, 'leaderboardActiveOnly', 'Active in the last {{days}} days', { days: activityDays })}
+                      ? withFallback(text, 'leaderboardInactiveShown', 'This view includes inactive players.')
+                      : withFallback(text, 'leaderboardInactiveNote', "Players who haven't played a ranked game in the last {{days}} days aren't shown.", { days: activityDays })}
                   </span>
                   <button type="button" onClick={() => switchView({ showInactive: !view.showInactive })}>
                     <span key={String(view.showInactive)} className={styles.activityLabel}>

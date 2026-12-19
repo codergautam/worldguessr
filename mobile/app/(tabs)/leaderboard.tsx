@@ -120,9 +120,9 @@ function RankMedal({ rank }: { rank: 1 | 2 | 3 }) {
       colors={MEDALS[rank].colors}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
-      style={[styles.medal, rank === 1 && styles.medalFirst, { shadowColor: `rgb(${TIERS[rank]})` }]}
+      style={[styles.medal, { shadowColor: `rgb(${TIERS[rank]})` }]}
     >
-      <Text style={[styles.medalText, rank === 1 && styles.medalTextFirst, { color: MEDALS[rank].text }]}>{rank}</Text>
+      <Text style={[styles.medalText, { color: MEDALS[rank].text }]}>{rank}</Text>
     </LinearGradient>
   );
 }
@@ -349,7 +349,7 @@ export default function LeaderboardScreen() {
     if (item.players) {
       const mine = !!me && item.players.some((p) => p.username.toLowerCase() === me);
       return (
-        <Animated.View entering={rowEntering(index)} style={[styles.leaderboardItem, styles.duoItem, isTopThree && styles.topThree, rank === 1 && styles.tierFirst, mine && styles.mineItem]}>
+        <Animated.View entering={rowEntering(index)} style={[styles.leaderboardItem, styles.duoItem, isTopThree && styles.topThree, mine && styles.mineItem]}>
           {isTopThree && <TierBackdrop rank={rank as 1 | 2 | 3} />}
           <View style={[styles.rankNumber, styles.duoRank]}>
             {isTopThree ? (
@@ -373,7 +373,7 @@ export default function LeaderboardScreen() {
             ))}
           </View>
           <View style={styles.scoreContainer}>
-            <Text style={[styles.score, isTopThree && { color: tierColor(rank) }, rank === 1 && styles.scoreFirst]}>
+            <Text style={[styles.score, isTopThree && { color: tierColor(rank) }]}>
               {item.wins}
               <Text style={styles.winsLabel}> {winsLabel(item.wins ?? 0)}</Text>
             </Text>
@@ -389,7 +389,6 @@ export default function LeaderboardScreen() {
         style={({ pressed }) => [
           styles.leaderboardItem,
           isTopThree && styles.topThree,
-          rank === 1 && styles.tierFirst,
           pressed && { opacity: 0.8 },
         ]}
         onPress={() => router.push(`/user/${item.username}` as any)}
@@ -410,7 +409,7 @@ export default function LeaderboardScreen() {
             name={item.username}
             countryCode={item.countryCode}
             flagSize={18}
-            textStyle={[styles.username, rank === 1 && styles.usernameFirst]}
+            textStyle={styles.username}
             style={styles.usernameRow}
             glow={item.nameGlow}
             // Animated (Aug 11, "animated nametag not working in places like
@@ -424,7 +423,7 @@ export default function LeaderboardScreen() {
 
         {/* Score */}
         <View style={styles.scoreContainer}>
-          <Text style={[styles.score, isTopThree && { color: tierColor(rank) }, rank === 1 && styles.scoreFirst]}>
+          <Text style={[styles.score, isTopThree && { color: tierColor(rank) }]}>
             {formatScore(mode !== 'xp' ? item.elo : item.totalXp, isDailyLeaderboard)}
           </Text>
           <Text style={styles.scoreLabel}>{t(mode !== 'xp' ? 'ELO' : 'xp')}</Text>
@@ -565,8 +564,8 @@ export default function LeaderboardScreen() {
         <View style={styles.activityLine}>
           <Animated.Text style={[styles.activityText, activityLabelStyle]}>
             {showInactive
-              ? t('leaderboardAllPlayers', undefined, 'All players')
-              : t('leaderboardActiveOnly', { days: activityDays }, `Active in the last ${activityDays} days`)}
+              ? t('leaderboardInactiveShown', undefined, 'This view includes inactive players.')
+              : t('leaderboardInactiveNote', { days: activityDays }, `Players who haven't played a ranked game in the last ${activityDays} days aren't shown.`)}
           </Animated.Text>
           <Pressable accessibilityRole="button" hitSlop={8} onPress={toggleInactive}>
             <Animated.Text style={[styles.activityButtonText, activityLabelStyle]}>
@@ -849,8 +848,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
     overflow: 'hidden',
   },
   listContent: {
@@ -957,16 +954,14 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderRadius: 15,
+    // No outline: only the viewer's own duo row is outlined.
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: 'transparent',
   },
   topThree: {
     backgroundColor: 'transparent',
     borderColor: 'transparent',
     overflow: 'hidden',
-  },
-  tierFirst: {
-    paddingVertical: 16,
   },
   myNameRow: {
     flexDirection: 'row',
@@ -983,16 +978,6 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.78)',
     fontFamily: 'Lexend-Medium',
     fontSize: 12,
-  },
-  usernameFirst: {
-    fontSize: 17,
-    fontFamily: 'Lexend-Bold',
-  },
-  scoreFirst: {
-    fontSize: 21,
-    textShadowColor: 'rgba(255, 200, 40, 0.45)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 10,
   },
 
   // ── Rank ──────────────────────────────────────────────────
@@ -1018,19 +1003,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.5,
     shadowRadius: 6,
   },
-  medalFirst: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    shadowOpacity: 0.7,
-    shadowRadius: 8,
-  },
   medalText: {
     fontSize: 15,
     fontFamily: 'Lexend-Bold',
-  },
-  medalTextFirst: {
-    fontSize: 18,
   },
   // Under the board's heading where the activity window applies.
   activityLine: {
@@ -1048,6 +1023,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: 'Lexend',
     color: 'rgba(255, 255, 255, 0.6)',
+    textAlign: 'center',
   },
   activityButtonText: {
     fontSize: 13,
@@ -1216,7 +1192,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 12,
     textAlign: 'center',
-    fontSize: 24,
+    fontSize: 19,
     fontFamily: 'Lexend-Bold',
     color: '#fff',
   },
