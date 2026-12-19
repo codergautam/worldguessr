@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Clock, loadCountryData, QUIZ_COUNTRY_BY_CODE, QuizGame, QuizGlobe, QuizRace, raceSecs, useConfetti, useEndConfetti } from '@mapfinder/quiz-kit';
 import { haversineKm } from '@/shared/modes/score';
-import { finishTime, fmtRaceTime, standingTime } from '@/shared/modes/client';
+import { finishTime, fmtRaceTime, standingTime, standingTimeTitle } from '@/shared/modes/client';
 import { canEndQuizRound, partyQuizOf, RACE_CLOSING_MS } from '@/shared/modes/party';
 import compass from '@/public/loader.webp';
 import { standings } from '@/shared/modes/partyRaceStandings';
@@ -564,9 +564,11 @@ function RaceHud({ gameData, raceExit, myId, timeOffset, total, host, onExit, on
     ? rows.find(row => row.elapsedMs != null && race.startAt + row.elapsedMs === closingAt) : null;
   const clock = <Clock deadline={race.deadlineAt} offset={timeOffset} suffix="s" />;
   const timeLeft = clockText(t, 'quizPartyTimeLeft', 'time', clock);
-  const value = (row) => row.elapsedMs != null ? standingTime(host.lang, row.elapsedMs, rows) : row.left ? t('quizPartyLeftEarly') : `${row.count} / ${total}`;
+  const times = rows.map(row => row.elapsedMs);
+  const finish = (ms) => <span title={standingTimeTitle(host.lang, ms, times)}>{standingTime(ms)}</span>;
+  const value = (row) => row.elapsedMs != null ? finish(row.elapsedMs) : row.left ? t('quizPartyLeftEarly') : `${row.count} / ${total}`;
   // End cards (including a finisher's card while others race) say "N found", never "N / total".
-  const endValue = (row) => row.elapsedMs != null ? standingTime(host.lang, row.elapsedMs, rows)
+  const endValue = (row) => row.elapsedMs != null ? finish(row.elapsedMs)
     : row.left ? t('quizPartyLeftEarly') : t('quizPartyFoundCount', { count: row.count });
   // Once this player is done, every row opens to show how that player is
   // getting on. Never while racing: it would show the targets ahead.

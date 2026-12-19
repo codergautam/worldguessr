@@ -1,20 +1,20 @@
 import { expect, test } from 'vitest';
-import { standingTime } from '../shared/modes/client.js';
-
-const rows = (...ms) => ms.map(elapsedMs => ({ elapsedMs }));
+import { standingTime, standingTimeTitle } from '../shared/modes/client.js';
+import { standings } from '../shared/modes/partyRaceStandings.js';
 
 test('a race standing reads in minutes and seconds', () => {
-  expect(standingTime('en', 141230, rows(141230, 158640))).toBe('2m 21s');
-  expect(standingTime('en', 48900, rows(48900, null))).toBe('48s');
-  expect(standingTime('en', 120000, rows(120000))).toBe('2m 0s');
+  expect(standingTime(141230)).toBe('2m 21s');
+  expect(standingTime(48900)).toBe('48s');
+  expect(standingTime(120000)).toBe('2m 0s');
 });
 
-test('milliseconds show only where another finisher has the same whole second', () => {
-  const field = rows(141230, 141870, 158640, null);
-  expect(standingTime('en', 141230, field)).toBe('2m 21.230s');
-  expect(standingTime('en', 141870, field)).toBe('2m 21.870s');
-  expect(standingTime('en', 158640, field)).toBe('2m 38s');
-  expect(standingTime('de', 41050, rows(41050, 41900))).toBe('41,050s');
-  // An exact tie: the digits would not tell them apart.
-  expect(standingTime('en', 141230, rows(141230, 141230))).toBe('2m 21s');
+test('same-second finishes rank by exact time and show milliseconds only on hover', () => {
+  const rows = standings({ seats: [{ elapsedMs: 312882 }, { elapsedMs: 312288 }] });
+  const times = rows.map(row => row.elapsedMs);
+  expect(rows.map(({ rank, elapsedMs }) => [rank, standingTime(elapsedMs), standingTimeTitle('en', elapsedMs, times)])).toEqual([
+    [1, '5m 12s', '5m 12.288s'],
+    [2, '5m 12s', '5m 12.882s'],
+  ]);
+  expect(standingTimeTitle('de', 41050, [41050, 41900])).toBe('41,050s');
+  expect(standingTimeTitle('en', 141230, [141230, 141230, 142000, null])).toBeUndefined();
 });

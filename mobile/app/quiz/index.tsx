@@ -1195,7 +1195,7 @@ export default function QuizHubScreen() {
                     </View>
                     {!!row.countryCode && <CountryFlag countryCode={row.countryCode} size={14} />}
                     <Text numberOfLines={1} style={[styles.topText, { flex: 1 }, row.me && styles.topMeText]}>{row.username}</Text>
-                    <Text style={[styles.topText, styles.topValue, row.me && styles.topMeText]}>{spec?.race ? standingTime(getCurrentLanguage(), row.value, topRows.map(r => ({ elapsedMs: r.value }))) : fmtBest(mode, row.value)}</Text>
+                    <Text style={[styles.topText, styles.topValue, row.me && styles.topMeText]}>{spec?.race ? standingTime(row.value) : fmtBest(mode, row.value)}</Text>
                   </Pressable>
                 ))}
               </ScrollView>

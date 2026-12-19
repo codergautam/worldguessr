@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IoTrophy, IoTimeOutline, IoClose, IoPlay } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
 import { quizOf, MODE_LABEL_KEYS } from '../modes/quizClient';
-import { standingTime, fmtBest, regionLabel, islandOption, playChoice } from '../../shared/modes/client.js';
+import { standingTime, standingTimeTitle, fmtBest, regionLabel, islandOption, playChoice } from '../../shared/modes/client.js';
 import nameFromCode from '../utils/nameFromCode';
 import CountryFlag from '../utils/countryFlag';
 import { NO_PROFILE_LINKS } from '../utils/externalLinks';
@@ -81,7 +81,7 @@ export default function useQuizLeaderboard({ secret, mode, region, islands, onPl
             const cells = <>
               <b className={i < 3 ? 'is-medal' : undefined}>{i + 1}</b>
               <span>{row.countryCode && <CountryFlag countryCode={row.countryCode} marginRight="0" />}<em>{row.username}</em></span>
-              <strong>{quiz.race ? standingTime(lang, row.value, rows.map(r => ({ elapsedMs: r.value }))) : fmtBest(mode, row.value)}</strong>
+              <strong title={quiz.race ? standingTimeTitle(lang, row.value, rows.map(r => r.value)) : undefined}>{quiz.race ? standingTime(row.value) : fmtBest(mode, row.value)}</strong>
             </>;
             const cls = 'quizTopRow' + (row.me ? ' is-me' : '');
             // A new tab keeps the hub and this board open; builds without
