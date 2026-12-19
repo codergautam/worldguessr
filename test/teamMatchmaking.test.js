@@ -3,7 +3,7 @@ import Game from '../ws/classes/Game.js';
 import { games, players } from '../serverUtils/states.js';
 import {
   chooseTeammates, chooseTeamPairs, teamWindowFor, pairWins2v2Id,
-  TEAM_OPEN_MS, TEAM_REMATCH_COOLDOWN_MS, TEAM_WINDOW_STEP, TEAM_WIDEN_EVERY_MS,
+  TEAM_OPEN_MS, TEAM_REMATCH_COOLDOWN_MS,
 } from '../ws/matchmakingV2.js';
 
 const NOW = 1_000_000;
@@ -78,9 +78,9 @@ describe('chooseTeammates', () => {
 });
 
 describe('teamWindowFor', () => {
-  it('starts at 100, widens by 50 every three seconds and opens completely at fifteen', () => {
-    expect([0, 2999, 3000, 6000, 9000, 12000, 14999, 15000].map(teamWindowFor))
-      .toEqual([100, 100, 150, 200, 250, 300, 300, Infinity]);
+  it('widens at 3, 10 and 20 seconds and opens completely at 35 seconds', () => {
+    expect([0, 2999, 3000, 9999, 10000, 19999, 20000, 34999, 35000].map(teamWindowFor))
+      .toEqual([100, 100, 150, 150, 200, 200, 250, 250, Infinity]);
   });
 });
 
@@ -98,8 +98,9 @@ describe('chooseTeamPairs', () => {
     expect(pairs).toEqual([]);
   });
 
-  it('holds two teams 400 apart until one has waited fifteen seconds', () => {
-    const pair = (wait) => chooseTeamPairs([entry('a', 800, wait), entry('b', 1200)], { now: NOW });
+  it('holds a 461 vs 726.5 matchup until the longer wait reaches 35 seconds', () => {
+    const pair = (wait) => chooseTeamPairs([entry('a', 461, wait), entry('b', 726.5, 10876)], { now: NOW });
+    expect(pair(12504)).toEqual([]);
     expect(pair(TEAM_OPEN_MS - 1)).toEqual([]);
     expect(pair(TEAM_OPEN_MS)).toHaveLength(1);
   });
@@ -112,10 +113,9 @@ describe('chooseTeamPairs', () => {
     expect(keys(pairs)).toEqual([['a', 'b']]);
   });
 
-  it.each([1, 2, 3, 4])('admits the next gap after step %i for either waiting team', step => {
-    const at = step * TEAM_WIDEN_EVERY_MS;
+  it.each([[3000, 150], [10000, 200], [20000, 250]])('at %i ms admits a gap of %i', (at, gap) => {
     const pair = (wait) => chooseTeamPairs(
-      [entry('a', 600), entry('b', 600 + 100 + step * TEAM_WINDOW_STEP, wait)], { now: NOW },
+      [entry('a', 600), entry('b', 600 + gap, wait)], { now: NOW },
     );
     expect(pair(at - 1)).toEqual([]);
     expect(pair(at)).toHaveLength(1);
