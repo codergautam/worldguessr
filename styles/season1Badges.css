@@ -1119,6 +1119,7 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
+    align-items: baseline;
     gap: 4px clamp(14px, 5cqw, 26px);
     color: #f2f6f5;
     font-size: clamp(12px, 4.1cqw, 19px);
