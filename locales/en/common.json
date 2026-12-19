@@ -421,6 +421,7 @@
   "usernameChangeExplanation": "Your username has been flagged as inappropriate. You must change your username before you can continue playing multiplayer games.",
   "goToProfileToChange": "Go to your Profile tab to change your username.",
   "eloRefunded": "ELO Refunded",
+  "gameEloRefund": "refunded",
   "reportsFiled": "Reports Filed",
   "effectiveReports": "Effective Reports",
   "eloRefundsTab": "ELO Refunds",
