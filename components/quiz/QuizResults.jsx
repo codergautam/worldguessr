@@ -122,7 +122,7 @@ function cheer(fixing, time, score, max) {
   return 'quizResultStart';
 }
 
-export default function QuizResults({ host, mode, region, islands, result, onShare }) {
+export default function QuizResults({ host, mode, region, islands, rank, result, onShare }) {
   const { t, lang } = host;
   const { time, score, history, tag, onRow, play, practice, fixing, onReview, onFocus } = result;
   const [review, setReview] = useState(false);
@@ -152,6 +152,7 @@ export default function QuizResults({ host, mode, region, islands, result, onSha
       <p className="quizResultCheer">{t(cheer(fixing, time, score, history?.length * MAX_SCORE))}</p>
       {!time && perfect > 0 && <p>{t('quizFullPoints', { perfect, count: history.length })}</p>}
       {best && !fixing && <strong><FaTrophy aria-hidden="true" /> {t('quizNewBest')}</strong>}
+      {!fixing && rank >= 1 && rank <= 10 && <strong role="status">{t('quizPlacement', { rank })}</strong>}
       <div className="quizResultButtons">
         {canShare && <QuizShare onShare={onShare} t={t} mode={mode} quiz={quizName(t, mode, region)} result={value}
           max={time ? '' : (history.length * MAX_SCORE).toLocaleString(lang)} detail={detail} url={resultLink(mode, region, islands)} />}

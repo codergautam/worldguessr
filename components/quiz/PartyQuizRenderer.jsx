@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Clock, loadCountryData, QUIZ_COUNTRY_BY_CODE, QuizGame, QuizGlobe, QuizRace, raceSecs, useConfetti, useEndConfetti } from '@mapfinder/quiz-kit';
 import { haversineKm } from '@/shared/modes/score';
-import { finishTime, fmtRaceTime } from '@/shared/modes/client';
+import { finishTime, fmtRaceTime, standingTime } from '@/shared/modes/client';
 import { canEndQuizRound, partyQuizOf, RACE_CLOSING_MS } from '@/shared/modes/party';
 import compass from '@/public/loader.webp';
 import { standings } from '@/shared/modes/partyRaceStandings';
@@ -158,7 +158,7 @@ export function RaceRowDetail({ row, race, total, leader, unit, host, live, time
   } else {
     const next = race.order[row.count];
     if (next && !row.left) facts.push([t(live ? 'quizPartyLookingFor' : 'quizPartyStoppedAt'), place(next)]);
-    if (live && !row.left && row.advancedAt != null) facts.push([t('quizPartyLastFind'), <span className="mf-num"><Ago at={row.advancedAt} {...{ timeOffset, t }} /></span>]);
+    if (live && !row.left && row.advancedAt != null) facts.push([t('quizPartyLastFind'), <span key="last-find" className="mf-num"><Ago at={row.advancedAt} {...{ timeOffset, t }} /></span>]);
     if (row.count && row.advancedAt != null) facts.push([t('quizPartyPerFind'), secs((row.advancedAt - race.startAt) / row.count)]);
   }
   const found = race.order.slice(0, row.count);
@@ -467,7 +467,7 @@ function RaceHud({ gameData, raceExit, myId, timeOffset, total, host, onExit, on
     ? rows.find(row => row.elapsedMs != null && race.startAt + row.elapsedMs === closingAt) : null;
   const clock = <Clock deadline={race.deadlineAt} offset={timeOffset} suffix="s" />;
   const timeLeft = clockText(t, 'quizPartyTimeLeft', 'time', clock);
-  const value = (row) => row.elapsedMs != null ? finishTime(row.elapsedMs) : row.left ? t('quizPartyLeftEarly') : `${row.count} / ${total}`;
+  const value = (row) => row.elapsedMs != null ? standingTime(host.lang, row.elapsedMs, rows) : row.left ? t('quizPartyLeftEarly') : `${row.count} / ${total}`;
   // Once this player is done, every row opens to show how that player is
   // getting on. Never while racing: it would show the targets ahead.
   const opens = state === 'end' || me?.elapsedMs != null;
@@ -494,7 +494,7 @@ function RaceHud({ gameData, raceExit, myId, timeOffset, total, host, onExit, on
       if (first || row.rank !== 1) return t('quizPartyToGo', { count: total - row.count });
       return row.count ? t('quizPartyMostFound') : t('quizPartyTimesUp');
     }, () => t('quizPartyYouWon'));
-    const endValue = (row) => row.elapsedMs != null ? finishTime(row.elapsedMs)
+    const endValue = (row) => row.elapsedMs != null ? standingTime(host.lang, row.elapsedMs, rows)
       : row.left ? t('quizPartyLeftEarly') : t('quizPartyFoundCount', { count: row.count });
     // The same tree as the finished card below, so that card becomes the results without re-entering.
     return <><PartyResults title={quizRunTitle(host, gameData.mode, gameData.region, gameData.islands)} value={endValue}

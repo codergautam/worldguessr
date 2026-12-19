@@ -1,6 +1,29 @@
 import { finishTime, MODE_LABEL_KEYS, quizOf, regionLabel } from './client.js';
 import { partyQuizLabels, partyQuizOf } from './party.js';
 
+// labelKey holds the i18n key (NOT a t() call) so the label is resolved at
+// render time and updates on language switch — never call t() at module scope.
+export const GAME_TYPES = {
+  singleplayer: { labelKey: 'singleplayer', icon: '👤', color: '#4CAF50' },
+  quiz: { labelKey: 'quizModes', icon: '🌍', color: '#26A69A' },
+  ranked_duel: { labelKey: 'rankedDuel', icon: '⚔️', color: '#FF5722' },
+  '2v2': { labelKey: 'twovtwo', icon: '🛡️', color: '#e91e63' },
+  unranked_multiplayer: { labelKey: 'multiplayer', icon: '👥', color: '#2196F3' },
+  private_multiplayer: { labelKey: 'privateGame', icon: '🔒', color: '#9C27B0' },
+  daily_challenge: { labelKey: 'dailyChallenge', icon: '📅', color: '#FFC107' },
+};
+
+export function historyType(game) {
+  return game.gameType === 'singleplayer' && quizOf(game.settings?.mode) ? 'quiz' : game.gameType;
+}
+
+export function historyFilters(counts) {
+  return [
+    { value: '', labelKey: 'historyAllGames', count: Object.values(counts).reduce((sum, n) => sum + n, 0) },
+    ...Object.entries(GAME_TYPES).map(([value, { labelKey }]) => ({ value, labelKey, count: counts[value] || 0 })),
+  ];
+}
+
 function historyMode(game) {
   if (game.gameType !== 'private_multiplayer') return null;
   const spec = partyQuizOf(game.settings?.mode);

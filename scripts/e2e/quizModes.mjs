@@ -170,6 +170,18 @@ async function startWith(a, b) {
   return Promise.all([a, b].map(client => client.state(game => game?.state === 'guess', 'open round')));
 }
 
+async function rejoinAfterCountdown(a, b) {
+  a.start();
+  const { runId } = await a.state(game => game?.state === 'getready', 'countdown');
+  const seat = b.game.myId;
+  b.close();
+  await a.state(game => game?.state === 'guess', 'start with held seat');
+  const rejoined = b.message('game', frame => frame.myId === seat && frame.state === 'guess');
+  await b.connect();
+  assert.equal((await rejoined).runId, runId);
+  assert.equal(a.game.runId, runId);
+}
+
 function picks(client, first, end) {
   const { runId, order } = client.game.race;
   for (let index = first; index < end; index++) {
@@ -322,13 +334,7 @@ async function raceParties(a, b, old, restart) {
   assert.equal(a.game.code, code);
   assert.equal(a.game.raceCount, 10);
   assert.ok(a.game.islands);
-  a.start();
-  await a.state(game => game?.state === 'getready', 'race countdown');
-  b.close();
-  await a.state(game => game?.state === 'waiting' && !game.runId, 'quorum recheck');
-  await b.connect();
-  await b.state(game => game?.state === 'waiting', 'waiting rejoin');
-  await startWith(a, b);
+  await rejoinAfterCountdown(a, b);
   assert.notEqual(runId, a.game.runId);
   a.send({ type: 'resetGame', ...a.scope, runId, expectedPhase: 'guess' });
   assert.deepEqual(b.game.race.order, a.game.race.order);
@@ -337,13 +343,9 @@ async function raceParties(a, b, old, restart) {
   a.send({ type: 'raceResync', runId: a.game.runId });
   assert.equal((await noStaleProgress).progress[aId], 0);
 
-  const countryResults = a.message('raceFinish');
+  const backToLobby = a.message('game', frame => frame.state === 'waiting' && !frame.runId);
   b.send({ type: 'leaveGame' });
-  picks(a, 0, 10);
-  assert.deepEqual((await countryResults).standings.map(row => [row.id, row.count, row.rank, row.left]),
-    [[aId, 10, 1, false], [bId, 0, null, true]]);
-  await a.state(game => game?.state === 'end', 'Countries end');
-  await a.reset();
+  assert.deepEqual((await backToLobby).players.map(row => row.id), [aId]);
   await a.edit({ mode: 'classic', rounds: 4, timePerRound: 20, nm: true, showRoadName: false });
   assert.equal(a.game.code, code);
   await b.join(a, 'classic');
@@ -365,12 +367,15 @@ async function scoredParties(a, b, legacy) {
   await legacy.connect();
   await legacy.join(a, 'legacy-classic');
   await roster(a, 3);
-  const refusal = a.message('partyOptionsRejected', frame => frame.reason === 'quizUnsupported');
-  a.send({ type: 'setPrivateGameOptions', ...a.scope, mode: 'capitals' });
-  assert.equal((await refusal).state.mode, 'classic');
-  assert.equal(a.game.players.length, 3);
-  legacy.send({ type: 'leaveGame' });
+  const beforeSwitch = legacy.inbox.length;
+  const notice = legacy.message('toast', frame => frame.key === QUIZ_SENTENCE);
+  await a.edit({ mode: 'capitals' });
+  await notice;
+  assert.equal(legacy.game, null);
+  assert.deepEqual(legacy.inbox.slice(beforeSwitch).filter(frame =>
+    ['game', 'gameShutdown', 'toast'].includes(frame.type)).map(frame => frame.type), ['gameShutdown', 'toast']);
   await roster(a, 2);
+  await a.edit({ mode: 'classic' });
 
   const teamEnabled = a.message('game', frame => frame.teamGame);
   a.send({ type: 'setTeamConfig', enabled: true, scoring: 'average', allowTeamPick: true });
@@ -395,19 +400,8 @@ async function scoredParties(a, b, legacy) {
     a.send({ type: 'setPrivateGameOptions', ...stale, mode: 'classic' });
     assert.equal((await rejected).state.mode, mode);
 
-    if (untimed) {
-      a.start();
-      await a.state(game => game?.state === 'getready', 'first countdown');
-      b.close();
-      await a.state(game => game?.state !== 'getready', 'countdown ended');
-      assert.equal(a.game.state, 'waiting');
-      assert.equal(a.game.runId, null);
-      const rejoined = b.message('game', frame => frame.gameId === gameId && frame.state === 'waiting');
-      await b.connect();
-      await rejoined;
-    }
-
-    await startWith(a, b);
+    if (untimed) await rejoinAfterCountdown(a, b);
+    else await startWith(a, b);
     const { runId, locations } = a.game;
     const { lat, long } = locations[0];
     const notified = b.message('place', frame => frame.id === a.game.myId);

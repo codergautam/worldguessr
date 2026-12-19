@@ -1,5 +1,6 @@
 import Game from '../models/Game.js';
 import User from '../models/User.js';
+import { MODES, isQuizMode } from '../shared/modes/catalog.js';
 // THE one live-cosmetics join, shared with api/gameDetails.js and
 // api/mod/gameDetails.js. It used to live here privately, which is precisely
 // why the two DETAIL endpoints never got it: this list glowed, opening a row
@@ -9,17 +10,30 @@ import User from '../models/User.js';
 // serverUtils/userCosmetics.js.
 import { cosmeticsForGames, cosmeticsReader } from '../serverUtils/userCosmetics.js';
 
+// Solo quizzes keep their stored gameType for replay, but have their own History filter.
+const quizModes = Object.keys(MODES).filter(isQuizMode);
+
+function historyFilter(gameType) {
+  if (gameType === 'quiz') return { gameType: 'singleplayer', 'settings.mode': { $in: quizModes } };
+  if (gameType === 'singleplayer') return { gameType, 'settings.mode': { $nin: quizModes } };
+  return gameType ? { gameType } : {};
+}
+
 export default async function handler(req, res) {
   // Only allow POST requests
   if (req.method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed' });
   }
 
-  const { secret, targetUserId, page = 1, limit = 10 } = req.body;
+  const { secret, targetUserId, player, gameType, page = 1, limit = 10 } = req.body;
 
   // Validate secret
   if (!secret || typeof secret !== 'string') {
     return res.status(400).json({ message: 'Invalid secret' });
+  }
+
+  if (gameType && gameType !== 'quiz' && !Game.schema.path('gameType').enumValues.includes(gameType)) {
+    return res.status(400).json({ message: 'Invalid game type' });
   }
 
   try {
@@ -48,19 +62,42 @@ export default async function handler(req, res) {
     const limitNum = Math.min(50, Math.max(1, parseInt(limit))); // Max 50 games per page
     const skip = (pageNum - 1) * limitNum;
 
-    // Fetch user's games with pagination
-    const games = await Game.find({
-      'players.accountId': user._id
-    }, { 'settings.raceOrder': 0, 'players.race.findMs': 0 })
-    .sort({ endedAt: -1 }) // Most recent first
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
+    const filter = { 'players.accountId': user._id.toString() };
+    // Pre-2.6 clients omit gameType and open every result as Street View.
+    // Quiz-aware clients send '' for All games, including party quizzes.
+    if (gameType === undefined) filter['settings.mode'] = { $nin: quizModes };
+    const name = typeof player === 'string' ? player.trim().slice(0, 64) : '';
+    if (name) {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      // Match the name and the non-owner account on the same roster entry.
+      filter.players = {
+        $elemMatch: {
+          accountId: { $ne: user._id.toString() },
+          username: new RegExp([...name].length >= 3 ? escaped : '^' + escaped + '$', 'i')
+        }
+      };
+    }
 
-    // Get total count for pagination
-    const totalGames = await Game.countDocuments({
-      'players.accountId': user._id
-    });
+    // Count across the username search so switching types keeps the other counts visible.
+    const [games, counts] = await Promise.all([
+      Game.find({ ...filter, ...historyFilter(gameType) }, { 'settings.raceOrder': 0, 'players.race.findMs': 0 })
+        .sort({ endedAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+      Game.aggregate([
+        { $match: filter },
+        { $group: {
+          _id: { $cond: [
+            { $and: [{ $eq: ['$gameType', 'singleplayer'] }, { $in: ['$settings.mode', quizModes] }] },
+            'quiz', '$gameType'
+          ] },
+          count: { $sum: 1 }
+        } }
+      ])
+    ]);
+    const typeCounts = Object.fromEntries(counts.map(({ _id, count }) => [_id, count]));
+    const totalGames = gameType ? typeCounts[gameType] || 0 : counts.reduce((sum, row) => sum + row.count, 0);
 
     // Calculate pagination info
     const totalPages = Math.ceil(totalGames / limitNum);
@@ -187,6 +224,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       games: formattedGames,
+      typeCounts,
       pagination: {
         currentPage: pageNum,
         totalPages,

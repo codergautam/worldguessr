@@ -442,6 +442,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const mpStateRef = useRef(null);
     const [accountModalPage, setAccountModalPage] = useState("profile");
     const [mapModalClosing, setMapModalClosing] = useState(false);
+    // Reveal home underneath the outgoing maps panel while it animates away.
+    const mapsCoverHome = mapModal && !mapModalClosing;
     const loadLocationRequestRef = useRef(0);
     // Singleplayer-family rounds (SP, country/continent guesser, onboarding,
     // daily) open under the loading cover for at least SP_MIN_LOADING_MS —
@@ -6296,7 +6298,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     selectCountryModalShown={selectCountryModalShown}
                     partyModalShown={partyModalShown}
                     dailyPhase={dailyPhase}
-                    mapModalOpen={mapModal}
+                    mapModalOpen={mapsCoverHome}
                     loginModalOpen={loginModalOpen}
                     onConnectionError={() => setConnectionErrorModalShown(true)}
                     countryGuessrMode={countryGuessrMode}
@@ -6500,7 +6502,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     stage 1 is excluded because it renders inside the lobby card,
                     which has its own roster and its own corner. */}
                 {(hudCornerOnHome || hudCornerOnQueue) && !HIDE_ACCOUNT_UI && (
-                    <HudCorner covered={accountModalOpen || mapModal} tight={hudCornerOnQueue} leaving={cornerLeaving}>
+                    <HudCorner covered={accountModalOpen || mapsCoverHome} tight={hudCornerOnQueue} leaving={cornerLeaving}>
                         {session?.token?.secret ? (
                             <PlayerCard
                                 session={session}
@@ -6736,7 +6738,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             !isApp && !inCoolMathGames && !inGameDistribution && !inPoki && (
                             <CommunityBanner
                                 visible={screen === "home" && onboardingCompleted === true}
-                                covered={!!(mapModal || friendsModal || accountModalOpen)}
+                                covered={!!(mapsCoverHome || friendsModal || accountModalOpen)}
                                 onVisitForum={openForum}
                                 text={text}
                             />
@@ -6748,7 +6750,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             ancestor, and re-rendering restarts animations).
                             covered = visibility-hidden under modals: same
                             screen, so closing a modal must NOT replay. */}
-                        <div className={`home__footer ${(screen === "home" && onboardingCompleted === true) ? "visible" : ""} ${(mapModal || friendsModal || accountModalOpen) ? "covered" : ""}`}>
+                        <div className={`home__footer ${(screen === "home" && onboardingCompleted === true) ? "visible" : ""} ${(mapsCoverHome || friendsModal || accountModalOpen) ? "covered" : ""}`}>
                             <div className="footer_btns">
                                 {/* EMBED_SOCIAL_LINKS re-opens Discord / YouTube on DuckMath (a Poki
                                     variant, so inPoki is true there). Leaderboard stays off: it is a

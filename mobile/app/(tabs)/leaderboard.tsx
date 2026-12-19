@@ -101,6 +101,21 @@ function formatScore(value: number | undefined, isDailyLeaderboard: boolean): st
   return numValue.toFixed(0);
 }
 
+// Numbered gold, silver and bronze discs for the top three.
+const MEDALS = {
+  1: { colors: ['#FFE580', '#F2B705'], text: '#4a3500' },
+  2: { colors: ['#F4F6F9', '#A9B2BF'], text: '#2c3440' },
+  3: { colors: ['#F3B47E', '#C0713A'], text: '#3f220d' },
+} as const;
+
+function RankMedal({ rank }: { rank: 1 | 2 | 3 }) {
+  return (
+    <LinearGradient colors={MEDALS[rank].colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.medal}>
+      <Text style={[styles.medalText, { color: MEDALS[rank].text }]}>{rank}</Text>
+    </LinearGradient>
+  );
+}
+
 function BoardSwitch({ labels, index, onSelect }: {
   labels: string[];
   index: number;
@@ -161,7 +176,6 @@ export default function LeaderboardScreen() {
   const [countryMounted, setCountryMounted] = useState(false);
   const [countryQuery, setCountryQuery] = useState('');
   const [timePeriod, setTimePeriod] = useState<TimePeriod>('allTime');
-  const [infoMounted, setInfoMounted] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
   const [data, setData] = useState<LeaderboardData>({ leaderboard: [] });
   const [loading, setLoading] = useState(true);
@@ -242,7 +256,6 @@ export default function LeaderboardScreen() {
   const renderItem = ({ item, index }: { item: LeaderboardEntry; index: number }) => {
     const rank = item.rank ?? index + 1;
     const isTopThree = rank <= 3;
-    const medals = ['🥇', '🥈', '🥉'];
 
     if (item.players) {
       const mine = !!me && item.players.some((p) => p.username.toLowerCase() === me);
@@ -250,7 +263,7 @@ export default function LeaderboardScreen() {
         <View style={[styles.leaderboardItem, styles.duoItem, isTopThree && styles.topThree, mine && styles.mineItem]}>
           <View style={[styles.rankNumber, styles.duoRank]}>
             {isTopThree ? (
-              <Text style={styles.medal}>{medals[rank - 1]}</Text>
+              <RankMedal rank={rank as 1 | 2 | 3} />
             ) : (
               <Text style={styles.rankText}>#{rank}</Text>
             )}
@@ -292,7 +305,7 @@ export default function LeaderboardScreen() {
         {/* Rank / Medal */}
         <View style={styles.rankNumber}>
           {isTopThree ? (
-            <Text style={styles.medal}>{medals[rank - 1]}</Text>
+            <RankMedal rank={rank as 1 | 2 | 3} />
           ) : (
             <Text style={styles.rankText}>#{rank}</Text>
           )}
@@ -327,54 +340,9 @@ export default function LeaderboardScreen() {
     );
   };
 
-  // Remembered across loads so the icon stays put while switching between
-  // the all-time ranked boards instead of vanishing and popping back.
-  const activityDays = useRef(0);
-  if ((data.activityWindowDays ?? 0) > 0) activityDays.current = data.activityWindowDays!;
-  // Duos are lifetime records with no activity window.
-  const showActivityInfo = !error && mode !== 'xp' && !isDailyLeaderboard && apiMode !== 'duos' && activityDays.current > 0;
-
-  // The icon's slot is always there; only the chip fades in and out.
-  const iconShown = useSharedValue(0);
-  useEffect(() => {
-    iconShown.value = showActivityInfo
-      ? withTiming(1, { duration: 220, easing: EASE_OUT })
-      : withTiming(0, { duration: 150, easing: Easing.in(Easing.quad) });
-  }, [showActivityInfo, iconShown]);
-  const iconChipStyle = useAnimatedStyle(() => ({
-    opacity: iconShown.value,
-    transform: [
-      // Center the chip on the visible Lexend letters.
-      { translateY: 2.25 },
-      { scale: 0.85 + 0.15 * iconShown.value },
-    ],
-  }));
-
-  const infoAnim = useSharedValue(0);
-  const afterInfoClose = useRef<(() => void) | null>(null);
-  const openInfo = () => {
-    afterInfoClose.current = null;
-    setInfoMounted(true);
-    infoAnim.value = withTiming(1, { duration: 240, easing: EASE_OUT });
-  };
-  const finishInfoClose = () => {
-    setInfoMounted(false);
-    const then = afterInfoClose.current;
-    afterInfoClose.current = null;
-    then?.();
-  };
-  const closeInfo = (then?: () => void) => {
-    afterInfoClose.current = then ?? null;
-    infoAnim.value = withTiming(0, { duration: 160, easing: Easing.in(Easing.quad) }, (finished) => {
-      'worklet';
-      if (finished) runOnJS(finishInfoClose)();
-    });
-  };
-  const infoBackdropStyle = useAnimatedStyle(() => ({ opacity: infoAnim.value }));
-  const infoCardStyle = useAnimatedStyle(() => ({
-    opacity: infoAnim.value,
-    transform: [{ translateY: (1 - infoAnim.value) * 8 }, { scale: 0.96 + 0.04 * infoAnim.value }],
-  }));
+  // The activity window is in force on this board (the server only sends the
+  // field then). Duos are lifetime records with no window.
+  const activityDays = !error && apiMode !== 'duos' ? data.activityWindowDays ?? 0 : 0;
 
   const countryAnim = useSharedValue(0);
   const afterCountryClose = useRef<(() => void) | null>(null);
@@ -420,6 +388,21 @@ export default function LeaderboardScreen() {
 
   const ListHeader = () => (
     <>
+      {activityDays > 0 && (
+        <View style={styles.activityLine}>
+          <Text style={styles.activityText}>
+            {showInactive
+              ? t('leaderboardAllPlayers', undefined, 'All players')
+              : t('leaderboardActiveOnly', { days: activityDays }, `Active in the last ${activityDays} days`)}
+          </Text>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowInactive((v) => !v)}>
+            <Text style={styles.activityButtonText}>
+              {t(showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
       {session && apiMode === 'duos' && (data.myDuos?.length ?? 0) > 0 && (
         <View style={styles.myDuosCard}>
           <View style={styles.myDuosHead}>
@@ -509,63 +492,12 @@ export default function LeaderboardScreen() {
         {/* Branding / Header */}
         <View style={styles.branding}>
           <View style={styles.titleRow}>
-            {/* Equal side columns keep the title centered and still while the icon comes and goes. */}
+            {/* Equal side columns keep the title centered. */}
             <View style={styles.titleSide}>
               <BackButton onPress={() => router.navigate('/(tabs)/home')} />
             </View>
             <Text style={styles.title}>{t('leaderboard')}</Text>
-            <View style={[styles.titleSide, styles.infoSlot]} pointerEvents={showActivityInfo ? 'auto' : 'none'}>
-              <Animated.View style={iconChipStyle}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('info')}
-                  accessibilityElementsHidden={!showActivityInfo}
-                  importantForAccessibility={showActivityInfo ? 'auto' : 'no-hide-descendants'}
-                  hitSlop={8}
-                  style={({ pressed }) => [styles.infoChip, pressed && styles.infoChipPressed]}
-                  onPress={openInfo}
-                >
-                  <Ionicons name="information" size={22} color="#fff" />
-                </Pressable>
-              </Animated.View>
-            </View>
-            <Modal
-              transparent
-              statusBarTranslucent
-              animationType="none"
-              supportedOrientations={['portrait', 'landscape']}
-              visible={infoMounted}
-              onRequestClose={() => closeInfo()}
-            >
-              <View style={styles.activityOverlay}>
-                <Animated.View style={[StyleSheet.absoluteFill, styles.activityBackdrop, infoBackdropStyle]} />
-                <Pressable sfx="none" style={StyleSheet.absoluteFill} accessibilityLabel={t('close')} onPress={() => closeInfo()} />
-                <Animated.View style={[styles.activityNote, infoCardStyle]}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('close')}
-                    hitSlop={8}
-                    style={styles.activityClose}
-                    onPress={() => closeInfo()}
-                  >
-                    <Ionicons name="close" size={22} color="rgba(255, 255, 255, 0.7)" />
-                  </Pressable>
-                  <Text style={styles.activityNoteText}>
-                    {t(showInactive ? 'leaderboardInactiveShown'
-                      : 'leaderboardInactiveNote', { days: activityDays.current })}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    style={({ pressed }) => [styles.activityToggle, pressed && styles.activityTogglePressed]}
-                    onPress={() => closeInfo(() => setShowInactive((v) => !v))}
-                  >
-                    <Text style={styles.activityToggleText}>
-                      {t(showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
-                    </Text>
-                  </Pressable>
-                </Animated.View>
-              </View>
-            </Modal>
+            <View style={styles.titleSide} />
           </View>
 
           {/* One full-width row of boards, then the switch that board has
@@ -731,23 +663,6 @@ const styles = StyleSheet.create({
   titleSide: {
     flex: 1,
   },
-  infoSlot: {
-    // Room for the chip so a long title gives way before covering it.
-    minWidth: 42,
-    alignItems: 'flex-start',
-    paddingLeft: 8,
-  },
-  infoChip: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-  },
-  infoChipPressed: {
-    transform: [{ scale: 0.92 }],
-  },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -852,41 +767,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.15)',
     backgroundColor: '#102319',
   },
-  activityClose: {
-    position: 'absolute',
-    right: 6,
-    top: 6,
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  activityNoteText: {
-    color: '#fff',
-    fontSize: 16,
-    lineHeight: 23,
-    textAlign: 'center',
-    fontFamily: 'Lexend',
-  },
-  activityToggle: {
-    borderRadius: 24,
-    padding: 12,
-    backgroundColor: '#4CAF50',
-    shadowColor: '#4CAF50',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  activityTogglePressed: {
-    transform: [{ scale: 0.97 }],
-  },
-  activityToggleText: {
-    color: '#fff',
-    fontSize: 16,
-    textAlign: 'center',
-    fontFamily: 'Lexend-SemiBold',
-  },
 
   myRankCard: {
     flexDirection: 'row',
@@ -973,7 +853,38 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.8)',
   },
   medal: {
-    fontSize: 24,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  medalText: {
+    fontSize: 15,
+    fontFamily: 'Lexend-Bold',
+  },
+  // Top of the list on boards with the activity window.
+  activityLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 12,
+    rowGap: 4,
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  activityText: {
+    fontSize: 13,
+    fontFamily: 'Lexend',
+    color: 'rgba(255, 255, 255, 0.6)',
+  },
+  activityButtonText: {
+    fontSize: 13,
+    fontFamily: 'Lexend-SemiBold',
+    color: '#4CAF50',
   },
 
   // ── Player Details ────────────────────────────────────────

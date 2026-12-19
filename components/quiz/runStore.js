@@ -19,9 +19,9 @@ export function saveBest(mode, total, board) {
 
 export function postRun({ session, ...run }) {
   if (!session?.token?.secret || (!run.history.length && !run.race) || typeof window === 'undefined' || !window.cConfig?.apiUrl) return;
-  fetch(window.cConfig.apiUrl + '/api/storeGame', {
+  return fetch(window.cConfig.apiUrl + '/api/storeGame', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ secret: session.token.secret, ...runBody(run) }),
-  }).catch((e) => console.error(e));
+  }).then(res => res.ok ? res.json() : null).catch((e) => console.error(e));
 }

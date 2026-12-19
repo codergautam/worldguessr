@@ -1,3 +1,7 @@
+export declare const GAME_TYPES: Record<string, { labelKey: string; icon: string; color: string }>;
+export declare function historyType(game: { gameType: string; settings?: { mode?: string } }): string;
+export declare function historyFilters(counts: Record<string, number>): { value: string; labelKey: string; count: number }[];
+
 export interface RaceResult {
   count: number;
   elapsedMs: number | null;

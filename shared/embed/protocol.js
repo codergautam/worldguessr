@@ -38,7 +38,7 @@ export const OUTBOUND = {
   // persists it). board: a race's board, "islands" for World with the island
   // nations, which keeps its own best (shared/modes/run.js bestId).
   QUIZ_BEST: "quizBest",
-  // { type, body } — a finished run's storeGame body (shared/modes/run.js);
+  // { type, id, body } — a finished run's storeGame body (shared/modes/run.js);
   // the host adds the session secret and posts it.
   QUIZ_RUN: "quizRun",
   // { type } — a run reached its summary (races too, which send no QUIZ_RUN).

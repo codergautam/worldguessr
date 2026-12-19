@@ -520,6 +520,16 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     }
 }
 
+/* On a tall window the public profile's side-by-side cards grow into the
+   spare height, up to a shape that still reads as two cards. */
+@media (min-height: 700px) {
+    @container profile (min-width: 991px) {
+        .public-profile-body .player-dashboard {
+            --card-height: max(clamp(300px, 40.5cqw, 490px), min(100dvh - 200px, 60cqw));
+        }
+    }
+}
+
 .player-summary, .player-chart {
     container-type: inline-size;
     position: relative;
@@ -1173,7 +1183,7 @@ button.elo-streak {
     animation: elo-rise 260ms ease-out backwards;
 }
 
-/* In the account modal the cards fill the height under the tabs, as the
+/* In the account modal stacked cards fill the height under the tabs, as the
    History and Friends panels do. */
 .account-modal-content[data-dashboard="true"] .account-tab-content {
     display: flex;
@@ -1183,6 +1193,12 @@ button.elo-streak {
 .account-tab-content > .profile-content { flex: 1 0 auto; height: auto; }
 .account-tab-content > .player-dashboard,
 .account-tab-content > .profile-content > .player-dashboard { flex: 1 0 auto; }
+/* Side by side, the cards keep their own height instead of stretching to a
+   tall window. */
+@container profile (min-width: 680px) {
+    .account-tab-content > .player-dashboard,
+    .account-tab-content > .profile-content > .player-dashboard { flex: none; }
+}
 /* Stacked, the summary keeps its own height and the graph takes the rest. */
 @container profile (max-width: 679px) {
     .account-tab-content .player-dashboard { grid-template-rows: auto 1fr; }
@@ -1190,6 +1206,8 @@ button.elo-streak {
 @media (max-aspect-ratio: 4/3) and (min-height: 620px) {
     @container profile (min-width: 560px) and (max-width: 990px) {
         .account-tab-content .player-dashboard { grid-template-rows: auto 1fr; }
+        .account-tab-content > .player-dashboard,
+        .account-tab-content > .profile-content > .player-dashboard { flex: 1 0 auto; }
     }
 }
 .chart-filter summary, .chart-menu button { transition: background 160ms ease; }

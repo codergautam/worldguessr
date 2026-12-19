@@ -9,7 +9,8 @@ import { useTranslation } from '@/components/useTranslations';
 import { asset } from '@/lib/basePath';
 import sendEvent from '../utils/sendEvent';
 import { partyQuizAnalytics, soloQuizAnalytics } from '../../shared/modes/quizAnalytics';
-import { countriesUrlFor, flagSrc, isFindMode } from '@/shared/modes/client';
+import { flagSrc, isFindMode } from '@/shared/modes/client';
+import { loadQuizBoard } from '../modes/loadShapes';
 import nameFromCode from '../utils/nameFromCode';
 import { getSfxVolume } from '../utils/audio';
 import { HIDE_ACCOUNT_UI } from '../utils/accountUi';
@@ -42,7 +43,7 @@ function loadFacts(lang) {
 }
 
 // What every round screen gets from WG.
-function useHost(session, mode) {
+function useHost(session, mode, region) {
   const { t: text, lang } = useTranslation('common');
   const volume = getSfxVolume();
   // Facts and capital names in the player's language: the file arrives after
@@ -56,16 +57,30 @@ function useHost(session, mode) {
     return () => { live = false; };
   }, [lang]);
   const translated = useMemo(() => translatedHost({ lang, data: facts, load: () => loadFacts(lang), cityIntel }), [lang, facts]);
-  return useMemo(() => ({
+  const [board, setBoard] = useState(null);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (!mode) return;
+    let live = true;
+    let timer;
+    const load = (again) => loadQuizBoard(mode, region).then(data => {
+      if (live) setBoard({ mode, region, data });
+    }).catch(() => {
+      if (!live) return;
+      if (again) timer = setTimeout(() => load(false), 500);
+      else setBoard({ mode, region, failed: true });
+    });
+    load(true);
+    return () => { live = false; clearTimeout(timer); };
+  }, [mode, region, attempt]);
+  const current = board?.mode === mode && board?.region === region ? board : null;
+  const host = useMemo(() => ({
     t: text,
     lang,
     volume,
     countryName: (code) => nameFromCode(code, lang),
     flagUrl: flagSrc,
-    countriesUrl: countriesUrlFor(mode, asset('/modes/countries.json')),
-    shapesUrl: asset('/modes/shapes.json'),
-    // A board mode's file for its region (States: one country's states).
-    boardUrl: (region) => asset(`/modes/states/${region.toLowerCase()}.json`),
+    ...current?.data,
     pinRenderer: asset('/src-v2.png'),
     hideAccountUi: HIDE_ACCOUNT_UI,
     readBest,
@@ -73,7 +88,15 @@ function useHost(session, mode) {
     postRun: (run) => postRun({ session, ...run }),
     renderChip: quizRoundChip(text),
     ...translated,
-  }), [text, lang, session, mode, volume, translated]);
+  }), [text, lang, session, current, volume, translated]);
+  const pending = !current?.data;
+  const status = current?.failed
+    ? <div className="mf-banner wg-quiz-load-error" role="alert">
+        {text('errorLoadingMap')}
+        <button type="button" className="mf-btn mf-btn--primary" onClick={() => { setBoard(null); retry(n => n + 1); }}>{text('retry')}</button>
+      </div>
+    : <div className="mf-banner mf-display wg-quiz-loading" role="status">{text('loading')}</div>;
+  return { host, pending, status };
 }
 
 // Dev only: `?quizShort=3` makes solo runs short and `?quizShort=end-mixed`
@@ -101,19 +124,28 @@ const noop = () => {};
 // the rest), then the room below the question card once Play is pressed
 // (useRoundInsets). `insetsKeepZoom`: a change during the run keeps the
 // planet's size.
-export function SoloRound({ mode, region, islands, session, standby = false, insets, insetsKeepZoom, onExit, onPlayAgainSp, onPlaying }) {
-  const host = useHost(session, mode);
+export function SoloRound({ mode, region, islands, session, fallback: Fallback, standby = false, insets, insetsKeepZoom, onExit, onPlayAgainSp, onPlaying }) {
+  const { host, pending, status } = useHost(session, mode, region);
   const [short] = useState(devShort);
   const [analytics] = useState(() => soloQuizAnalytics(sendEvent, { mode, region, islands }));
   useEffect(() => {
-    if (!standby) analytics.start();
-  }, [standby, analytics]);
+    if (!standby && !pending) analytics.start();
+  }, [standby, pending, analytics]);
   // `onPlaying(active)`: the run is in play (portal gameplay events). False
   // in standby, on the end screen and through the ad before a replay.
+  const [rank, setRank] = useState(null);
+  const submission = useRef(0);
+  const saveRun = (run) => {
+    const id = ++submission.current;
+    setRank(null);
+    host.postRun(run)?.then(data => {
+      if (id === submission.current) setRank(data?.rank);
+    });
+  };
   const [ended, setEnded] = useState(false);
   useEffect(() => {
-    onPlaying?.(!standby && !ended);
-  }, [standby, ended]); // eslint-disable-line react-hooks/exhaustive-deps
+    onPlaying?.(!standby && !pending && !ended);
+  }, [standby, pending, ended]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onPlaying?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const Run = isFindMode(mode) ? QuizFind : QuizGame;
   // Play Again during the ad: one ad per press, and no restart once the
@@ -138,9 +170,11 @@ export function SoloRound({ mode, region, islands, session, standby = false, ins
       if (mountedRef.current) resume();
     });
   };
+  if (pending) return <Fallback mode={mode}>{!standby && status}</Fallback>;
   return (
     <Run
       {...host}
+      postRun={saveRun}
       {...(short ? { ...short, saveBest: noop, postRun: noop } : null)}
       mode={mode}
       region={region}
@@ -148,7 +182,7 @@ export function SoloRound({ mode, region, islands, session, standby = false, ins
       standby={standby}
       insets={insets}
       insetsKeepZoom={insetsKeepZoom}
-      renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} result={result} />}
+      renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} rank={rank} result={result} />}
       onExit={onExit}
       onRunEnd={() => {
         setEnded(true);
@@ -160,7 +194,8 @@ export function SoloRound({ mode, region, islands, session, standby = false, ins
 }
 
 export function QuizHistory({ party, session, reviewBackRef }) {
-  const host = useHost(session, party.gameData.mode);
+  const { host, pending, status } = useHost(session, party.gameData.mode, party.gameData.region);
+  if (pending) return <div className="wg-quiz-stage wg-quiz-party-stage">{status}</div>;
   return <PartyQuizRenderer gameData={party.gameData} myId={party.seat} blocked {...{ host, reviewBackRef }} />;
 }
 
@@ -169,7 +204,7 @@ const trackParty = partyQuizAnalytics(sendEvent);
 // The same quiz globe owns play, standings and review on both platforms.
 export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, backBtnPressed, reviewBackRef, blocked, leaving }) {
   const gd = multiplayerState?.inGame ? multiplayerState.gameData : null;
-  const host = useHost(session, gd?.mode);
+  const { host, pending, status } = useHost(session, gd?.mode, gd?.region);
   useEffect(() => { trackParty(gd); }, [gd]);
   const needsSync = gd?.race?.needsSync;
   useEffect(() => {
@@ -181,7 +216,8 @@ export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, back
     const retry = setInterval(resync, 2000);
     return () => clearInterval(retry);
   }, [needsSync, blocked, ws, gd?.runId]);
-  if (!gd) return null;
+  if (!gd || gd.state === 'waiting') return null;
+  if (pending) return <div className="wg-quiz-stage wg-quiz-party-stage">{status}</div>;
   const send = (msg) => {
     if (ws?.readyState !== 1) return false;
     try {

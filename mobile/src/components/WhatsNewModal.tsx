@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Image,
   Modal,
   View,
   Text,
@@ -22,10 +23,18 @@ import changelogData from '../data/changelog.json';
 
 const LAST_VERSION_KEY = 'wg_last_version';
 
+const highlightImages = {
+  '/modes/party/countries.png': require('../../../public/modes/party/countries.png'),
+  '/modes/blink.jpg': require('../../../public/modes/blink.jpg'),
+  '/platinum_star.png': require('../../assets/platinum_star.png'),
+};
+
 interface ChangelogEntry {
   version: string;
   date?: string;
   change?: string;
+  highlights?: { title: string; image: keyof typeof highlightImages; text: string }[];
+  forumUrl?: string;
   postedBy?: string;
 }
 
@@ -228,7 +237,26 @@ export default function WhatsNewModal({ forceOpen, onForceClose }: Props) {
               contentContainerStyle={styles.bodyContent}
               showsVerticalScrollIndicator={false}
             >
+              {latestEntry.highlights?.map(({ title, image, text }) => (
+                <View key={title} style={styles.highlight}>
+                  <Image source={highlightImages[image]} style={styles.thumbnail} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.highlightTitle}>{title}</Text>
+                    <Text style={styles.paragraph}>{text}</Text>
+                  </View>
+                </View>
+              ))}
               {!!latestEntry.change && <ChangelogBody change={latestEntry.change} />}
+
+              {!!latestEntry.forumUrl && (
+                <Text
+                  accessibilityRole="link"
+                  style={[styles.link, { marginTop: 18, color: '#85dc89' }]}
+                  onPress={() => Linking.openURL(latestEntry.forumUrl!).catch(() => {})}
+                >
+                  {t('readMoreOnForum')}
+                </Text>
+              )}
 
               {!!latestEntry.postedBy && (
                 <Text style={styles.postedBy}>— {latestEntry.postedBy}</Text>
@@ -299,6 +327,14 @@ const styles = StyleSheet.create({
   bodyContent: {
     paddingBottom: 4,
   },
+  highlight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 16,
+  },
+  thumbnail: { width: 56, height: 44, borderRadius: 8 },
+  highlightTitle: { color: '#85dc89', fontFamily: 'Lexend-SemiBold', fontSize: 16 },
   h1: {
     color: '#4CAF50',
     fontFamily: 'Lexend-Bold',

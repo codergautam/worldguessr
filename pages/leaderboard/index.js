@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FiArrowLeft, FiChevronDown, FiGlobe, FiX } from 'react-icons/fi';
-import { IoInformation } from 'react-icons/io5';
 import Head from 'next/head';
 import { useSession } from '@/components/auth/auth';
 import { useTranslation } from '@/components/useTranslations'
@@ -51,7 +50,7 @@ const withFallback = (text, key, fallback, vars) => {
   return Object.keys(vars).reduce((s, v) => s.replace(`{{${v}}}`, vars[v]), fallback);
 };
 
-// Matches the .activityNote[data-closing] animation length.
+// Matches the .activityNote[data-closing] animation length (the flag dialog).
 const ACTIVITY_CLOSE_MS = 160;
 
 // "1 win" / "12 wins" and "1 loss" / "3 losses".
@@ -157,7 +156,7 @@ const Leaderboard = ({ }) => {
   // (forPastDay/forElo) and the list renders from the stamp, never from the
   // live toggles — so data can never paint under another tab's labels or
   // +/- formatting, no matter how requests race on slow connections.
-  const [result, setResult] = useState({ status: 'loading', data: null, forPastDay: false, forElo: true, forMode: 'elo', forInactive: false });
+  const [result, setResult] = useState({ status: 'loading', data: null, forPastDay: false, forElo: true, forMode: 'elo', forInactive: false, forCountry: null });
   const [inCrazyGames, setInCrazyGames] = useState(false);
   const { data: session, status } = useSession();
   const responses = useRef(new Map());
@@ -171,7 +170,7 @@ const Leaderboard = ({ }) => {
     includeInactive: v.showInactive && v.mode !== 'xp' && !v.pastDay ? true : undefined,
     country: v.country || undefined,
   }).filter(([, value]) => value !== undefined)).toString();
-  const stamped = (data, v) => ({ status: 'ready', data, forPastDay: v.pastDay, forElo: v.mode !== 'xp', forMode: boardMode(v), forInactive: v.showInactive });
+  const stamped = (data, v) => ({ status: 'ready', data, forPastDay: v.pastDay, forElo: v.mode !== 'xp', forMode: boardMode(v), forInactive: v.showInactive, forCountry: v.country });
   const reusable = (query) => {
     const hit = responses.current.get(query);
     return hit && Date.now() - hit.at < RESPONSE_REUSE_MS ? hit.data : null;
@@ -187,6 +186,7 @@ const Leaderboard = ({ }) => {
     if (patch.mode === 'elo2v2') next.pastDay = false;
     if (patch.pastDay && view.mode === 'elo2v2') next.mode = 'elo';
     if (Object.keys(next).every(key => next[key] === view[key])) return;
+    if (next.showInactive !== view.showInactive) rowsBefore.current = rowPositions();
     setView(next);
     const reused = reusable(queryFor(next));
     setResult(r => (reused ? stamped(reused, next) : { ...r, status: 'loading' }));
@@ -250,8 +250,46 @@ const Leaderboard = ({ }) => {
   const loading = result.status === 'loading';
   const error = result.status === 'error';
   const leaderboardData = result.data;
+  // Showing or hiding inactive players keeps the board on screen (dimmed)
+  // while the other list loads, so its rows can glide to their new places.
+  const refreshing = loading && !!result.data && result.forInactive !== view.showInactive
+    && result.forMode === boardMode(view) && result.forPastDay === view.pastDay && result.forCountry === view.country;
 
-  const activityDialog = useRef(null);
+  const listRef = useRef(null);
+  const rowsBefore = useRef(null);
+  const rowPositions = () => {
+    const rows = listRef.current?.querySelectorAll('[data-row]') ?? [];
+    return new Map([...rows].map(row => [row.dataset.row, row.getBoundingClientRect().top]));
+  };
+  // After the switch, rows that stayed slide from their old place to their new
+  // one and players who just joined the list fade in. Rows outside the visible
+  // list are left alone.
+  useLayoutEffect(() => {
+    const before = rowsBefore.current;
+    const list = listRef.current;
+    if (!before || result.status !== 'ready' || !list) return;
+    rowsBefore.current = null;
+    const box = list.getBoundingClientRect();
+    const top = Math.max(box.top, 0);
+    const bottom = Math.min(box.bottom, window.innerHeight);
+    const visible = y => y > top - 120 && y < bottom + 120;
+    list.querySelectorAll('[data-row]').forEach(row => {
+      const now = row.getBoundingClientRect().top;
+      const was = before.get(row.dataset.row);
+      if (was === undefined) {
+        if (visible(now)) row.animate(
+          [{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 380, delay: 160, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' }
+        );
+      } else if (was !== now && (visible(was) || visible(now))) {
+        row.animate(
+          [{ transform: `translateY(${was - now}px)` }, { transform: 'none' }],
+          { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      }
+    });
+  }, [result]);
+
   const countryDialog = useRef(null);
   const team = view.mode === 'elo2v2';
   const secondOption = team ? view.board2v2 === 'players' : view.pastDay;
@@ -260,15 +298,18 @@ const Leaderboard = ({ }) => {
     : [text('allTime'), text('pastDay')];
   const countryLabel = view.country ? nameFromCode(view.country, lang) : withFallback(text, 'leaderboardAllCountries', 'All countries');
   const exitToGame = () => window.location.replace(navigate('/') + (inCrazyGames ? '?crazygames=true' : ''));
-  // Remembered across loads so the icon stays put while switching between
-  // the all-time ranked boards instead of vanishing and popping back.
-  const activityDays = useRef(0);
-  if (leaderboardData?.activityWindowDays > 0) activityDays.current = leaderboardData.activityWindowDays;
-  // Duos are lifetime records with no activity window.
-  const showActivityInfo = !error && view.mode !== 'xp' && !view.pastDay && boardMode(view) !== 'duos' && activityDays.current > 0;
+  // The activity window is in force on this board (the server only sends the
+  // field then). Duos are lifetime records with no window.
+  const activityDays = result.forMode !== 'duos' && leaderboardData?.activityWindowDays > 0
+    ? leaderboardData.activityWindowDays : 0;
+  const boardHeading = result.forMode === 'duos' ? withFallback(text, 'leaderboardTopDuos', 'Top duos')
+    : result.forMode === 'elo2v2' ? withFallback(text, 'leaderboardTop2v2Players', 'Top 2v2 players')
+    : result.forMode === 'xp'
+      ? (result.forPastDay ? withFallback(text, 'leaderboardTopXpDay', 'Most XP (24h)') : withFallback(text, 'leaderboardTopXp', 'Most XP'))
+      : (result.forPastDay ? withFallback(text, 'leaderboardTopClimbersDay', 'Top climbers (24h)') : withFallback(text, 'leaderboardTopRanked', 'Top ranked players'));
+  const tierClass = rank => (rank <= 3 ? `${styles.topThree} ${styles[`tier${rank}`]}` : '');
 
   // <dialog>.close() is instant, so play the exit animation first.
-  const closeActivityDialog = (then) => closeDialog(activityDialog.current, then);
   const closeDialog = (dialog, then) => {
     if (!dialog?.open || dialog.dataset.closing) return;
     dialog.dataset.closing = '';
@@ -287,7 +328,7 @@ const Leaderboard = ({ }) => {
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         {/* Removed <script src="https://unpkg.com/@phosphor/icons"> — a
             render-blocking third-party request for an icon font this page
-            never used (it renders emoji medals and CountryFlag instead). */}
+            never used (it renders CSS medals and CountryFlag instead). */}
         <style>
           {`
           body {
@@ -314,51 +355,6 @@ const Leaderboard = ({ }) => {
               <span>{text('back')}</span>
             </button>
             <h1>{text("leaderboard")}</h1>
-            <button
-              type="button"
-              className={`${styles.activityInfo} ${showActivityInfo ? styles.activityInfoShown : ''}`}
-              aria-label={text("info")}
-              aria-haspopup="dialog"
-              aria-hidden={!showActivityInfo}
-              tabIndex={showActivityInfo ? 0 : -1}
-              onClick={() => activityDialog.current.showModal()}
-            >
-              <span className={styles.activityInfoChip}>
-                <IoInformation size={22} aria-hidden />
-              </span>
-            </button>
-            <dialog
-              ref={activityDialog}
-              className={styles.activityNote}
-              aria-label={text("leaderboard")}
-              onCancel={event => {
-                event.preventDefault();
-                closeActivityDialog();
-              }}
-              onClick={event => {
-                if (event.target === event.currentTarget) closeActivityDialog();
-              }}
-            >
-              <div className={styles.activityBody}>
-                <button
-                  type="button"
-                  className={styles.activityClose}
-                  aria-label={text("close")}
-                  onClick={() => closeActivityDialog()}
-                >
-                  <FiX size={22} aria-hidden />
-                </button>
-                {text(view.showInactive ? 'leaderboardInactiveShown'
-                  : 'leaderboardInactiveNote', { days: activityDays.current })}
-                <button
-                  type="button"
-                  className={styles.activityToggle}
-                  onClick={() => closeActivityDialog(() => switchView({ showInactive: !view.showInactive }))}
-                >
-                  {text(view.showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
-                </button>
-              </div>
-            </dialog>
           </div>
 
           <div className={styles.controls}>
@@ -426,8 +422,25 @@ const Leaderboard = ({ }) => {
         )}
 
 
-        {!loading && !error && (
-          <div key={queryFor(view)} className={styles.leaderboardContainer}>
+        {(!loading || refreshing) && !error && (
+          <div
+            key={queryFor({ ...view, showInactive: false })}
+            className={`${styles.leaderboardContainer} ${refreshing ? styles.refreshing : ''}`}
+          >
+            {activityDays > 0 && (
+              <div className={styles.activityLine}>
+                <span key={String(view.showInactive)} className={styles.activityLabel}>
+                  {view.showInactive
+                    ? withFallback(text, 'leaderboardAllPlayers', 'All players')
+                    : withFallback(text, 'leaderboardActiveOnly', 'Active in the last {{days}} days', { days: activityDays })}
+                </span>
+                <button type="button" onClick={() => switchView({ showInactive: !view.showInactive })}>
+                  <span key={String(view.showInactive)} className={styles.activityLabel}>
+                    {text(view.showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
+                  </span>
+                </button>
+              </div>
+            )}
             {session && result.forMode === 'duos' && leaderboardData?.myDuos?.length > 0 && (
               <div className={`${styles.myRankCard} ${styles.myDuosCard}`}>
                 <div className={styles.myDuosHead}>
@@ -465,33 +478,27 @@ const Leaderboard = ({ }) => {
                   </div>
                   <span className={styles.playerScore}>
                     {formatScore(result.forElo ? leaderboardData?.myElo : leaderboardData?.myXp, result.forPastDay)}
-                    <span className={styles.scoreType}>{result.forElo ? 'Elo' : 'XP'}</span>
+                    <span className={styles.scoreType}>{text(result.forElo ? 'elo' : 'xp')}</span>
                   </span>
                 </div>
-                <div className={styles.myRankLabel}>Your Rank</div>
+                <div className={styles.myRankLabel}>{text('yourRank')}</div>
               </div>
             )}
 
-            <div className={styles.leaderboardList}>
+            <div ref={listRef} className={styles.leaderboardList}>
               {view.country && leaderboardData?.leaderboard?.length === 0 && (
                 <p className={styles.emptyBoard}>{withFallback(text, 'leaderboardCountryEmpty', 'No one with this flag yet')}</p>
               )}
-              {result.forMode === 'duos' && leaderboardData?.leaderboard?.length > 0 && (
-                <h2 className={styles.sectionLabel}>{withFallback(text, 'leaderboardTopDuos', 'Top duos')}</h2>
+              {leaderboardData?.leaderboard?.length > 0 && (
+                <h2 className={styles.sectionLabel}>{boardHeading}</h2>
               )}
               {result.forMode === 'duos' && leaderboardData?.leaderboard?.map((duo, index) => {
                 const rank = duo.rank ?? index + 1;
                 const me = session?.token?.username?.toLowerCase();
                 const mine = me && duo.players.some(p => p.username.toLowerCase() === me);
-                return <div key={index} className={`${styles.leaderboardItem} ${styles.duoRow} ${rank <= 3 ? styles.topThree : ''} ${mine ? styles.mineRow : ''}`}>
+                return <div key={index} className={`${styles.leaderboardItem} ${styles.duoRow} ${tierClass(rank)} ${mine ? styles.mineRow : ''}`}>
                   <div className={`${styles.rankNumber} ${rank === 1 ? styles.first : rank === 2 ? styles.second : rank === 3 ? styles.third : ''}`}>
-                    {rank <= 3 ? (
-                      <div className={styles.medal}>
-                        {rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉'}
-                      </div>
-                    ) : (
-                      `#${rank}`
-                    )}
+                    {rank <= 3 ? <span className={`${styles.medal} ${styles[`medal${rank}`]}`}>{rank}</span> : `#${rank}`}
                   </div>
 
                   <div className={`${styles.playerDetails} ${styles.duoNames}`}>
@@ -507,15 +514,9 @@ const Leaderboard = ({ }) => {
               })}
               {result.forMode !== 'duos' && leaderboardData && leaderboardData.leaderboard && leaderboardData.leaderboard.map((user, index) => {
                 const rank = user.rank ?? index + 1;
-                return <div key={index} className={`${styles.leaderboardItem} ${rank <= 3 ? styles.topThree : ''}`}>
+                return <div key={user.username ?? index} data-row={user.username} className={`${styles.leaderboardItem} ${tierClass(rank)}`}>
                   <div className={`${styles.rankNumber} ${rank === 1 ? styles.first : rank === 2 ? styles.second : rank === 3 ? styles.third : ''}`}>
-                    {rank <= 3 ? (
-                      <div className={styles.medal}>
-                        {rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉'}
-                      </div>
-                    ) : (
-                      `#${rank}`
-                    )}
+                    {rank <= 3 ? <span className={`${styles.medal} ${styles[`medal${rank}`]}`}>{rank}</span> : `#${rank}`}
                   </div>
 
                   <div className={styles.playerDetails}>
@@ -526,7 +527,7 @@ const Leaderboard = ({ }) => {
                     <span className={styles.score}>
                       {formatScore(result.forElo ? user?.elo : user?.totalXp, result.forPastDay)}
                     </span>
-                    <span className={styles.scoreLabel}>{result.forElo ? 'Elo' : 'XP'}</span>
+                    <span className={styles.scoreLabel}>{text(result.forElo ? 'elo' : 'xp')}</span>
                   </div>
                 </div>;
               })}

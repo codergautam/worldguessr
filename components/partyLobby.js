@@ -35,6 +35,8 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   // Streamer mode: mask the code on screen while keeping it copyable.
   const [codeHidden, setCodeHidden] = useState(false);
 
+  const qrDrag = useRef(null);
+
   // Kick confirmation modal. The target survives closing so the message
   // doesn't blank out mid fade-out animation.
   const [kickTarget, setKickTarget] = useState(null);
@@ -469,7 +471,26 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
       </div>
 
       {qrLink && (
-        <div id="party-qr" popover="auto" className={styles.qrPanel}>
+        <div
+          id="party-qr"
+          popover="auto"
+          className={styles.qrPanel}
+          onPointerDown={e => {
+            if (!e.isPrimary || e.button !== 0 || e.target.closest('button')) return;
+            const panel = e.currentTarget;
+            const rect = panel.getBoundingClientRect();
+            qrDrag.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            panel.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={e => {
+            const panel = e.currentTarget;
+            if (!e.isPrimary || !qrDrag.current || !panel.hasPointerCapture(e.pointerId)) return;
+            panel.dataset.moved = '';
+            panel.style.setProperty('--qr-x', `${e.clientX - qrDrag.current.x}px`);
+            panel.style.setProperty('--qr-y', `${e.clientY - qrDrag.current.y}px`);
+          }}
+          onLostPointerCapture={() => { qrDrag.current = null; }}
+        >
           <div className={styles.qrHeader}>
             {text("scanToJoin")}
             <button popoverTarget="party-qr" popoverTargetAction="hide" aria-label={text("close")}>

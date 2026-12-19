@@ -9,13 +9,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  IoCheckbox, IoCheckmark, IoInformationCircleOutline, IoChevronUp, IoChevronForward, IoClose, IoPeopleOutline, IoPlay, IoSquareOutline,
+  IoTrophy, IoTimeOutline, IoCheckbox, IoCheckmark, IoInformationCircleOutline, IoChevronUp, IoChevronForward, IoClose, IoPeopleOutline, IoPlay, IoSquareOutline,
 } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
 import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, groupKey, quizKey } from '../modes/quizClient';
 import {
-  HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, fmtBest, maxBest,
-  regionsOf, defaultRegion, isRegionOf, flagSrc, manyRegions, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys, sheetDismissal,
+  HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, standingTime, fmtBest, maxBest,
+  regionsOf, defaultRegion, isRegionOf, flagSrc, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys, sheetDismissal,
 } from '../../shared/modes/client.js';
 import { bestId, bestBoards, hubBoard } from '../../shared/modes/run.js';
 import sendEvent from '../utils/sendEvent';
@@ -25,6 +25,10 @@ import { SmallNationsDialog } from './SmallNationsInfo';
 import gameStorage from '../utils/localStorage';
 import { readBest } from './runStore';
 import { QuizAbout } from './QuizAbout';
+import CountryFlag from '../utils/countryFlag';
+import { NO_PROFILE_LINKS } from '../utils/externalLinks';
+import { navigate } from '@/lib/basePath';
+import { partyMapImage } from '../../shared/game/partyMapImage';
 
 // A race (Countries) with its small nations on the board too.
 const ISLANDS_KEY = 'wg_quiz_islands';
@@ -79,7 +83,7 @@ function useMatch(query) {
   return on;
 }
 
-export default function QuizzesPage({ countryCode: playerCountry, initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
+export default function QuizzesPage({ secret, countryCode: playerCountry, initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
   const { t: text, lang } = useTranslation('common');
   const [mode, setMode] = useState(() => (QUIZ_IDS.includes(initialMode) ? initialMode : ORDER[0]));
   // The chosen region of each list (regionStoreKey): the continents, shared
@@ -184,9 +188,32 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
   };
   const region = regionFor(mode);
   const compact = useMatch(COMPACT_BOARD_QUERY);
-  const boardPicker = quiz.supportsRegion && (compact || (narrow && manyRegions(mode)));
+  const tightPanel = useMatch('(max-width: 1439.98px), (max-height: 799.98px)');
+  const compactBoard = compact || (!narrow && !quiz.regions && tightPanel);
+  // The phone sheet always picks its region from the sliding picker, never a
+  // row of words that wraps.
+  const boardPicker = quiz.supportsRegion && (compactBoard || narrow);
+  // On a tight desktop panel the continent modes use the picker and the
+  // country modes the words: both stay mounted so switching between them
+  // fades one and eases the other open, never a jump.
+  const swapBoard = !narrow && !compact && tightPanel;
   const pickerLabel = text(quiz.regions ? 'country' : 'quizRegion');
   const pickerRef = useRef(null);
+  const topRef = useRef(null);
+  const [showTop, setShowTop] = useState(false);
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    if (!secret || !showTop) return;
+    let live = true;
+    setRows(null);
+    fetch(window.cConfig.apiUrl + '/api/quizLeaderboard', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret, mode, ...playChoice(mode, region, islands) }),
+    }).then(res => res.ok ? res.json() : null)
+      .then(data => { if (live) setRows(data?.rows ?? false); })
+      .catch(() => { if (live) setRows(false); });
+    return () => { live = false; };
+  }, [secret, showTop, mode, region, islands]);
   const friendsRef = useRef(null);
   const smallNationsRef = useRef(null);
   const activeDialog = useRef(null);
@@ -256,7 +283,10 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
     if (!track) return undefined;
     const scroller = track.parentElement;
     const place = () => {
-      const h = `${track.offsetHeight}px`;
+      // Under the picker (a tight desktop panel) the box is as tall as the
+      // picker it sits behind, so a country mode's words ease open from it.
+      const picker = boardPicker && scroller.closest('.quizzesPage__show')?.querySelector('.quizzesPage__country');
+      const h = `${picker ? picker.offsetHeight : track.offsetHeight}px`;
       if (!scroller.style.height) {
         scroller.style.transition = 'none';
         scroller.style.height = h;
@@ -592,6 +622,20 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
     </div>
   );
 
+  // The picker keeps its last words while it fades out for a country mode.
+  const pickerFaceRef = useRef(null);
+  if (boardPicker) {
+    pickerFaceRef.current = (
+      <>
+        {!(compactBoard || swapBoard) && <span>{pickerLabel}</span>}
+        {quiz.regions && <img src={flagSrc(region, 80)} alt="" />}
+        {regionName(region)}{showIslands && islands && ` · ${text('quizIslands')}`}
+        <IoChevronUp aria-hidden="true" />
+      </>
+    );
+  }
+  const pickerFace = pickerFaceRef.current;
+
   let rowIndex = 0;
   const row = (id) => {
     const i = rowIndex++;
@@ -645,6 +689,13 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
     );
   };
 
+  const topButton = secret && (
+    <button type="button" className="quizTopButton" title={text('leaderboard')} aria-label={text('leaderboard') + ' ' + text('quizTopWindow')}
+      onClick={() => { setShowTop(true); openPicker(topRef); }}>
+      <IoTrophy aria-hidden="true" />
+    </button>
+  );
+
   return (
     <div
       style={{ '--qh-exit-time': `${HUB_LAUNCH_MS}ms` }}
@@ -682,7 +733,7 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
         <div ref={scrimRef} className="quizzesPage__scrim" onClick={closeSheet} aria-hidden="true" />
         <section
           ref={showRef}
-          className={`quizzesPage__show${compact ? ' quizzesPage__show--compact' : ''}`}
+          className={`quizzesPage__show${compactBoard || swapBoard ? ' quizzesPage__show--compact' : ''}`}
           aria-live={narrow ? undefined : 'polite'}
           role={narrow ? 'dialog' : undefined}
           aria-modal={open || undefined}
@@ -704,6 +755,7 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
             <span className={`quizzesPage__tile quizzesPage__tile--${quiz.stimulus}`}><ShownTile mode={mode} /></span>
             {/* a small label: the question below is the sheet's title */}
             <span className="quizzesPage__sname">{name}</span>
+            {narrow && topButton}
             <button type="button" className="quizzesPage__close" onClick={closeSheet} aria-label={text('close')}>
               <IoClose aria-hidden="true" />
             </button>
@@ -720,6 +772,7 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
                 </div>
               );
             })}
+            {!narrow && topButton}
           </div>
 
           {/* Every mode's text in one cell, the shown one visible; the cell
@@ -745,13 +798,11 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
 
           {narrow ? playButton : <div className="quizzesPage__actions">{playButton}</div>}
 
-          {boardPicker && (
+          {(boardPicker || swapBoard) && (
             <>
-              <button type="button" className="quizzesPage__country" aria-haspopup="dialog" onClick={() => openPicker(pickerRef)}>
-                {!compact && <span>{pickerLabel}</span>}
-                {quiz.regions && <img src={flagSrc(region, 80)} alt="" />}
-                {regionName(region)}{showIslands && islands && ` · ${text('quizIslands')}`}
-                <IoChevronUp aria-hidden="true" />
+              <button type="button" className={`quizzesPage__country${boardPicker ? '' : ' is-gone'}`} aria-haspopup="dialog"
+                inert={!boardPicker || undefined} onClick={() => openPicker(pickerRef)}>
+                {pickerFace}
               </button>
               <dialog ref={pickerRef} className="quizzesPage__picker" aria-label={pickerLabel} onClose={leavePicker}
                 onCancel={(e) => { e.preventDefault(); closeDialog(e.currentTarget); }}
@@ -780,8 +831,8 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
           )}
           {/* The region choice; a mode without regions folds it shut and the
               stage above takes the room (an eased height, never a jump). */}
-          {!boardPicker && <div className={`quizzesPage__option${quiz.supportsRegion ? '' : ' is-folded'}`}>
-            <div className={`quizzesPage__regions${quiz.supportsRegion ? ' is-on' : ''}`} inert={!quiz.supportsRegion || undefined}>
+          {(!boardPicker || swapBoard) && <div className={`quizzesPage__option${boardPicker ? ' is-picker' : quiz.supportsRegion ? '' : ' is-folded'}`}>
+            <div className={`quizzesPage__regions${quiz.supportsRegion && !boardPicker ? ' is-on' : ''}`} inert={!quiz.supportsRegion || boardPicker || undefined}>
               <div className="quizzesPage__chips">
                 <div ref={trackRef} className="quizzesPage__track" role="group" aria-label={text('quizRegion')}>
                   <span className="quizzesPage__pill" style={pill ? { width: pill.w, height: pill.h, transform: `translate(${pill.x}px, ${pill.y}px)` } : { opacity: 0 }} aria-hidden="true" />
@@ -796,6 +847,44 @@ export default function QuizzesPage({ countryCode: playerCountry, initialMode, o
         </section>
       </div>
       <SmallNationsDialog dialogRef={smallNationsRef} onClose={leavePicker} />
+      {secret && <dialog ref={topRef} className="quizzesPage__partyEntry quizzesPage__friendsDialog quizTop" aria-labelledby="quiz-top-title"
+        onClose={() => { setShowTop(false); setRows(null); leavePicker(); }}
+        onClick={e => { if (e.target === e.currentTarget) topRef.current.close(); }}>
+        <div>
+          <header>
+            <img className="quizTop__thumb" src={partyMapImage(null, mode, region)} alt="" />
+            <div className="quizTop__title">
+              <h2 id="quiz-top-title">{text('leaderboard')}</h2>
+              <p>{name} ({regionName(region)}{showIslands && islands && ', ' + text('quizIslands')})</p>
+            </div>
+            <button type="button" aria-label={text('close')} onClick={() => topRef.current.close()}><IoClose /></button>
+          </header>
+          <p className="quizTop__window"><IoTimeOutline aria-hidden="true" />{text('quizTopWindow')}</p>
+          {rows?.length ? <ol className="quizTop__list">
+            {rows.map((row, i) => {
+              const cells = <>
+                <b className={i < 3 ? 'is-medal' : undefined}>{i + 1}</b>
+                <span>{row.countryCode && <CountryFlag countryCode={row.countryCode} marginRight="0" />}<em>{row.username}</em></span>
+                <strong>{quiz.race ? standingTime(lang, row.value, rows.map(r => ({ elapsedMs: r.value }))) : fmtBest(mode, row.value)}</strong>
+              </>;
+              const cls = 'quizTopRow' + (row.me ? ' is-me' : '');
+              // A new tab keeps the hub and this board open; builds without
+              // a profile page show plain rows.
+              return <li key={i}>{NO_PROFILE_LINKS ? <div className={cls}>{cells}</div>
+                : <a className={cls} href={`${navigate('/user')}?u=${encodeURIComponent(row.username)}`} target="_blank" rel="noopener noreferrer">{cells}</a>}</li>;
+            })}
+          </ol> : rows === null ? <div className="quizTop__list is-loading" role="status" aria-label={text('loading')}>
+            {[0, 1, 2, 3, 4].map(i => <div key={i} className="quizTopRow"><b /><span /><strong /></div>)}
+          </div> : rows === false ? <p className="quizTop__error" role="status">{text('quizTopError')}</p> : <div className="quizTop__empty" role="status">
+            <span className="quizTop__cup"><IoTrophy aria-hidden="true" /></span>
+            <h3>{text('quizTopEmpty')}</h3>
+            <p>{text('quizTopEmptyHint')}</p>
+            <button type="button" className="quizTop__play" disabled={busy} onClick={() => { play(mode); topRef.current.close(); }}>
+              {text('quizPlay')}<IoPlay aria-hidden="true" />
+            </button>
+          </div>}
+        </div>
+      </dialog>}
       <dialog ref={friendsRef} className="quizzesPage__partyEntry quizzesPage__friendsDialog" aria-labelledby="quiz-party-title"
         onClose={leavePicker} onClick={(e) => { if (e.target === e.currentTarget) friendsRef.current.close(); }}>
         <div>

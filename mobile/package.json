@@ -1,6 +1,6 @@
 {
   "name": "worldguessr-mobile",
-  "version": "1.0.0",
+  "version": "2.6.0",
   "main": "expo-router/entry",
   "scripts": {
     "preinstall": "npx only-allow pnpm",

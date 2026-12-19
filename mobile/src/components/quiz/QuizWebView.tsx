@@ -47,7 +47,7 @@ interface SoloProps {
   bests: QuizBests | null;
   /** board: a race's board ("islands" keeps its own best). */
   onBest: (mode: string, total: number, board?: string) => void;
-  onRun: (body: QuizRunBody) => void;
+  onRun: (body: QuizRunBody) => Promise<number | undefined> | undefined;
   onRunEnd: () => void;
   /** Play again was pressed: resolve when the run may restart (after an ad). */
   onPlayAgain: () => Promise<void>;
@@ -78,8 +78,6 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
   const [attempt, setAttempt] = useState(0);
   const attemptRef = useRef(0);
   const readyRef = useRef(false);
-  const t0Ref = useRef(Date.now()); // TEMPPERF
-  useEffect(() => { t0Ref.current = Date.now(); console.log('[TEMPPERF] mount', mode, 'attempt', attempt); }, [attempt]); // TEMPPERF
   const solo = useRef<ReturnType<typeof soloQuizAnalytics> | null>(null);
   useEffect(() => {
     if (status === 'ready' && party && !('history' in party.gameData)) trackParty(party.gameData);
@@ -184,9 +182,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
       return;
     }
     const { props: current } = latest.current;
-    if (msg?.type === 'TEMPPERF') { console.log('[TEMPPERF]', msg.what, Date.now() - t0Ref.current, 'ms'); return; } // TEMPPERF
     if (msg?.type === OUTBOUND.READY) {
-      console.log('[TEMPPERF] READY', Date.now() - t0Ref.current, 'ms'); // TEMPPERF
       if (readyRef.current) return;
       setStatus('waiting');
       return;
@@ -208,7 +204,11 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         if (typeof msg.mode === 'string' && typeof msg.total === 'number') onBest(msg.mode, msg.total, typeof msg.board === 'string' ? msg.board : undefined);
         break;
       case OUTBOUND.QUIZ_RUN:
-        if (msg.body && Array.isArray(msg.body.rounds)) onRun(msg.body);
+        if (msg.body && Array.isArray(msg.body.rounds)) {
+          onRun(msg.body)?.then(rank => {
+            if (rank) send({ type: INBOUND.UPDATE_PROPS, props: { placement: { id: msg.id, rank } } });
+          });
+        }
         break;
       case OUTBOUND.QUIZ_RUN_END:
         solo.current?.finish();
@@ -253,7 +253,6 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         source={source}
         originWhitelist={['*']}
         onMessage={onMessage}
-        injectedJavaScriptBeforeContentLoaded={`(function(){var p=function(w){try{window.ReactNativeWebView.postMessage(JSON.stringify({type:'TEMPPERF',what:w}))}catch(e){}};p('start');document.addEventListener('DOMContentLoaded',function(){p('dcl')});var seen={};var iv=setInterval(function(){var g=document.querySelector('.mf-globe');if(g&&!seen.g){seen.g=1;p('globe-el')}if(g&&g.classList.contains('mf-globe--in')&&!seen.i){seen.i=1;p('globe-in');clearInterval(iv)}},16);var last=performance.now(),n=0;(function f(){var now=performance.now();if(now-last>200&&n<20){n++;p('raf-gap '+Math.round(now-last))}last=now;requestAnimationFrame(f)})();})();true;`} // TEMPPERF
         onError={() => { if (attempt === attemptRef.current) fail(); }}
         // The OS killed the page's process (WebGL in the background, low
         // memory): load it again; the new page gets INIT and starts a new run.

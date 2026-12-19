@@ -7,6 +7,7 @@ import { createUUID } from '../components/createUUID.js';
 import { getMode, isQuizMode } from '../shared/modes/catalog.js';
 import { isRegionOf } from '../shared/modes/client.js';
 import { resolveQuizOptions } from '../shared/modes/party.js';
+import { rankedBoard, quizTopTen } from '../serverUtils/quizLeaderboard.js';
 import { raceBoardCodes } from '../ws/partyOptions.js';
 
 const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : undefined);
@@ -194,9 +195,11 @@ async function guess(req, res) {
           };
         });
 
+        const board = quiz && rankedBoard(req.body, replay);
         // Create game document
         const gameDoc = new Game({
           gameId: gameId,
+          ...(board && { quizBoard: board }),
           gameType: 'singleplayer',
           
           settings: {
@@ -277,6 +280,15 @@ async function guess(req, res) {
 
         console.log(`Saved singleplayer game ${gameId} for user ${user.username} with ${totalPoints} points`);
 
+        if (board) {
+          try {
+            const top = await quizTopTen(board, mode);
+            const rank = top.findIndex(row => row.gameId === gameId) + 1;
+            if (rank) return res.status(200).json({ success: true, rank });
+          } catch (error) {
+            console.warn('Quiz placement unavailable:', error);
+          }
+        }
       } catch (error) {
         console.error('Error saving singleplayer game:', error);
         return res.status(500).json({ error: 'An error occurred', message: error.message });

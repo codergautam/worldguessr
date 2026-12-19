@@ -22,7 +22,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { bestId, hubBoard } from '@shared/modes/run';
 import { QUIZ_PARTIES } from '@shared/modes/catalog';
 import {
-  HUB_GROUPS, HUB_ORDER, HUB_LAUNCH_MS, MODE_LABEL_KEYS, fmtBest, groupKey, maxBest, quizKey, quizOf,
+  HUB_GROUPS, HUB_ORDER, HUB_LAUNCH_MS, MODE_LABEL_KEYS, standingTime, fmtBest, groupKey, maxBest, quizKey, quizOf,
   defaultRegion, flagSrc, hubAskKeys, isRegionOf, manyRegions, islandOption, playChoice, regionLabel, regionStoreKey, regionsOf, sheetDismissal,
 } from '@shared/modes/client';
 import QuizRunScreen, { QUIZ_HUB_VEIL } from './[mode]';
@@ -32,12 +32,16 @@ import WgWordmark from '../../src/components/ui/WgWordmark';
 import { Pressable } from '../../src/components/ui/SfxPressable';
 import { SmallNationsDialog } from '../../src/components/quiz/SmallNationsInfo';
 import { HubPreview, HubTile } from '../../src/components/quiz/hubTiles';
+import { PartyGameArtwork } from '../../src/components/multiplayer/PartyQuizSettings';
+import CountryFlag from '../../src/components/CountryFlag';
 import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, HUB_SHORT_LANDSCAPE_H, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
 import { colors, getCurrentLanguage, t } from '../../src/shared';
 import { nameFromCode } from '../../src/shared/data/countryHelpers';
 import { logEvent } from '../../src/services/analytics';
 import { haptics } from '../../src/services/haptics';
 import { runGameInterstitial } from '../../src/services/ads';
+import { api } from '../../src/services/api';
+import { useAuthStore } from '../../src/store/authStore';
 import { useQuizCountry } from '../../src/components/quiz/useQuizCountry';
 import { readBests, readHubChoices, saveIslands, saveRegion, type QuizBests } from '../../src/services/quizStore';
 import { useSiteAccent } from '../../src/store/siteBackgroundStore';
@@ -73,6 +77,8 @@ const SOFT = 'rgba(255, 255, 255, 0.85)';
 // The sheet's surface (opaque: the list must not show through).
 const SHEET_BG = 'rgb(12, 14, 13)';
 const GOLD = '#ffd700';
+// Leaderboard rank discs for the top three: fill, then digit colour.
+const MEDALS = [['#ffce56', '#4a3500'], ['#d7dee4', '#2f3a44'], ['#dc955a', '#4a2508']];
 // The room between a row's name and its record (web: .quizzesPage__end).
 const RECORD_GAP = 12;
 // Group heads, for the rail's row fit.
@@ -292,6 +298,30 @@ function FadeIn({ ms = 350, delay = 0, rise = 0, style, children }: {
   );
 }
 
+// Five placeholder rows that pulse while the leaderboard loads.
+function TopSkeleton() {
+  const pulse = useRef(new Animated.Value(0.45)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 0.45, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+  return (
+    <Animated.View style={[styles.topList, { opacity: pulse }]} accessibilityRole="progressbar" accessibilityLabel={t('loading')}>
+      {[0, 1, 2, 3, 4].map(i => (
+        <View key={i} style={styles.topRow}>
+          <View style={[styles.topRank, { backgroundColor: 'rgba(255, 255, 255, 0.11)' }]} />
+          <View style={[styles.topSkel, { width: '46%' }]} />
+          <View style={[styles.topSkel, { width: 56, marginLeft: 'auto' }]} />
+        </View>
+      ))}
+    </Animated.View>
+  );
+}
+
 export default function QuizHubScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -310,6 +340,19 @@ export default function QuizHubScreen() {
     return isRegionOf(id, r) ? r : defaultRegion(id, countryCode);
   };
   const region = regionFor(mode);
+  const secret = useAuthStore(s => s.secret);
+  const [showTop, setShowTop] = useState(false);
+  const [topRows, setTopRows] = useState<Awaited<ReturnType<typeof api.quizLeaderboard>>['rows'] | false | null>(null);
+  useEffect(() => {
+    if (!secret || !showTop) return;
+    let live = true;
+    setTopRows(null);
+    api.quizLeaderboard(secret, mode, playChoice(mode, region, islands))
+      .then(data => { if (live) setTopRows(data.rows); })
+      .catch(() => { if (live) setTopRows(false); });
+    return () => { live = false; };
+  }, [secret, showTop, mode, region, islands]);
+  const closeTop = () => { setShowTop(false); setTopRows(null); };
   const [open, setOpen] = useState(false);
   // The sheet is open and has finished sliding up.
   const [sheetIn, setSheetIn] = useState(false);
@@ -343,10 +386,12 @@ export default function QuizHubScreen() {
   const actionsBeside = L.kind === 'landscape';
   const stacked = !sheet && !actionsBeside;
   const compactRail = actionsBeside && height < HUB_SHORT_LANDSCAPE_H;
-  const compactBoard = width < 400 || (sheet && height <= 700) || (height <= 520 && width < 960);
+  const compactBoard = width < 400 || (sheet && height <= 700) || (height <= 520 && width < 960)
+    || (!sheet && !spec?.regions && (width < 1440 || height < 800));
   const countryPicker = manyRegions(mode);
   const askSize = actionsBeside && countryPicker && width <= 640 ? 20 : L.ask;
-  const boardPicker = !!spec?.supportsRegion && (compactBoard || (sheet && countryPicker));
+  // The phone sheet always picks its region from the sliding picker (web: QuizzesPage).
+  const boardPicker = !!spec?.supportsRegion && (compactBoard || sheet);
   const [picking, setPicking] = useState(false);
   const pickerY = useRef(new Animated.Value(0)).current;
   const pickerFade = useRef(new Animated.Value(0)).current;
@@ -919,15 +964,21 @@ export default function QuizHubScreen() {
               {tagline(mode)}
             </Text>
           )}
-          {bestOf(mode) > 0 && (
-            // fades in when it comes back (web: quizzesPage__best--swap)
-            <FadeIn key={hubBoard(mode, region, islands) ?? 'best'}>
-              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sheetBest, { fontSize: L.best }]}>
-                {bestPre}<Text style={[styles.sheetBestScore, { fontSize: L.bestScore }]}>{fmtBest(mode, bestOf(mode))}</Text>
-                {L.bestMax && shownMax ? <Text style={[styles.sheetBestOf, { fontSize: L.best - 1 }]}> / {shownMax.toLocaleString()}</Text> : null}{bestPost}
-              </Text>
-            </FadeIn>
-          )}
+          {(!!secret || bestOf(mode) > 0) && <View style={[styles.records, stacked && { justifyContent: 'center' }]}>
+            {bestOf(mode) > 0 && (
+              // fades in when it comes back (web: quizzesPage__best--swap)
+              <FadeIn key={hubBoard(mode, region, islands) ?? 'best'}>
+                <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sheetBest, { fontSize: L.best }]}>
+                  {bestPre}<Text style={[styles.sheetBestScore, { fontSize: L.bestScore }]}>{fmtBest(mode, bestOf(mode))}</Text>
+                  {L.bestMax && shownMax ? <Text style={[styles.sheetBestOf, { fontSize: L.best - 1 }]}> / {shownMax.toLocaleString()}</Text> : null}{bestPost}
+                </Text>
+              </FadeIn>
+            )}
+            {!!secret && <Pressable accessibilityRole="button" accessibilityLabel={t('leaderboard') + ' ' + t('quizTopWindow')} hitSlop={5}
+              style={styles.topButton} onPress={() => setShowTop(true)}>
+              <Text style={styles.topLink}>{t('leaderboard')}</Text>
+            </Pressable>}
+          </View>}
         </FadeIn>
       </EaseHeight>
   );
@@ -1114,6 +1165,57 @@ export default function QuizHubScreen() {
       </SafeAreaView>
 
       {!(boardPicker && picking) && smallDialog}
+      {!!secret && showTop && <Modal supportedOrientations={['portrait', 'landscape']} transparent animationType="fade" onRequestClose={closeTop}>
+        <View style={[styles.friendsDock, { paddingHorizontal: 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+          <Pressable sfx="none" style={styles.friendsBackdrop} accessibilityLabel={t('close')} onPress={closeTop} />
+          <View style={[styles.friendsDialog, styles.topDialog]} accessibilityViewIsModal>
+            <View style={styles.sheetHead}>
+              <PartyGameArtwork mode={mode} region={region} size={46} />
+              <View style={styles.flex}>
+                <Text accessibilityRole="header" style={[styles.sheetName, styles.friendsTitle, { flex: 0 }]}>{t('leaderboard')}</Text>
+                <Text style={styles.topBoard}>{t(MODE_LABEL_KEYS[mode])} ({regionName(region)}{islandsShown && islands && ', ' + t('quizIslands')})</Text>
+              </View>
+              <Pressable style={styles.closeBox} accessibilityRole="button" accessibilityLabel={t('close')} onPress={closeTop}>
+                <View style={styles.close}><Ionicons name="close" size={21} color={colors.white} /></View>
+              </Pressable>
+            </View>
+            <View style={styles.topWindow}>
+              <Ionicons name="time-outline" size={15} color="rgba(255, 255, 255, 0.77)" />
+              <Text style={styles.topWindowText}>{t('quizTopWindow')}</Text>
+            </View>
+            {topRows && topRows.length ? (
+              <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={styles.topList}>
+                {topRows.map((row, i) => (
+                  <Pressable key={i} accessibilityRole="link" style={({ pressed }) => [styles.topRow, row.me && styles.topRowMe, pressed && styles.topRowPressed]}
+                    onPress={() => { closeTop(); router.push(`/user/${row.username}` as any); }}>
+                    <View style={[styles.topRank, i < 3 && { backgroundColor: MEDALS[i][0] }]}>
+                      <Text style={[styles.topRankText, i < 3 && { color: MEDALS[i][1] }]}>{i + 1}</Text>
+                    </View>
+                    {!!row.countryCode && <CountryFlag countryCode={row.countryCode} size={14} />}
+                    <Text numberOfLines={1} style={[styles.topText, { flex: 1 }, row.me && styles.topMeText]}>{row.username}</Text>
+                    <Text style={[styles.topText, styles.topValue, row.me && styles.topMeText]}>{spec?.race ? standingTime(getCurrentLanguage(), row.value, topRows.map(r => ({ elapsedMs: r.value }))) : fmtBest(mode, row.value)}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : topRows === null ? (
+              <TopSkeleton />
+            ) : topRows === false ? (
+              <Text style={[styles.sheetBest, { marginTop: 4 }]}>{t('quizTopError')}</Text>
+            ) : (
+              <View style={styles.topEmpty}>
+                <View style={styles.topCup}><Ionicons name="trophy" size={40} color={GOLD} /></View>
+                <Text style={styles.topEmptyTitle}>{t('quizTopEmpty')}</Text>
+                <Text style={styles.topEmptyHint}>{t('quizTopEmptyHint')}</Text>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [styles.play, styles.topPlay, pressed && styles.pressed]}
+                  onPress={() => { closeTop(); play(); }}>
+                  <Text style={[styles.playText, { fontSize: 19 }]}>{t('quizPlay')}</Text>
+                  <Ionicons name="play" size={15} color={colors.white} />
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>}
       <Modal supportedOrientations={['portrait', 'landscape']} visible={!!friendsBoard} transparent animationType="fade" onRequestClose={() => setFriendsBoard(null)}>
         <View style={[styles.friendsDock, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16,
           paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
@@ -1388,6 +1490,34 @@ const styles = StyleSheet.create({
     textShadowRadius: 12,
   },
   lede: { color: 'rgba(255, 255, 255, 0.8)', fontFamily: 'Lexend' },
+  records: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 16 },
+  topButton: { justifyContent: 'center', minHeight: 32 },
+  topLink: { color: 'rgba(255, 255, 255, 0.7)', fontFamily: 'Lexend', fontSize: 13, textDecorationLine: 'underline' },
+  topDialog: { maxWidth: 400, maxHeight: '100%' },
+  topBoard: { marginTop: 2, color: 'rgba(255, 255, 255, 0.72)', fontFamily: 'Lexend-Medium', fontSize: 15 },
+  topWindow: {
+    flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: 14, marginBottom: 12,
+    paddingVertical: 5, paddingLeft: 9, paddingRight: 11, borderRadius: 999, backgroundColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  topWindowText: { color: 'rgba(255, 255, 255, 0.77)', fontFamily: 'Lexend-Medium', fontSize: 13 },
+  topList: { gap: 4 },
+  topRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingLeft: 8, paddingRight: 12,
+    borderRadius: 14, backgroundColor: 'rgba(255, 255, 255, 0.04)',
+  },
+  topRowPressed: { backgroundColor: 'rgba(255, 255, 255, 0.1)' },
+  topRowMe: { backgroundColor: 'rgba(255, 215, 0, 0.11)', borderWidth: 1, borderColor: 'rgba(255, 215, 0, 0.3)' },
+  topRank: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  topRankText: { color: 'rgba(255, 255, 255, 0.66)', fontFamily: 'Lexend-SemiBold', fontSize: 14, fontVariant: ['tabular-nums'] },
+  topText: { fontFamily: 'Lexend-Medium', color: colors.white, fontSize: 16, fontVariant: ['tabular-nums'] },
+  topValue: { fontFamily: 'Lexend-SemiBold' },
+  topMeText: { color: GOLD },
+  topSkel: { height: 12, borderRadius: 6, backgroundColor: 'rgba(255, 255, 255, 0.11)' },
+  topEmpty: { alignItems: 'center', paddingTop: 10 },
+  topCup: { width: 84, height: 84, borderRadius: 42, marginBottom: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255, 215, 0, 0.13)' },
+  topEmptyTitle: { color: colors.white, fontFamily: 'Lexend-SemiBold', fontSize: 20, textAlign: 'center' },
+  topEmptyHint: { marginTop: 6, marginBottom: 18, color: 'rgba(255, 255, 255, 0.72)', fontFamily: 'Lexend-Medium', fontSize: 15, textAlign: 'center' },
+  topPlay: { minHeight: 54, gap: 10, borderRadius: 18 },
   sheetBest: { color: 'rgba(255, 255, 255, 0.78)', fontFamily: 'Lexend-Medium' },
   sheetBestScore: { color: GOLD, fontFamily: 'Lexend-Bold', fontVariant: ['tabular-nums'] },
   // " / 50,000": the most a run can score (web: .quizzesPage__of)

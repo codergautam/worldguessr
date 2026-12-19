@@ -842,7 +842,8 @@ body:has(.map-launch) .navbar {
        glyph and a one-line "Unranked Match" at their 1080p size, and below
        ~1450px wide a bare 30vw fell short. The column layout further down
        overrides this to 100%. */
-    width: max(30vw, 440px);
+    --g2-nav-travel: max(30vw, 440px);
+    width: var(--g2-nav-travel);
     gap: 15px;
     padding-left: 5vw;
     background: linear-gradient(65deg, var(--gradTopBase)),
@@ -850,32 +851,20 @@ body:has(.map-launch) .navbar {
     transition: opacity 0.3s ease-in-out;
 }
 
-/* The hide gate below flips display, which repaints the gradient column at
-   full opacity in one frame while its children slide in — fade the column
-   itself over the same 0.3s. An animation, not the transition above:
-   transitions can't run from display:none, animations replay on it.
-   :not() keeps it off during g2_slide_out (both set `animation`). */
-.g2_nav_ui:not(.g2_slide_out) {
+/* Only fade in when Home reveals the gradient from scratch. Settings
+   replaces an already visible gradient, as does returning from Quizzes. */
+.home__content > .g2_nav_ui:not(.g2_slide_out, .g2_keep_wash) {
     animation: nav_bg_fade_in 0.3s ease-in-out;
 }
 
 // Between menus with the same gradient, only the contents slide away. They
 // travel the column's width, as far as they go riding the column out of the
 // other menus, so both exits move at the same speed.
-@media (min-width: 700px) and (min-height: 601px) {
-    .g2_nav_ui.g2_keep_wash {
-        --g2-nav-travel: max(30vw, 440px);
-        animation: none;
-    }
-    .g2_nav_ui.g2_keep_wash.g2_slide_out > * {
-        animation: nav_slide_out_wash 0.3s ease-in-out forwards;
-    }
+.g2_nav_ui.g2_keep_wash {
+    animation: none;
 }
-@media (min-width: 700px) and (min-height: 601px) and (max-aspect-ratio: 1/1.5),
-       (min-width: 700px) and (min-height: 601px) and (min-aspect-ratio: 3/1) {
-    .g2_nav_ui.g2_keep_wash {
-        --g2-nav-travel: 100vw;
-    }
+.g2_nav_ui.g2_keep_wash.g2_slide_out > * {
+    animation: nav_slide_out_wash 0.3s ease-in-out forwards;
 }
 @keyframes nav_slide_out_wash {
     to {
@@ -1170,14 +1159,23 @@ body:has(.map-launch) .navbar {
     }
 
     .g2_nav_ui {
-        //flex-direction: row;
-        //flex-wrap: wrap;
+        --g2-nav-travel: 100vw;
         padding-top: 70px;
-        background: linear-gradient(160deg, var(--gradTopBase)), linear-gradient(180deg, var(--gradBottomBase));
+        background: none;
         width: 100%;
         padding-right: 7vw;
         height: auto;
         gap: 5px;
+    }
+    // Match the phone hub even when the menu is only a title and Back.
+    .g2_nav_ui::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        height: 100svh;
+        z-index: -1;
+        pointer-events: none;
+        background: linear-gradient(160deg, var(--gradTopBase)), linear-gradient(180deg, var(--gradBottomBase));
     }
     .map_categories {
         display: none;

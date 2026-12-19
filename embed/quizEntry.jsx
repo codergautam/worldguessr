@@ -160,6 +160,7 @@ function Run({ run, reviewBackRef }) {
   const bestsRef = useRef(run.bests || {});
   // The kit includes this score in result.best, so only the save can distinguish ties.
   const newScoreBest = useRef(false);
+  const submission = useRef(null);
   const host = useMemo(() => ({
     t,
     lang,
@@ -181,7 +182,8 @@ function Run({ run, reviewBackRef }) {
       postOut({ type: OUTBOUND.QUIZ_BEST, mode, total, board });
     },
     postRun: (result) => {
-      if (result.race || result.history.length) postOut({ type: OUTBOUND.QUIZ_RUN, body: runBody(result) });
+      submission.current = Date.now();
+      if (result.race || result.history.length) postOut({ type: OUTBOUND.QUIZ_RUN, id: submission.current, body: runBody(result) });
     },
     renderChip: quizRoundChip(t),
     ...translatedHost({ lang, data: factsFor(lang), load: () => Promise.resolve(factsFor(lang)), cityIntel }),
@@ -225,6 +227,7 @@ function Run({ run, reviewBackRef }) {
         region={region}
         islands={!!run.islands}
         renderResults={result => <QuizResults host={host} mode={run.mode} region={region} islands={!!run.islands}
+          rank={run.placement?.id === submission.current ? run.placement.rank : undefined}
           result={result.time || dev ? result : { ...result, newBest: newScoreBest.current }}
           onShare={shareResult} />}
         onRunEnd={() => postOut({ type: OUTBOUND.QUIZ_RUN_END })}

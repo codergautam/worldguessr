@@ -151,12 +151,12 @@ describe('party quiz kit rendering', () => {
     // A finisher sees their final place and everyone's progress in the end card's place.
     const finished = scored({ ...room, race: { ...race, standings } });
     expect(finished).not.toContain('wg-quiz-race-head');
-    expect(finished).toMatch(/wg-quiz-party-results__place">quizPlace_one<.*>1:03\.456<.*>Leo<.*>0 \/ 2</);
+    expect(finished).toMatch(/wg-quiz-party-results__place">quizPlace_one<.*>1m 3s<.*>Leo<.*>0 \/ 2</);
     expect(finished).not.toContain('wg-quiz-party-results__detail');
     expect(finished).not.toContain('wg-quiz-party-results__note');
     const finishedClosing = scored({ ...room, race: { ...race, hardDeadlineAt: race.deadlineAt + 60_000, standings } });
     expect(finishedClosing).toMatch(/wg-quiz-party-results__top">.*wg-quiz-party-results__note">.*quizPartyTimeLeft/);
-    expect(scored({ ...room, state: 'end', race: { ...race, standings } })).toContain('1:03.456');
+    expect(scored({ ...room, state: 'end', race: { ...race, standings } })).toContain('1m 3s');
     expect(scored({ ...room, state: 'end', host: false, race: { ...race, standings } }))
       .not.toMatch(/waitingForHostToStart|roundBreakdown|quizPartyBack|mf-recap__actions/);
   });

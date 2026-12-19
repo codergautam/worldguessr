@@ -702,6 +702,7 @@ export default memo(function ProfileView({
             {/* Scrollable Tab Content */}
             <ScrollView
               ref={scrollViewRef}
+              keyboardShouldPersistTaps={activeTab === 'history' ? 'handled' : 'never'}
               onLayout={e => setBodyHeight(e.nativeEvent.layout.height)}
               style={styles.tabContent}
               contentContainerStyle={styles.bodyContent}

@@ -21,6 +21,7 @@ export declare const HUB_GROUPS: Array<string | null>;
 export declare const HUB_ORDER: string[];
 export declare const fmtRaceTime: (ms: number) => string;
 export declare const finishTime: (ms: number) => string;
+export declare function standingTime(lang: string, ms: number, rows: { elapsedMs?: number | null }[]): string;
 export declare const fmtBest: (id: string, v: number) => string;
 export declare const maxBest: (id: string) => number | null;
 export declare const regionKey: (region: string) => string;

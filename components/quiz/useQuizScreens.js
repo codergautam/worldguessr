@@ -29,10 +29,10 @@ import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingForBoard
 let fallbackMode = null;
 let fallbackInstant = false;
 const INSTANT = { animation: 'none' };
-function SpaceFallback({ mode = fallbackMode } = {}) {
+function SpaceFallback({ mode = fallbackMode, children } = {}) {
   const style = fallbackInstant ? INSTANT : undefined;
   if (quizOf(mode)?.input === 'choice') {
-    return <div className="mf-quiz mf-quiz--board" style={style}><div className="mf-space mf-space--board" /></div>;
+    return <div className="mf-quiz mf-quiz--board" style={style}><div className="mf-space mf-space--board" />{children}</div>;
   }
   return (
     <div className="mf-quiz" style={style}>
@@ -43,6 +43,7 @@ function SpaceFallback({ mode = fallbackMode } = {}) {
           <div className="mf-stars mf-stars--near" />
         </div>
       </div>
+      {children}
     </div>
   );
 }
@@ -291,6 +292,7 @@ export function useQuizScreens({
               }}
             >
               <SoloRound
+                fallback={SpaceFallback}
                 standby={!!warming || (!!solo.landing && !introDone)}
                 insets={solo.landing && !introDone ? introInsets : (roundInsets || (solo.landing ? FULL_SCREEN : undefined))}
                 insetsKeepZoom
@@ -310,6 +312,7 @@ export function useQuizScreens({
           )}
           {(screen === HUB || hubBootRef.current) && (
             <QuizzesPage
+              secret={session?.token?.secret}
               countryCode={quizCountry(session)}
               // Arrived on /quizzes itself: the page explains itself below the hub.
               landing={initialScreen === HUB && !skipUrlSync}

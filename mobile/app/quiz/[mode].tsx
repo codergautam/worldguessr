@@ -57,9 +57,12 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
     if (!secret || !navigation.isFocused()) return;
     // The server's own caps (api/storeGame.js): 20 a round, 500 a game.
     const xp = Math.min(500, body.rounds.reduce((sum, r) => sum + Math.min(20, Math.floor((r.points || 0) / 50)), 0));
-    api.storeGame(secret, body)
-      .then(() => useAuthStore.getState().applyGameResult({ xp, gamesPlayed: 1 }))
-      .catch(() => {});
+    return api.storeGame(secret, body)
+      .then(({ rank }) => {
+        useAuthStore.getState().applyGameResult({ xp, gamesPlayed: 1 });
+        return rank;
+      })
+      .catch(() => undefined);
   }, [navigation, secret]);
 
   // A new best is saved and kept in this screen too, so a page that the OS

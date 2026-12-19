@@ -293,61 +293,45 @@
   overflow: hidden;
   animation: slideIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
   margin-bottom: 2rem;
+  position: relative;
 }
 
-/* The slot is always there; only the chip fades in and out. */
-.activityInfo {
-  display: grid;
-  place-items: center;
-  justify-self: start;
-  width: 40px;
-  height: 40px;
-  margin-left: 4px;
-  padding: 0;
-  background: none;
-  border: none;
-  color: white;
-  cursor: pointer;
+/* While the other list (with or without inactive players) loads, the board
+   stays up, dimmed, under a running bar. */
+.leaderboardContainer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 40%;
+  height: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(90deg, transparent, #4CAF50);
   opacity: 0;
-  transform: scale(0.85);
+  transition: opacity 200ms ease;
   pointer-events: none;
-  transition: opacity 150ms ease-in, transform 150ms ease-in;
 }
 
-.activityInfoShown {
+.refreshing::before {
   opacity: 1;
-  transform: none;
-  pointer-events: auto;
-  transition: opacity 220ms ease-out, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: refreshBar 900ms ease-in-out infinite;
 }
 
-/* Match the visible center of the Lexend heading. */
-.activityInfoChip {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-  transform: translateY(0.5px);
-  transition: transform 150ms ease, background 150ms ease;
+@keyframes refreshBar {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
 }
 
-.activityInfo:hover .activityInfoChip {
-  background: rgba(255, 255, 255, 0.26);
+.leaderboardList,
+.leaderboardContainer .myRankCard {
+  transition: opacity 220ms ease;
 }
 
-.activityInfo:active .activityInfoChip {
-  transform: translateY(0.5px) scale(0.92);
-}
-
-.activityInfo:focus-visible {
-  outline: none;
-}
-
-.activityInfo:focus-visible .activityInfoChip {
-  outline: 2px solid white;
-  outline-offset: 2px;
+.refreshing .leaderboardList,
+.refreshing .myRankCard {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .activityNote {
@@ -408,12 +392,6 @@
   to { opacity: 0; }
 }
 
-.activityBody {
-  position: relative;
-  padding: 30px 32px 24px;
-  text-wrap: balance;
-}
-
 .activityClose {
   position: absolute;
   top: 6px;
@@ -436,34 +414,9 @@
   background: rgba(255, 255, 255, 0.1);
 }
 
-.activityClose:focus-visible,
-.activityToggle:focus-visible {
+.activityClose:focus-visible {
   outline: 2px solid white;
   outline-offset: 2px;
-}
-
-.activityToggle {
-  display: block;
-  width: 100%;
-  margin-top: 20px;
-  padding: 12px;
-  background: linear-gradient(135deg, #4CAF50, #45a049);
-  border: none;
-  border-radius: 24px;
-  box-shadow: 0 4px 15px rgba(76, 175, 80, 0.3);
-  color: white;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  transition: filter 150ms ease, transform 150ms ease;
-}
-
-.activityToggle:hover {
-  filter: brightness(1.08);
-}
-
-.activityToggle:active {
-  transform: scale(0.97);
 }
 
 .backChip {
@@ -805,13 +758,62 @@
   border-color: rgba(255, 255, 255, 0.1);
 }
 
+/* Ranks 1 to 3 wear their medal's colour: a tinted row with a coloured edge,
+   the score in that colour, and a sheen that crosses the row now and then.
+   First place is a little taller. */
+.tier1 { --tier: 255, 200, 40; }
+.tier2 { --tier: 205, 214, 228; }
+.tier3 { --tier: 222, 136, 74; }
+
 .topThree {
-  background: linear-gradient(135deg, rgba(255, 215, 0, 0.1), rgba(255, 165, 0, 0.05));
-  border-color: rgba(255, 215, 0, 0.2);
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, rgba(var(--tier), 0.22) 0%, rgba(var(--tier), 0.07) 55%, rgba(255, 255, 255, 0.03) 100%);
+  border-color: rgba(var(--tier), 0.45);
+  box-shadow: inset 4px 0 0 rgba(var(--tier), 0.9), 0 4px 18px rgba(var(--tier), 0.12);
 }
 
 .topThree:hover {
-  background: linear-gradient(135deg, rgba(255, 215, 0, 0.15), rgba(255, 165, 0, 0.1));
+  background: linear-gradient(90deg, rgba(var(--tier), 0.3) 0%, rgba(var(--tier), 0.1) 55%, rgba(255, 255, 255, 0.05) 100%);
+  border-color: rgba(var(--tier), 0.6);
+  box-shadow: inset 4px 0 0 rgba(var(--tier), 1), 0 6px 22px rgba(var(--tier), 0.2);
+}
+
+.topThree::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.13) 50%, transparent 60%);
+  transform: translateX(-100%);
+  animation: rowSheen 6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.tier2::after { animation-delay: 0.3s; }
+.tier3::after { animation-delay: 0.6s; }
+
+@keyframes rowSheen {
+  0%, 75% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.tier1 {
+  padding-top: 1.3rem;
+  padding-bottom: 1.3rem;
+}
+
+.tier1 .username {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.topThree .score {
+  color: rgb(var(--tier));
+}
+
+.tier1 .score {
+  font-size: 1.55rem;
+  text-shadow: 0 0 14px rgba(var(--tier), 0.45);
 }
 
 .rankNumber {
@@ -822,9 +824,77 @@
   color: rgba(255, 255, 255, 0.8);
 }
 
+/* Numbered gold, silver and bronze discs for the top three. */
 .medal {
-  font-size: 2rem;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.5), inset 0 -2px 4px rgba(0, 0, 0, 0.18);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.medal1 {
+  width: 42px;
+  height: 42px;
+  font-size: 1.2rem;
+  background: linear-gradient(145deg, #FFE580 0%, #F2B705 100%);
+  color: #4a3500;
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.6), inset 0 -2px 4px rgba(0, 0, 0, 0.18), 0 0 16px rgba(242, 183, 5, 0.55);
+}
+
+.medal2 {
+  background: linear-gradient(145deg, #F4F6F9 0%, #A9B2BF 100%);
+  color: #2c3440;
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.6), inset 0 -2px 4px rgba(0, 0, 0, 0.18), 0 0 12px rgba(169, 178, 191, 0.4);
+}
+
+.medal3 {
+  background: linear-gradient(145deg, #F3B47E 0%, #C0713A 100%);
+  color: #3f220d;
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.5), inset 0 -2px 4px rgba(0, 0, 0, 0.18), 0 0 12px rgba(192, 113, 58, 0.4);
+}
+
+/* Top of the list on boards with the activity window: what is shown, and
+   the switch to show or hide inactive players. */
+.activityLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 1rem 1rem 0;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* The site colours bare spans white. */
+.activityLine span {
+  color: inherit;
+}
+
+/* Both sides of the line slide in afresh when the list switches. */
+.activityLabel {
+  display: inline-block;
+  animation: slideIn 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.activityLine button {
+  padding: 4px 0;
+  background: none;
+  border: none;
+  color: #4CAF50;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.activityLine button:hover {
+  text-decoration: underline;
 }
 
 .first { color: #FFD700; }
@@ -974,7 +1044,9 @@
   }
 
   .medal {
-    font-size: 1.5rem;
+    width: 30px;
+    height: 30px;
+    font-size: 0.9rem;
   }
 
   .username {
@@ -1095,6 +1167,7 @@
   }
 
   .duoRow .medal {
-    font-size: 1.3rem;
+    width: 28px;
+    height: 28px;
   }
 }

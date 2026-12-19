@@ -172,23 +172,15 @@ export default function SettingsModal({ shown, onClose, options, setOptions, inC
                 zIndex: 100,
                 color: 'white',
                 padding: '0px',
-                borderRadius: '10px',
+                borderRadius: '0',
                 top: "0px",
                 margin: "0",
                 left: "0px",
                 maxWidth: '500px',
                 textAlign: 'center',
                 position: "absolute",
-                // var(--site-bg), not a resolved path: it carries the basePath
-                // already and it reflects a purchased background (see
-                // lib/siteBackground.js), which a literal here would not.
-                // The green stop is --washChannels (styles/globals.scss) so it
-                // follows an equipped background's accent; .settingsPage is in
-                // the accent scope. Alpha and angle stay this file's own.
-                background: 'linear-gradient(0deg, rgba(0, 0, 0, 0.8) 0%, rgba(var(--washChannels), 0.5) 100%), var(--site-bg)',
-                objectFit: "cover",
-                backgroundSize: "cover",
-                backgroundPosition: "center",
+                // Keep the home photo and its dimming stable when Settings covers it.
+                background: 'linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.5)), var(--site-bg) center/cover no-repeat, var(--site-bg-lqip) center/cover no-repeat',
             },
             closeButton: {
                 backgroundColor: 'white'

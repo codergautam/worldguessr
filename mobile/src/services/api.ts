@@ -661,6 +661,12 @@ export const api = {
     }>(`/api/leaderboard?${params.toString()}`);
   },
 
+  quizLeaderboard: (secret: string, mode: string, board: { region: string; islands: boolean }) =>
+    fetchApi<{ rows: { username: string; value: number; me: boolean; countryCode?: string }[] }>('/api/quizLeaderboard', {
+      method: 'POST',
+      body: JSON.stringify({ secret, mode, ...board }),
+    }),
+
   // Games
   storeGame: async (
     secret: string,
@@ -696,14 +702,15 @@ export const api = {
       }>;
     }
   ) => {
-    return fetchApi<{ success: boolean; gameId?: string }>('/api/storeGame', {
+    return fetchApi<{ success: boolean; gameId?: string; rank?: number }>('/api/storeGame', {
       method: 'POST',
       body: JSON.stringify({ secret, ...gameData }),
     });
   },
 
-  gameHistory: async (secret: string, page = 1, limit = 10) => {
+  gameHistory: async (secret: string, page = 1, limit = 10, player = '', gameType = '') => {
     return fetchApi<{
+      typeCounts: Record<string, number>;
       games: Array<{
         gameId: string;
         gameType: string;
@@ -740,7 +747,7 @@ export const api = {
       };
     }>('/api/gameHistory', {
       method: 'POST',
-      body: JSON.stringify({ secret, page, limit }),
+      body: JSON.stringify({ secret, page, limit, player, gameType }),
     });
   },
 

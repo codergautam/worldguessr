@@ -148,6 +148,8 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
           <span className={styles.quizHistoryLoader} aria-hidden="true" style={{ backgroundImage: `url(${asset('/loader.webp')})` }} />
         )}
         <div className={styles.quizHistoryBack}>
+          <h1 className="navbar__title desktop" onClick={partyBack}>WorldGuessr</h1>
+          <h1 className="navbar__title mobile" onClick={partyBack}>WG</h1>
           <button type="button" className="gameBtn navBtn backBtn g2_red_button desktop" onClick={partyBack}>{text('back')}</button>
           <button type="button" className="gameBtn navBtn backBtn g2_red_button mobile" onClick={partyBack} aria-label={text('back')}><FaArrowLeft /></button>
         </div>

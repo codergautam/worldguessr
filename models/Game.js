@@ -135,6 +135,8 @@ const gameSchema = new mongoose.Schema({
     enum: ['singleplayer', 'ranked_duel', 'unranked_multiplayer', 'private_multiplayer', 'daily_challenge', '2v2']
   },
 
+  quizBoard: String, // Only eligible solo quiz runs enter the rolling leaderboard.
+
   // Game settings
   settings: {
     location: { type: String, default: 'all' }, // 'all', country code, or custom map
@@ -250,6 +252,7 @@ const gameSchema = new mongoose.Schema({
 });
 
 // Indexes for efficient querying
+gameSchema.index({ quizBoard: 1, endedAt: -1 }, { partialFilterExpression: { quizBoard: { $exists: true } } });
 gameSchema.index({ gameType: 1, createdAt: -1 });
 // Reconciliation scans (backfill + audits): without this, every
 // "unreconciled refunded duel" lookup collection-scans ~millions of docs —

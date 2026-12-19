@@ -29,7 +29,9 @@ beforeEach(() => {
     sort() { return this; }, skip() { return this; }, limit() { return this; },
     lean: () => saved.filter(g => g.players.some(p => p.accountId === query['players.accountId'])),
   }));
-  vi.spyOn(GameModel, 'countDocuments').mockImplementation(() => saved.length);
+  vi.spyOn(GameModel, 'aggregate').mockImplementation(() =>
+    Object.entries(Object.groupBy(saved, game => game.gameType)).map(([_id, games]) => ({ _id, count: games.length }))
+  );
   vi.spyOn(GameModel, 'findOne').mockImplementation(({ gameId }) => ({
     lean: () => saved.find(g => g.gameId === gameId),
   }));
@@ -41,7 +43,7 @@ afterEach(() => {
 
 async function request(handler, body = {}) {
   const res = { status(code) { this.code = code; return this; }, json(data) { this.data = data; } };
-  await handler({ method: 'POST', body: { secret: user.secret, ...body } }, res);
+  await handler({ method: 'POST', body: { secret: user.secret, ...(handler === gameHistory && { gameType: '' }), ...body } }, res);
   return res;
 }
 
