@@ -21,7 +21,7 @@ describe.skipIf(!uri)('History player search', () => {
       { gameId: 'guest', settings: { mode: 'countries' }, gameType: 'private_multiplayer', players: [me, { username: 'Jo', accountId: null }] },
       { gameId: 'duel', gameType: 'ranked_duel', players: [me, other] },
       { gameId: 'teammate', gameType: '2v2', players: [me, { ...other, team: 'a' }] },
-    ].map((game, i) => ({ ...game, endedAt: new Date(10000 - i) })));
+    ].map((game, i) => ({ ...game, endedAt: new Date(10000 - i), createdAt: new Date(10000 - i) })));
   });
 
   afterAll(async () => {
@@ -77,5 +77,18 @@ describe.skipIf(!uri)('History player search', () => {
     expect((await search('.*j')).games).toEqual([]);
     expect((await search('  ')).pagination.totalGames).toBe(6);
     expect((await search()).pagination.totalGames).toBe(6);
+  });
+
+  it('lists and counts a game the moment it is saved, on top of the kept counts', async () => {
+    expect((await search('')).typeCounts.ranked_duel).toBe(1);
+    const accountId = String((await User.collection.findOne({ username: 'Alex' }))._id);
+    const now = new Date();
+    await Game.collection.insertOne({ gameId: 'fresh', gameType: 'ranked_duel', endedAt: now, createdAt: now,
+      players: [{ username: 'Alex', accountId }, { username: 'Sam', accountId: 'sam' }] });
+    const after = await search('');
+    expect(after.games[0].gameId).toBe('fresh');
+    expect(after.typeCounts.ranked_duel).toBe(2);
+    expect(after.pagination.totalGames).toBe(7);
+    await Game.collection.deleteOne({ gameId: 'fresh' });
   });
 });

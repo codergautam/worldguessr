@@ -13,6 +13,42 @@ import { cosmeticsForGames, cosmeticsReader } from '../serverUtils/userCosmetics
 // Solo quizzes keep their stored gameType for replay, but have their own History filter.
 const quizModes = Object.keys(MODES).filter(isQuizMode);
 
+// Counts for the History filters. Games older than SETTLE_MS are counted once per
+// account and search and kept here; newer games are counted on every request, so
+// a game just played is counted at once. A request then reads only recent games,
+// through the { players.accountId, createdAt } index.
+const SETTLE_MS = 10 * 60 * 1000;
+const REBUILD_MS = 60 * 60 * 1000; // a full recount drops deleted games
+const MAX_ENTRIES = 20000;
+const settled = new Map();
+
+async function countGames(filter, into) {
+  const rows = await Game.aggregate([
+    { $match: filter },
+    { $group: { _id: { type: '$gameType', quiz: { $in: ['$settings.mode', quizModes] } }, count: { $sum: 1 } } }
+  ]);
+  for (const { _id, count } of rows) {
+    const key = `${_id.type}:${_id.quiz}`;
+    into[key] = (into[key] || 0) + count;
+  }
+  return into;
+}
+
+async function historyCounts(key, filter, now = Date.now()) {
+  const cutoff = new Date(now - SETTLE_MS);
+  let entry = settled.get(key);
+  if (!entry || now - entry.builtAt > REBUILD_MS) {
+    entry = { builtAt: now, cutoff, counts: await countGames({ ...filter, createdAt: { $not: { $gt: cutoff } } }, {}) };
+  } else if (cutoff > entry.cutoff) {
+    const counts = await countGames({ ...filter, createdAt: { $gt: entry.cutoff, $lte: cutoff } }, { ...entry.counts });
+    entry = { ...entry, cutoff, counts };
+  }
+  settled.delete(key);
+  settled.set(key, entry);
+  if (settled.size > MAX_ENTRIES) settled.delete(settled.keys().next().value);
+  return countGames({ ...filter, createdAt: { $gt: entry.cutoff } }, { ...entry.counts });
+}
+
 function historyFilter(gameType) {
   if (gameType === 'quiz') return { gameType: 'singleplayer', 'settings.mode': { $in: quizModes } };
   if (gameType === 'singleplayer') return { gameType, 'settings.mode': { $nin: quizModes } };
@@ -63,9 +99,6 @@ export default async function handler(req, res) {
     const skip = (pageNum - 1) * limitNum;
 
     const filter = { 'players.accountId': user._id.toString() };
-    // Pre-2.6 clients omit gameType and open every result as Street View.
-    // Quiz-aware clients send '' for All games, including party quizzes.
-    if (gameType === undefined) filter['settings.mode'] = { $nin: quizModes };
     const name = typeof player === 'string' ? player.trim().slice(0, 64) : '';
     if (name) {
       const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -78,26 +111,32 @@ export default async function handler(req, res) {
       };
     }
 
-    // Count across the username search so switching types keeps the other counts visible.
+    // Pre-2.6 clients omit gameType and open every result as Street View.
+    // Quiz-aware clients send '' for All games, including party quizzes.
+    const legacy = gameType === undefined;
+    // Sorted by createdAt, which the history index covers: endedAt would read every game to sort them.
     const [games, counts] = await Promise.all([
-      Game.find({ ...filter, ...historyFilter(gameType) }, { 'settings.raceOrder': 0, 'players.race.findMs': 0 })
-        .sort({ endedAt: -1 })
+      Game.find({ ...filter, ...(legacy && { 'settings.mode': { $nin: quizModes } }), ...historyFilter(gameType) },
+        { 'settings.raceOrder': 0, 'players.race.findMs': 0 })
+        .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
         .lean(),
-      Game.aggregate([
-        { $match: filter },
-        { $group: {
-          _id: { $cond: [
-            { $and: [{ $eq: ['$gameType', 'singleplayer'] }, { $in: ['$settings.mode', quizModes] }] },
-            'quiz', '$gameType'
-          ] },
-          count: { $sum: 1 }
-        } }
-      ])
+      // Count across the username search so switching types keeps the other counts visible.
+      historyCounts(`${user._id}\n${name}`, filter)
     ]);
-    const typeCounts = Object.fromEntries(counts.map(({ _id, count }) => [_id, count]));
-    const totalGames = gameType ? typeCounts[gameType] || 0 : counts.reduce((sum, row) => sum + row.count, 0);
+    const typeCounts = {};
+    let legacyTotal = 0;
+    for (const [key, count] of Object.entries(counts)) {
+      const [type, quiz] = key.split(':');
+      if (quiz === 'false') legacyTotal += count;
+      else if (legacy) continue;
+      const filterType = quiz === 'true' && type === 'singleplayer' ? 'quiz' : type;
+      typeCounts[filterType] = (typeCounts[filterType] || 0) + count;
+    }
+    const totalGames = legacy ? legacyTotal
+      : gameType ? typeCounts[gameType] || 0
+      : Object.values(typeCounts).reduce((sum, n) => sum + n, 0);
 
     // Calculate pagination info
     const totalPages = Math.ceil(totalGames / limitNum);
