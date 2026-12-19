@@ -1140,7 +1140,7 @@
   "aboutMapsThousands": "тысячи",
   "quizBest": "Рекорд {{score}}",
   "quizTopWindow": "За 24 часа",
-  "quizPlacement": "{{rank}}-е место в мире за 24 часа!",
+  "quizPlacement": "Сегодня {{rank}}-е место в мире!",
   "quizTopEmpty": "Заверши игру первым!",
   "quizTopLogin": "Войди, чтобы попасть в таблицу лидеров",
   "quizTopEmptyHint": "Пройди игру и займи первое место.",
