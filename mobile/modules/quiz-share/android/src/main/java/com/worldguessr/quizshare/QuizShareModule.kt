@@ -12,15 +12,16 @@ class QuizShareModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("QuizShare")
 
-    AsyncFunction("share") { contentUri: String, message: String ->
+    AsyncFunction("share") { contentUri: String, message: String, title: String ->
       val activity = checkNotNull(appContext.currentActivity)
       val image = Uri.parse(contentUri)
       require(image.scheme == "content" && image.authority == activity.packageName + ".FileSystemFileProvider")
       val send = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
+        putExtra(Intent.EXTRA_TITLE, title)
         putExtra(Intent.EXTRA_STREAM, image)
         putExtra(Intent.EXTRA_TEXT, message)
-        clipData = ClipData.newRawUri("WorldGuessr", image)
+        clipData = ClipData.newRawUri(title, image)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
       activity.startActivity(Intent.createChooser(send, null))

@@ -989,8 +989,6 @@
   "hallOfFameFootnote": "Ordenado por el ELO final de la escala anterior. Las cuentas baneadas no aparecen.",
   "leaderboardInactiveNote": "No se muestran los jugadores sin partidas clasificatorias en los últimos {{days}} días.",
   "leaderboardShowInactive": "Mostrar jugadores inactivos",
-  "leaderboardActiveOnly": "Activos en los últimos {{days}} días",
-  "leaderboardAllPlayers": "Todos los jugadores",
   "leaderboardDuos": "Dúos",
   "leaderboardPlayers": "Jugadores",
   "leaderboardAllCountries": "Todos los países",

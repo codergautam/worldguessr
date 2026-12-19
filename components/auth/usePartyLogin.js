@@ -53,8 +53,7 @@ export default function usePartyLogin({ open, close, publish, report }) {
         update(next);
     }
 
-    // Joining by code resets multiplayerState.verified. The capability comes
-    // from the current socket's verify reply and survives that navigation.
+    // The capability comes from the current socket's verify reply.
     const seated = samePartySeat(attempt, room);
     const connected = !!ws && multiplayerState.connected && !rejoinPending();
     const ready = seated && connected && partyLoginSupported && !!attempt.data?.username;

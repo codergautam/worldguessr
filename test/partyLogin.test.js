@@ -76,24 +76,66 @@ it.each([
   expect(guest.ws.close).not.toHaveBeenCalled();
 });
 
-it.each(['live', 'game', 'queue', 'idle'])('preserves an existing %s session unless safely idle', async kind => {
+it.each(['live', 'disconnected', 'missing game', 'removed seat'])('takes over an idle %s account without moving the guest seat', async kind => {
   const { guest, game } = await party();
+  const seat = game.players.guest;
   const old = connect('old');
   old.accountId = 'account';
-  if (kind !== 'live') {
+  const socket = old.ws;
+  if (kind === 'missing game') old.gameId = 'gone';
+  if (kind === 'removed seat') old.gameId = game.id;
+  if (kind === 'disconnected') {
     old.ws = null;
     old.disconnected = true;
     disconnectedPlayers.set('account', old.id);
   }
-  if (kind === 'game') old.gameId = 'other';
-  if (kind === 'queue') playersInQueue.set(old.id, {});
+  socket.close.mockImplementation(() => players.has(old.id));
   await guest.verify({ type: 'verify', secret: 'token' });
   expect(players.get(guest.id)).toBe(guest);
   expect(guest.accountId).toBeNull();
   await guest.partyLogin(login);
-  expect(guest.messages[0]).toEqual(kind === 'idle' ? ack : { ...ack, ok: false, error: 'conflict' });
-  expect(players.has(old.id)).toBe(kind !== 'idle');
-  expect(game.players.guest.host).toBe(true);
+  expect(guest.messages[0]).toEqual(ack);
+  expect(game.players.guest).toBe(seat);
+  expect(seat).toMatchObject({ host: true, team: 'a', accountId: 'account' });
+  expect(players.has(old.id)).toBe(false);
+  expect(disconnectedPlayers.has('account')).toBe(false);
+  expect(old.messages).toEqual(kind === 'disconnected' ? [] : [{ type: 'error', message: 'uac' }]);
+  expect(socket.close).toHaveBeenCalledTimes(kind === 'disconnected' ? 0 : 1);
+  if (kind !== 'disconnected') expect(socket.close).toHaveReturnedWith(false);
+});
+
+it.each([
+  ['game', { gameId: 'other' }],
+  ['disconnected game', { gameId: 'other', disconnected: true }],
+  ['solo', { screen: 'singleplayer' }],
+  ['queue flag', { inQueue: true }],
+  ['queue entry', {}, true],
+  ['disconnected queue', { disconnected: true }, true],
+  ['pending dodge', { pendingDodge: true, disconnected: true }],
+])('leaves a busy account untouched (%s)', async (_, state, queued) => {
+  const { guest, game } = await party();
+  const old = Object.assign(connect('old'), { accountId: 'account' }, state);
+  if (old.gameId) {
+    const other = new Game(old.gameId);
+    games.set(other.id, other);
+    other.addPlayer(old, true);
+    old.messages.length = 0;
+  }
+  const socket = old.ws;
+  const pending = guest.partyLogin(login);
+  if (old.disconnected) {
+    old.ws = null;
+    disconnectedPlayers.set('account', old.id);
+  }
+  if (queued) playersInQueue.set(old.id, {});
+  await pending;
+  expect(guest.messages[0]).toEqual({ ...ack, ok: false, error: 'conflict' });
+  expect(game.players.guest.accountId).toBeNull();
+  expect(players.get(old.id)).toBe(old);
+  if (queued) expect(playersInQueue.has(old.id)).toBe(true);
+  if (old.disconnected) expect(disconnectedPlayers.get('account')).toBe(old.id);
+  expect(socket.close).not.toHaveBeenCalled();
+  expect(old.messages).toEqual([]);
 });
 
 it.each(['started', 'replayed', 'socket', 'seat', 'room', 'queue'])('rechecks a pending login when ownership changes (%s)', async kind => {

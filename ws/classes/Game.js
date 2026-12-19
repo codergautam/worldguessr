@@ -25,6 +25,20 @@ import { getLeague } from "../../components/utils/leagues.js";
 // immediately; the bound exists so a database stall delays a result screen by a
 // blink instead of holding the game open.
 const RATING_DECAY_WAIT_MS = 750;
+// How long a ranked 2v2 end waits for its rating writes to report the stored
+// ratings before showing results from the match's start ratings.
+const RATING_WRITE_WAIT_MS = 1000;
+
+// Result work (rating writes, game saves) of finished matches still in
+// flight. Shutdown waits on it before snapshotting, because the snapshot
+// records those matches as finished and a restore never redoes the work.
+export const pendingResults = new Set();
+function trackResult(promise) {
+  const settled = promise.then(() => {}, (e) => console.error('[RESULT] match result work failed:', e?.message || e));
+  pendingResults.add(settled);
+  settled.then(() => pendingResults.delete(settled));
+  return promise;
+}
 import GameModel from "../../models/Game.js";
 import User from "../../models/User.js";
 import StampQuests from "../../models/StampQuests.js";
@@ -1996,9 +2010,9 @@ export default class Game {
     this.nextEvtTime = this.endTime + 7200000; // 2 hours (2 * 60 * 60 * 1000)
 
     if (this.teamDuel) {
-      await this.finishTeamDuel(forfeitedTeam);
+      await trackResult(this.finishTeamDuel(forfeitedTeam));
     } else if (this.duel) {
-      await this.finishSoloDuel(leftUser, decided);
+      await trackResult(this.finishSoloDuel(leftUser, decided));
     } else if (this.teamGame) {
       this.finishTeamParty(forfeitedTeam);
     } else {
@@ -2143,17 +2157,33 @@ export default class Game {
     const rt = this.ratingTeam;
     const outcome = draw ? rt.outcomes.draw : rt.outcomes[winningTeam];
     const results = {};
-    for (const [playerId, oldElo] of Object.entries(rt.old)) {
+    // The end screen, history and graph show the stored rating each write
+    // moved between: the stamp's start rating can predate another result
+    // (an overlapping match, a refund, a second device). The stamp's own
+    // numbers stand in when a write fails or the database is too slow to
+    // hold the results screen for; those writes finish in the background.
+    const seats = Object.entries(rt.old);
+    const writes = Promise.all(seats.map(([playerId, oldElo]) => {
       const accountId = rt.accountIds[playerId];
-      const newElo = clampRating(oldElo + (Number(outcome?.[playerId]) || 0));
-      results[playerId] = { oldElo, newElo };
-      if (accountId) setElo2v2(accountId, newElo - oldElo, oldElo);
+      return accountId ? setElo2v2(accountId, Number(outcome?.[playerId]) || 0, oldElo) : null;
+    }));
+    trackResult(writes);
+    const written = await Promise.race([
+      writes,
+      new Promise((resolve) => setTimeout(() => resolve([]), RATING_WRITE_WAIT_MS)),
+    ]);
+    seats.forEach(([playerId, oldElo], i) => {
+      const accountId = rt.accountIds[playerId];
+      const stored = written[i];
+      results[playerId] = stored
+        ? { oldElo: stored.oldElo, newElo: stored.newElo }
+        : { oldElo, newElo: clampRating(oldElo + (Number(outcome?.[playerId]) || 0)) };
       const sock = players.get(playerId);
       if (sock && sock.accountId === accountId) {
-        sock.elo2v2 = newElo;
-        sock.ratedGames2v2 = (Number(sock.ratedGames2v2) || 0) + 1;
+        sock.elo2v2 = results[playerId].newElo;
+        sock.ratedGames2v2 = stored ? stored.ratedGames : (Number(sock.ratedGames2v2) || 0) + 1;
       }
-    }
+    });
     // Anti-farm: one directional win per cross-team account pair, read back
     // by stampTeamRating at the next match.
     if (!draw && !this.isBotGame) {
@@ -2247,13 +2277,13 @@ export default class Game {
     // from the persistent snapshot too, so mid-game leavers are recorded.
     if (Object.keys(this.players).length || Object.keys(this.persistentPlayerData).length) {
       this.saveInProgress = true;
-      this.saveTeamDuelToMongoDB(winningTeam, draw)
+      trackResult(this.saveTeamDuelToMongoDB(winningTeam, draw)
         .then(() => { this.saveInProgress = false; })
         .catch(error => {
           console.error('Error saving team duel game to MongoDB:', error);
           this.saveInProgress = false;
         })
-        .finally(() => this.sendStatsSaved());
+        .finally(() => this.sendStatsSaved()));
     }
   }
 
@@ -2568,10 +2598,8 @@ export default class Game {
         // (K schedule) and lastRankedAt (leaderboard inactivity).
         const p1Data = { winner: winner?.tag === 'p1', draw, oldElo: p1OldElo, rated: true };
         const p2Data = { winner: winner?.tag === 'p2', draw, oldElo: p2OldElo, rated: true };
-        if (p1obj) p1obj.setElo(p1NewElo, p1Data);
-        else setElo(this.accountIds.p1, p1NewElo, p1Data);
-        if (p2obj) p2obj.setElo(p2NewElo, p2Data);
-        else setElo(this.accountIds.p2, p2NewElo, p2Data);
+        trackResult(Promise.resolve(p1obj ? p1obj.setElo(p1NewElo, p1Data) : setElo(this.accountIds.p1, p1NewElo, p1Data)));
+        trackResult(Promise.resolve(p2obj ? p2obj.setElo(p2NewElo, p2Data) : setElo(this.accountIds.p2, p2NewElo, p2Data)));
       }
 
       // Report plumbing on the end screen: the saved history doc's id (the
@@ -2665,14 +2693,14 @@ export default class Game {
       console.log(`Player 1 XP: ${p1Xp}, Player 2 XP: ${p2Xp}`);
 
       // Run sequentially: save first (updates User.totalXp), then record stats (reads updated value)
-      this.saveDuelToMongoDB(p1, p2, winner, draw, p1OldElo, p2OldElo, p1NewElo, p2NewElo, p1Xp, p2Xp)
+      trackResult(this.saveDuelToMongoDB(p1, p2, winner, draw, p1OldElo, p2OldElo, p1NewElo, p2NewElo, p1Xp, p2Xp)
         .then(() => this.createDuelUserStats(p1, p2, winner, draw, p1OldElo, p2OldElo, p1NewElo, p2NewElo, ratedRow))
         .then(() => { this.saveInProgress = false; })
         .catch(error => {
           console.error('Error saving duel game to MongoDB:', error);
           this.saveInProgress = false;
         })
-        .finally(() => this.sendStatsSaved());
+        .finally(() => this.sendStatsSaved()));
     }
   }
 

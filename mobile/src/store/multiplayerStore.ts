@@ -562,6 +562,7 @@ interface MultiplayerState {
   // Set by useWebSocket's onDisconnect handler; cleared by the next verify.
   connectionDropped: boolean;
   verified: boolean;
+  soloPlaying: boolean;
   partyQuizVersion: number;
   rejoiningGame: boolean;
   quizCreate: QuizCreate | null;
@@ -960,6 +961,7 @@ const initialState = {
   connecting: false,
   connectionDropped: false,
   verified: false,
+  soloPlaying: false,
   partyQuizVersion: 0,
   quizCreate: null as QuizCreate | null,
   quizCreateError: null as { requestId: string; error: string } | null,

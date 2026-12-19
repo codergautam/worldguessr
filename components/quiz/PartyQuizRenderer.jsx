@@ -6,6 +6,7 @@ import { canEndQuizRound, partyQuizOf, RACE_CLOSING_MS } from '@/shared/modes/pa
 import compass from '@/public/loader.webp';
 import { standings } from '@/shared/modes/partyRaceStandings';
 import { QuizReview, quizRunTitle } from './QuizResults';
+import AnimatedCounter from '@/components/AnimatedCounter';
 
 const CLOCK_SLOT = '\u001f';
 function clockText(t, key, arg, clock) {
@@ -52,6 +53,98 @@ function Elapsed({ startAt, timeOffset }) {
 
 const MEDALS = [null, 'gold', 'silver', 'bronze'];
 
+// A total counting up with the round chip's own counter, so a standings row
+// and the chip read the same number through the flight. A hidden copy of the
+// final number holds the width while it counts. `from`: the value on mount.
+function Score({ n, from = n, duration, increment }) {
+  const [value, setValue] = useState(from);
+  useEffect(() => { setValue(n); }, [n]);
+  return (
+    <span className="wg-quiz-roll">
+      <span aria-hidden="true">{n >= 1000 ? n.toLocaleString() : n}</span>
+      <AnimatedCounter value={value} duration={duration} showIncrement={!!increment} />
+    </span>
+  );
+}
+
+// This player's place: it pops, green when they climbed and red when they
+// dropped.
+function Place({ rank }) {
+  const previous = useRef(rank);
+  const node = useRef(null);
+  useEffect(() => {
+    const el = node.current;
+    if (el && rank != null && previous.current != null && rank !== previous.current) {
+      el.dataset.move = rank < previous.current ? 'up' : 'down';
+      el.style.animation = 'none';
+      void el.offsetWidth;
+      el.style.animation = '';
+    }
+    previous.current = rank;
+  }, [rank]);
+  return <span ref={node} className="wg-quiz-place">#{rank ?? '–'}</span>;
+}
+
+// Rows of a standings list (children of `ref` marked data-flip with their
+// id) slide to their new places when the order changes; a row new to the
+// list rises in from below it. A row whose place improved rises above the
+// others with a glow and a "▲2" badge for the places it gained (`rows`: the
+// full standings, so a climb into a shortened list counts every place); one
+// whose place got worse dims red. Positions are read relative to the list,
+// minus any slide in flight, so a reorder mid-slide continues from where the
+// row is. A list hidden on the previous render has no positions to slide from.
+const FLIP_MS = 750;
+function useRankFlip(ref, rows) {
+  const last = useRef(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const ranks = new Map(rows.map(row => [row.id, row.rank]));
+    const prev = last.current;
+    const frame = box.getBoundingClientRect();
+    last.current = { ranks, tops: new Map(), order: [], height: frame.height };
+    box.querySelectorAll(':scope > [data-flip]').forEach((node, index) => {
+      const id = node.dataset.flip;
+      const rect = node.getBoundingClientRect();
+      const shift = new DOMMatrixReadOnly(getComputedStyle(node).transform).m42;
+      const top = rect.top - frame.top - shift;
+      last.current.tops.set(id, top);
+      last.current.order.push(id);
+      if (!prev?.height || !rect.height || !frame.height) return;
+      const was = prev.order.indexOf(id);
+      if (was === index) return;
+      const entering = was < 0;
+      const from = prev.ranks.get(id);
+      const to = ranks.get(id);
+      const climbed = from > to;
+      const dropped = to > from;
+      const dy = entering ? frame.height - top : prev.tops.get(id) + (node.flipAnim ? shift : 0) - top;
+      node.flipAnim?.cancel();
+      node.flipAnim = node.animate(entering ? [
+        { transform: `translateY(${dy}px) scale(.9)`, opacity: 0 },
+        { transform: climbed ? 'scale(1.07)' : 'none', opacity: 1, offset: 0.55 },
+        { transform: 'none', opacity: 1 },
+      ] : climbed ? [
+        { transform: `translateY(${dy}px) scale(1)` },
+        { transform: `translateY(${dy * 0.45}px) scale(1.07)`, offset: 0.4 },
+        { transform: 'none' },
+      ] : [
+        { transform: `translateY(${dy}px)` },
+        { transform: 'none' },
+      ], { duration: FLIP_MS, easing: climbed ? 'cubic-bezier(.3, 1.3, .5, 1)' : 'cubic-bezier(.4, 0, .2, 1)' });
+      node.flipAnim.onfinish = () => { node.flipAnim = null; };
+      clearTimeout(node.flipTimer);
+      delete node.dataset.move;
+      delete node.dataset.gain;
+      if (!climbed && !dropped) return;
+      void node.offsetWidth;
+      node.dataset.move = climbed ? 'up' : 'down';
+      if (climbed) node.dataset.gain = `▲${from - to}`;
+      node.flipTimer = setTimeout(() => { delete node.dataset.move; delete node.dataset.gain; }, 1300);
+    });
+  });
+}
+
 // `detail(row)`: each row opens in place to show it, one row at a time. The
 // closing row keeps its content until it has slid shut.
 function Roster({ rows, myId, t, value, distance, detail }) {
@@ -66,8 +159,10 @@ function Roster({ rows, myId, t, value, distance, detail }) {
     setClosing(open);
     setOpen(open === id ? null : id);
   };
+  const list = useRef(null);
+  useRankFlip(list, rows);
   return (
-    <ol className={`wg-quiz-roster${detail ? ' wg-quiz-roster--details' : ''}`} aria-label={t('quizPartyStandings')}>
+    <ol ref={list} className={`wg-quiz-roster${detail ? ' wg-quiz-roster--details' : ''}`} aria-label={t('quizPartyStandings')}>
       {rows.map((row) => {
         const cells = <>
           <span className="mf-num">{row.rank ?? ''}</span>
@@ -76,10 +171,10 @@ function Roster({ rows, myId, t, value, distance, detail }) {
           <span className="mf-num">{value(row)}</span>
         </>;
         const mine = row.id === myId ? 'is-me' : '';
-        if (!detail) return <li key={row.id} className={mine || undefined} data-medal={MEDALS[row.rank] || undefined}>{cells}</li>;
+        if (!detail) return <li key={row.id} data-flip={row.id} className={mine || undefined} data-medal={MEDALS[row.rank] || undefined}>{cells}</li>;
         const isOpen = open === row.id;
         return (
-          <li key={row.id} className={`${mine}${isOpen ? ' is-open' : ''}`.trim() || undefined} data-medal={MEDALS[row.rank] || undefined}>
+          <li key={row.id} data-flip={row.id} className={`${mine}${isOpen ? ' is-open' : ''}`.trim() || undefined} data-medal={MEDALS[row.rank] || undefined}>
             <button type="button" className="wg-quiz-roster__row" aria-expanded={isOpen} onClick={() => toggle(row.id)}>
               {cells}
               <span className="wg-quiz-companions__chevron wg-quiz-roster__chevron" aria-hidden="true" />
@@ -375,6 +470,8 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
     id: 'players', username: t('quizPartyLockCount', { count: rows.filter(row => row.final).length, total: rows.length }),
   }];
   const standingsLabel = t('quizPartyStandings');
+  const entries = useRef(null);
+  useRankFlip(entries, rows);
   const variant = scores ? ' wg-quiz-companions--scores' : raceTotal ? ' wg-quiz-companions--race' : '';
   return (
     <div className={`wg-quiz-companions${variant}`} data-blocks-map="">
@@ -391,7 +488,7 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
         {scores && (
           <span className="wg-quiz-scores-head">
             <span className="wg-quiz-scores-title">{t('leaderboard')}</span>
-            <span className="wg-quiz-scores-rank"><small>{t('quizPartyPlace')}</small>#{me?.rank ?? '–'}</span>
+            <span className="wg-quiz-scores-rank"><small>{t('quizPartyPlace')}</small><Place rank={me?.rank} /></span>
             <span className="wg-quiz-companions__chevron" aria-hidden="true" />
           </span>
         )}
@@ -399,7 +496,7 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
           <span className="wg-quiz-race-head">
             <span className="wg-quiz-race-title">{standingsLabel}</span>
             {me?.rank != null && (
-              <span className="wg-quiz-race-compact"><small>{t('quizPartyPlace')}</small>#{me.rank}</span>
+              <span className="wg-quiz-race-compact"><small>{t('quizPartyPlace')}</small><Place rank={me.rank} /></span>
             )}
             <span className="wg-quiz-race-compact">
               <small>{t('quizPartyFound')}</small>
@@ -413,9 +510,9 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
           <path strokeLinecap="round" d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m3-6a4 4 0 0 1 3 4v2M17 4a4 4 0 0 1 0 8" />
           <circle cx="9" cy="8" r="4" />
         </svg>}
-        <span className="wg-quiz-companions__entries">
+        <span ref={entries} className="wg-quiz-companions__entries">
           {companions.map(row => (
-            <span key={row.id} className={`wg-quiz-companions__entry${row.id === myId ? ' is-me' : ''}`}>
+            <span key={row.id} data-flip={row.id} className={`wg-quiz-companions__entry${row.id === myId ? ' is-me' : ''}`}>
               {row.rank != null && <span className="wg-quiz-companions__rank">#{row.rank}</span>}
               <span className="wg-quiz-companions__name">{scores && row.id === myId ? t('you') : row.username}</span>
               {raceTotal && row.id === myId && <small>{t('you')}</small>}
@@ -809,6 +906,9 @@ function ScoredParty({ gameData: live, myId, timeOffset, blocked, leaving, host,
   const source = state === 'end' ? endPlayers.current : players;
   const rows = rankedScores(source || []);
   const value = (p) => (p.score ?? 0).toLocaleString(host.lang);
+  // Live totals count up with each gain; the final standings count up from zero.
+  const liveValue = (p) => <Score n={p.score ?? 0} increment />;
+  const endValue = (p) => <Score n={p.score ?? 0} from={0} duration={1400} />;
   const renderChip = host.renderChip && ((chip) => {
     if (mode !== 'capitals' || (state === 'getready' && gameData.curRound === 1)) {
       return host.renderChip({ ...chip, holdClock: true });
@@ -819,7 +919,7 @@ function ScoredParty({ gameData: live, myId, timeOffset, blocked, leaving, host,
     return (
       <div className="wg-quiz-capitals-hud" data-blocks-map="">
         {host.renderChip({ ...chip, points, holdClock: true })}
-        <PartyCompanions {...{ rows, myId, t, value, gameId, runId, onLayerChange }} scores />
+        <PartyCompanions {...{ rows, myId, t, gameId, runId, onLayerChange }} value={liveValue} scores />
       </div>
     );
   });
@@ -838,7 +938,7 @@ function ScoredParty({ gameData: live, myId, timeOffset, blocked, leaving, host,
     timeOffset,
     blocked,
     send: sendGame,
-    renderPlayers: () => <Roster {...{ rows, myId, t, value }} />,
+    renderPlayers: () => <Roster {...{ rows, myId, t }} value={liveValue} />,
     renderLivePlayers: () => (
       <PartyCompanions {...{ rows, myId, t, gameId, runId, onLayerChange }} value={p => p.final ? t('quizPartyLocked') : t('waiting')}>
         {canEndQuizRound(gameData, Date.now() + timeOffset) && (
@@ -850,7 +950,7 @@ function ScoredParty({ gameData: live, myId, timeOffset, blocked, leaving, host,
     renderEnd: () => selected ? (
       <PartyReview {...{ gameData, host, myId, select, close, value }} index={review.index} />
     ) : (
-      <PartyResults title={quizRunTitle(host, mode, region, gameData.islands)} {...{ rows, myId, t, value, onExit }}
+      <PartyResults title={quizRunTitle(host, mode, region, gameData.islands)} {...{ rows, myId, t, onExit }} value={endValue}
         celebrate={!gameData.history && rows.find(row => row.id === myId)?.rank <= 3}
         {...outcome(host, rows, myId, (a, b) => t('quizPartyPoints', { points: value({ score: (a.score ?? 0) - (b.score ?? 0) }) }),
           () => null, (me) => t('quizPartyPoints', { points: value(me) }))}

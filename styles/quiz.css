@@ -589,6 +589,66 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     pointer-events: none;
     animation: wgQuizCompanionDelta .8s ease-out both;
 }
+/* Standings that count up and reorder (PartyQuizRenderer: Roll, Place, useRankFlip). */
+.wg-quiz-roll { display: inline-grid; }
+.wg-quiz-roll > * { grid-area: 1 / 1; justify-self: end; }
+.wg-quiz-roll > :first-child { visibility: hidden; }
+/* The "+N" floats above the number, inside the row's right edge. */
+.wg-quiz-roll .increment-indicator {
+    left: auto;
+    right: 0;
+    top: auto;
+    bottom: 65%;
+    margin-left: 0;
+    text-shadow: 0 1px 4px #000, 0 1px 8px #000;
+}
+.wg-quiz-place { display: inline-block; }
+.wg-quiz-place[data-move="up"] { animation: wgQuizPlaceUp .9s cubic-bezier(.3, 1.4, .5, 1) both; }
+.wg-quiz-place[data-move="down"] { animation: wgQuizPlaceDown .6s ease-out both; }
+@keyframes wgQuizPlaceUp {
+    0% { transform: scale(1); color: inherit; }
+    30% { transform: scale(1.55) translateY(-2px); color: var(--mf-target, #4ade80); text-shadow: 0 0 12px rgba(74, 222, 128, .8); }
+    70% { color: var(--mf-target, #4ade80); }
+    100% { transform: none; color: inherit; text-shadow: none; }
+}
+@keyframes wgQuizPlaceDown {
+    0%, 100% { transform: none; color: inherit; }
+    20% { transform: translateX(-3px); color: #ff7a7a; }
+    40% { transform: translateX(3px); }
+    60% { transform: translateX(-2px); color: #ff7a7a; }
+}
+[data-flip] { position: relative; }
+[data-flip][data-move="up"] { z-index: 1; animation: wgQuizRowUp 1.2s ease-out both; }
+[data-flip][data-move="down"] { animation: wgQuizRowDown .9s ease-out both; }
+[data-flip][data-gain]::after {
+    content: attr(data-gain);
+    position: absolute;
+    top: 0;
+    left: 3px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--mf-target, #4ade80);
+    color: #0b2a17;
+    font: 700 .6875rem/1.2 var(--mf-font-body);
+    pointer-events: none;
+    animation: wgQuizGain 1.2s ease-out both;
+}
+@keyframes wgQuizRowUp {
+    0% { box-shadow: inset 0 0 0 1.5px rgba(74, 222, 128, 0); background-color: rgba(74, 222, 128, 0); }
+    20% { box-shadow: inset 0 0 0 1.5px rgba(74, 222, 128, .9), 0 0 18px rgba(74, 222, 128, .55); background-color: rgba(74, 222, 128, .32); }
+    100% { box-shadow: inset 0 0 0 1.5px rgba(74, 222, 128, 0); }
+}
+@keyframes wgQuizRowDown {
+    0% { background-color: rgba(255, 90, 90, 0); }
+    25% { background-color: rgba(255, 90, 90, .2); }
+}
+@keyframes wgQuizGain {
+    0% { opacity: 0; transform: translateY(-20%) scale(.4); }
+    18% { opacity: 1; transform: translateY(-55%) scale(1.15); }
+    30% { transform: translateY(-55%) scale(1); }
+    75% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-110%) scale(1); }
+}
 @keyframes wgQuizCompanionAdvance {
     0% { color: var(--mf-target, #4ade80); transform: scale(1.1); }
     100% { color: var(--mf-text, #fff); transform: scale(1); }
@@ -901,9 +961,16 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
 .wg-quiz-stage .mf-quiz--race .mf-quiz-chip__count {
     font-size: 1em;
 }
-/* As tall as Back beside it on a wide screen (the kit's chip is 1.5rem). */
 @media (min-width: 1000px) {
     .wg-quiz-stage .mf-quiz--race .mf-quiz-chip { font-size: 1.25rem; }
+    .wg-quiz-stage:not(.wg-quiz-party-stage, .wg-quiz-native) .mf-quiz--race .mf-quiz__chip {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 32px);
+    }
+    .wg-quiz-stage:not(.wg-quiz-party-stage, .wg-quiz-native) .mf-quiz--race .mf-quiz-chip {
+        font-size: clamp(1.375rem, 2.1vw, 1.625rem);
+        padding-block: 10px;
+        gap: 14px;
+    }
 }
 /* In the app the native X (44px tall, 8px under the safe area) is the
    chip's neighbour at every size: the chip is centred on it, whatever its
@@ -1718,11 +1785,14 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
    QuizzesPage fits the row height to the screen), and the card on the right
    shows that mode. Narrow screens: the list is the page and the card is a
    bottom sheet. Play launches the card into the round within HUB_LAUNCH_MS. */
-.quizzesPage {
+.quizzesPage,
+.quizLanding {
     --qh-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --qh-ease-spring: cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.quizzesPage {
     --qh-list-in: quizHubSlideIn 550ms cubic-bezier(0.28, 0.42, 0.34, 1);
     --qh-ease-in: cubic-bezier(0.55, 0, 1, 0.45);
-    --qh-ease-spring: cubic-bezier(0.3, 1.3, 0.5, 1);
     --qh-ease-card: cubic-bezier(0.22, 0.9, 0.28, 1);
     /* The hub is a menu root (globals.scss accent list), so its plate and
        greens come from the derived tokens and follow an equipped background.
@@ -2491,10 +2561,14 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     grid-area: 2 / 1;
     align-self: center;
     display: grid;
+    animation: quizHubRise 0.34s var(--qh-ease-out) 0.10s backwards;
+}
+.quizzesPage__words {
+    display: grid;
     align-items: start;
+    min-width: 0;
     /* height set to the shown mode's words (QuizzesPage) */
     transition: height 0.32s var(--qh-ease-out);
-    animation: quizHubRise 0.34s var(--qh-ease-out) 0.10s backwards;
 }
 .quizzesPage__aboutMode {
     grid-area: 1 / 1;
@@ -2537,26 +2611,44 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
 }
 .quizzesPage .quizTopButton {
     flex: none;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
     padding: 0;
     border: 0;
     background: none;
-    color: rgba(255, 255, 255, 0.65);
-    font-size: 17px;
+    color: rgba(255, 255, 255, 0.85);
+    font-size: clamp(.95rem, 1.25vw, 1.1rem);
+    font-weight: 500;
     cursor: pointer;
 }
-.quizzesPage__stage .quizTopButton {
-    position: absolute;
-    top: 0;
-    inset-inline-end: 0;
+.quizzesPage__shead .quizTopButton {
+    width: 36px;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 17px;
+}
+.quizzesPage__about .quizTopButton {
+    justify-self: start;
+    margin-top: 6px;
 }
 .quizzesPage .quizTopButton:hover { color: white; }
 /* The 24-hour board: the quiz's picture beside the title, medal ranks for
    the top three, the player's own row in gold. */
 dialog.quizTop { width: min(400px, calc(100% - 32px)); }
+dialog.quizTop[open] { animation: quizTopIn 380ms var(--qh-ease-spring); }
+dialog.quizTop[open]::backdrop { animation: quizHubFadeIn 240ms ease-out; }
+dialog.quizTop > div { box-sizing: border-box; overflow: clip; }
+@keyframes quizTopIn {
+    from { opacity: 0; transform: translateY(32px) scale(.9); }
+}
+dialog.quizTop[open] .quizTop__list li {
+    animation: quizHubRise 340ms var(--qh-ease-out) calc(40ms + var(--i) * 32ms) backwards;
+}
+dialog.quizTop[open] .quizTop__empty,
+dialog.quizTop[open] .quizTop__error { animation: quizHubRise 300ms var(--qh-ease-out) backwards; }
+dialog.quizTop[open] .quizTop__cup { animation: quizHubBubbleIn 420ms var(--qh-ease-spring) 60ms backwards; }
 dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
 .quizTop__thumb { flex: none; width: 60px; height: 46px; border-radius: 10px; object-fit: cover; }
 .quizTop__title { flex: 1; min-width: 0; }
@@ -3622,6 +3714,10 @@ dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
     .quizzesPage__ask {
         font-size: 24px;
     }
+    .quizzesPage__about .quizTopButton {
+        margin-top: 2px;
+        font-size: 13px;
+    }
     .quizzesPage__best {
         font-size: 13px;
     }
@@ -3859,10 +3955,17 @@ dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
     transform: scale(0.97);
     transition-duration: 0.08s;
 }
-.quizInstructionsLink {
-    animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.26s backwards;
-    display: block;
-    margin: 6px auto 0;
+.quizLanding__links {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    animation: quizHubRise 0.5s var(--qh-ease-out) 0.26s backwards;
+}
+.quizLanding__links > button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 10px;
     background: none;
     border: none;

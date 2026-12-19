@@ -13,8 +13,8 @@
  *  - Handle disconnect: reset state, navigate home, show toast (home.js:1882-1927)
  */
 
-import { useEffect, useRef } from 'react';
-import { usePathname } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
+import { useFocusEffect, usePathname } from 'expo-router';
 import { wsService } from '../services/websocket';
 import { holdGame, holdMessage, rejoinPending } from '../services/rejoinHold';
 import { useMultiplayerStore, queueTeardownState } from '../store/multiplayerStore';
@@ -35,16 +35,23 @@ function pathnameToScreen(pathname: string): 'home' | 'singleplayer' | 'multipla
   ) {
     return 'multiplayer';
   }
-  // Singleplayer: SP game (/game/singleplayer), daily challenge, onboarding play.
+  // Daily and quizzes share a route with their menus and results.
   if (
     pathname.startsWith('/game/singleplayer') ||
-    pathname.startsWith('/daily') ||
     pathname.startsWith('/onboarding')
   ) {
     return 'singleplayer';
   }
   // Everything else (tabs, settings, map detail, results, user) is "home".
   return 'home';
+}
+
+export function useSoloPresence(playing: boolean) {
+  useFocusEffect(useCallback(() => {
+    if (!playing) return;
+    useMultiplayerStore.setState({ soloPlaying: true });
+    return () => useMultiplayerStore.setState({ soloPlaying: false });
+  }, [playing]));
 }
 
 /**
@@ -89,6 +96,7 @@ export function useWebSocket() {
   const isLoading = useAuthStore((s) => s.isLoading);
   const handleMessage = useMultiplayerStore((s) => s.handleMessage);
   const verified = useMultiplayerStore((s) => s.verified);
+  const soloPlaying = useMultiplayerStore((s) => s.soloPlaying);
   // Are we currently in a multiplayer game / party / matchmaking queue? Drives the
   // service's shortened in-game reconnect budget.
   const inMultiplayer = useMultiplayerStore(
@@ -288,8 +296,8 @@ export function useWebSocket() {
   // freshly-(re)connected player's screen to 'home'.
   useEffect(() => {
     if (!verified) return;
-    wsService.send({ type: 'screen', screen: pathnameToScreen(pathname) });
-  }, [pathname, verified]);
+    wsService.send({ type: 'screen', screen: soloPlaying ? 'singleplayer' : pathnameToScreen(pathname) });
+  }, [pathname, verified, soloPlaying]);
 
   // Connect / reconnect when auth state changes
   useEffect(() => {

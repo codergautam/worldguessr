@@ -315,6 +315,11 @@ export default function SettingsModal({ shown, onClose, options, setOptions, inC
                         )}
                         </>
                         )}
+                        <div className="settingsModalInner" style={{ marginTop: '12px' }}>
+                            <button className="logout-button logout-button--solid" onClick={() => signOut()}>
+                                {text("logOut")}
+                            </button>
+                        </div>
 
                         {/* Danger Zone — account deletion (hidden in CrazyGames iframe).
                             If a deletion is already scheduled, this becomes a Restore prompt instead. */}

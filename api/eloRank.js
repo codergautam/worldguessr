@@ -188,20 +188,28 @@ export async function setElo(accountId, newElo, gameData) {
  * be stale (a restart, a refund, a failed refresh), and an absolute write
  * would replace the real rating with that stale one. `seed` is used only when
  * the account has no 2v2 rating yet.
+ *
+ * Returns the stored { oldElo, newElo, ratedGames } this write moved between,
+ * so callers show and save the real rating, or null when nothing was written.
  */
 export async function setElo2v2(accountId, delta, seed) {
   try {
+    const change = Math.round(Number(delta) || 0);
     const current = { $ifNull: ['$elo2v2', clampRating(seed)] };
-    await User.updateOne({ _id: accountId }, [{
+    const before = await User.findOneAndUpdate({ _id: accountId }, [{
       $set: {
-        elo2v2: { $max: [RATING_FLOOR, { $add: [current, Math.round(Number(delta) || 0)] }] },
+        elo2v2: { $max: [RATING_FLOOR, { $add: [current, change] }] },
         ratedGames2v2: { $add: [{ $ifNull: ['$ratedGames2v2', 0] }, 1] },
         lastRanked2v2At: '$$NOW',
       },
-    }]);
+    }], { new: false, projection: { elo2v2: 1, ratedGames2v2: 1 } }).lean();
     await clearUserEloCaches(accountId);
+    if (!before) return null;
+    const oldElo = before.elo2v2 ?? clampRating(seed);
+    return { oldElo, newElo: Math.max(RATING_FLOOR, oldElo + change), ratedGames: (Number(before.ratedGames2v2) || 0) + 1 };
   } catch (error) {
     console.error('Error setting 2v2 elo:', error.message);
+    return null;
   }
 }
 

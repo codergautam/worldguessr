@@ -989,8 +989,6 @@
   "hallOfFameFootnote": "Сортировка по итоговому рейтингу старой шкалы. Заблокированные аккаунты не отображаются.",
   "leaderboardInactiveNote": "Игроки, у которых не было рейтинговых игр за последние {{days}} дней, не отображаются.",
   "leaderboardShowInactive": "Показать неактивных игроков",
-  "leaderboardActiveOnly": "Активные за последние {{days}} дн.",
-  "leaderboardAllPlayers": "Все игроки",
   "leaderboardDuos": "Дуэты",
   "leaderboardPlayers": "Игроки",
   "leaderboardAllCountries": "Все страны",

@@ -232,7 +232,7 @@ function QuizShare({ t, mode, quiz, result, max, detail, url, onShare }) {
       const button = event.currentTarget;
       button.disabled = true;
       try {
-        await onShare(message, (canvas, src) => drawCard(canvas, card, src));
+        await onShare(message, (canvas, src) => drawCard(canvas, card, src), `${result} - ${quiz}`);
       } finally {
         button.disabled = false;
       }

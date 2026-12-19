@@ -128,8 +128,8 @@ function postOut(msg) {
 }
 
 // Only the Share tap allocates a canvas or sends an image over the bridge.
-async function shareResult(message, draw) {
-  const payload = { type: OUTBOUND.QUIZ_SHARE, message };
+async function shareResult(message, draw, title) {
+  const payload = { type: OUTBOUND.QUIZ_SHARE, message, title };
   try {
     const canvas = document.createElement('canvas');
     canvas.width = 1200;

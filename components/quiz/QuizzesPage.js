@@ -9,12 +9,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  IoTrophy, IoTimeOutline, IoCheckbox, IoCheckmark, IoInformationCircleOutline, IoChevronUp, IoChevronForward, IoClose, IoPeopleOutline, IoPlay, IoSquareOutline,
+  IoCheckbox, IoCheckmark, IoInformationCircleOutline, IoChevronUp, IoChevronForward, IoClose, IoPeopleOutline, IoPlay, IoSquareOutline,
 } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
 import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, groupKey, quizKey } from '../modes/quizClient';
 import {
-  HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, standingTime, fmtBest, maxBest,
+  HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, fmtBest, maxBest,
   regionsOf, defaultRegion, isRegionOf, flagSrc, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys, sheetDismissal,
 } from '../../shared/modes/client.js';
 import { bestId, bestBoards, hubBoard } from '../../shared/modes/run.js';
@@ -25,10 +25,7 @@ import { SmallNationsDialog } from './SmallNationsInfo';
 import gameStorage from '../utils/localStorage';
 import { readBest } from './runStore';
 import { QuizAbout } from './QuizAbout';
-import CountryFlag from '../utils/countryFlag';
-import { NO_PROFILE_LINKS } from '../utils/externalLinks';
-import { navigate } from '@/lib/basePath';
-import { partyMapImage } from '../../shared/game/partyMapImage';
+import useQuizLeaderboard from './useQuizLeaderboard';
 
 // A race (Countries) with its small nations on the board too.
 const ISLANDS_KEY = 'wg_quiz_islands';
@@ -199,21 +196,6 @@ export default function QuizzesPage({ secret, countryCode: playerCountry, initia
   const swapBoard = !narrow && !compact && tightPanel;
   const pickerLabel = text(quiz.regions ? 'country' : 'quizRegion');
   const pickerRef = useRef(null);
-  const topRef = useRef(null);
-  const [showTop, setShowTop] = useState(false);
-  const [rows, setRows] = useState(null);
-  useEffect(() => {
-    if (!secret || !showTop) return;
-    let live = true;
-    setRows(null);
-    fetch(window.cConfig.apiUrl + '/api/quizLeaderboard', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret, mode, ...playChoice(mode, region, islands) }),
-    }).then(res => res.ok ? res.json() : null)
-      .then(data => { if (live) setRows(data?.rows ?? false); })
-      .catch(() => { if (live) setRows(false); });
-    return () => { live = false; };
-  }, [secret, showTop, mode, region, islands]);
   const friendsRef = useRef(null);
   const smallNationsRef = useRef(null);
   const activeDialog = useRef(null);
@@ -689,12 +671,9 @@ export default function QuizzesPage({ secret, countryCode: playerCountry, initia
     );
   };
 
-  const topButton = secret && (
-    <button type="button" className="quizTopButton" title={text('leaderboard')} aria-label={text('leaderboard') + ' ' + text('quizTopWindow')}
-      onClick={() => { setShowTop(true); openPicker(topRef); }}>
-      <IoTrophy aria-hidden="true" />
-    </button>
-  );
+  const { topButton, topDialog } = useQuizLeaderboard({
+    secret, mode, region, islands, onPlay: () => play(mode), busy, iconOnly: narrow, openPicker, leavePicker,
+  });
 
   return (
     <div
@@ -772,31 +751,38 @@ export default function QuizzesPage({ secret, countryCode: playerCountry, initia
                 </div>
               );
             })}
-            {!narrow && topButton}
           </div>
 
           {/* Every mode's text in one cell, the shown one visible; the cell
               is as tall as the shown mode's words (the effect above). */}
-          <div ref={aboutRef} className="quizzesPage__about">
-            {ORDER.map((id) => {
-              const q = quizOf(id);
-              return (
-                <div key={id} className={`quizzesPage__aboutMode${id === mode ? ' is-on' : ''}`} aria-hidden={id !== mode}>
-                  <div className="quizzesPage__info">
-                    {/* keyed by its words: a new region's line (States:
-                        each country has its own) fades in while the cell
-                        grows to it, instead of lying over the regions */}
-                    <h2 key={hubAsk(id)} className="quizzesPage__ask quizzesPage__ask--swap">{hubAsk(id)}</h2>
-                    {/* one line under the question (wide screens) */}
-                    {tagline(id) && <p className="quizzesPage__lede">{tagline(id)}</p>}
-                    {bestOf(id) > 0 && <p key={hubBoard(id, regionFor(id), islands) ?? 'best'} className="quizzesPage__best quizzesPage__best--swap">{bestPre}<b>{record(id)}</b>{bestPost}</p>}
+          <div className="quizzesPage__about">
+            <div ref={aboutRef} className="quizzesPage__words">
+              {ORDER.map((id) => {
+                const q = quizOf(id);
+                return (
+                  <div key={id} className={`quizzesPage__aboutMode${id === mode ? ' is-on' : ''}`} aria-hidden={id !== mode}>
+                    <div className="quizzesPage__info">
+                      {/* keyed by its words: a new region's line (States:
+                          each country has its own) fades in while the cell
+                          grows to it, instead of lying over the regions */}
+                      <h2 key={hubAsk(id)} className="quizzesPage__ask quizzesPage__ask--swap">{hubAsk(id)}</h2>
+                      {/* one line under the question (wide screens) */}
+                      {tagline(id) && <p className="quizzesPage__lede">{tagline(id)}</p>}
+                      {bestOf(id) > 0 && <p key={hubBoard(id, regionFor(id), islands) ?? 'best'} className="quizzesPage__best quizzesPage__best--swap">{bestPre}<b>{record(id)}</b>{bestPost}</p>}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            {!stacked && topButton}
           </div>
 
-          {narrow ? playButton : <div className="quizzesPage__actions">{playButton}</div>}
+          {narrow ? playButton : (
+            <div className="quizzesPage__actions">
+              {playButton}
+              {stacked && topButton}
+            </div>
+          )}
 
           {(boardPicker || swapBoard) && (
             <>
@@ -847,44 +833,7 @@ export default function QuizzesPage({ secret, countryCode: playerCountry, initia
         </section>
       </div>
       <SmallNationsDialog dialogRef={smallNationsRef} onClose={leavePicker} />
-      {secret && <dialog ref={topRef} className="quizzesPage__partyEntry quizzesPage__friendsDialog quizTop" aria-labelledby="quiz-top-title"
-        onClose={() => { setShowTop(false); setRows(null); leavePicker(); }}
-        onClick={e => { if (e.target === e.currentTarget) topRef.current.close(); }}>
-        <div>
-          <header>
-            <img className="quizTop__thumb" src={partyMapImage(null, mode, region)} alt="" />
-            <div className="quizTop__title">
-              <h2 id="quiz-top-title">{text('leaderboard')}</h2>
-              <p>{name} ({regionName(region)}{showIslands && islands && ', ' + text('quizIslands')})</p>
-            </div>
-            <button type="button" aria-label={text('close')} onClick={() => topRef.current.close()}><IoClose /></button>
-          </header>
-          <p className="quizTop__window"><IoTimeOutline aria-hidden="true" />{text('quizTopWindow')}</p>
-          {rows?.length ? <ol className="quizTop__list">
-            {rows.map((row, i) => {
-              const cells = <>
-                <b className={i < 3 ? 'is-medal' : undefined}>{i + 1}</b>
-                <span>{row.countryCode && <CountryFlag countryCode={row.countryCode} marginRight="0" />}<em>{row.username}</em></span>
-                <strong>{quiz.race ? standingTime(lang, row.value, rows.map(r => ({ elapsedMs: r.value }))) : fmtBest(mode, row.value)}</strong>
-              </>;
-              const cls = 'quizTopRow' + (row.me ? ' is-me' : '');
-              // A new tab keeps the hub and this board open; builds without
-              // a profile page show plain rows.
-              return <li key={i}>{NO_PROFILE_LINKS ? <div className={cls}>{cells}</div>
-                : <a className={cls} href={`${navigate('/user')}?u=${encodeURIComponent(row.username)}`} target="_blank" rel="noopener noreferrer">{cells}</a>}</li>;
-            })}
-          </ol> : rows === null ? <div className="quizTop__list is-loading" role="status" aria-label={text('loading')}>
-            {[0, 1, 2, 3, 4].map(i => <div key={i} className="quizTopRow"><b /><span /><strong /></div>)}
-          </div> : rows === false ? <p className="quizTop__error" role="status">{text('quizTopError')}</p> : <div className="quizTop__empty" role="status">
-            <span className="quizTop__cup"><IoTrophy aria-hidden="true" /></span>
-            <h3>{text('quizTopEmpty')}</h3>
-            <p>{text('quizTopEmptyHint')}</p>
-            <button type="button" className="quizTop__play" disabled={busy} onClick={() => { play(mode); topRef.current.close(); }}>
-              {text('quizPlay')}<IoPlay aria-hidden="true" />
-            </button>
-          </div>}
-        </div>
-      </dialog>}
+      {topDialog}
       <dialog ref={friendsRef} className="quizzesPage__partyEntry quizzesPage__friendsDialog" aria-labelledby="quiz-party-title"
         onClose={leavePicker} onClick={(e) => { if (e.target === e.currentTarget) friendsRef.current.close(); }}>
         <div>

@@ -14,6 +14,7 @@ import { IoClose, IoPlay } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
 import { QUIZ_IDS, QUIZ_PATHS, quizKey } from '../modes/quizClient';
 import { QUIZ_LANDINGS, landingForBoard, landingPath, landingKey } from '../../shared/modes/landings.js';
+import useQuizLeaderboard from './useQuizLeaderboard';
 
 // The landing planet's room: under the navbar, and this far above the title.
 const LANDING_BAND = 56;
@@ -60,9 +61,20 @@ export function QuizAbout() {
   );
 }
 
-export function QuizIntro({ mode, onPlay, leaving = false, onInsets }) {
+export function QuizIntro({ run, page, secret, onPlay, leaving = false, onInsets }) {
   const { t: text } = useTranslation('common');
-  return <LandingIntro mode={mode} heading={text(quizKey(mode, 'Heading'))} intro={text(quizKey(mode, 'Intro'))} onPlay={onPlay} leaving={leaving} onInsets={onInsets} />;
+  const { mode, region, islands } = run;
+  const label = (part) => text(page ? landingKey(page, part) : quizKey(mode, part));
+  const { topButton, topDialog } = useQuizLeaderboard({ secret, mode, region, islands, onPlay, busy: leaving });
+  return (
+    <LandingIntro heading={label('Heading')} intro={label('Intro')} onPlay={onPlay} leaving={leaving} onInsets={onInsets}>
+      <div className="quizLanding__links">
+        <QuizInstructions mode={mode} page={page} />
+        {topButton}
+      </div>
+      {topDialog}
+    </LandingIntro>
+  );
 }
 
 function QuizInstructions({ mode, page }) {
@@ -115,7 +127,7 @@ function QuizInstructions({ mode, page }) {
 // live game; `posterOut` fades it into the live view once that has loaded.
 // `onInsets(insets)`: the screen the words cover, for the planet to frame
 // itself above them (the kit's insets); kept current as the window resizes.
-export function LandingIntro({ page, mode = page?.mode, heading, intro, onPlay, leaving = false, poster = null, posterOut = false, onInsets }) {
+export function LandingIntro({ children, heading, intro, onPlay, leaving = false, poster = null, posterOut = false, onInsets }) {
   const { t: text } = useTranslation('common');
   const bodyRef = useRef(null);
   useLayoutEffect(() => {
@@ -151,7 +163,7 @@ export function LandingIntro({ page, mode = page?.mode, heading, intro, onPlay, 
           {text('quizPlay')}
           <IoPlay aria-hidden="true" />
         </button>
-        {mode && <QuizInstructions mode={mode} page={page} />}
+        {children}
       </div>
     </div>
   );

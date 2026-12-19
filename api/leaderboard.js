@@ -338,17 +338,44 @@ async function handle2v2(req, res, myUsername, country) {
 const DUO_SORT = { wins: -1, losses: 1, a: 1, b: 1 };
 const MY_DUOS_SHOWN = 3;
 
+// Banned or renamed duo members with no 2v2 rating: the duos backfill also
+// counted unranked 2v2 games. Finding them costs one User read per duo member,
+// so the list refreshes in the background at most hourly, one read at a time,
+// and a board request never waits on it or fails with it.
+const UNRATED_HIDDEN_MS = 60 * 60 * 1000;
+let unratedHidden = { ids: [], at: 0, reading: false };
+function unratedHiddenDuoAccounts() {
+  if (!unratedHidden.reading && Date.now() - unratedHidden.at >= UNRATED_HIDDEN_MS) {
+    unratedHidden.reading = true;
+    (async () => {
+      const [as, bs] = await Promise.all([Duo.distinct('a').maxTimeMS(30000), Duo.distinct('b').maxTimeMS(30000)]);
+      const members = [...new Set([...as, ...bs])].filter(id => /^[a-f\d]{24}$/i.test(id));
+      const users = await User.find({ _id: { $in: members }, elo2v2: null, $or: [{ banned: true }, { pendingNameChange: true }] })
+        .select('_id').lean().maxTimeMS(30000);
+      return users.map(u => u._id.toString());
+    })().then(
+      (ids) => { unratedHidden = { ids, at: Date.now(), reading: false }; },
+      (e) => {
+        console.error('[leaderboard] unrated hidden duo read failed:', e?.message || e);
+        unratedHidden = { ...unratedHidden, at: Date.now(), reading: false };
+      },
+    );
+  }
+  return unratedHidden.ids;
+}
+
 /**
  * Accounts whose duos stay off the board: banned or waiting on a name change,
- * like the individual boards. Only 2v2 players can be in a duo, so the list is
- * read from the elo2v2 index and stays small. Cached with the board.
+ * like the individual boards. Rated 2v2 players come from the elo2v2 index;
+ * duo members without a rating come from unratedHiddenDuoAccounts. Cached
+ * with the board.
  */
 async function hiddenDuoAccounts() {
   let ids = getCachedData('duos_hidden');
   if (!ids) {
     const users = await User.find({ elo2v2: { $ne: null }, $or: [{ banned: true }, { pendingNameChange: true }] })
       .select('_id').lean().maxTimeMS(5000);
-    ids = users.map(u => u._id.toString());
+    ids = [...new Set([...users.map(u => u._id.toString()), ...unratedHiddenDuoAccounts()])];
     setCachedData('duos_hidden', ids);
   }
   return ids;

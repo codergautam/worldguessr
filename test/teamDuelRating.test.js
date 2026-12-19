@@ -5,7 +5,7 @@ vi.mock('../api/eloRank.js', async (importOriginal) => ({
   setElo2v2: vi.fn(async () => {}),
 }));
 
-import Game from '../ws/classes/Game.js';
+import Game, { pendingResults } from '../ws/classes/Game.js';
 import PairWins from '../models/PairWins.js';
 import { setElo2v2 } from '../api/eloRank.js';
 import { calculateTeamTransfer } from '../components/utils/eloSystem.js';
@@ -126,6 +126,56 @@ describe('ranked 2v2 rating at game end', () => {
     expect(setElo2v2).not.toHaveBeenCalled();
     expect(duelEndFor('a1').oldElo).toBeUndefined();
     expect(duelEndFor('a1').newElo).toBeUndefined();
+  });
+
+  // The stamp's start rating can predate another result (an overlapping
+  // match, a refund, a second device); the stored rating is the truth.
+  it('shows and keeps the stored rating each write moved between', async () => {
+    const game = rankedGame();
+    game.teamScores = { a: 1200, b: 0 };
+    const delta = game.ratingTeam.outcomes.a.a1;
+    setElo2v2.mockImplementation(async (accountId, change) => (accountId === 'acc_a1'
+      ? { oldElo: 1030, newElo: 1030 + change, ratedGames: 61 }
+      : null));
+    await game.finishTeamDuel(null);
+
+    expect(duelEndFor('a1')).toMatchObject({ oldElo: 1030, newElo: 1030 + delta });
+    expect(game.lastTeamEnd.ratingResults.a1).toEqual({ oldElo: 1030, newElo: 1030 + delta });
+    expect(players.get('a1')).toMatchObject({ elo2v2: 1030 + delta, ratedGames2v2: 61 });
+    // A failed write falls back to the stamp.
+    expect(duelEndFor('b1')).toMatchObject({ oldElo: 1050, newElo: 1050 + game.ratingTeam.outcomes.a.b1 });
+    setElo2v2.mockImplementation(async () => {});
+  });
+
+  it('shows results from the start ratings when the writes are too slow', async () => {
+    const game = rankedGame();
+    game.teamScores = { a: 1200, b: 0 };
+    const writes = [];
+    setElo2v2.mockImplementation(() => new Promise((resolve) => writes.push(resolve)));
+    const started = Date.now();
+    await game.finishTeamDuel(null);
+
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(duelEndFor('a1')).toMatchObject({ oldElo: 1000, newElo: 1000 + game.ratingTeam.outcomes.a.a1 });
+    expect(pendingResults.size).toBeGreaterThan(0);
+    writes.forEach((land) => land(null));
+    setElo2v2.mockImplementation(async () => {});
+  });
+
+  it('keeps a finished match\'s rating writes pending until they land', async () => {
+    const game = rankedGame();
+    game.teamScores = { a: 1200, b: 0 };
+    const writes = [];
+    setElo2v2.mockImplementation(() => new Promise((resolve) => writes.push(resolve)));
+    const ending = game.end();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(writes).toHaveLength(4);
+    expect(pendingResults.size).toBeGreaterThan(0);
+    writes.forEach((land) => land(null));
+    setElo2v2.mockImplementation(async () => {});
+    await ending;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pendingResults.size).toBe(0);
   });
 
   it('replays the player\'s own rating change to an end-state rejoin', async () => {

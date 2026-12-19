@@ -31,7 +31,7 @@ import Player from './classes/Player.js';
 import { v4 as uuidv4 } from 'uuid';
 import User, { USERNAME_COLLATION } from '../models/User.js';
 import mongoose from 'mongoose';
-import Game from './classes/Game.js';
+import Game, { pendingResults } from './classes/Game.js';
 import setCorsHeaders from '../serverUtils/setCorsHeaders.js';
 import { getActivePlayerCount, getPlatformDistribution } from '../serverUtils/playerCounts.js';
 
@@ -521,52 +521,83 @@ function stampRatingV2(game, p1, p2) {
  * bot testing can rate a match without four accounts.
  *
  * Synchronous for the same reason as stampRatingV2: it runs inside the
- * matchmaking tick. The anti-farm decay is read in the background (the four
- * cross-team pairs, worst one wins) and re-stamped; Game.js awaits
- * ratingTeamReady briefly before applying, and books the PairWins wins.
+ * matchmaking tick. In the background it re-reads each account's stored
+ * ratings (the in-memory copy can predate a refund, another device's game or
+ * an overlapping match) and the anti-farm decay (the four cross-team pairs,
+ * worst one wins), then re-stamps; Game.js awaits ratingTeamReady briefly
+ * before applying, and books the PairWins wins.
  */
 function stampTeamRating(game, rosterA, rosterB) {
   const roster = [...rosterA, ...rosterB];
   if (!(local2v2Bots && game.isBotGame) &&
       (game.isBotGame || roster.some((p) => p.isBot || !p.accountId))) return;
 
-  const seat = (p) => ({
-    id: p.id,
-    rating: Number.isFinite(p.elo2v2) ? p.elo2v2 : (Number.isFinite(p.elo) ? p.elo : ENTRY_RATING),
-    ratedGames: Number(p.ratedGames2v2) || 0,
-  });
-  const teamA = rosterA.map(seat);
-  const teamB = rosterB.map(seat);
-  const old = {};
+  // Stored ratings by account once the background read lands.
+  const fresh = new Map();
+  const seat = (p) => {
+    const src = fresh.get(String(p.accountId)) || p;
+    return {
+      id: p.id,
+      rating: Number.isFinite(src.elo2v2) ? src.elo2v2 : (Number.isFinite(src.elo) ? src.elo : ENTRY_RATING),
+      ratedGames: Number(src.ratedGames2v2) || 0,
+    };
+  };
   const accountIds = {};
-  for (const s of [...teamA, ...teamB]) old[s.id] = s.rating;
   for (const p of roster) accountIds[p.id] = p.accountId;
 
-  const build = (decayA, decayB) => ({
-    old,
-    accountIds,
-    decay: { a: decayA, b: decayB },
-    outcomes: {
-      a: calculateTeamTransfer({ teamA, teamB, outcome: 1, decay: decayA }).deltas,
-      b: calculateTeamTransfer({ teamA, teamB, outcome: 0, decay: decayB }).deltas,
-      draw: calculateTeamTransfer({ teamA, teamB, outcome: 0.5, decay: Math.min(decayA, decayB) }).deltas,
-    },
-  });
+  const build = (decayA, decayB) => {
+    const teamA = rosterA.map(seat);
+    const teamB = rosterB.map(seat);
+    const old = {};
+    for (const s of [...teamA, ...teamB]) old[s.id] = s.rating;
+    return {
+      old,
+      accountIds,
+      decay: { a: decayA, b: decayB },
+      outcomes: {
+        a: calculateTeamTransfer({ teamA, teamB, outcome: 1, decay: decayA }).deltas,
+        b: calculateTeamTransfer({ teamA, teamB, outcome: 0, decay: decayB }).deltas,
+        draw: calculateTeamTransfer({ teamA, teamB, outcome: 0.5, decay: Math.min(decayA, decayB) }).deltas,
+      },
+    };
+  };
   game.ratingTeam = build(1, 1);
   if (game.isBotGame) return; // Local bots have no account pairs to track.
+
+  // The 2v2 fields also go onto each seat's player so matchmaking reads
+  // them. A failed read keeps the in-memory ratings.
+  const stored = User.find({ _id: { $in: roster.map((p) => p.accountId) } })
+    .select('elo elo2v2 ratedGames2v2').lean()
+    .then((users) => {
+      for (const u of users) fresh.set(String(u._id), u);
+      // A match that already ended has written newer ratings into memory.
+      if (games.get(game.id) !== game || game.calculationDone) return;
+      for (const p of roster) {
+        const u = fresh.get(String(p.accountId));
+        if (!u) continue;
+        p.elo2v2 = Number.isFinite(u.elo2v2) ? u.elo2v2 : null;
+        p.ratedGames2v2 = Number(u.ratedGames2v2) || 0;
+      }
+    })
+    .catch((e) => {
+      console.error('[RATING_2V2] stored rating read failed, keeping in-memory ratings:', e?.message || e);
+    });
 
   const day = dayKeyUTC();
   const worstWins = (winners, losers) => Promise.all(
     winners.flatMap((w) => losers.map((l) =>
       readPairWins(PairWins, day, pairWins2v2Id(w.accountId), pairWins2v2Id(l.accountId))))
   ).then((counts) => Math.max(0, ...counts));
-  game.ratingTeamReady = Promise.all([worstWins(rosterA, rosterB), worstWins(rosterB, rosterA)])
+  game.ratingTeamReady = Promise.all([worstWins(rosterA, rosterB), worstWins(rosterB, rosterA), stored])
     .then(([winsA, winsB]) => {
       if (games.get(game.id) !== game) return;
       game.ratingTeam = build(decayMultiplier(winsA), decayMultiplier(winsB));
     })
     .catch((e) => {
       console.error('[RATING_2V2] pair decay read failed, keeping decay 1:', e?.message || e);
+      return stored.then(() => {
+        if (games.get(game.id) === game) game.ratingTeam = build(1, 1);
+      });
     });
 }
 
@@ -776,14 +807,26 @@ function stop(reason) {
   }
 }
 
-// Give partial play-time writes a bounded window. Take the game snapshot
+// Matches that end while the drain runs add their own result work, so keep
+// waiting until none is left or the deadline passes.
+async function drainResults(deadline) {
+  while (pendingResults.size && Date.now() < deadline) {
+    await Promise.race([Promise.all(pendingResults), new Promise(resolve => setTimeout(resolve, deadline - Date.now()))]);
+  }
+}
+
+// Give partial play-time writes and finished matches' result writes a
+// bounded window, short of a process manager's kill. Take the game snapshot
 // last so no live game can advance between the snapshot and process exit.
 let stopping = false;
 async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
   try {
-    await Promise.race([drainPlayTime(), new Promise(resolve => setTimeout(resolve, 500))]);
+    await Promise.all([
+      Promise.race([drainPlayTime(), new Promise(resolve => setTimeout(resolve, 500))]),
+      drainResults(Date.now() + 1000),
+    ]);
   } finally {
     stop(signal);
     process.exit(0);

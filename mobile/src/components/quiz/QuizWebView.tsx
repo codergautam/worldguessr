@@ -215,7 +215,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         onRunEnd();
         break;
       case OUTBOUND.QUIZ_SHARE:
-        if (typeof msg.message === 'string') shareQuizResult(msg.message, msg.image).catch(() => {});
+        if (typeof msg.message === 'string') shareQuizResult(msg.message, msg.image, msg.title).catch(() => {});
         break;
       case OUTBOUND.QUIZ_PLAY_AGAIN:
         onPlayAgain().catch(() => {}).then(() => {

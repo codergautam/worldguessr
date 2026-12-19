@@ -734,7 +734,7 @@ describe('web invite cancellation', () => {
     const state = { connected: true, verified: true, joinOptions: {} };
     const env = {
       isLiveDuel, multiplayerStateRef: { current: state },
-      multiplayerState: state, initialMultiplayerState: { joinOptions: {} }, modeScreens: [], screen: 'multiplayer', leavePrompt: null, showPublicDuelEndScreen: false,
+      multiplayerState: state, initialMultiplayerState: { verified: false, joinOptions: {} }, modeScreens: [], screen: 'multiplayer', leavePrompt: null, showPublicDuelEndScreen: false,
       window: {}, ws: { send: raw => sent.push(JSON.parse(raw)) }, partyQuizVersion: 2,
       sendMessage: msg => { sent.push(msg); return true; }, sendEvent: vi.fn(),
       lastJoinCodeRef: {}, partyCreateRef: {}, pendingPartyJoinRef: {}, cancelledRoomRef: {},
@@ -759,6 +759,27 @@ describe('web invite cancellation', () => {
     return { env, sent, back, exit, join: code => action('joinPrivateGame', code),
       game: gate('game', 'const pendingEdit ='), error: gate('gameJoinError', "if (data.error === 'Link your Google") };
   }
+
+  it.each(['join', 'leave', 'gameShutdown', 'gameCancelled'])('still reports solo play on the same socket after %s', action => {
+    const { env, join, back, sent } = client();
+    if (action === 'join') {
+      join();
+    } else {
+      Object.assign(env.multiplayerState, { inGame: true, gameData: { state: 'waiting' } });
+      Object.assign(env, {
+        pendingGuessRef: {}, mpPanoRoundRef: {}, isPokiBuild: false, inCrazyGames: false,
+        socketOpen: () => false, setMpPanoLoadedRound: vi.fn(), setPanoLocation: vi.fn(),
+        toast: { info: vi.fn() }, text: key => key, data: { type: action },
+      });
+      if (action === 'leave') back();
+      else runInNewContext(`(() => ${branch(action)})()`, env);
+    }
+    const report = home.nodes.find(n => n.type === 'CallExpression' && n.callee.name === 'useEffect'
+      && home.text(n).includes('screen: presence'));
+    env.presence = 'singleplayer';
+    runInNewContext(`(${home.text(report.arguments[0])})()`, env);
+    expect(sent.at(-1)).toEqual({ type: 'screen', screen: 'singleplayer' });
+  });
 
   it.each([false, true])('blocks Back and party switches during ranked play (team2v2=%s)', team2v2 => {
     const c = client();

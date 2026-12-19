@@ -3016,6 +3016,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     return {
                         ...initialMultiplayerState,
                         connected: true,
+                        verified: prev.verified,
                         lobbyIntent: 'join',
                         joinOptions: { ...initialMultiplayerState.joinOptions, returnTo: screen },
                         playerCount: prev.playerCount,
@@ -3167,11 +3168,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             ws.send(JSON.stringify({ type: "find2v2Match" }))
             sendEvent("multiplayer_find_2v2_match")
         }
-
-        if (action === 'screen') {
-            ws.send(JSON.stringify({ type: "screen", screen: args[0] }))
-        }
-
 
     }
 
@@ -3960,6 +3956,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 setMultiplayerState((prev) => ({
                     ...initialMultiplayerState,
                     connected: true,
+                    verified: prev.verified,
                     nextGameQueued: prev.nextGameQueued,
                     nextGameType: prev.nextGameType,
                     playerCount: prev.playerCount,
@@ -3982,6 +3979,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     return {
                         ...initialMultiplayerState,
                         connected: true,
+                        verified: prev.verified,
                         nextGameQueued: true, // Auto re-queue the player
                         nextGameType: 'ranked',
                         playerCount: prev.playerCount,
@@ -4267,11 +4265,16 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
     }, [multiplayerState, timeOffset])
 
+    // Solo games have no server seat, so party login relies on this presence.
+    const playingSolo = ((screen === "singleplayer" || screen === "countryGuesser") && !singlePlayerRound?.done)
+        || (screen === "daily" && dailyPhase === "game") || modeScreenPlaying;
+    const presence = playingSolo ? "singleplayer" : screen === "multiplayer" ? "multiplayer" : "home";
     useEffect(() => {
-        if (multiplayerState?.connected) {
-            handleMultiplayerAction("screen", screen);
-        }
-    }, [screen]);
+        if (multiplayerState.verified) sendMessage({ type: "screen", screen: presence });
+    }, [multiplayerState.verified, presence, sendMessage]);
+
+    // The socket survives navigation to pages that don't mount Home.
+    useEffect(() => () => { sendMessage({ type: "screen", screen: "home" }); }, [sendMessage]);
 
 
     function guessMultiplayer(send) {
@@ -4674,7 +4677,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     // a held leave has no socket: the connect loop's fields stay
                     ...(heldLeave
                         ? { connected: prev.connected, connecting: prev.connecting, maxRetries: prev.maxRetries, currentRetry: prev.currentRetry }
-                        : { connected: true }),
+                        : { connected: true, verified: prev.verified }),
                     // no Play Again without a socket: the queue request would
                     // go out before the server has verified the new one
                     nextGameQueued: !heldLeave && queueNextGame === true,

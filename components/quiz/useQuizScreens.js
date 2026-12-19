@@ -15,7 +15,7 @@ import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey, quizUrl } from
 import { quizCountry } from './quizCountry';
 import { HUB_LAUNCH_MS, defaultRegion, playChoice } from '../../shared/modes/client.js';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
-import { QuizIntro, LandingIntro } from './QuizAbout';
+import { QuizIntro } from './QuizAbout';
 import useRoundInsets from './useRoundInsets';
 import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingForBoard, landingKey } from '../../shared/modes/landings.js';
 
@@ -305,9 +305,9 @@ export function useQuizScreens({
                 onPlayAgainSp={(then) => midgameAd(then)}
                 onPlaying={onSoloPlaying}
               />
-              {solo?.landing && !introLeft && (landingPage
-                ? <LandingIntro page={landingPage} heading={text(landingKey(landingPage, 'Heading'))} intro={text(landingKey(landingPage, 'Intro'))} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />
-                : <QuizIntro mode={solo.mode} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />)}
+              {solo?.landing && !introLeft && (
+                <QuizIntro run={solo} page={landingPage} secret={session?.token?.secret} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />
+              )}
             </div>
           )}
           {(screen === HUB || hubBootRef.current) && (

@@ -1,8 +1,14 @@
 import { createElement } from 'react';
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { QuizGame, QuizRace } from '@mapfinder/quiz-kit';
+
+// The round chip's counter writes JSX in a .js file, which only the Next and
+// embed builds parse. Its first render is the value itself.
+vi.mock('../components/AnimatedCounter.js', () => ({
+  default: ({ value }) => createElement('span', { className: 'animated-counter' }, value >= 1000 ? value.toLocaleString() : value),
+}));
 import PartyQuizRenderer, { PartyReview } from '../components/quiz/PartyQuizRenderer.jsx';
 
 const host = {

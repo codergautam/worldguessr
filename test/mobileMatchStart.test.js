@@ -117,6 +117,7 @@ function screenHarness(file, options = {}) {
     theme: { spacing: theme, fontSizes: theme, borderRadius: theme },
     responsive: { isTabletSize: () => false, gameUiScale: () => 1 },
     multiplayerStore: { useMultiplayerStore: store },
+    useWebSocket: { useSoloPresence: noop },
     navigation: { dismissAllSafe: vi.fn() },
     rejoinHold: { rejoinPending: () => false, leaveWhenSettled: (fn) => fn() },
     authStore: { useAuthStore: fixedStore({ isAuthenticated: true }) },
@@ -273,8 +274,13 @@ describe('mobile quiz links', () => {
   }
 
   it('keeps the chosen board in standby until Play and exits to the hub', async () => {
+    const useSoloPresence = vi.fn();
     const screen = screenHarness('quiz/[mode].tsx', {
-      params: {}, modules: { quizStore: { readBests: async () => ({}) } },
+      params: {}, modules: {
+        quizStore: { readBests: async () => ({}) },
+        useWebSocket: { useSoloPresence },
+        ads: { markGameFinished: noop, runGameInterstitial: async () => {} },
+      },
     });
     const hub = { mode: 'states', region: 'CA', islands: false, standby: true, exit: vi.fn() };
     const run = () => nodes(screen.render({ hub }), 'QuizWebView')[0].props;
@@ -285,6 +291,19 @@ describe('mobile quiz links', () => {
     hub.standby = false;
     const playing = run();
     expect(playing).toMatchObject({ mode: 'states', region: 'CA', standby: false });
+    expect(useSoloPresence).toHaveBeenLastCalledWith(false);
+    playing.onReady();
+    run();
+    expect(useSoloPresence).toHaveBeenLastCalledWith(true);
+    playing.onRunEnd();
+    run();
+    expect(useSoloPresence).toHaveBeenLastCalledWith(false);
+    const replay = playing.onPlayAgain();
+    run();
+    expect(useSoloPresence).toHaveBeenLastCalledWith(false);
+    await replay;
+    run();
+    expect(useSoloPresence).toHaveBeenLastCalledWith(true);
     playing.onExit();
     expect(hub.exit).toHaveBeenCalledOnce();
   });

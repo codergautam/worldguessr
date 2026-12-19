@@ -310,6 +310,21 @@
     background: rgba(220, 53, 69, 0.18);
 }
 
+/* Settings modal variant: sits on the bare photo, so it needs a solid fill. */
+.logout-button--solid {
+    background: rgba(185, 45, 58, 0.9);
+    border-color: rgba(235, 120, 130, 0.7);
+}
+
+.logout-button--solid:hover {
+    background: rgba(205, 55, 68, 0.95);
+    border-color: rgba(245, 140, 150, 0.85);
+}
+
+.logout-button--solid:active {
+    background: rgba(170, 40, 52, 0.95);
+}
+
 .logout-button:focus-visible {
     outline: 2px solid rgba(255, 255, 255, 0.9);
     outline-offset: 2px;

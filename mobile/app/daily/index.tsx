@@ -15,6 +15,7 @@ import SubmittingOverlay from '../../src/components/daily/SubmittingOverlay';
 import DailyBackground from '../../src/components/daily/DailyBackground';
 import ReviewPromptModal from '../../src/components/ReviewPromptModal';
 import { useReviewPrompt } from '../../src/hooks/useReviewPrompt';
+import { useSoloPresence } from '../../src/hooks/useWebSocket';
 import GameSurface, { type GameSurfaceHandle } from '../../src/components/game/GameSurface';
 import GameTimer from '../../src/components/game/GameTimer';
 import ConfettiBurst from '../../src/components/onboarding/ConfettiBurst';
@@ -97,6 +98,7 @@ export default function DailyScreen() {
   } = useDailyChallenge({ secret });
 
   const [phase, setPhase] = useState<Phase>('landing');
+  useSoloPresence(phase === 'game');
   const [currentRound, setCurrentRound] = useState(1);
   const [pinPoint, setPinPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);

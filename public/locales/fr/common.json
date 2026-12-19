@@ -989,8 +989,6 @@
   "hallOfFameFootnote": "Classement établi selon l’ELO final de l’ancienne échelle. Les comptes bannis n’y figurent pas.",
   "leaderboardInactiveNote": "Les joueurs sans partie classée au cours des {{days}} derniers jours ne sont pas affichés.",
   "leaderboardShowInactive": "Afficher les joueurs inactifs",
-  "leaderboardActiveOnly": "Actifs ces {{days}} derniers jours",
-  "leaderboardAllPlayers": "Tous les joueurs",
   "leaderboardDuos": "Duos",
   "leaderboardPlayers": "Joueurs",
   "leaderboardAllCountries": "Tous les pays",

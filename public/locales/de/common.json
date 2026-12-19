@@ -989,8 +989,6 @@
   "hallOfFameFootnote": "Sortiert nach der Abschlusswertung auf der alten Skala. Gesperrte Konten werden nicht aufgeführt.",
   "leaderboardInactiveNote": "Spieler ohne Ranglistenspiel in den letzten {{days}} Tagen werden nicht angezeigt.",
   "leaderboardShowInactive": "Inaktive Spieler anzeigen",
-  "leaderboardActiveOnly": "Aktiv in den letzten {{days}} Tagen",
-  "leaderboardAllPlayers": "Alle Spieler",
   "leaderboardDuos": "Duos",
   "leaderboardPlayers": "Spieler",
   "leaderboardAllCountries": "Alle Länder",

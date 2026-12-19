@@ -1,6 +1,11 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The round chip's counter writes JSX in a .js file, which only the Next and
+// embed builds parse. Races never show it.
+vi.mock('../components/AnimatedCounter.js', () => ({ default: () => null }));
+
 import PartyQuizRenderer, { RaceRowDetail } from '../components/quiz/PartyQuizRenderer.jsx';
 import { acceptPick, createRace, finalStandings, raceSnapshot } from '../ws/partyRace.js';
 

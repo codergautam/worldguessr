@@ -10,6 +10,7 @@ import { Redirect, useFocusEffect, useLocalSearchParams, useNavigation, useRoute
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { bestId, type QuizRunBody } from '@shared/modes/run';
 import { useQuizCountry } from '../../src/components/quiz/useQuizCountry';
+import { useSoloPresence } from '../../src/hooks/useWebSocket';
 import { defaultRegion, playChoice, quizOf } from '@shared/modes/client';
 import QuizWebView from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
@@ -32,6 +33,8 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
   const params = useLocalSearchParams<{ mode: string; region?: string; islands?: string }>();
   const { mode, region } = hub ?? params;
   const standby = !!hub?.standby;
+  const [playing, setPlaying] = useState(false);
+  useSoloPresence(playing);
   const onExit = useCallback(() => router.back(), [router]);
   const exit = hub?.exit ?? onExit;
   const countryCode = useQuizCountry();
@@ -90,11 +93,14 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
 
   const onRunEnd = useCallback(() => {
     if (!navigation.isFocused()) return;
+    setPlaying(false);
     markGameFinished();
   }, [navigation]);
   const onPlayAgain = useCallback(() => {
     if (!navigation.isFocused()) return Promise.resolve();
-    return runGameInterstitial('singleplayer');
+    return runGameInterstitial('singleplayer').finally(() => {
+      if (navigation.isFocused()) setPlaying(true);
+    });
   }, [navigation]);
 
   if (!quizOf(mode)?.enabled) return <Redirect href="/quiz" />;
@@ -112,6 +118,7 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
           islands={choice.islands}
           bests={bests}
           standby={standby}
+          onReady={() => setPlaying(true)}
           onBest={onBest}
           onRun={onRun}
           onRunEnd={onRunEnd}

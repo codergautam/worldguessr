@@ -186,13 +186,14 @@ export default class Player {
       this.ratedGames = (Number(this.ratedGames) || 0) + 1;
     }
 
-    setElo(this.accountId, newElo, gameData);
+    const write = setElo(this.accountId, newElo, gameData);
 
     this.send({
       type: 'elo',
       elo: newElo,
       league: getLeague(newElo)
         });
+    return write;
   }
   async partyLogin({ gameId, requestId, secret }) {
     const reply = (error) => this.send({ type: 'partyLogin', gameId, requestId, ok: !error, error });
@@ -228,15 +229,23 @@ export default class Player {
     const expired = valid.banType === 'temporary' && valid.banExpiresAt && new Date() >= new Date(valid.banExpiresAt);
     if (!valid.username || valid.pendingNameChange || (valid.banned && !expired)) return reply('restricted');
 
-    // Adopting another session would abandon this seat. Only retire an idle
-    // disconnected player with no queue, game or pending disconnect penalty.
-    const previous = players.get(disconnectedPlayers.get(accountId));
+    // Keep the guest's seat. Check every session before retiring any of them.
+    const idle = [];
     for (const p of players.values()) {
       if (p.accountId !== accountId) continue;
-      if (p !== previous || !p.disconnected || p.ws || p.gameId || p.pendingDodge
-          || p.inQueue || playersInQueue.has(p.id)) return reply('conflict');
+      if (games.get(p.gameId)?.players[p.id] || p.pendingDodge || p.inQueue || playersInQueue.has(p.id)
+          || (!p.disconnected && p.screen === 'singleplayer')) return reply('conflict');
+      idle.push(p);
     }
-    if (previous?.accountId === accountId) players.delete(previous.id);
+    for (const p of idle) {
+      // Remove first so a synchronous close cannot register a reconnect.
+      players.delete(p.id);
+      if (p.ws) {
+        p.send({ type: 'error', message: 'uac' });
+        try { p.ws.close(); } catch {}
+        p.ws = null;
+      }
+    }
     disconnectedPlayers.delete(accountId);
     disconnectedPlayers.delete(this.rejoinCode);
     this.partyLoginRequest = { gameId, requestId };

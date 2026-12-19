@@ -989,8 +989,6 @@
   "hallOfFameFootnote": "Ranked by closing rating on the old scale. Banned accounts are not listed.",
   "leaderboardInactiveNote": "Players who haven't played a ranked game in the last {{days}} days aren't shown.",
   "leaderboardShowInactive": "Show inactive players",
-  "leaderboardActiveOnly": "Active in the last {{days}} days",
-  "leaderboardAllPlayers": "All players",
   "leaderboardDuos": "Duos",
   "leaderboardPlayers": "Players",
   "leaderboardAllCountries": "All countries",
