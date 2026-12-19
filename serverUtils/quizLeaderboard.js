@@ -38,12 +38,13 @@ export function rankedBoard({ mode, region, official, race, rounds }, replay) {
   return board;
 }
 
+const BOARD_WINDOW_MS = 86400000;
 export function quizTopTen(board, mode, now = new Date()) {
   const race = quizOf(mode).race;
   const order = { value: race ? 1 : -1, endedAt: 1, _id: 1 };
   return Game.aggregate([
     { $match: { gameType: 'singleplayer', quizBoard: board,
-      endedAt: { $gt: new Date(now.getTime() - 86400000), $lte: now } } },
+      endedAt: { $gt: new Date(now.getTime() - BOARD_WINDOW_MS), $lte: now } } },
     { $project: {
       gameId: 1, endedAt: 1,
       account: { $convert: { input: { $first: '$players.accountId' }, to: 'objectId', onError: null } },
@@ -57,7 +58,7 @@ export function quizTopTen(board, mode, now = new Date()) {
     { $unwind: '$player' },
     { $match: { 'player.banned': { $ne: true }, 'player.pendingNameChange': { $ne: true }, 'player.username': { $type: 'string', $ne: '' } } },
     { $limit: 10 },
-    { $project: { _id: 0, account: 1, gameId: 1, value: 1, username: '$player.username', countryCode: '$player.countryCode' } },
+    { $project: { _id: 0, account: 1, gameId: 1, endedAt: 1, value: 1, username: '$player.username', countryCode: '$player.countryCode' } },
   ]).option({ maxTimeMS: 2000 });
 }
 
@@ -65,18 +66,23 @@ export function quizTopTen(board, mode, now = new Date()) {
 // top ten for 30s. A save that could place refreshes it, so its rank is exact.
 const TOP_TTL_MS = 30000;
 const tops = new Map();
-export function refreshTopTen(board, mode) {
-  const rows = quizTopTen(board, mode);
+export async function cachedTopTen(board, mode, submittedValue) {
+  const hit = tops.get(board);
+  if (hit && Date.now() - hit.at < TOP_TTL_MS) {
+    const top = await hit.rows;
+    const cutoff = Date.now() - BOARD_WINDOW_MS;
+    if (top.every(row => row.endedAt > cutoff) &&
+        (submittedValue === undefined || !couldPlace(top, mode, submittedValue))) return top;
+  }
+  // A fresh query after a save already includes the new run, even in tenth place.
+  const rows = quizTopTen(board, mode).exec();
   tops.set(board, { at: Date.now(), rows });
   rows.catch(() => { if (tops.get(board)?.rows === rows) tops.delete(board); });
   return rows;
 }
-export function cachedTopTen(board, mode) {
-  const hit = tops.get(board);
-  return hit && Date.now() - hit.at < TOP_TTL_MS ? hit.rows : refreshTopTen(board, mode);
-}
+
 // Whether a run's value could enter the cached top ten (ties go to the earlier run).
-export function couldPlace(top, mode, value) {
+function couldPlace(top, mode, value) {
   if (top.length < 10) return true;
   const last = top[top.length - 1].value;
   return quizOf(mode).race ? value < last : value > last;

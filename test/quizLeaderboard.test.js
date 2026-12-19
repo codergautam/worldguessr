@@ -60,6 +60,51 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
     await mongoose.disconnect();
   });
 
+  it('shares one database query across concurrent and repeated board reads', async () => {
+    const query = { mode: 'countries', region: 'all', islands: false, secret: 'test' };
+    const aggregate = vi.spyOn(Game.collection, 'aggregate');
+    try {
+      await Promise.all([request(leaderboard, query), request(leaderboard, query)]);
+      await request(leaderboard, query);
+      expect(aggregate).toHaveBeenCalledTimes(1);
+    } finally {
+      aggregate.mockRestore();
+    }
+  });
+
+  it('awards tenth on a cold board and refreshes it for a new best', async () => {
+    const board = quizBoard('shapes', 'Europe', false);
+    const users = Array.from({ length: 9 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'Earlier' + i }));
+    await User.collection.insertMany(users);
+    await Game.collection.insertMany(users.map((user, i) => ({
+      gameId: 'earlier-' + i, gameType: 'singleplayer', quizBoard: board, endedAt: new Date(Date.now() - 5000),
+      players: [{ accountId: String(user._id), totalPoints: 48000 }],
+    })));
+    const body = { ...scored('shapes', 'Europe'), secret: 'test' };
+    body.rounds[0].points = 3000;
+    expect(await request(storeGame, body)).toEqual({ success: true, rank: 10 });
+    expect(await request(storeGame, body)).toEqual({ success: true });
+    body.rounds[0].points = 5000;
+    expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
+  });
+
+  it('drops a run at 24 hours even if the cache is still warm', async () => {
+    const query = { mode: 'shapes', region: 'Oceania', islands: false, secret: 'test' };
+    const { _id } = await User.findOne({ secret: 'test' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await Game.collection.insertOne({
+        gameId: 'expiring', gameType: 'singleplayer', quizBoard: quizBoard('shapes', 'Oceania', false),
+        endedAt: new Date(Date.now() - 86400000 + 1000), players: [{ accountId: String(_id), totalPoints: 50000 }],
+      });
+      expect((await request(leaderboard, query)).rows).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 1000);
+      expect((await request(leaderboard, query)).rows).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('returns only the rank of the submitted run, and only to signed-in players', async () => {
     const query = { mode: 'shapes', region: 'all', islands: false, secret: 'test' };
     await request(leaderboard, { ...query, secret: 'invalid' }, 401);
