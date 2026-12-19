@@ -76,8 +76,8 @@
    `transition: all` was also dead — nothing on this element ever transitions. */
 .branding {
   text-align: center;
-  margin-bottom: 3rem;
-  padding: 2rem;
+  margin-bottom: 12px;
+  padding: 18px 24px;
   /* App-family green (same hue direction as the shell tint and the map
      modal's sticky header), several stops lighter than the old navy slab.
      Kept mostly opaque for legibility — this is sticky, rows scroll under. */
@@ -96,10 +96,17 @@
 }
 
 .titleRow {
-  display: flex;
-  justify-content: center;
+  /* The heading sits in the middle column, the info icon in the right one,
+     so the heading stays centered and never moves when the icon comes and
+     goes. On a narrow screen the heading takes the room before it wraps. */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  margin-bottom: 2rem;
+  margin-bottom: 16px;
+}
+
+.titleRow h1 {
+  grid-column: 2;
 }
 
 .branding h1 {
@@ -115,61 +122,82 @@
 }
 
 .controls {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 270px) minmax(0, 232px) 64px;
   justify-content: center;
-  align-items: center;
-  gap: 1.5rem;
-  flex-wrap: wrap;
+  gap: 12px;
 }
 
-.timeControls,
-.modeControls {
-  display: flex;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 25px;
-  padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+.modeControls,
+.boardControls,
+.countryButton {
+  box-sizing: border-box;
+  height: 44px;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
 }
 
-.controlButton {
-  background: transparent;
-  color: rgba(255, 255, 255, 0.7);
-  padding: 12px 20px;
-  border: none;
+.modeControls,
+.boardControls {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 3px;
+  position: relative;
+}
+
+.modeControls::before,
+.boardControls::before {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / 3);
   border-radius: 20px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  font-family: "Rubik", "Rubik Fallback", sans-serif;
-  min-width: 80px;
-}
-
-.controlButton.active {
-  background: linear-gradient(135deg, #4CAF50, #45a049);
-  color: white;
-  box-shadow: 0 4px 15px rgba(76, 175, 80, 0.4);
-  transform: translateY(-1px);
-}
-
-.controlButton:hover:not(.active) {
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-}
-
-/* Remove the old modeButton styles and replace with enhanced styling for mode controls */
-.modeControls .controlButton.active {
   background: linear-gradient(135deg, #FFD700, #FFA500);
-  color: #000;
-  box-shadow: 0 4px 15px rgba(255, 215, 0, 0.4);
+  box-shadow: 0 3px 12px rgba(255, 215, 0, 0.3);
+  transform: translateX(calc(var(--index) * 100%));
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.boardControls::before {
+  width: calc((100% - 6px) / 2);
+  background: rgba(255, 215, 0, 0.18);
+  box-shadow: none;
+}
+
+.controls button {
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.78);
+  font: 500 14px Lexend, sans-serif;
+  transition: color 160ms ease, background 160ms ease, transform 140ms ease;
+}
+
+.modeControls button,
+.boardControls button {
+  position: relative;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  border-radius: 20px;
+}
+
+.modeControls button {
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
-.modeControls .controlButton:hover:not(.active) {
-  background: rgba(255, 215, 0, 0.1);
-  color: #FFD700;
+.controls button:hover { color: white; }
+.controls button:active { transform: scale(0.96); }
+.modeControls button[aria-pressed="true"] { color: #091408; }
+.boardControls button[aria-pressed="true"] { color: #FFD700; }
+
+.boardControls span,
+.flagIcon {
+  display: inline-flex;
+  vertical-align: middle;
+  animation: slideIn 190ms ease-out;
 }
 
 .backButton {
@@ -235,7 +263,7 @@
   background: rgba(255, 255, 255, 0.05);
   border-radius: 15px;
   backdrop-filter: blur(10px);
-  animation: slideIn 0.3s ease-out;
+  animation: slideIn 160ms ease-out 180ms backwards;
 }
 
 .spinner {
@@ -263,37 +291,75 @@
     0 8px 32px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
   overflow: hidden;
-  animation: slideIn 0.5s ease-out;
+  animation: slideIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
   margin-bottom: 2rem;
 }
 
+/* The slot is always there; only the chip fades in and out. */
 .activityInfo {
   display: grid;
   place-items: center;
-  flex-shrink: 0;
+  justify-self: start;
   width: 40px;
   height: 40px;
+  margin-left: 4px;
   padding: 0;
   background: none;
   border: none;
-  color: rgba(255, 255, 255, 0.8);
+  color: white;
   cursor: pointer;
+  opacity: 0;
+  transform: scale(0.85);
+  pointer-events: none;
+  transition: opacity 150ms ease-in, transform 150ms ease-in;
+}
+
+.activityInfoShown {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition: opacity 220ms ease-out, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Match the visible center of the Lexend heading. */
-.activityInfo svg {
+.activityInfoChip {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
   transform: translateY(0.5px);
+  transition: transform 150ms ease, background 150ms ease;
+}
+
+.activityInfo:hover .activityInfoChip {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.activityInfo:active .activityInfoChip {
+  transform: translateY(0.5px) scale(0.92);
+}
+
+.activityInfo:focus-visible {
+  outline: none;
+}
+
+.activityInfo:focus-visible .activityInfoChip {
+  outline: 2px solid white;
+  outline-offset: 2px;
 }
 
 .activityNote {
   inset: 0;
   margin: auto;
-  width: min(350px, 90vw);
+  width: min(370px, 90vw);
   box-sizing: border-box;
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 14px;
+  border-radius: 16px;
   background: #102319;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   color: white;
   font-size: 16px;
   font-weight: 400;
@@ -305,53 +371,275 @@
   background: rgba(0, 0, 0, 0.65);
 }
 
+.activityNote[open] {
+  animation: activityNoteIn 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.activityNote[open]::backdrop {
+  animation: activityFadeIn 240ms ease-out;
+}
+
+/* ACTIVITY_CLOSE_MS in pages/leaderboard/index.js waits for this. */
+.activityNote[data-closing] {
+  animation: activityNoteOut 160ms ease-in forwards;
+}
+
+.activityNote[data-closing]::backdrop {
+  animation: activityFadeOut 160ms ease-in forwards;
+}
+
+@keyframes activityNoteIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes activityNoteOut {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(0.98); }
+}
+
+@keyframes activityFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes activityFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
 .activityBody {
   position: relative;
-  padding: 42px 22px 22px;
+  padding: 30px 32px 24px;
+  text-wrap: balance;
 }
 
 .activityClose {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: 6px;
+  right: 6px;
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   background: none;
   border: none;
-  color: white;
+  border-radius: 50%;
+  color: rgba(255, 255, 255, 0.7);
   cursor: pointer;
+  transition: color 150ms ease, background 150ms ease;
+}
+
+.activityClose:hover {
+  color: white;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .activityClose:focus-visible,
 .activityToggle:focus-visible {
   outline: 2px solid white;
-  outline-offset: -4px;
+  outline-offset: 2px;
 }
 
 .activityToggle {
   display: block;
   width: 100%;
   margin-top: 20px;
-  padding: 13px 12px;
-  background: #4ade80;
+  padding: 12px;
+  background: linear-gradient(135deg, #4CAF50, #45a049);
   border: none;
   border-radius: 24px;
-  color: #052e16;
+  box-shadow: 0 4px 15px rgba(76, 175, 80, 0.3);
+  color: white;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-}
-
-.activityInfo:hover,
-.activityClose:hover {
-  color: #4CAF50;
+  transition: filter 150ms ease, transform 150ms ease;
 }
 
 .activityToggle:hover {
-  background: #65e897;
+  filter: brightness(1.08);
+}
+
+.activityToggle:active {
+  transform: scale(0.97);
+}
+
+.backChip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  gap: 6px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font: 500 15px Lexend, sans-serif;
+  cursor: pointer;
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.backChip:hover {
+  color: white;
+  transform: translateX(-3px);
+}
+
+.countryButton {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+}
+
+.countryButton:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.countryButtonOn {
+  background: rgba(76, 175, 80, 0.15);
+  border-color: rgba(76, 175, 80, 0.6);
+  color: white;
+}
+
+/* Shares .activityNote's surface and open/close animation. */
+.countryDialog {
+  width: min(420px, 92vw);
+  height: min(560px, 82vh);
+  text-align: left;
+}
+
+.countryDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.countryHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 12px 10px 20px;
+}
+
+.countryHead h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.countryHead .activityClose {
+  position: static;
+}
+
+.countrySearch {
+  margin: 0 16px 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+  color: white;
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+
+.countrySearch:focus {
+  border-color: #4CAF50;
+}
+
+.countryList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 10px;
+}
+
+.countryOption {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: white;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.countryOption:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.countryOptionOn,
+.countryOptionOn:hover {
+  background: rgba(76, 175, 80, 0.22);
+}
+
+.countryGlobe {
+  flex: 0 0 auto;
+  margin: 0 3px;
+}
+
+/* Heads the duo list, below the Your duos card. */
+.sectionLabel {
+  margin: 0.75rem 0.5rem 1rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  text-align: center;
+  color: white;
+}
+
+.emptyBoard {
+  margin: 0;
+  padding: 2rem 1rem;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.duoNames {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Narrow screens: a long name wraps inside its column (no ellipsis, which
+   would clip a name glow) and never runs under the score. */
+.duoNames .username,
+.myDuoPartner .username {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.duoNames .username img,
+.myDuoPartner .username img {
+  flex-shrink: 0;
+}
+
+.duoRow .scoreContainer,
+.myDuoScore {
+  flex-shrink: 0;
+  margin-left: 0.5rem;
+}
+
+.duoLosses {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* A duo the viewer is part of (doubled class: .leaderboardItem comes later). */
+.leaderboardItem.mineRow {
+  background: rgba(76, 175, 80, 0.12);
+  border-color: rgba(76, 175, 80, 0.55);
 }
 
 .myRankCard {
@@ -366,7 +654,6 @@
   gap: 1rem;
   position: relative;
   overflow: hidden;
-  animation: slideIn 0.4s ease-out;
   flex-shrink: 0;
 }
 
@@ -386,6 +673,44 @@
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
   will-change: transform;
   animation: shimmer 2s linear infinite;
+}
+
+/* Doubled class: the phone rules set .myRankCard back to a row. */
+.myRankCard.myDuosCard {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+}
+
+.myDuosHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.myDuosCount {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.myDuoRow {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.myDuoPartner {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.myDuoScore {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .rankBadge {
@@ -471,15 +796,7 @@
   transition: background 0.3s ease, transform 0.3s ease,
               box-shadow 0.3s ease, border-color 0.3s ease;
   border: 1px solid rgba(255, 255, 255, 0.05);
-  animation: slideInItem 0.3s ease-out;
-  animation-fill-mode: both;
 }
-
-.leaderboardItem:nth-child(1) { animation-delay: 0.1s; }
-.leaderboardItem:nth-child(2) { animation-delay: 0.15s; }
-.leaderboardItem:nth-child(3) { animation-delay: 0.2s; }
-.leaderboardItem:nth-child(4) { animation-delay: 0.25s; }
-.leaderboardItem:nth-child(5) { animation-delay: 0.3s; }
 
 .leaderboardItem:hover {
   background: rgba(255, 255, 255, 0.08);
@@ -559,30 +876,6 @@
   flex-shrink: 0;
 }
 
-.exitButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(220, 53, 69, 0.2);
-  color: #dc3545;
-  padding: 12px 24px;
-  border: 2px solid rgba(220, 53, 69, 0.3);
-  border-radius: 25px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  backdrop-filter: blur(10px);
-  font-family: "Rubik", "Rubik Fallback", sans-serif;
-}
-
-.exitButton:hover {
-  background: rgba(220, 53, 69, 0.3);
-  color: white;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 15px rgba(220, 53, 69, 0.3);
-}
-
 /* Animations */
 @keyframes pageSlideIn {
   from {
@@ -603,17 +896,6 @@
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-@keyframes slideInItem {
-  from {
-    opacity: 0;
-    transform: translateX(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
   }
 }
 
@@ -650,16 +932,15 @@
     margin-bottom: 1rem;
   }
 
+  .backChip span { display: none; }
+
   .controls {
-    flex-direction: column;
-    gap: 0.75rem;
+    grid-template-columns: minmax(0, 1fr) 60px;
+    gap: 8px;
   }
 
-  .timeControls,
-  .modeControls {
-    width: 100%;
-    justify-content: center;
-  }
+  .modeControls { grid-column: 1 / -1; }
+  .boardControls button { font-size: 13px; }
 
   .leaderboardContainer {
     flex: 1;
@@ -714,6 +995,40 @@
     padding: 0.5rem;
   }
 
+  .myDuoRow {
+    gap: 0.6rem;
+  }
+
+  .sectionLabel {
+    font-size: 1.4rem;
+  }
+
+  .myDuoRow .rankBadge {
+    min-width: 0;
+    padding: 6px 10px;
+    font-size: 0.95rem;
+  }
+
+  .duoRow .playerDetails {
+    margin-left: 0.5rem;
+  }
+
+  .duoNames .username,
+  .myDuoPartner .username {
+    font-size: 0.9rem;
+  }
+
+  .duoRow .scoreType,
+  .myDuoScore .scoreType {
+    margin-left: 0.3rem;
+    font-size: 0.8rem;
+  }
+
+  .duoRow .score,
+  .myDuoScore .playerScore {
+    font-size: 1rem;
+  }
+
   .branding {
     padding: 0.75rem;
     margin-bottom: 0.75rem;
@@ -744,7 +1059,6 @@
     font-size: 1rem;
   }
 
-  .controlButton,
   .backButton {
     padding: 8px 14px;
     font-size: 12px;
@@ -768,3 +1082,19 @@
   }
 }
 
+
+/* Duo rows hold two names beside a two-line score; at the narrowest widths
+   they take room from the rank column and padding before a name wraps. */
+@media (max-width: 400px) {
+  .duoRow {
+    padding: 0.75rem 0.6rem;
+  }
+
+  .duoRow .rankNumber {
+    width: 32px;
+  }
+
+  .duoRow .medal {
+    font-size: 1.3rem;
+  }
+}

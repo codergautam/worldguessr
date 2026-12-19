@@ -3,6 +3,8 @@ import DailyLeaderboard from '../models/DailyLeaderboard.js';
 import { registerStat } from '../serverUtils/statRegistry.js';
 import { MIGRATION_AT } from '../components/utils/ratingFlags.js';
 import { rankQueryRating } from '../components/utils/eloSystem.js';
+import Duo from '../models/Duo.js';
+import { VALID_COUNTRY_CODES } from '../serverUtils/timezoneToCountry.js';
 
 // Cache for leaderboard data
 const CACHE_DURATION = 60000; // 1 minute cache
@@ -84,9 +86,17 @@ function activeRankedFilter() {
  * moment the grace above expires, and would otherwise pin a stale unfiltered
  * list for a minute. So the key carries the filter state.
  */
-function getCacheKey(mode, pastDay, filtered) {
+function getCacheKey(mode, pastDay, filtered, country = null) {
   const suffix = filtered ? `_active${RANKED_ACTIVITY_WINDOW_DAYS}d` : '';
-  return `${mode}_${pastDay ? 'daily' : 'alltime'}${suffix}`;
+  return `${mode}_${pastDay ? 'daily' : 'alltime'}${suffix}${country ? `_${country}` : ''}`;
+}
+
+/** Ranks for a sorted list: rows with the same score share a rank. */
+function assignRanks(rows, sameScore) {
+  for (const [index, row] of rows.entries()) {
+    const previous = rows[index - 1];
+    row.rank = previous && sameScore(previous, row) ? previous.rank : index + 1;
+  }
 }
 
 function getCachedData(key) {
@@ -169,7 +179,7 @@ async function attachDailyGlows(rows) {
 }
 
 // Load pre-computed daily leaderboard from DailyLeaderboard collection
-async function getDailyLeaderboard(isXp = true) {
+async function getDailyLeaderboard(isXp = true, country = null) {
   const mode = isXp ? 'xp' : 'elo';
   const now = new Date();
 
@@ -188,8 +198,13 @@ async function getDailyLeaderboard(isXp = true) {
     return { leaderboard: [] };
   }
 
+  // A country board is the same day's list narrowed to that flag, ranked again.
+  const entries = country
+    ? precomputedLeaderboard.leaderboard.filter(entry => entry.countryCode === country)
+    : precomputedLeaderboard.leaderboard;
+
   // Transform pre-computed data to match expected format (only top 100 for display)
-  const leaderboard = precomputedLeaderboard.leaderboard.slice(0, 100).map(entry => ({
+  const leaderboard = entries.slice(0, 100).map(entry => ({
     username: entry.username,
     countryCode: entry.countryCode || null,
     totalXp: isXp ? entry.delta : entry.currentValue,
@@ -202,6 +217,7 @@ async function getDailyLeaderboard(isXp = true) {
     // on, then dropped — the client never sees it.
     userId: entry.userId,
   }));
+  if (country) assignRanks(leaderboard, (x, y) => x.eloToday === y.eloToday);
 
   await attachDailyGlows(leaderboard);
   for (const row of leaderboard) delete row.userId;
@@ -210,7 +226,7 @@ async function getDailyLeaderboard(isXp = true) {
 }
 
 // Get user's position from pre-computed daily leaderboard (top 50k)
-async function getUserDailyRank(username, isXp = true) {
+async function getUserDailyRank(username, isXp = true, country = null) {
   const user = await User.findOne({ username: username }).collation(USERNAME_COLLATION).maxTimeMS(2000);
   if (!user) return { rank: null, delta: null };
 
@@ -236,6 +252,14 @@ async function getUserDailyRank(username, isXp = true) {
     entry => entry.userId === user._id.toString()
   );
 
+  if (userEntry && country) {
+    if (userEntry.countryCode !== country) return { rank: null, delta: null };
+    const ahead = precomputedLeaderboard.leaderboard.filter(
+      entry => entry.countryCode === country && entry.delta > userEntry.delta
+    ).length;
+    return { rank: ahead + 1, delta: userEntry.delta };
+  }
+
   if (userEntry) {
     return { rank: userEntry.rank, delta: userEntry.delta };
   }
@@ -249,14 +273,14 @@ async function getUserDailyRank(username, isXp = true) {
  * no rated 2v2 in the activity window unless the viewer asks to see them.
  * Same response shape as the 1v1 board, with `elo` carrying the 2v2 rating.
  */
-async function handle2v2(req, res, myUsername) {
+async function handle2v2(req, res, myUsername, country) {
   const includeInactive = req.query.includeInactive === 'true';
   const activity = includeInactive
     ? {}
     : { lastRanked2v2At: { $gte: new Date(Date.now() - RANKED_ACTIVITY_WINDOW_MS) } };
-  const population = { banned: false, pendingNameChange: { $ne: true }, elo2v2: { $ne: null }, ...activity };
+  const population = { ...(country ? { countryCode: country } : {}), banned: false, pendingNameChange: { $ne: true }, elo2v2: { $ne: null }, ...activity };
 
-  const cacheKey = getCacheKey('elo2v2', false, !includeInactive);
+  const cacheKey = getCacheKey('elo2v2', false, !includeInactive, country);
   let leaderboard = getCachedData(cacheKey);
   if (!leaderboard) {
     const topUsers = await User.find(population).sort({ elo2v2: -1 }).limit(100).lean().maxTimeMS(5000);
@@ -267,10 +291,7 @@ async function handle2v2(req, res, myUsername) {
       })
       .filter(Boolean);
     // Match the rank query below: tied scores have the same number of players ahead.
-    for (const [index, row] of leaderboard.entries()) {
-      const previous = leaderboard[index - 1];
-      row.rank = previous?.elo === row.elo ? previous.rank : index + 1;
-    }
+    assignRanks(leaderboard, (x, y) => x.elo === y.elo);
     setCachedData(cacheKey, leaderboard);
   }
 
@@ -289,7 +310,7 @@ async function handle2v2(req, res, myUsername) {
         if (!includeInactive) {
           myRankHidden = !user.lastRanked2v2At || user.lastRanked2v2At < activity.lastRanked2v2At.$gte;
         }
-        if (!myRankHidden && !user.banned && !user.pendingNameChange) {
+        if (!myRankHidden && !user.banned && !user.pendingNameChange && (!country || user.countryCode === country)) {
           // Keep the personal card in sync with the cached list between refreshes.
           const row = leaderboard.find(entry => entry.username === user.username);
           myScore = row?.elo ?? myScore;
@@ -308,6 +329,123 @@ async function handle2v2(req, res, myUsername) {
     activityWindowDays: RANKED_ACTIVITY_WINDOW_DAYS,
     inactiveShown: includeInactive,
     myRankHidden,
+  });
+}
+
+// Board order: most wins together, then fewest losses. a/b only make the order
+// stable, and match the {wins, losses, a, b} index so the sort is free.
+const DUO_SORT = { wins: -1, losses: 1, a: 1, b: 1 };
+const MY_DUOS_SHOWN = 3;
+
+/**
+ * Accounts whose duos stay off the board: banned or waiting on a name change,
+ * like the individual boards. Only 2v2 players can be in a duo, so the list is
+ * read from the elo2v2 index and stays small. Cached with the board.
+ */
+async function hiddenDuoAccounts() {
+  let ids = getCachedData('duos_hidden');
+  if (!ids) {
+    const users = await User.find({ elo2v2: { $ne: null }, $or: [{ banned: true }, { pendingNameChange: true }] })
+      .select('_id').lean().maxTimeMS(5000);
+    ids = users.map(u => u._id.toString());
+    setCachedData('duos_hidden', ids);
+  }
+  return ids;
+}
+
+function duoPlayer(user) {
+  return { username: user.username, countryCode: user.countryCode || null, nameGlow: user.cosmetics?.equipped?.nameGlow || null };
+}
+
+/**
+ * The ranked 2v2 Duos board: pairs of players by wins together, all-time. A
+ * player can appear once per partner. With `country`, both players must have
+ * that flag. `myDuos` holds the viewer's best few duos on this board with their
+ * ranks, and `myDuoCount` how many they have in all.
+ */
+async function handleDuos(req, res, myUsername, country) {
+  const hidden = await hiddenDuoAccounts();
+  const scope = {
+    ...(country ? { country } : {}),
+    ...(hidden.length ? { a: { $nin: hidden }, b: { $nin: hidden } } : {}),
+  };
+  const usersById = async (ids) => {
+    const users = await User.find({ _id: { $in: ids } })
+      .select('username countryCode cosmetics.equipped.nameGlow banned pendingNameChange')
+      .lean().maxTimeMS(3000);
+    return new Map(users.map(u => [u._id.toString(), u]));
+  };
+  const shown = (user) => user?.username && !user.banned && !user.pendingNameChange && (!country || user.countryCode === country);
+
+  const cacheKey = `duos_${country || 'all'}`;
+  let leaderboard = getCachedData(cacheKey);
+  if (!leaderboard) {
+    const rows = await Duo.find(scope).sort(DUO_SORT).limit(100).lean().maxTimeMS(5000);
+    const byId = await usersById(rows.flatMap(r => [r.a, r.b]));
+    leaderboard = rows
+      .filter(r => shown(byId.get(r.a)) && shown(byId.get(r.b)))
+      .map(r => ({
+        a: r.a,
+        b: r.b,
+        wins: r.wins,
+        losses: r.losses,
+        ties: r.ties,
+        players: [duoPlayer(byId.get(r.a)), duoPlayer(byId.get(r.b))],
+      }));
+    assignRanks(leaderboard, (x, y) => x.wins === y.wins && x.losses === y.losses);
+    setCachedData(cacheKey, leaderboard);
+  }
+
+  let myDuos = [];
+  let myDuoCount = 0;
+  let myCountryCode = null;
+  let myNameGlow = null;
+  if (myUsername) {
+    const user = await User.findOne({ username: myUsername }).collation(USERNAME_COLLATION)
+      .select('_id countryCode cosmetics.equipped.nameGlow banned pendingNameChange').lean().maxTimeMS(2000);
+    if (user) {
+      myCountryCode = user.countryCode || null;
+      myNameGlow = user.cosmetics?.equipped?.nameGlow || null;
+      const id = user._id.toString();
+      if (!user.banned && !user.pendingNameChange) {
+        const mineFilter = { ...scope, $or: [{ a: id }, { b: id }] };
+        const [mine, count] = await Promise.all([
+          Duo.find(mineFilter).sort(DUO_SORT).limit(MY_DUOS_SHOWN).lean().maxTimeMS(3000),
+          Duo.countDocuments(mineFilter).maxTimeMS(3000),
+        ]);
+        const partnerOf = (r) => (r.a === id ? r.b : r.a);
+        const byId = await usersById(mine.map(partnerOf));
+        const visible = mine.filter(r => shown(byId.get(partnerOf(r))));
+        myDuoCount = count;
+        myDuos = await Promise.all(visible.map(async (r) => {
+          const listed = leaderboard.find(row => row.a === r.a && row.b === r.b);
+          let rank = listed?.rank;
+          if (!rank) {
+            // Same count as the list's order: more wins, or as many with fewer losses.
+            const countKey = `duorank_${country || 'all'}_${r.wins}_${r.losses}`;
+            let ahead = getCachedData(countKey);
+            if (ahead === null) {
+              ahead = await Duo.countDocuments({
+                ...scope,
+                $or: [{ wins: { $gt: r.wins } }, { wins: r.wins, losses: { $lt: r.losses } }],
+              }).maxTimeMS(5000);
+              setCachedData(countKey, ahead);
+            }
+            rank = ahead + 1;
+          }
+          const partner = byId.get(partnerOf(r));
+          return { rank, wins: listed?.wins ?? r.wins, losses: listed?.losses ?? r.losses, ties: r.ties, partner: duoPlayer(partner) };
+        }));
+      }
+    }
+  }
+
+  return res.status(200).json({
+    leaderboard: leaderboard.map(({ a, b, ...row }) => row),
+    myDuos,
+    myDuoCount,
+    myCountryCode,
+    myNameGlow,
   });
 }
 
@@ -330,8 +468,16 @@ export default async function handler(req, res) {
     return res.status(405).json({ message: 'Method not allowed' });
   }
 
+  // Optional flag filter: only players (or duos whose two players) have it.
+  const countryParam = typeof req.query.country === 'string' ? req.query.country.toUpperCase() : '';
+  if (countryParam && !VALID_COUNTRY_CODES.includes(countryParam)) {
+    return res.status(400).json({ message: 'Invalid country' });
+  }
+  const country = countryParam || null;
+
   try {
-    if (req.query.mode === 'elo2v2') return await handle2v2(req, res, myUsername);
+    if (req.query.mode === 'duos') return await handleDuos(req, res, myUsername, country);
+    if (req.query.mode === 'elo2v2') return await handle2v2(req, res, myUsername, country);
 
     // One decision, read everywhere below, so the query, the rank count, the
     // cache key and the client note can never disagree about whether the window
@@ -340,7 +486,7 @@ export default async function handler(req, res) {
     // the toggle). windowApplies: rows are actually being filtered right now.
     const windowActive = !isXp && !pastDay && rankedActivityFilterActive();
     const windowApplies = windowActive && !includeInactive;
-    const cacheKey = getCacheKey(isXp ? 'xp' : 'elo', pastDay, windowApplies);
+    const cacheKey = getCacheKey(isXp ? 'xp' : 'elo', pastDay, windowApplies, country);
     let leaderboard = getCachedData(cacheKey);
     let myRank = null;
     let myScore = null;
@@ -348,13 +494,14 @@ export default async function handler(req, res) {
     if (!leaderboard) {
       if (pastDay) {
         // Daily leaderboard from pre-computed DailyLeaderboard collection
-        const dailyResult = await getDailyLeaderboard(isXp);
+        const dailyResult = await getDailyLeaderboard(isXp, country);
         leaderboard = dailyResult.leaderboard;
         setCachedData(cacheKey, leaderboard);
       } else {
         // All-time leaderboard
         const sortField = isXp ? 'totalXp' : 'elo';
         const topUsers = await User.find({
+          ...(country ? { countryCode: country } : {}),
           banned: false,
           pendingNameChange: { $ne: true },
           // Ranked board only, and only once the grace has elapsed — see
@@ -384,7 +531,7 @@ export default async function handler(req, res) {
     let myRankHidden = false;
     if (myUsername) {
       if (pastDay) {
-        const userResult = await getUserDailyRank(myUsername, isXp);
+        const userResult = await getUserDailyRank(myUsername, isXp, country);
         myRank = userResult.rank;
         myScore = userResult.delta;
         // One extra projected field on a query this branch already makes.
@@ -399,7 +546,8 @@ export default async function handler(req, res) {
           myNameGlow = user.cosmetics?.equipped?.nameGlow || null;
           const sortField = isXp ? 'totalXp' : 'elo';
           myScore = user[sortField];
-          if (myScore) {
+          // A viewer with another flag is not on a country board.
+          if (myScore && (!country || user.countryCode === country)) {
             // THE 670 BASELINE FLOOR APPLIES ONLY WHEN THE GHOST MASS IS IN
             // THE COUNTED POPULATION, which is exactly when the activity
             // window is NOT filtering. The floor exists to stop ~3.7M
@@ -419,10 +567,11 @@ export default async function handler(req, res) {
             // already carries the same 60s staleness. Counting 1.7M-4.5M index
             // keys is inherent to a live count, so the cache is what makes the
             // XP and unfiltered variants cheap.
-            const countCacheKey = `rankcount_${sortField}_${comparedScore}_${windowApplies}`;
+            const countCacheKey = `rankcount_${sortField}_${comparedScore}_${windowApplies}_${country || 'all'}`;
             let betterUsersCount = getCachedData(countCacheKey);
             if (betterUsersCount === null) {
               const countQuery = User.countDocuments({
+                ...(country ? { countryCode: country } : {}),
                 [sortField]: { $gt: comparedScore },
                 banned: false,
                 // COUNT THE SAME POPULATION THE LIST SHOWS. Without this the rank
@@ -433,7 +582,9 @@ export default async function handler(req, res) {
                 pendingNameChange: { $ne: true },
                 ...(windowApplies ? activeRankedFilter() : {})
               }).maxTimeMS(5000);
-              if (windowApplies) {
+              if (windowApplies && country) {
+                countQuery.hint({ countryCode: 1, banned: 1, pendingNameChange: 1, elo: -1, lastRankedAt: 1 });
+              } else if (windowApplies) {
                 // Planner fix, measured Sep 1 2026: left alone the planner picks
                 // the bare {elo:-1} index and walks 4.48M documents (5.2s) to
                 // apply the window filter; the ESR compound answers the same

@@ -2,6 +2,7 @@ import User from '../models/User.js';
 import UserStats from '../models/UserStats.js';
 import Map from '../models/Map.js';
 import Game from '../models/Game.js';
+import Duo from '../models/Duo.js';
 import Report from '../models/Report.js';
 import Clue from '../models/Clue.js';
 import ModerationLog from '../models/ModerationLog.js';
@@ -63,6 +64,7 @@ export async function purgeUserCascade(
     userStatsDeleted: 0,
     mapsDeleted: 0,
     cluesDeleted: 0,
+    duosDeleted: 0,
     gamesAnonymized: 0,
     gamePlayersAnonymized: 0,
     gameGuessesAnonymized: 0,
@@ -90,6 +92,10 @@ export async function purgeUserCascade(
   // 2. Maps created by user (created_by is a String column)
   deletionStats.mapsDeleted =
     (await Map.deleteMany({ created_by: accountId })).deletedCount || 0;
+
+  // 2a. Ranked 2v2 duo records naming this account (String ids).
+  deletionStats.duosDeleted =
+    (await Duo.deleteMany({ $or: [{ a: accountId }, { b: accountId }] })).deletedCount || 0;
 
   // 2b. Clues created by user — LEAK fix: neither old delete path handled these.
   deletionStats.cluesDeleted =

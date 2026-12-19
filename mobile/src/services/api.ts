@@ -31,6 +31,22 @@ export class ApiError extends Error {
   }
 }
 
+/** A player on the Duos board (api/leaderboard.js mode=duos). */
+export interface LeaderboardDuoPlayer {
+  username: string;
+  countryCode: string | null;
+  nameGlow: string | null;
+}
+
+/** One of the viewer's duos, with its rank on the board being viewed. */
+export interface LeaderboardDuo {
+  rank: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  partner: LeaderboardDuoPlayer;
+}
+
 export interface MapItem {
   id?: string;
   slug: string;
@@ -592,19 +608,23 @@ export const api = {
     });
   },
 
-  // Leaderboard
+  // Leaderboard. On the duos board each row is a LeaderboardDuo.
   leaderboard: async (options: {
-    mode?: 'xp' | 'elo' | 'elo2v2';
+    /** 'duos' is the ranked 2v2 board of pairs by wins together. */
+    mode?: 'xp' | 'elo' | 'elo2v2' | 'duos';
     pastDay?: boolean;
     username?: string;
     /** Viewer opt-in to see the rows the ranked activity window hides. */
     includeInactive?: boolean;
+    /** Only players with this flag (for duos, both players). */
+    country?: string | null;
   } = {}) => {
     const params = new URLSearchParams();
     if (options.mode) params.set('mode', options.mode);
     if (options.pastDay) params.set('pastDay', 'true');
     if (options.username) params.set('username', options.username);
     if (options.includeInactive) params.set('includeInactive', 'true');
+    if (options.country) params.set('country', options.country);
 
     return fetchApi<{
       leaderboard: Array<{
@@ -615,6 +635,10 @@ export const api = {
         countryCode?: string;
         /** Equipped name-glow sku (api/leaderboard.js sendableUser). */
         nameGlow?: string | null;
+        /** Duos board rows carry the pair and their record instead of a score. */
+        players?: LeaderboardDuoPlayer[];
+        wins?: number;
+        losses?: number;
       }>;
       myRank?: number;
       myElo?: number;
@@ -631,6 +655,9 @@ export const api = {
       /** Rows currently include the players the window would hide. */
       inactiveShown?: boolean;
       myRankHidden?: boolean;
+      /** Duos board: the viewer's best duos with their ranks, and how many they have. */
+      myDuos?: LeaderboardDuo[];
+      myDuoCount?: number;
     }>(`/api/leaderboard?${params.toString()}`);
   },
 

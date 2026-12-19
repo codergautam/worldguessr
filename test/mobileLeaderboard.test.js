@@ -6,6 +6,7 @@ const screen = readFileSync(new URL('../mobile/app/(tabs)/leaderboard.tsx', impo
 const callback = screen.match(/const fetchLeaderboard = useCallback\((async \(\) => \{[\s\S]*?\n  \}), \[/)[1];
 const request = new Function('api', 'mode', 'requestId', 'setData', 'setError', 'setLoading', 'setRefreshing', `
   const session = null, timePeriod = 'allTime', showInactive = false;
+  const request = { mode }, requestKey = mode, responses = { current: new Map() };
   return (${callback})();
 `);
 

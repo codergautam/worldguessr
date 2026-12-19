@@ -14,6 +14,7 @@ import { boundingExtent } from "ol/extent.js";
 import { fromLonLat } from "ol/proj.js";
 import { setElo, setElo2v2, applyPlacementSeed, duelCounterIncs } from "../../api/eloRank.js";
 import PairWins from "../../models/PairWins.js";
+import { duoResults, recordDuoResults } from "../../serverUtils/duos.js";
 import { bumpPairWins, pairWins2v2Id } from "../matchmakingV2.js";
 import { RATING_FLOOR, clampRating, placementSeed } from "../../components/utils/eloSystem.js";
 import { getLeague } from "../../components/utils/leagues.js";
@@ -3404,6 +3405,16 @@ export default class Game {
           opponentElo: null
         }))
       });
+
+      // Own try/catch: the game is already saved, and a failed duo write must
+      // not be logged as a failed save.
+      try {
+        const results = this.isBotGame ? [] : duoResults(playerSummaries, { winningTeam, isDraw: draw });
+        const countryById = new Map(playersWithAccounts.map((p, i) => [String(p.accountId), users[i]?.countryCode || null]));
+        await recordDuoResults(results, countryById);
+      } catch (e) {
+        console.error('Error recording 2v2 duo results:', e?.message || e);
+      }
 
       console.log(`✅ Saved 2v2 game 2v2_${this.id} (${validPlayersWithAccounts.length} registered / ${allPlayers.length} total, winner: ${draw ? 'draw' : winningTeam})`);
     } catch (error) {

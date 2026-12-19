@@ -8,6 +8,8 @@ import { getConversionTable } from './conversionTable.js';
 import { MIGRATION_AT } from '../components/utils/ratingFlags.js';
 import { clearUserEloCaches } from './userEloCaches.js';
 import { computeEloRank, computeElo2v2Rank } from './eloRankQuery.js';
+import Duo from '../models/Duo.js';
+import { duoResults } from './duos.js';
 
 /**
  * Shared ELO-refund helpers.
@@ -63,6 +65,7 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
   const opponent2v2LossAdjust = {}; // { accountId: team2v2_losses to reverse }
   const opponent2v2TieAdjust = {};  // { accountId: team2v2_tied to reverse } — draws only
   const opponent2v2Refunds = {};    // { accountId: elo2v2 to credit back } — opposing team only
+  const duoReversals = [];          // opposing duo rows whose loss/tie is undone
 
   // Process each game atomically - use findOneAndUpdate to claim the game.
   // Only succeeds if eloRefunded is still not true (prevents double refund /
@@ -196,6 +199,22 @@ async function processRefundGames(bannedAccountId, bannedUsername, gameMongoIds,
       } else if (player.finalRank === 2) {
         opponentLossAdjust[player.accountId] = (opponentLossAdjust[player.accountId] || 0) + 1;
       }
+    }
+
+    // The opposing duo's row gets the same loss/tie reversal as its counters.
+    if (game.gameType === '2v2') {
+      for (const r of duoResults(game.players, game.result || {})) {
+        if (r.team !== bannedTeam && r.outcome !== 'win') duoReversals.push(r);
+      }
+    }
+  }
+
+  for (const { a, b, outcome } of duoReversals) {
+    const field = outcome === 'tie' ? 'ties' : 'losses';
+    try {
+      await Duo.updateOne({ a, b }, [{ $set: { [field]: { $max: [0, { $subtract: [`$${field}`, 1] }] } } }]);
+    } catch (e) {
+      console.error('[eloRefunds] duo reversal failed for', a, b, '-', e?.message || e);
     }
   }
 

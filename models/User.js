@@ -487,6 +487,12 @@ userSchema.index({ banned: 1, pendingNameChange: 1, totalXp: -1 });
 userSchema.index({ banned: 1, pendingNameChange: 1, elo: -1, lastRankedAt: 1 });
 // Same shape for the ranked 2v2 board (api/leaderboard.js mode=elo2v2).
 userSchema.index({ banned: 1, pendingNameChange: 1, elo2v2: -1, lastRanked2v2At: 1 });
+// The same three boards filtered to one flag (api/leaderboard.js `country`).
+// Without countryCode first, a small country's top 100 walks the global index
+// until it has found 100 of its players.
+userSchema.index({ countryCode: 1, banned: 1, pendingNameChange: 1, totalXp: -1 });
+userSchema.index({ countryCode: 1, banned: 1, pendingNameChange: 1, elo: -1, lastRankedAt: 1 });
+userSchema.index({ countryCode: 1, banned: 1, pendingNameChange: 1, elo2v2: -1, lastRanked2v2At: 1 });
 
 // ===== ACCOUNT DELETION INDEXES =====
 // Background purge query: { scheduledDeletionAt: { $ne: null, $lte: now } }

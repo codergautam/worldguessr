@@ -2,6 +2,7 @@ import User from '../models/User.js';
 import { syncedClearCache } from '../serverUtils/cacheBus.js';
 import { syncForumUser } from '../serverUtils/syncForumUser.js';
 import { VALID_COUNTRY_CODES } from '../serverUtils/timezoneToCountry.js';
+import { syncDuoCountry } from '../serverUtils/duos.js';
 
 export default async function handler(req, res) {
   // Only allow POST requests
@@ -58,6 +59,8 @@ export default async function handler(req, res) {
     await user.save();
     // Push the new flag to the forum instantly (fire-and-forget)
     syncForumUser(user);
+    // The Duos board filters by the flags copied onto each pair (fire-and-forget).
+    syncDuoCountry(user._id, newCountryCode).catch(e => console.error('Duo flag sync failed:', e?.message || e));
 
     syncedClearCache(`publicData_${user._id.toString()}`);
     syncedClearCache(`userAuth_${token}`);
