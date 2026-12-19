@@ -51,6 +51,20 @@ describe('a quiz run (shared by web and mobile)', () => {
     expect(hubBoard('shapes', 'Europe', false)).toBeUndefined();
   });
 
+  it('puts the player country first for States only, falling back to the US', () => {
+    const boards = [...regionsOf('states')];
+    for (const code of boards) {
+      expect(defaultRegion('states', code)).toBe(code);
+      expect(regionsOf('states', code)).toEqual([code, ...boards.filter(r => r !== code)]);
+    }
+    expect(defaultRegion('states', 'de')).toBe('DE');
+    for (const code of ['JP', '', null, undefined]) {
+      expect(regionsOf('states', code)).toEqual(boards);
+      expect(defaultRegion('states', code)).toBe('US');
+    }
+    expect(regionsOf('countries', 'DE')).toBe(REGIONS);
+  });
+
   it('gives States its own regions: countries, the first the default', () => {
     expect(regionsOf('states')).toEqual(['US', 'CA', 'MX', 'BR', 'GB', 'DE', 'FR', 'ES', 'IT', 'NL', 'IN', 'AU']);
     expect(defaultRegion('states')).toBe('US');

@@ -1,0 +1,61 @@
+--- a/package/dist/index.d.ts
++++ b/package/dist/index.d.ts
+@@ -173,6 +173,9 @@
+     reveal?: QuizReveal | null;
+     roundKey?: string | number;
+     insets?: Insets | null;
++    /** After the run's first turn, a change of insets moves the planet into
++     *  the new room at its current size instead of sending it home. */
++    insetsKeepZoom?: boolean;
+     homeFill?: number;
+     openAt?: {
+         lat: number;
+@@ -465,6 +468,9 @@
+     /** Screen space the host covers (its intro's words): the planet frames
+      *  itself in the rest. Race, find and capitals runs only. */
+     insets?: Insets | null;
++    /** After the run's first turn, a change of `insets` moves the planet into
++     *  the new room at its current size instead of sending it home. */
++    insetsKeepZoom?: boolean;
+     /** Partner builds: no account-bound saving or account UI. */
+     hideAccountUi?: boolean;
+     /** `level`: a race's level ('all' for every other mode). */
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1231,6 +1231,12 @@
+       return;
+     }
+     s.insetsPending = false;
++    // Once the run has turned, a host that keeps the planet's size only moves
++    // the planet into the new room: going home would resize it.
++    if (live.current.insetsKeepZoom && openedFor.current !== null) {
++      map.easeTo({ padding: ins(), duration: reducedMotion() ? 0 : 300, essential: true });
++      return;
++    }
+     setHome(map);
+     if (live.current.openAt === null) {
+       // Measured first: the measuring jumps end moves of their own.
+@@ -3730,6 +3736,7 @@
+         leaving,
+         roundKey: `${runKey}:${reconcileKey}:${phase}`,
+         insets: props.insets ?? null,
++        insetsKeepZoom: props.insetsKeepZoom,
+         homeFill: 0.48,
+         openAt: first ? { lat: first.lat, lng: first.long } : null,
+         openId: runKey,
+@@ -4215,6 +4222,7 @@
+         leaving,
+         roundKey: roundId,
+         insets: props.insets ?? null,
++        insetsKeepZoom: props.insetsKeepZoom,
+         homeFill: 0.48,
+         discs: props.renderResults && phase === "recap" ? undefined : discs,
+         overview: phase === "done" ? `review-${runKey}${reviewing ? ":open" : ""}` : null,
+@@ -4807,6 +4815,7 @@
+         leaving,
+         roundKey: phase === "done" ? `${runKey}:done:${overviewN}` : ahead ? `${runKey}:${idx + 1}` : roundId,
+         insets: props.insets ?? null,
++        insetsKeepZoom: props.insetsKeepZoom,
+         showBorders: false,
+         aim: true,
+         beacons: "gl",

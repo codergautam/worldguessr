@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, QuizGame, QuizRace } from '@mapfinder/quiz-kit';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Clock, loadCountryData, QUIZ_COUNTRY_BY_CODE, QuizGame, QuizGlobe, QuizRace, raceSecs, useConfetti, useEndConfetti } from '@mapfinder/quiz-kit';
+import { haversineKm } from '@/shared/modes/score';
 import { finishTime, fmtRaceTime } from '@/shared/modes/client';
 import { canEndQuizRound, partyQuizOf, RACE_CLOSING_MS } from '@/shared/modes/party';
 import compass from '@/public/loader.webp';
 import { standings } from '@/shared/modes/partyRaceStandings';
-import { quizRunTitle } from './QuizResults';
+import { QuizReview, quizRunTitle } from './QuizResults';
 
 const CLOCK_SLOT = '\u001f';
 function clockText(t, key, arg, clock) {
@@ -51,17 +52,137 @@ function Elapsed({ startAt, timeOffset }) {
 
 const MEDALS = [null, 'gold', 'silver', 'bronze'];
 
-function Roster({ rows, myId, t, value }) {
+// `detail(row)`: each row opens in place to show it, one row at a time. The
+// closing row keeps its content until it has slid shut.
+function Roster({ rows, myId, t, value, distance, detail }) {
+  const [open, setOpen] = useState(null);
+  const [closing, setClosing] = useState(null);
+  useEffect(() => {
+    if (closing == null) return;
+    const timer = setTimeout(() => setClosing(null), ROW_SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [closing]);
+  const toggle = (id) => {
+    setClosing(open);
+    setOpen(open === id ? null : id);
+  };
   return (
-    <ol className="wg-quiz-roster" aria-label={t('quizPartyStandings')}>
-      {rows.map((row) => (
-        <li key={row.id} className={row.id === myId ? 'is-me' : undefined} data-medal={MEDALS[row.rank] || undefined}>
+    <ol className={`wg-quiz-roster${detail ? ' wg-quiz-roster--details' : ''}`} aria-label={t('quizPartyStandings')}>
+      {rows.map((row) => {
+        const cells = <>
           <span className="mf-num">{row.rank ?? ''}</span>
           <span className="wg-quiz-roster__name">{row.id === myId ? t('you') : row.username}</span>
+          {distance && <span className="mf-num wg-quiz-review__distance">{distance(row)}</span>}
           <span className="mf-num">{value(row)}</span>
-        </li>
-      ))}
+        </>;
+        const mine = row.id === myId ? 'is-me' : '';
+        if (!detail) return <li key={row.id} className={mine || undefined} data-medal={MEDALS[row.rank] || undefined}>{cells}</li>;
+        const isOpen = open === row.id;
+        return (
+          <li key={row.id} className={`${mine}${isOpen ? ' is-open' : ''}`.trim() || undefined} data-medal={MEDALS[row.rank] || undefined}>
+            <button type="button" className="wg-quiz-roster__row" aria-expanded={isOpen} onClick={() => toggle(row.id)}>
+              {cells}
+              <span className="wg-quiz-companions__chevron wg-quiz-roster__chevron" aria-hidden="true" />
+            </button>
+            <div className="wg-quiz-roster__more" inert={!isOpen || undefined}>
+              <div>{(isOpen || closing === row.id) && detail(row)}</div>
+            </div>
+          </li>
+        );
+      })}
     </ol>
+  );
+}
+const ROW_SLIDE_MS = 280;
+
+// A race's targets by code: the country, or the board's unit (a state).
+// Boards carry flags only where their file says so.
+function useRaceUnits(mode, region, host, enabled) {
+  const board = partyQuizOf(mode)?.pool === 'board';
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    if (!board || !enabled || data) return undefined;
+    let active = true;
+    loadCountryData(host.boardUrl(region)).then(loaded => { if (active) setData(loaded.data); }).catch(() => {});
+    return () => { active = false; };
+  }, [board, enabled, region]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (code) => {
+    if (!board) return { name: host.countryName(code), flag: host.flagUrl(code, 40) };
+    const unit = data?.features.find(f => f.properties.code === code)?.properties;
+    return { name: unit?.names?.[host.lang?.slice(0, 2)] || unit?.name || code, flag: data?.flags ? host.flagUrl(code, 40) : null };
+  };
+}
+
+function Ago({ at, timeOffset, t }) {
+  const since = () => Math.max(0, Date.now() + timeOffset - at);
+  const [ms, setMs] = useState(since);
+  useEffect(() => {
+    setMs(since());
+    const timer = setInterval(() => setMs(since()), 1000);
+    return () => clearInterval(timer);
+  }, [at, timeOffset]); // eslint-disable-line react-hooks/exhaustive-deps
+  return t('quizPartyAgo', { time: ms < 60_000 ? `${Math.floor(ms / 1000)}s` : fmtRaceTime(ms) });
+}
+
+const FOUND_FLAGS = 22;
+
+// What an opened race row says about that player: for a finisher, their
+// pace, how far behind 1st they were and (once the race is over) their
+// fastest and slowest find; for anyone who did not finish, what they are
+// looking for (or were, when time ran out), how long ago they last found
+// one, and the targets they found, in order.
+export function RaceRowDetail({ row, race, total, leader, unit, host, live, timeOffset }) {
+  const { t, lang } = host;
+  const secs = (ms) => `${(ms / 1000).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}s`;
+  const place = (code) => {
+    const { name, flag } = unit(code);
+    return (
+      <span className="wg-quiz-race-target">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {flag && <img src={flag} alt="" />}
+        <span>{name}</span>
+      </span>
+    );
+  };
+  const facts = [];
+  if (row.elapsedMs != null) {
+    facts.push([t('quizPartyPerFind'), secs(row.elapsedMs / total)]);
+    if (leader && leader.id !== row.id) facts.push([t('quizPartyBehindFirst'), `+${timeGap(lang, row.elapsedMs - leader.elapsedMs)}`]);
+    const splits = (row.findMs || []).map((ms, i) => ({ ms, code: race.order[i] })).filter(split => split.ms != null && split.code);
+    if (splits.length > 1) {
+      const fastest = splits.reduce((a, b) => (b.ms < a.ms ? b : a));
+      const slowest = splits.reduce((a, b) => (b.ms > a.ms ? b : a));
+      facts.push([t('quizPartyFastest'), <>{place(fastest.code)}<span className="mf-num">{secs(fastest.ms)}</span></>]);
+      facts.push([t('quizPartySlowest'), <>{place(slowest.code)}<span className="mf-num">{secs(slowest.ms)}</span></>]);
+    }
+  } else {
+    const next = race.order[row.count];
+    if (next && !row.left) facts.push([t(live ? 'quizPartyLookingFor' : 'quizPartyStoppedAt'), place(next)]);
+    if (live && !row.left && row.advancedAt != null) facts.push([t('quizPartyLastFind'), <span className="mf-num"><Ago at={row.advancedAt} {...{ timeOffset, t }} /></span>]);
+    if (row.count && row.advancedAt != null) facts.push([t('quizPartyPerFind'), secs((row.advancedAt - race.startAt) / row.count)]);
+  }
+  const found = race.order.slice(0, row.count);
+  const flags = found.map(code => ({ code, ...unit(code) })).filter(item => item.flag);
+  const shown = flags.slice(-FOUND_FLAGS);
+  return (
+    <div className="wg-quiz-race-detail">
+      {facts.length > 0 && (
+        <dl>
+          {facts.map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}
+        </dl>
+      )}
+      {row.elapsedMs == null && flags.length === found.length && found.length > 0 && (
+        <div className="wg-quiz-race-found">
+          <span>{t('quizPartyFound')}</span>
+          <span className="wg-quiz-race-found__flags">
+            {flags.length > shown.length && <small className="mf-num">+{flags.length - shown.length}</small>}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {shown.map(item => <img key={item.code} src={item.flag} alt={item.name} title={item.name} />)}
+          </span>
+        </div>
+      )}
+      {!facts.length && !found.length && <p>{t(row.left ? 'quizPartyLeftEarly' : 'quizPartyNoneFound')}</p>}
+    </div>
   );
 }
 
@@ -97,18 +218,105 @@ function outcome(host, rows, myId, gap, unfinished, alone) {
   return { place, detail: unfinished(me) ?? (unfinished(next) ? t('quizPartyYouWon') : t('quizPartyWonBy', { gap: gap(me, next) })) };
 }
 
-function PartyResults({ title, place, detail, rows, myId, t, value, onExit, onReview }) {
+// `celebrate`: this player placed in the top three; the solo end's confetti
+// bursts from the card once, timed from the end of the card's entrance (a
+// busy phone can start that entrance late).
+function PartyResults({ title, place, detail, note, rows, myId, t, value, rowDetail, onExit, onReview, celebrate }) {
+  const head = <><h2>{title}</h2>{place && <p className="wg-quiz-party-results__place">{place}</p>}</>;
+  const canvas = useRef(null);
+  const [entered, setEntered] = useState(false);
+  useEndConfetti(useConfetti(canvas), !!celebrate && entered);
+  // A race finisher's card gains its buttons when the race ends: they slide open.
+  const actions = !!(onReview || onExit);
+  const lateActions = useRef(null);
+  if (lateActions.current === null) lateActions.current = !actions;
+  const late = lateActions.current;
+  // The row opens to its own height (two lines when its buttons wrap).
+  const openTo = useCallback(row => {
+    if (!row || !late) return;
+    row.style.animation = 'none';
+    row.style.setProperty('--wg-actions-h', `${row.offsetHeight}px`);
+    row.style.animation = '';
+  }, [late]);
   return (
     <div className="mf-recapdock wg-quiz-party-results">
+      <canvas ref={canvas} className="mf-confetti" aria-hidden />
+      <section className="mf-plate mf-recap" data-blocks-map=""
+        onAnimationEnd={e => { if (e.target === e.currentTarget) setEntered(true); }}>
+        {note !== undefined ? <div className="wg-quiz-party-results__top">
+          <div>{head}</div>{note && <p className="mf-num wg-quiz-party-results__note">{note}</p>}
+        </div> : head}
+        {detail && <p className={`wg-quiz-party-results__detail${late ? ' wg-quiz-party-results__late' : ''}`}>{detail}</p>}
+        <Roster rows={rows} myId={myId} t={t} value={value} detail={rowDetail} />
+        {actions && <div ref={openTo} className={`mf-recap__actions${late ? ' wg-quiz-party-results__late' : ''}`}>
+          {onReview && <button type="button" className="mf-btn mf-btn--secondary wg-quiz-review-open" onClick={onReview}>{t('roundBreakdown')}</button>}
+          {onExit && <button type="button" className="mf-btn mf-btn--primary" onClick={onExit}>{t('quizPartyBack')}</button>}
+        </div>}
+      </section>
+    </div>
+  );
+}
+
+function rankedScores(players) {
+  return [...players].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    .map((p, _, sorted) => ({ ...p, rank: sorted.findIndex(row => (row.score ?? 0) === (p.score ?? 0)) + 1 }));
+}
+
+export function PartyReview({ gameData, host, myId, index, select, close, value }) {
+  const { t, lang } = host;
+  const { round, players, location } = gameData.roundHistory[index];
+  const answer = location ?? gameData.locations[round - 1];
+  // On a wide screen the reveal camera reserves the side opposite the guess.
+  const lng = players[myId]?.long;
+  const right = !Number.isFinite(lng) || ((lng - answer.long) % 360 + 540) % 360 < 180;
+  const name = host.capitalName?.(answer.country) || answer.text;
+  const country = host.countryName(answer.country);
+  const rows = rankedScores(Object.entries(players).map(([id, p]) => ({ ...p, id, score: p.points })));
+  const distance = p => Number.isFinite(p.lat) && Number.isFinite(p.long)
+    ? Math.round(haversineKm(p.lat, p.long, answer.lat, answer.long)).toLocaleString(lang) + ' km'
+    : t('noGuess');
+  return (
+    <ReviewCard {...{ t, round, index, select, close, right }} total={gameData.roundHistory.length}
+      flag={host.flagUrl(answer.country, 80)} title={name ? `${name}, ${country}` : country}>
+      <Roster {...{ rows, myId, t, value, distance }} />
+    </ReviewCard>
+  );
+}
+
+function ReviewCard({ t, round, index, total, select, close, right, flag, title, children }) {
+  const body = useRef(null);
+  // Scroll only the standings to this player's row: scrollIntoView would also
+  // scroll the whole quiz layer, globe included, while the card slides in.
+  useLayoutEffect(() => {
+    const row = body.current?.querySelector('.is-me');
+    const list = row?.closest('.wg-quiz-roster');
+    if (!list) return;
+    const r = row.getBoundingClientRect();
+    const l = list.getBoundingClientRect();
+    if (r.top < l.top) list.scrollTop += r.top - l.top;
+    else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
+  }, [round]);
+  return (
+    <div className="mf-recapdock wg-quiz-party-results wg-quiz-review" data-right={right || undefined}>
       <section className="mf-plate mf-recap" data-blocks-map="">
-        <h2>{title}</h2>
-        {place && <p className="wg-quiz-party-results__place">{place}</p>}
-        {detail && <p className="wg-quiz-party-results__detail">{detail}</p>}
-        <Roster rows={rows} myId={myId} t={t} value={value} />
+        <div className="mf-summary__step">
+          <button type="button" className="mf-summary__arrow" aria-label={t('quizPreviousRound')} disabled={!index}
+            onClick={() => select(index - 1)}>‹</button>
+          <span className="mf-num" aria-live="polite">{t('round', { r: round, mr: total })}</span>
+          <button type="button" className="mf-summary__arrow" aria-label={t('nextRound')} disabled={index === total - 1}
+            onClick={() => select(index + 1)}>›</button>
+        </div>
+        <div key={round} ref={body} className="wg-quiz-review__round">
+          <h2>
+            {/* The same flag CDN is used inside the offline mobile page. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {flag && <img src={flag} alt="" />}
+            {title}
+          </h2>
+          {children}
+        </div>
         <div className="mf-recap__actions">
-          {onReview && <button type="button" className="mf-btn mf-btn--secondary" onClick={onReview}>{t('roundBreakdown')}</button>}
-          {onExit ? <button type="button" className="mf-btn mf-btn--primary" onClick={onExit}>{t('quizPartyBack')}</button>
-            : <p className="mf-recap__sub wg-quiz-party-results__wait">{t('waitingForHostToStart')}</p>}
+          <button type="button" className="mf-btn mf-btn--secondary" onClick={close}>{t('quizPartyStandings')}</button>
         </div>
       </section>
     </div>
@@ -150,7 +358,7 @@ function EndRoundButton({ gameData, timeOffset, send, blocked, t }) {
   );
 }
 
-function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, raceTotal, raceClock, raceClockLabel, children }) {
+function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, raceTotal, raceClock, raceClockLabel, scores, children }) {
   const dialog = useRef(null);
   const report = useRef(onLayerChange);
   useEffect(() => { report.current = onLayerChange; }, [onLayerChange]);
@@ -159,27 +367,35 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
     return () => { if (node?.open) report.current?.(false); };
   }, []);
   const me = rows.find((row) => row.id === myId);
-  const active = rows.filter(row => row.id === myId || (!row.left && !row.disconnected));
-  const locked = rows.filter(row => row.final).length;
-  const leaders = active.slice(0, 5);
+  const ranked = scores || raceTotal;
+  const active = raceTotal ? rows.filter(row => row.id === myId || (!row.left && !row.disconnected)) : rows;
+  const leaders = active.slice(0, scores ? 3 : 5);
   if (me && !leaders.includes(me)) leaders.push(me);
-  const companions = raceTotal ? leaders.map(row => ({
-    id: row.id, name: row.username, rank: row.rank, count: row.count, total: raceTotal,
-  })) : [{ id: 'players', name: t('quizPartyLockCount', { count: locked, total: rows.length }) }];
+  const companions = ranked ? leaders : [{
+    id: 'players', username: t('quizPartyLockCount', { count: rows.filter(row => row.final).length, total: rows.length }),
+  }];
   const standingsLabel = t('quizPartyStandings');
+  const variant = scores ? ' wg-quiz-companions--scores' : raceTotal ? ' wg-quiz-companions--race' : '';
   return (
-    <div className={`wg-quiz-companions${raceTotal ? ' wg-quiz-companions--race' : ''}`} data-blocks-map="">
+    <div className={`wg-quiz-companions${variant}`} data-blocks-map="">
       <button
         type="button" className="mf-plate mf-num wg-quiz-race-standings__button"
         aria-haspopup="dialog"
-        aria-label={raceTotal ? undefined : `${companions[0].name} · ${standingsLabel}`}
+        aria-label={ranked ? undefined : `${companions[0].username} · ${standingsLabel}`}
         onClick={() => {
           dialog.current.showModal();
           report.current?.(true);
           dialog.current.querySelector('.is-me')?.scrollIntoView({ block: 'nearest' });
         }}
       >
-        {raceTotal ? (
+        {scores && (
+          <span className="wg-quiz-scores-head">
+            <span className="wg-quiz-scores-title">{t('leaderboard')}</span>
+            <span className="wg-quiz-scores-rank"><small>{t('quizPartyPlace')}</small>#{me?.rank ?? '–'}</span>
+            <span className="wg-quiz-companions__chevron" aria-hidden="true" />
+          </span>
+        )}
+        {raceTotal && (
           <span className="wg-quiz-race-head">
             <span className="wg-quiz-race-title">{standingsLabel}</span>
             {me?.rank != null && (
@@ -192,7 +408,8 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
             <span className="mf-num"><small>{raceClockLabel}</small><span>{raceClock}</span></span>
             <span className="wg-quiz-companions__chevron" aria-hidden="true" />
           </span>
-        ) : <svg className="wg-quiz-companions__people" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        )}
+        {!ranked && <svg className="wg-quiz-companions__people" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path strokeLinecap="round" d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m3-6a4 4 0 0 1 3 4v2M17 4a4 4 0 0 1 0 8" />
           <circle cx="9" cy="8" r="4" />
         </svg>}
@@ -200,13 +417,14 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
           {companions.map(row => (
             <span key={row.id} className={`wg-quiz-companions__entry${row.id === myId ? ' is-me' : ''}`}>
               {row.rank != null && <span className="wg-quiz-companions__rank">#{row.rank}</span>}
-              <span className="wg-quiz-companions__name">{row.name}</span>
-              {row.id === myId && <small>{t('you')}</small>}
-              {raceTotal && <CompanionProgress count={row.count} showDelta>{row.count} / {row.total}</CompanionProgress>}
+              <span className="wg-quiz-companions__name">{scores && row.id === myId ? t('you') : row.username}</span>
+              {raceTotal && row.id === myId && <small>{t('you')}</small>}
+              {raceTotal && <CompanionProgress count={row.count} showDelta>{row.count} / {raceTotal}</CompanionProgress>}
+              {scores && <span className="mf-num wg-quiz-companions__progress">{value(row)}</span>}
             </span>
           ))}
         </span>
-        {!raceTotal && <span className="wg-quiz-companions__chevron" aria-hidden="true" />}
+        {!ranked && <span className="wg-quiz-companions__chevron" aria-hidden="true" />}
       </button>
       {children}
       <dialog
@@ -225,7 +443,7 @@ function PartyCompanions({ rows, myId, t, value, gameId, runId, onLayerChange, r
   );
 }
 
-function RaceHud({ gameData, myId, timeOffset, total, host, onExit, onLayerChange }) {
+function RaceHud({ gameData, raceExit, myId, timeOffset, total, host, onExit, onLayerChange, onReview }) {
   const { t } = host;
   const { race, state, gameId, runId } = gameData;
   const players = new Map((gameData.players || []).map(player => [player.id, player]));
@@ -250,6 +468,12 @@ function RaceHud({ gameData, myId, timeOffset, total, host, onExit, onLayerChang
   const clock = <Clock deadline={race.deadlineAt} offset={timeOffset} suffix="s" />;
   const timeLeft = clockText(t, 'quizPartyTimeLeft', 'time', clock);
   const value = (row) => row.elapsedMs != null ? finishTime(row.elapsedMs) : row.left ? t('quizPartyLeftEarly') : `${row.count} / ${total}`;
+  // Once this player is done, every row opens to show how that player is
+  // getting on. Never while racing: it would show the targets ahead.
+  const opens = state === 'end' || me?.elapsedMs != null;
+  const unit = useRaceUnits(gameData.mode, gameData.region, host, opens);
+  const rowDetail = opens ? (row) => <RaceRowDetail {...{ row, race, total, unit, host, timeOffset }}
+    leader={first} live={state === 'guess'} /> : undefined;
   const [showClosing, setShowClosing] = useState(false);
   useEffect(() => {
     if (!closing || state === 'end') return undefined;
@@ -260,7 +484,9 @@ function RaceHud({ gameData, myId, timeOffset, total, host, onExit, onLayerChang
     return () => clearTimeout(timer);
   }, [closing, closingAt, state, timeOffset]);
 
-  if (state === 'end') {
+  // A finisher's place is final, so their confetti comes as they finish. Never in History.
+  const celebrate = !gameData.history && !me?.left && me?.rank <= 3 && (state === 'end' || me.elapsedMs != null);
+  if (state === 'end' && !raceExit) {
     // A leaver who finished keeps their place; one who did not has none.
     const ranked = rows.filter(row => !row.left || row.elapsedMs != null);
     const { place, detail } = outcome(host, ranked, myId, (a, b) => timeGap(host.lang, b.elapsedMs - a.elapsedMs), (row) => {
@@ -270,12 +496,26 @@ function RaceHud({ gameData, myId, timeOffset, total, host, onExit, onLayerChang
     }, () => t('quizPartyYouWon'));
     const endValue = (row) => row.elapsedMs != null ? finishTime(row.elapsedMs)
       : row.left ? t('quizPartyLeftEarly') : t('quizPartyFoundCount', { count: row.count });
-    return <PartyResults title={quizRunTitle(host, gameData.mode, gameData.region, gameData.islands)} value={endValue}
-      {...{ place, detail, rows, myId, t, onExit }} />;
+    // The same tree as the finished card below, so that card becomes the results without re-entering.
+    return <><PartyResults title={quizRunTitle(host, gameData.mode, gameData.region, gameData.islands)} value={endValue}
+      {...{ place, detail, rows, myId, t, onExit, onReview, rowDetail, celebrate }} /></>;
   }
 
   if (state === 'getready') {
     return <Countdown deadline={race.startAt} {...{ timeOffset, t }} />;
+  }
+
+  // A finisher's place is final. Until the race ends they watch everyone's
+  // progress in the end card's place, which then turns into the results.
+  if (me?.elapsedMs != null) {
+    return (
+      <>
+        <PartyResults title={quizRunTitle(host, gameData.mode, gameData.region, gameData.islands)}
+          place={ordinal(host, me.rank)}
+          note={closing ? timeLeft : null} {...{ rows, myId, t, value, rowDetail, celebrate }} />
+        {showClosing && closer && <div className="wg-quiz-closing mf-plate" role="status">{t('quizPartyFinished', { name: closer.username })} · {timeLeft}</div>}
+      </>
+    );
   }
 
   const raceClock = me?.elapsedMs != null ? fmtRaceTime(me.elapsedMs) : closing ? timeLeft
@@ -289,15 +529,153 @@ function RaceHud({ gameData, myId, timeOffset, total, host, onExit, onLayerChang
   );
 }
 
+function useReview({ gameId, runId }, reviewBackRef, onLayerChange) {
+  const [review, setReview] = useState({ index: null, visit: 0 });
+  const select = index => setReview(prev => ({ index, visit: prev.visit + 1 }));
+  const close = useCallback(() => setReview(prev => ({ ...prev, index: null })), []);
+  const reviewing = review.index != null;
+  useLayoutEffect(() => {
+    if (!reviewing) return;
+    if (reviewBackRef) reviewBackRef.current = { gameId, runId, close };
+    onLayerChange?.(true);
+    return () => {
+      if (reviewBackRef) reviewBackRef.current = null;
+      onLayerChange?.(false);
+    };
+  }, [reviewing, reviewBackRef, onLayerChange, gameId, runId, close]);
+  return { review, select, close };
+}
+
+// Older races have standings but no sequence. Never generate a replacement
+// board: the same count would highlight a different set of countries.
+// A saved race's board: the country file, or the board's own. False when it
+// failed to load; `reload` tries again.
+function useSavedBoard(mode, region, host) {
+  const board = partyQuizOf(mode).pool === 'board';
+  const url = board ? host.boardUrl(region) : host.countriesUrl;
+  const [countries, setCountries] = useState(null);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    loadCountryData(url).then(data => { if (active) setCountries(data); })
+      .catch(() => { if (active) setCountries(false); });
+    return () => { active = false; };
+  }, [url, attempt]);
+  const reload = () => { setCountries(null); retry(n => n + 1); };
+  return { board, url, countries, reload };
+}
+
+const TIER_OF_LETTER = { f: 'first', w: 'few', m: 'missed' };
+
+// A solo race from history: the globe coloured by how each place went, the
+// time and the results card's Review list. A row flies the globe to its place.
+function SavedSoloRace({ gameData, host }) {
+  const { mode, region, islands, race } = gameData;
+  const { order, standings: [me] } = race;
+  const { t, lang, flagUrl } = host;
+  const { board, url, countries, reload } = useSavedBoard(mode, region, host);
+  const data = countries?.data;
+  const [focus, setFocus] = useState(null);
+  const tiers = order.map((_, i) => TIER_OF_LETTER[me.tiers[i]]);
+  const painted = order.map((code, i) => ({ code, tier: tiers[i] }));
+  const unitOf = code => board ? data?.features.find(f => f.properties.code === code)?.properties : QUIZ_COUNTRY_BY_CODE[code];
+  const nameOf = code => {
+    const unit = board && unitOf(code);
+    return board ? unit?.names?.[lang.slice(0, 2)] || unit?.name || code : host.countryName(code);
+  };
+  const rows = () => order.map((code, i) => ({
+    code, tier: tiers[i], name: nameOf(code), time: raceSecs(me.findMs[i]),
+    flag: (!board || data?.flags) ? flagUrl(code, 40) : null,
+  }));
+  const onFocus = code => {
+    const unit = unitOf(code);
+    const bounds = countries.bounds(code);
+    setFocus({ key: `${code}:${Date.now()}`, bounds, ...(!bounds && unit && { lat: unit.lat, lng: unit.long }) });
+  };
+  return (
+    <div className="wg-quiz-stage wg-quiz-party-stage">
+      <div className="mf-quiz mf-quiz--map mf-quiz--find mf-quiz--race">
+        {countries && <QuizGlobe countriesUrl={url} {...{ countries, flagUrl, region, focus, painted }}
+          frame={data.frame} discKm={data.discKm} homeFill={0.48} interactive={false} overview="history" overviewFit />}
+        {countries === false && <button type="button" className="mf-btn mf-banner" onClick={reload}>{t('retry')}</button>}
+        {/* At its full size before the globe frames itself in the room above it. */}
+        {countries !== null && <div className="mf-recapdock">
+          <div className="mf-plate mf-recap">
+            <div className="quizResult">
+              <h2>{quizRunTitle(host, mode, region, islands)}</h2>
+              <div className="quizResultScore">{finishTime(me.elapsedMs)}</div>
+              {order.length ? countries && <QuizReview open instant keyed time {...{ t, lang, rows, onFocus }} />
+                : <p>{t('quizRaceTierFirst')} {me.first} / {me.count}</p>}
+            </div>
+          </div>
+        </div>}
+      </div>
+    </div>
+  );
+}
+
+function SavedRace({ gameData, host, myId, reviewBackRef, onLayerChange }) {
+  const { mode, region, race, rounds } = gameData;
+  const { order, standings: rows } = race;
+  const { t, lang, flagUrl } = host;
+  const { board, url, countries, reload } = useSavedBoard(mode, region, host);
+  const { review: { index }, select, close } = useReview(gameData, reviewBackRef, onLayerChange);
+  const code = order[index];
+  const data = countries?.data;
+  const unit = board ? data?.features.find(f => f.properties.code === code)?.properties : QUIZ_COUNTRY_BY_CODE[code];
+  const count = rows.find(row => row.id === myId)?.count ?? 0;
+  const foundTime = row => {
+    if (row.count <= index) return '–';
+    const ms = row.findMs?.[index];
+    if (ms == null) return t('quizPartyFound');
+    const secs = (ms / 1000).toLocaleString(lang, { maximumFractionDigits: 2 });
+    return t('quizPartyFoundIn', { secs });
+  };
+  const painted = order.map((code, i) => ({ code, tier: i < count ? 'first' : 'missed' }));
+  const bounds = code && countries && countries.bounds(code);
+  const focus = code && { key: code, bounds, ...(!bounds && unit && { lat: unit.lat, lng: unit.long }) };
+  return (
+    <div className="wg-quiz-stage wg-quiz-party-stage">
+      <div className="mf-quiz mf-quiz--map mf-quiz--find mf-quiz--race">
+        {countries && <QuizGlobe countriesUrl={url} {...{ countries, flagUrl, region, focus }}
+          frame={data.frame} discKm={data.discKm} homeFill={0.48} interactive={false}
+          painted={code ? [painted[index]] : painted} overview={code ? null : 'history'} overviewFit={!board} />}
+        {countries === false && <button type="button" className="mf-btn mf-banner" onClick={reload}>{t('retry')}</button>}
+        {code ? (
+          <ReviewCard {...{ t, index, select, close }} round={index + 1} total={rounds}
+            title={board ? unit?.names?.[lang.slice(0, 2)] || unit?.name || code : host.countryName(code)}
+            flag={(!board || data?.flags) && flagUrl(code, 80)}>
+            <Roster {...{ rows, myId, t }} value={foundTime} />
+          </ReviewCard>
+        ) : (
+          <RaceHud {...{ gameData, myId, host }} total={rounds} timeOffset={0}
+            onReview={countries && order.length ? () => select(0) : undefined} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 // After a drop, how long the resent race picks keep their finds on screen
 // before the server's own count decides again.
 const RESEND_CONFIRM_MS = 3000;
 
 // `leaving`: the party is going back to its lobby; the stage fades out.
-export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, blocked = false, leaving = false, host, send, onExit, onReview, onLayerChange }) {
+export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, blocked = false, leaving = false, host, send, onExit, reviewBackRef, onLayerChange }) {
   const spec = partyQuizOf(gameData?.mode);
   const { gameId, runId, mode, region, race, state, curRound } = gameData ?? {};
   const key = `${gameId}:${runId}`;
+  // Keep the race prompt and live ranks just for their exit. A reconnect
+  // directly into results has no live controls to fade away.
+  const [playingRace, setPlayingRace] = useState(null);
+  const racePlaying = spec?.race && state === 'guess';
+  const raceExit = state === 'end' && playingRace === key;
+  useEffect(() => {
+    if (racePlaying) setPlayingRace(key);
+    if (!raceExit) return;
+    const timer = setTimeout(() => setPlayingRace(null), 220);
+    return () => clearTimeout(timer);
+  }, [key, racePlaying, raceExit]);
   const sendGame = (msg) => {
     if (blocked || state !== 'guess') return false;
     return send({ ...msg, runId }) === true;
@@ -333,6 +711,8 @@ export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, bloc
   const { t } = host;
 
   if (spec.race) {
+    if (gameData.history) return gameData.solo ? <SavedSoloRace key={key} {...{ gameData, host }} />
+      : <SavedRace key={key} {...{ gameData, host, myId, reviewBackRef, onLayerChange }} />;
     const total = Array.isArray(race?.order) ? race.order.length : 0;
     if (race?.runId !== runId || !total ||
         (gameData.raceCount ?? total) !== total || (race.raceCount ?? total) !== total) {
@@ -355,18 +735,23 @@ export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, bloc
       order: race.order,
       confirmed,
       snapshotVersion: race.snapshotVersion,
-      playing: state === 'guess',
+      playing: state === 'guess' || raceExit,
       ended: state === 'end',
-      blocked,
+      blocked: blocked || raceExit,
       canPick,
       sendPick: (index, choice) => {
         if (!canPick() || race.order[index] !== choice || !sendGame({ type: 'racePick', index, choice })) return false;
         unsent.current.picks.push({ index, choice });
         return true;
       },
-      renderStatus: () => <RaceHud {...{ gameData, myId, timeOffset, total, host, onExit, onLayerChange }} />,
+      renderStatus: () => <RaceHud {...{ gameData, raceExit, myId, timeOffset, total, host, onExit, onLayerChange }} />,
     };
-    return <div className="wg-quiz-stage wg-quiz-party-stage" data-leaving={leaving || undefined} inert={leaving}><QuizRace {...host} key={key} {...{ mode, region }} islands={gameData.islands} party={controller} /></div>;
+    return (
+      <div className="wg-quiz-stage wg-quiz-party-stage" data-race-exit={raceExit || undefined}
+        data-leaving={leaving || undefined} inert={leaving || raceExit}>
+        <QuizRace {...host} key={key} {...{ mode, region }} islands={gameData.islands} party={controller} />
+      </div>
+    );
   }
 
   const sendScored = (msg) => {
@@ -374,11 +759,11 @@ export default function PartyQuizRenderer({ gameData, myId, timeOffset = 0, bloc
     if (msg.type === 'place') unsent.current.place = { ...msg, round: curRound };
     return true;
   };
-  return <ScoredParty key={key} {...{ gameData, myId, timeOffset, blocked, leaving, host, onExit, onReview, onLayerChange }}
+  return <ScoredParty key={key} {...{ gameData, myId, timeOffset, blocked, leaving, host, onExit, reviewBackRef, onLayerChange }}
     sendGame={sendScored} place={unsent.current.place} />;
 }
 
-function ScoredParty({ gameData: live, myId, timeOffset, blocked, leaving, host, sendGame, place, onExit, onReview, onLayerChange }) {
+function ScoredParty({ gameData: live, myId, timeOffset, blocked, leaving, host, sendGame, place, onExit, reviewBackRef, onLayerChange }) {
   // The kit removes the controls on reveal. Keep the last complete prompt
   // during its exit, while sendGame already rejects input for the ended round.
   const [prompt, setPrompt] = useState(null);
@@ -421,11 +806,33 @@ function ScoredParty({ gameData: live, myId, timeOffset, blocked, leaving, host,
   const endPlayers = useRef(null);
   if (state === 'end' && !endPlayers.current) endPlayers.current = gameData.finalPlayers || players;
   const source = state === 'end' ? endPlayers.current : players;
-  const rows = [...(source || [])].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    .map((p, _, sorted) => ({ ...p, rank: sorted.findIndex(row => (row.score ?? 0) === (p.score ?? 0)) + 1 }));
+  const rows = rankedScores(source || []);
   const value = (p) => (p.score ?? 0).toLocaleString(host.lang);
+  const renderChip = host.renderChip && ((chip) => {
+    if (mode !== 'capitals' || (state === 'getready' && gameData.curRound === 1)) {
+      return host.renderChip({ ...chip, holdClock: true });
+    }
+    // The kit holds the solo score until the camera lands. In a party the
+    // total and the player's row should update together during the flight.
+    const points = rows.find(row => row.id === myId)?.score ?? chip.points;
+    return (
+      <div className="wg-quiz-capitals-hud" data-blocks-map="">
+        {host.renderChip({ ...chip, points, holdClock: true })}
+        <PartyCompanions {...{ rows, myId, t, value, gameId, runId, onLayerChange }} scores />
+      </div>
+    );
+  });
+
+  // The kit plays each gameId/runId/round reveal once. Give each visit its
+  // own local playback id, so Previous can replay a round on the same globe.
+  // The actual room, run, final scores and socket never change.
+  const { review, select, close } = useReview(gameData, reviewBackRef, onLayerChange);
+  const selected = state === 'end' && review.index != null && gameData.roundHistory?.[review.index];
+  const reviewing = !!selected;
   const mp = {
-    state: gameData,
+    state: selected ? {
+      ...gameData, gameId: `${gameId}:review:${review.visit}`, curRound: selected.round, roundPoints: null,
+    } : gameData,
     myId,
     timeOffset,
     blocked,
@@ -439,17 +846,20 @@ function ScoredParty({ gameData: live, myId, timeOffset, blocked, leaving, host,
       </PartyCompanions>
     ),
     renderBanner: () => <Countdown deadline={gameData.nextEvtTime} {...{ timeOffset, t }} />,
-    renderEnd: () => (
+    renderEnd: () => selected ? (
+      <PartyReview {...{ gameData, host, myId, select, close, value }} index={review.index} />
+    ) : (
       <PartyResults title={quizRunTitle(host, mode, region, gameData.islands)} {...{ rows, myId, t, value, onExit }}
+        celebrate={!gameData.history && rows.find(row => row.id === myId)?.rank <= 3}
         {...outcome(host, rows, myId, (a, b) => t('quizPartyPoints', { points: value({ score: (a.score ?? 0) - (b.score ?? 0) }) }),
           () => null, (me) => t('quizPartyPoints', { points: value(me) }))}
-        onReview={gameData.roundHistory?.length ? onReview : undefined} />
+        onReview={gameData.roundHistory?.length ? () => select(0) : undefined} />
     ),
   };
   return (
     <div className="wg-quiz-stage wg-quiz-party-stage" data-prompt-exit={exiting || undefined} data-facts-exit={factsExit || undefined}
-      data-leaving={leaving || undefined} inert={exiting || leaving}>
-      <QuizGame {...host} {...{ mode, region, mp }} />
+      data-ended={state === 'end' || undefined} data-leaving={leaving || undefined} inert={exiting || leaving}>
+      <QuizGame {...host} {...{ mode, region, mp, renderChip }} volume={reviewing ? 0 : host.volume} />
     </div>
   );
 }

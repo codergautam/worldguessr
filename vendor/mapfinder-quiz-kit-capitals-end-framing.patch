@@ -1,0 +1,21 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1697,7 +1697,8 @@
+     };
+     s.rafs.beacon = requestAnimationFrame(step);
+     const marks = props.marksOverview === false ? [] : props.marks ?? [];
+-    const face = marks.length ? faceOf(marks.map((m) => [m.lng, m.lat])) : null;
++    // A run's overview turns to the marks itself, framed above its card.
++    const face = marks.length && live.current.overview == null ? faceOf(marks.map((m) => [m.lng, m.lat])) : null;
+     if (face) {
+       map.stop();
+       map.easeTo({ center: face, zoom: s.home, pitch: 0, bearing: 0, padding: ins(), duration: reducedMotion() ? 0 : 1300, easing: easeInOutCubic, essential: true });
+@@ -4850,6 +4851,8 @@
+         pin: phase === "done" ? recapReveal?.guess ? { ...recapReveal.guess, country: null } : null : ahead ? null : pin,
+         marks: party ? partyGuessMarks(mp, party, t) : phase !== "done" ? playMarks : focusRow ? void 0 : recapMarks,
+         marksOverview: !party && phase === "done",
++        overview: !party && phase === "done" && !focusRow ? `done-${runKey}` : null,
++        overviewFit: !party && phase === "done" ? true : void 0,
+         names: phase === "reveal" && landed && !closing || phase === "done" && !!focusRow,
+         links: phase === "done" && !focusRow ? history.filter((h) => h.guessLat != null && h.guessLong != null && h.points < 5e3).map((h) => ({ from: [h.guessLong, h.guessLat], to: [h.long, h.lat], points: h.points })) : EMPTY3,
+         reveal: phase === "done" ? recapReveal : reveal,

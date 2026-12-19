@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isBlinkTimer } from '../shared/game/blink.js';
 import { isLiveDuel, leaveConfirmation } from '../shared/game/leaveConfirmation.js';
 import { usesPanorama } from '../shared/modes/catalog.js';
-import { playChoice, quizOf } from '../shared/modes/client.js';
-import { canEndQuizRound, partyQuizOf } from '../shared/modes/party.js';
+import { defaultRegion, playChoice, quizOf } from '../shared/modes/client.js';
+import { canEndQuizRound, partyQuizOf, partyStartStatus } from '../shared/modes/party.js';
 
 const require = createRequire(import.meta.url);
 const ts = require('../mobile/node_modules/typescript');
@@ -74,6 +74,8 @@ function screenHarness(file, options = {}) {
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': {
       View: 'View', Text: 'Text', Alert: { alert },
+      TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator', KeyboardAvoidingView: 'KeyboardAvoidingView',
+      ScrollView: 'ScrollView', Modal: 'Modal', PixelRatio: { roundToNearestPixel: Math.round },
       AppState: { currentState: 'active', addEventListener: () => ({ remove: noop }) },
       StyleSheet: { create: (styles) => styles, absoluteFill: {}, absoluteFillObject: {} },
       useWindowDimensions: () => dimensions,
@@ -125,8 +127,9 @@ function screenHarness(file, options = {}) {
     seenLocations: { markSeenLoc: noop },
     repeatGuard: { isOfficialMapSlug: () => false },
     catalog: { usesPanorama },
-    client: { playChoice, quizOf },
-    party: { canEndQuizRound, partyQuizOf },
+    useQuizCountry: { useQuizCountry: () => 'DE' },
+    client: { defaultRegion, playChoice, quizOf },
+    party: { canEndQuizRound, partyQuizOf, partyStartStatus },
     leaveConfirmation: { isLiveDuel, leaveConfirmation },
     useCountryGuesserGame: {
       __esModule: true, default: () => ({}), subModeFromDefaultMode: () => null,
@@ -168,7 +171,7 @@ function screenHarness(file, options = {}) {
       // GameRoute keeps its screens in one View (the quiz route fades out in a
       // ReanimatedView over the lobby): look through both to the screen.
       const kids = (node) => [node?.props?.children].flat().filter(Boolean);
-      if (tree.type === 'View' && kids(tree).some((c) => c.type?.name === 'GameScreen' || c.type === 'ReanimatedView')) {
+      if (file === 'game/[id].tsx' && tree.type === 'View' && kids(tree).some((c) => c.type?.name === 'GameScreen' || c.type === 'ReanimatedView')) {
         tree = kids(tree)[0];
         if (tree.type === 'ReanimatedView') tree = kids(tree)[0];
       }
@@ -238,6 +241,7 @@ describe('mobile quiz links', () => {
   });
 
   it.each([
+    ['states', undefined, '0', 'DE', false],
     ['states', 'Europe', '1', 'US', false],
     ['states', 'CA', '0', 'CA', false],
     ['countries', 'Europe', undefined, 'Europe', true],
@@ -268,6 +272,59 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-09-05T12:00:00Z'));
 });
 afterEach(() => vi.useRealTimers());
+
+it.each(['ios', 'android'])('holds the join indicator through success and fades the code form on %s', os => {
+  const joinPrivateGame = vi.fn(() => {
+    screen.state.partyJoin = { requestId: 'join' };
+    return true;
+  });
+  const screen = screenHarness('party/join.tsx', {
+    os, state: { verified: true, joinPrivateGame }, modules: { haptics: { haptics: { medium: noop } } },
+  });
+  const input = nodes(screen.render(), 'TextInput')[0].props;
+  const keyboard = { focus: vi.fn(), blur: vi.fn() };
+  input.ref.current = keyboard;
+  input.onChangeText('123456');
+  screen.flushEffects();
+  nodes(screen.render(), 'Pressable').at(-1).props.onPress();
+  expect(joinPrivateGame).toHaveBeenCalledExactlyOnceWith('123456');
+  expect(nodes(screen.render(), 'ActivityIndicator')).toHaveLength(1);
+  screen.flushEffects();
+  Object.assign(screen.state, { partyJoin: null, joinError: 'Invalid code' });
+  const retry = screen.render();
+  expect(nodes(retry, 'TextInput')[0].props.value).toBe('123456');
+  expect(nodes(retry, 'Pressable').at(-1).props.disabled).toBe(false);
+  screen.flushEffects();
+  expect(keyboard.blur).not.toHaveBeenCalled();
+  nodes(retry, 'Pressable').at(-1).props.onPress();
+  Object.assign(screen.state, { partyJoin: null, joinError: null, inGame: true });
+  const accepted = screen.render();
+  expect(nodes(accepted, 'ActivityIndicator')).toHaveLength(1);
+  const form = nodes(accepted, 'AnimatedView')[0];
+  expect(nodes(form, 'SiteBackground')).toHaveLength(0);
+  expect(form.props.pointerEvents).toBe('none');
+  const opacity = form.props.style.find(s => s.opacity != null).opacity;
+  expect(opacity.value).toBe(1);
+  screen.flushEffects();
+  screen.finishAnimations();
+  vi.advanceTimersByTime(350);
+  expect(keyboard.blur).toHaveBeenCalledOnce();
+  expect(keyboard.focus).not.toHaveBeenCalled();
+  expect(opacity.value).toBe(0);
+  screen.unmount();
+});
+
+it('fades a joined lobby over the photo once per room, including roster updates', () => {
+  const screen = screenHarness('../src/components/multiplayer/MultiplayerLobby.tsx');
+  const game = { gameId: 'room', host: false, code: '123456', mode: 'classic', players: [{ id: 'me' }] };
+  const foreground = tree => nodes(tree, 'ReanimatedView').find(view => nodes(view, 'PlayerList').length);
+  const initial = foreground(screen.render({ game }));
+  expect(initial?.props.entering).toBeDefined();
+  expect(nodes(initial, 'SiteBackground')).toHaveLength(0);
+  const update = foreground(screen.render({ game: { ...game, players: [...game.players, { id: 'new' }] } }));
+  expect(update.key).toBe(initial.key);
+  expect(foreground(screen.render({ game: { ...game, gameId: 'other' } })).key).not.toBe(initial.key);
+});
 
 it('selects the quiz route before mounting any panorama screen', () => {
   const screen = gameHarness({ mode: 'capitals', public: false, runId: 'quiz-run' });
@@ -691,7 +748,7 @@ describe('multiplayer back', () => {
     expect(send.mock.calls).toEqual([[pick]]);
   });
 
-  it('opens a finished quiz for review without leaving the party or replaying a stale request', () => {
+  it('keeps a finished quiz in the WebView even if an old review intent arrives', () => {
     const push = vi.fn();
     const game = {
       mode: 'capitals', gameId: 'room', runId: 'run', host: false, state: 'end',
@@ -702,15 +759,8 @@ describe('multiplayer back', () => {
     const { onPartyIntent } = nodes(screen.render({ focused: true }), 'QuizWebView')[0].props;
     const review = () => onPartyIntent('room', 'run', { type: 'reviewRounds', runId: 'run' });
     review();
-    expect(push).toHaveBeenCalledWith({
-      pathname: '/game/results',
-      params: expect.objectContaining({ fromHistory: 'true', multiplayer: 'true', myId: 'me', rounds: JSON.stringify(game.roundHistory) }),
-    });
-    screen.state.gameData = { ...game, state: 'waiting' };
-    review();
-    screen.state.gameData = { ...game, runId: 'next' };
-    review();
-    expect(push).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+    expect(nodes(screen.render({ focused: true }), 'QuizWebView')[0].props.party.gameData).toBe(game);
   });
 
   it.each([null, 'run'])('keeps Back on the quiz screen with run ID %s', (runId) => {

@@ -7,6 +7,7 @@ import { createUUID } from '../components/createUUID.js';
 import { getMode, isQuizMode } from '../shared/modes/catalog.js';
 import { isRegionOf } from '../shared/modes/client.js';
 import { resolveQuizOptions } from '../shared/modes/party.js';
+import { raceBoardCodes } from '../ws/partyOptions.js';
 
 const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : undefined);
 
@@ -33,6 +34,41 @@ function quizLocationFields(round) {
     };
   }
   return out;
+}
+
+// A solo race's XP comes from its result, never from the client: each place
+// found on the first try is worth more than one that took more tries.
+const RACE_XP_FIRST = 10;
+const RACE_XP_OTHER = 4;
+
+// A solo race's finds, kept so the run can be replayed from history: the
+// order they were found in, the ms each took and how each went. Finds that do
+// not add up to the result are dropped and the race is saved without them.
+const TIER_LETTERS = { first: 'f', few: 'w', missed: 'm' };
+function raceReplay(race, mode, region) {
+  const { finds } = race;
+  if (!Array.isArray(finds) || finds.length !== race.count) return null;
+  let board;
+  try {
+    board = new Set(raceBoardCodes({ mode, region, islands: race.islands }));
+  } catch {
+    return null;
+  }
+  const seen = new Set();
+  let total = 0;
+  for (const find of finds) {
+    if (typeof find?.code !== 'string' || !board.has(find.code) || seen.has(find.code) ||
+        !TIER_LETTERS[find.tier] || !Number.isSafeInteger(find.took) || find.took < 0) return null;
+    seen.add(find.code);
+    total += find.took;
+  }
+  if (finds.filter(find => find.tier === 'first').length !== race.first ||
+      Math.abs(total - race.elapsedMs) > 2000) return null;
+  return {
+    order: finds.map(find => find.code),
+    findMs: finds.map(find => find.took),
+    tiers: finds.map(find => TIER_LETTERS[find.tier]).join(''),
+  };
 }
 
 // Handle singleplayer game completion
@@ -69,6 +105,7 @@ async function guess(req, res) {
       return res.status(400).json({ message: 'Invalid race result' });
     }
   }
+  const replay = race && raceReplay(race, mode, quizRegion);
 
   // Handle batch rounds (singleplayer game completion)
   if(rounds && Array.isArray(rounds)) {
@@ -106,6 +143,8 @@ async function guess(req, res) {
           return sum + roundXp;
         }, 0);
         
+        if (race) totalXp = race.first * RACE_XP_FIRST + (race.count - race.first) * RACE_XP_OTHER;
+
         // Cap total XP
         if (totalXp > MAX_TOTAL_XP) {
           console.warn(`XP cap exceeded for user ${user.username}: attempted ${totalXp}, capped to ${MAX_TOTAL_XP}`);
@@ -164,6 +203,7 @@ async function guess(req, res) {
             location: location || 'all', // Use provided location or default to 'all'
             rounds: count,
             ...(race && { islands: race.islands }),
+            ...(replay && { raceOrder: replay.order }),
             maxDist: maxDist || 20000,
             timePerRound: null, // No time limit for singleplayer
             official: official !== undefined ? official : true, // Use provided official status or default to true
@@ -190,7 +230,7 @@ async function guess(req, res) {
             totalPoints: totalPoints,
             totalXp: totalXp,
             averageTimePerRound: totalDuration / count,
-            ...(race && { race: { count, elapsedMs: race.elapsedMs, first: race.first } }),
+            ...(race && { race: { count, elapsedMs: race.elapsedMs, first: race.first, ...(replay && { findMs: replay.findMs, tiers: replay.tiers }) } }),
             finalRank: 1,
             elo: {
               before: null,

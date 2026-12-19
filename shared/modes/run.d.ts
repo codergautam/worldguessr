@@ -25,6 +25,8 @@ export interface SoloRace {
   count: number;
   first: number;
   islands: boolean;
+  /** Each find in the order it was made, with the ms since the one before. */
+  finds?: { code: string; tier: 'first' | 'few' | 'missed'; took: number }[];
 }
 export interface QuizRunBody {
   official: true;

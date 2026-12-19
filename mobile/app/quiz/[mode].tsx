@@ -9,7 +9,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { bestId, type QuizRunBody } from '@shared/modes/run';
-import { playChoice, quizOf } from '@shared/modes/client';
+import { useQuizCountry } from '../../src/components/quiz/useQuizCountry';
+import { defaultRegion, playChoice, quizOf } from '@shared/modes/client';
 import QuizWebView from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
 import SiteBackground from '../../src/components/SiteBackground';
@@ -33,6 +34,7 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
   const standby = !!hub?.standby;
   const onExit = useCallback(() => router.back(), [router]);
   const exit = hub?.exit ?? onExit;
+  const countryCode = useQuizCountry();
   const secret = useAuthStore((s) => s.secret);
   const [bests, setBests] = useState<QuizBests | null>(null);
 
@@ -78,7 +80,7 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
   }, [navigation]);
 
   if (!quizOf(mode)?.enabled) return <Redirect href="/quiz" />;
-  const choice = playChoice(mode, region ?? '', hub?.islands ?? (params.islands === '1'));
+  const choice = playChoice(mode, region ?? defaultRegion(mode, countryCode), hub?.islands ?? (params.islands === '1'));
 
   return (
     <View style={styles.fill}>

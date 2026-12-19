@@ -11,10 +11,12 @@ import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@/components/useTranslations';
 import { isQuizMode, QUIZ_PARTIES } from '../../shared/modes/catalog.js';
-import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey } from '../modes/quizClient';
-import { HUB_LAUNCH_MS, playChoice } from '../../shared/modes/client.js';
+import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey, quizUrl } from '../modes/quizClient';
+import { quizCountry } from './quizCountry';
+import { HUB_LAUNCH_MS, defaultRegion, playChoice } from '../../shared/modes/client.js';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
 import { QuizIntro, LandingIntro } from './QuizAbout';
+import useRoundInsets from './useRoundInsets';
 import { QUIZ_LANDINGS, landingOf, landingPath, landingFromPath, landingForBoard, landingKey } from '../../shared/modes/landings.js';
 
 // Solo rounds (kit + globe) load client-side; until then the screen is
@@ -65,10 +67,10 @@ const isHubPath = (p) => /^\/quizzes\/?$/.test(p || '');
 const isQuizPath = (p) => isHubPath(p) || !!quizModeFromPath(p) || !!landingFromPath(p);
 // Inputs from home: the screen state, whether URLs may be rewritten, and the
 // few app services a quiz needs (ads between games, starting a party, the
-// party's own Back, session/options for saving and the end screen).
+// party's own Back, session for saving).
 export function useQuizScreens({
   screen, setScreen, initialScreen, skipUrlSync, inGame, partyMode,
-  session, options, partyEnabled, startParty, joinParty, midgameAd,
+  session, partyEnabled, startParty, joinParty, midgameAd,
 }) {
   const { t: text } = useTranslation('common');
   // { mode, region, islands } on the 'quiz' screen. A landing page
@@ -78,7 +80,7 @@ export function useQuizScreens({
   const landingPage = landingOf(initialScreen);
   const landingMode = QUIZ_IDS.includes(initialScreen) ? initialScreen : QUIZ_IDS.includes(landingPage?.mode) ? landingPage.mode : null;
   const sharedIslands = () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('islands') === '1';
-  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, ...playChoice(landingMode, landingPage?.region, sharedIslands()), landing: true } : null));
+  const [run, setRun] = useState(() => (landingMode ? { mode: landingMode, ...playChoice(landingMode, landingPage?.region ?? defaultRegion(landingMode, quizCountry(session)), sharedIslands()), landing: true } : null));
   const [outgoing, setOutgoing] = useState(null);
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
@@ -93,6 +95,9 @@ export function useQuizScreens({
   const [introLeft, setIntroLeft] = useState(!landingMode);
   // The screen the intro's words cover: the planet turns above them.
   const [introInsets, setIntroInsets] = useState(null);
+  // During play the planet frames itself below the question card.
+  const [stageEl, setStageEl] = useState(null);
+  const roundInsets = useRoundInsets(stageEl);
   const playFromIntro = () => {
     setIntroDone(true);
     setTimeout(() => setIntroLeft(true), INTRO_OUT_MS);
@@ -130,11 +135,12 @@ export function useQuizScreens({
   // The Quizzes page's sheet has its own history entry (Back closes it); a
   // new screen takes that entry's place instead of stacking on it.
   const writeUrl = (path, state) => {
-    // The query stays: CrazyGames is recognised by its ?crazygames (getPlatform).
-    window.history[onSheetEntry() || window.history.state?.wgQuizDialog ? 'replaceState' : 'pushState'](state, '', path + window.location.search);
+    const url = quizUrl(path, window.location.search, state.islands);
+    if (window.location.pathname + window.location.search === url) return;
+    window.history[onSheetEntry() || window.history.state?.wgQuizDialog ? 'replaceState' : 'pushState'](state, '', url);
   };
   const pushUrl = (path, state) => {
-    if (skipUrlSync || typeof window === 'undefined' || window.location.pathname === path) return;
+    if (skipUrlSync || typeof window === 'undefined') return;
     writeUrl(path, state);
   };
   // The hub's Back: closes its sheet when one is open.
@@ -148,10 +154,10 @@ export function useQuizScreens({
   }
   function openRun(mode, { region, islands = false, fromLanding = false } = {}) {
     if (!quizOf(mode)) return;
-    const choice = playChoice(mode, region, islands);
+    const choice = playChoice(mode, region ?? defaultRegion(mode, quizCountry(session)), islands);
     if (!fromLanding) {
       const page = landingForBoard(mode, choice.region);
-      pushUrl(page ? landingPath(page) : QUIZ_PATHS[mode], { wgQuiz: mode, islands: choice.islands });
+      pushUrl(page ? landingPath(page) : QUIZ_PATHS[mode], { wgQuiz: mode, islands: choice.region === 'all' && choice.islands });
     }
     lastModeRef.current = mode;
     setRun({ mode, ...choice });
@@ -202,7 +208,7 @@ export function useQuizScreens({
     openHub: () => openHub(),
     // The navbar Back. True when handled.
     handleBack() {
-      if (inGame && reviewBackRef.current) { reviewBackRef.current(); return true; }
+      if (inGame && reviewBackRef.current) { reviewBackRef.current.close(); return true; }
       if (screen === RUN && !inGame) { openHub(); return true; }
       if (screen === HUB) {
         if (!hubBackRef.current?.()) setScreen('home');
@@ -276,6 +282,7 @@ export function useQuizScreens({
           )}
           {stageMode && (
             <div
+              ref={setStageEl}
               className={`wg-quiz-stage${solo?.landing || board(stageMode) ? ' wg-quiz-stage--instant' : ''}${fading ? ' wg-quiz-stage--out' : ''}`}
               data-warming={warming || undefined}
               inert={fading || warming || undefined}
@@ -285,7 +292,8 @@ export function useQuizScreens({
             >
               <SoloRound
                 standby={!!warming || (!!solo.landing && !introDone)}
-                insets={solo.landing ? (introDone ? FULL_SCREEN : introInsets) : undefined}
+                insets={solo.landing && !introDone ? introInsets : (roundInsets || (solo.landing ? FULL_SCREEN : undefined))}
+                insetsKeepZoom
                 key={`${solo.mode}:${solo.region}:${solo.islands ? 1 : 0}`}
                 mode={solo.mode}
                 region={solo.region}
@@ -302,6 +310,7 @@ export function useQuizScreens({
           )}
           {(screen === HUB || hubBootRef.current) && (
             <QuizzesPage
+              countryCode={quizCountry(session)}
               // Arrived on /quizzes itself: the page explains itself below the hub.
               landing={initialScreen === HUB && !skipUrlSync}
               partyEnabled={QUIZ_PARTIES && partyEnabled}
@@ -340,7 +349,7 @@ export function useQuizScreens({
         <PartyRound
           reviewBackRef={reviewBackRef}
           multiplayerState={multiplayerState} ws={ws} timeOffset={timeOffset} blocked={blocked} leaving={leaving}
-          session={session} options={options} backBtnPressed={backBtnPressed}
+          session={session} backBtnPressed={backBtnPressed}
         />
       );
     },

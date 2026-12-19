@@ -91,7 +91,9 @@ const playerSummarySchema = new mongoose.Schema({
   race: new mongoose.Schema({
     count: { type: Number, required: true },
     elapsedMs: Number, // null for a partial finish
+    findMs: { type: [Number], default: undefined }, // party time per target, in raceOrder
     first: Number, // solo first tries
+    tiers: String, // solo: how each find in raceOrder went, one letter each (f first try, w a few tries, m hinted)
     left: Boolean
   }, { _id: false }),
 
@@ -148,6 +150,8 @@ const gameSchema = new mongoose.Schema({
     mode: { type: String, default: 'classic' },
     region: { type: String, default: null },
     islands: Boolean,
+    // Each player's count is a prefix of the same sequence. Older races saved counts only.
+    raceOrder: { type: [String], default: undefined },
 
     // Additional settings
     showRoadName: { type: Boolean, default: false },

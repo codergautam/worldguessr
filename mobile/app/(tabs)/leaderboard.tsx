@@ -121,7 +121,8 @@ export default function LeaderboardScreen() {
   const isDailyLeaderboard = timePeriod === 'daily';
 
   const renderItem = ({ item, index }: { item: LeaderboardEntry; index: number }) => {
-    const isTopThree = index < 3;
+    const rank = item.rank ?? index + 1;
+    const isTopThree = rank <= 3;
     const medals = ['🥇', '🥈', '🥉'];
 
     return (
@@ -136,9 +137,9 @@ export default function LeaderboardScreen() {
         {/* Rank / Medal */}
         <View style={styles.rankNumber}>
           {isTopThree ? (
-            <Text style={styles.medal}>{medals[index]}</Text>
+            <Text style={styles.medal}>{medals[rank - 1]}</Text>
           ) : (
-            <Text style={styles.rankText}>#{index + 1}</Text>
+            <Text style={styles.rankText}>#{rank}</Text>
           )}
         </View>
 
@@ -176,7 +177,7 @@ export default function LeaderboardScreen() {
   const ListHeader = () => (
     <>
       {/* My Rank Card — renders when user is logged in and has a rank */}
-      {session && data.myRank && (
+      {session && data.myRank && !data.myRankHidden && (
         <View style={styles.myRankCard}>
           <View style={styles.rankBadge}>
             <Text style={styles.rankBadgeText}>#{data.myRank}</Text>

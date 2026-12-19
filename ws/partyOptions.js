@@ -33,6 +33,13 @@ export function generatePartyRaceOrder({ mode, region, islands, raceCount }) {
   return buildRaceOrder(board, raceCount);
 }
 
+// Every target of a whole race board, as a solo race finds them.
+export function raceBoardCodes({ mode, region, islands }) {
+  return getMode(mode).pool === 'board'
+    ? stateBoard(mode, region).map(item => item.code)
+    : partyCountryRounds({ mode, region, islands }).map(round => round.country);
+}
+
 export function prepareQuizOptions(saved, patch) {
   try {
     const result = resolveQuizOptions(saved, patch);

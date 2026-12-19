@@ -16,6 +16,7 @@
     --mf-radius-card: 16px;
     --mf-chip-radius: 14px;
 }
+.wg-quiz-stage { --wg-quiz-round-chip-bg: #183d25; }
 .mf-quiz {
     --mf-corner-w: 11.5rem;
     --mf-target: #4ade80;
@@ -27,6 +28,17 @@
     --mf-focus: rgba(74, 222, 128, 0.7);
 }
 .mf-quiz .mf-card { --mf-plate-bg: #112f1d; }
+/* Quiz rounds draw the game's round chip (styles/roundChip.css) in the
+   quizzes' flat dark green, framed like the kit's plates. */
+:where(.wg-quiz-stage) .round-chip {
+    background: var(--wg-quiz-round-chip-bg);
+    border: var(--mf-frame-width, 0px) solid var(--mf-frame-color, transparent);
+    border-radius: var(--mf-chip-radius);
+    box-shadow: var(--mf-plate-shadow);
+    text-shadow: var(--mf-text-shadow, none);
+}
+:where(.wg-quiz-stage) .round-chip::before { inset: calc(-1 * var(--mf-frame-width, 0px)); }
+/* The race's own chip (count and stopwatch) keeps the same green. */
 .mf-quiz .mf-quiz-chip { --mf-plate-bg: #183d25; }
 .mf-quiz .mf-quiz-chip__count { color: #bce7bf; }
 /* Undo the site's global span rule without outranking any kit classes. */
@@ -80,12 +92,71 @@
     pointer-events: none;
     user-select: none;
 }
+@media (pointer: coarse), (max-width: 639.98px), (max-height: 500px) and (orientation: landscape) {
+    .mf-globe--satellite.mf-globe--in::after {
+        content: "NASA · Sentinel-2/EOX · © OpenStreetMap";
+        right: 6px;
+        bottom: 2px;
+        font-size: 9px;
+        letter-spacing: -.2px;
+    }
+}
 /* Match the lobby dim until the map loads. The app already dims its photo. */
 .mainBody .wg-quiz-party-stage { background: rgba(0, 0, 0, .45); }
 /* The next round has begun: the facts card leaves as it does in a solo run. */
 .wg-quiz-party-stage[data-facts-exit] .mf-facts__card {
     pointer-events: none;
     animation: mfFactsOut .42s ease-in-out forwards;
+}
+/* During the kit's 1.8s final reveal, fade the last answer and its score
+   together before the standings take their place. Keep the globe live. */
+.wg-quiz-party-stage[data-ended] :is(.mf-facts, .mf-quiz__chip) {
+    animation: wgQuizFinalOut .36s ease-in-out 1.4s forwards;
+}
+@keyframes wgQuizFinalOut { to { opacity: 0; } }
+.wg-quiz-party-stage[data-race-exit] :is(.mf-card.mf-find, .wg-quiz-companions--race, .wg-quiz-closing) {
+    animation: wgQuizFinalOut .18s ease-out forwards;
+}
+.wg-quiz-party-results .mf-recap {
+    animation: wgQuizStandingsIn .48s cubic-bezier(.22, .7, .25, 1) backwards;
+}
+@keyframes wgQuizStandingsIn {
+    from { opacity: 0; transform: translateY(12px); }
+}
+/* A sheet rises from just below the screen: the hub's picker, and on a phone
+   every end card docked along the bottom (solo results and the party's),
+   which clears the dock's bottom gap (--wg-sheet-gap) too. */
+@keyframes quizSheetIn {
+    from { transform: translateY(calc(100% + var(--wg-sheet-gap, 0px))); }
+}
+@media (max-width: 639.98px) {
+    .mf-quiz .mf-recapdock > .mf-recap,
+    .mf-quiz:not(.mf-quiz--board) .mf-summary > .mf-summary__card {
+        --wg-sheet-gap: max(16px, env(safe-area-inset-bottom, 0px));
+        /* The app's native sheets' curve (Easing.out(Easing.cubic)): a sharper
+           ease-out puts nearly all the travel in the first frames and reads as a pop. */
+        animation: quizSheetIn 420ms cubic-bezier(0.33, 1, 0.68, 1) backwards;
+    }
+    /* Across a phone, but no wider than 26rem in a wider window: the globe
+       still frames itself above a card at least 60% of the window's width. */
+    .mf-quiz .mf-recapdock > .mf-recap { max-width: 26rem; }
+}
+/* On a wider screen the same cards dock at the left (a picked round's card
+   at the right when there is room) and slide in from that edge, clearing the
+   dock's side gap, on the phone sheet's curve. */
+@keyframes quizDockIn {
+    from { transform: translateX(var(--wg-dock-from)); }
+}
+@media (min-width: 640px) {
+    .mf-quiz .mf-recapdock > .mf-recap {
+        --wg-dock-from: calc(-100% - max(32px, env(safe-area-inset-left, 0px)));
+        animation: quizDockIn 420ms cubic-bezier(0.33, 1, 0.68, 1) backwards;
+    }
+}
+@media (min-width: 640px) and (min-height: 521px) {
+    .mf-quiz .wg-quiz-review[data-right] > .mf-recap {
+        --wg-dock-from: calc(100% + 32px);
+    }
 }
 /* Back to the lobby: the last frame fades out over the lobby's entrance. */
 .wg-quiz-party-stage[data-leaving] {
@@ -159,6 +230,64 @@
     white-space: nowrap;
 }
 .wg-quiz-roster__name small { color: var(--mf-target, #4ade80); }
+/* "3 found", "Left early": a row's values never break; the name gives way. */
+.wg-quiz-roster :is(li, .wg-quiz-roster__row) > .mf-num { white-space: nowrap; }
+/* Rows that open in place (a race card once this player is done). */
+.wg-quiz-roster--details li { display: block; padding: 0; }
+.wg-quiz-roster__row {
+    display: grid;
+    grid-template-columns: minmax(1.25em, auto) minmax(0, 1fr) auto 10px;
+    gap: 8px;
+    align-items: baseline;
+    width: 100%;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color .15s ease;
+}
+.wg-quiz-roster__row:hover { background: rgba(255, 255, 255, .06); }
+.wg-quiz-roster__row:focus-visible { outline: 2px solid var(--mf-target, #4ade80); outline-offset: -2px; }
+.wg-quiz-roster__row .wg-quiz-roster__chevron {
+    align-self: center;
+    justify-self: end;
+    transform: translateY(-2px) rotate(135deg);
+    transition: transform .28s cubic-bezier(.22, .7, .25, 1);
+}
+li.is-open > .wg-quiz-roster__row .wg-quiz-roster__chevron { transform: translateY(1px) rotate(-45deg); }
+.wg-quiz-roster__more {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows .28s cubic-bezier(.22, .7, .25, 1), opacity .2s ease;
+}
+li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
+.wg-quiz-roster__more > div { min-height: 0; overflow: hidden; }
+.wg-quiz-race-detail {
+    display: grid;
+    gap: 10px;
+    padding: 2px 9px 11px calc(1.25em + 17px);
+    font-size: .8125rem;
+    font-weight: 500;
+}
+.wg-quiz-race-detail p { margin: 0; color: rgba(255, 255, 255, .62); }
+.wg-quiz-race-detail dl { display: grid; gap: 6px; margin: 0; }
+.wg-quiz-race-detail dl > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; }
+.wg-quiz-race-detail dt { color: rgba(255, 255, 255, .62); white-space: nowrap; }
+.wg-quiz-race-detail dd { display: flex; align-items: flex-start; justify-content: flex-end; gap: 8px; min-width: 0; margin: 0; font-weight: 600; text-align: end; }
+.wg-quiz-race-detail dd > .mf-num { flex: none; }
+/* A long name wraps rather than being cut. */
+.wg-quiz-race-target { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.wg-quiz-race-target span { overflow-wrap: anywhere; }
+.wg-quiz-race-target img { margin-top: 2px; }
+.wg-quiz-race-detail img { flex: none; width: 20px; height: 14px; border-radius: 2px; object-fit: cover; box-shadow: 0 0 0 1px rgba(255, 255, 255, .12); }
+.wg-quiz-race-found { display: grid; gap: 6px; color: rgba(255, 255, 255, .62); }
+.wg-quiz-race-found__flags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.wg-quiz-race-found__flags small { margin-inline-end: 2px; font-size: .75rem; }
 /* The party end card docks where the solo results card does (the kit's
    recapdock): left of the globe from 640px, along the bottom on phones. It
    leads with this player's place and one sentence, then everyone. */
@@ -179,14 +308,28 @@
     color: #fff;
 }
 .wg-quiz-party-results h2 + .wg-quiz-party-results__detail { margin-top: 6px; }
+/* A finisher's card: the closing countdown sits in the top right. */
+.wg-quiz-party-results__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.wg-quiz-party-results__note {
+    flex: none;
+    margin: 0;
+    font: 500 14px/1.3 var(--mf-font-body);
+    color: rgba(255, 255, 255, 0.72);
+}
 .wg-quiz-race-standings__dialog h2 {
     margin: 0 0 10px;
     font-size: 1.3rem;
     font-weight: 700;
 }
-.wg-quiz-roster li[data-medal="gold"] > .mf-num:first-child { color: var(--mf-gold, #ffce56); }
-.wg-quiz-roster li[data-medal="silver"] > .mf-num:first-child { color: #d6dde2; }
-.wg-quiz-roster li[data-medal="bronze"] > .mf-num:first-child { color: #d9a066; }
+.wg-quiz-roster li[data-medal="gold"] > .mf-num:first-child, .wg-quiz-roster li[data-medal="gold"] > .wg-quiz-roster__row > .mf-num:first-child { color: var(--mf-gold, #ffce56); }
+.wg-quiz-roster li[data-medal="silver"] > .mf-num:first-child, .wg-quiz-roster li[data-medal="silver"] > .wg-quiz-roster__row > .mf-num:first-child { color: #d6dde2; }
+.wg-quiz-roster li[data-medal="bronze"] > .mf-num:first-child, .wg-quiz-roster li[data-medal="bronze"] > .wg-quiz-roster__row > .mf-num:first-child { color: #d9a066; }
 .wg-quiz-party-results .mf-recap__actions {
     flex-flow: row wrap;
     gap: 8px;
@@ -197,7 +340,61 @@
     padding-inline: 12px;
 }
 .wg-quiz-race-standings__dialog .mf-btn { margin-top: 14px; }
-.wg-quiz-party-results .wg-quiz-party-results__wait { width: 100%; margin: 0; }
+/* A fresh reconnect can land directly on standings. The globe cannot
+   play a camera flight until its first load event. Reserve the buttons'
+   space and fade them in together once it can. */
+.wg-quiz-party-results .mf-recap__actions { transition: opacity .3s ease-out; }
+.mf-quiz:has(.mf-globe:not(.mf-globe--in)) .wg-quiz-party-results .mf-recap__actions:has(.wg-quiz-review-open) { visibility: hidden; opacity: 0; }
+/* A race finisher's card gains its sentence and buttons when the race ends:
+   the row slides open and they fade up. */
+.wg-quiz-party-results .mf-recap__actions.wg-quiz-party-results__late {
+    animation: wgQuizActionsOpen .42s cubic-bezier(.4, 0, .2, 1) backwards;
+}
+.wg-quiz-party-results__detail.wg-quiz-party-results__late,
+.wg-quiz-party-results__late .mf-btn {
+    animation: wgQuizStandingsIn .36s cubic-bezier(.22, .7, .25, 1) .16s backwards;
+}
+@keyframes wgQuizActionsOpen {
+    from { max-height: 20px; margin-top: 0; padding-top: 0; overflow: hidden; }
+    to { max-height: var(--wg-actions-h, 160px); overflow: hidden; }
+}
+.wg-quiz-review .mf-recap {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation-duration: .25s;
+}
+@media (min-width: 640px) and (min-height: 521px) {
+    .wg-quiz-review[data-right] { justify-content: flex-end; }
+}
+.wg-quiz-party-stage[data-ended] .mf-mission { visibility: hidden; }
+.wg-quiz-review .mf-summary__step {
+    justify-content: space-between;
+    font-weight: 600;
+}
+.wg-quiz-review__round {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    animation: wgQuizStandingsIn .22s ease-out;
+}
+.wg-quiz-review h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 10px;
+    font-size: 18px;
+    font-weight: 700;
+    color: #fff;
+}
+.wg-quiz-review h2 img { width: 28px; max-height: 24px; object-fit: contain; }
+.wg-quiz-review .wg-quiz-roster { overflow-y: auto; overscroll-behavior: contain; }
+.wg-quiz-review .wg-quiz-roster li:has(.wg-quiz-review__distance) { grid-template-columns: 1.25em minmax(0, 1fr) auto 3.25em; }
+.wg-quiz-review__distance { color: rgba(255,255,255,.68); font-size: .8125rem; }
+.wg-quiz-review .wg-quiz-roster .mf-num:last-child { text-align: right; }
+@media (max-width: 639px) {
+    .wg-quiz-review .mf-recap { max-height: min(46dvh, 400px); }
+}
 @media (max-width: 999.98px) {
     body:has(.wg-quiz-party-stage :is(.mf-facts, .mf-panel__players, .wg-quiz-party-results)) :is(.emoteReactionsParent, .gameChatParent) {
         visibility: hidden;
@@ -217,6 +414,18 @@
     justify-content: center;
     gap: 8px;
     min-width: 0;
+}
+.mf-quiz .mf-mission__country .mf-facts__flag {
+    vertical-align: -0.12em;
+}
+/* "Tap where you think it is!" is its own sentence: a wide gap sets it apart
+   from the flag, and "The capital of" pulls back to the usual word gap. A
+   flex gap vanishes where the line wraps, so wrapped lines stay centred. */
+.mf-quiz .mf-mission__sub {
+    column-gap: 14px;
+}
+.mf-quiz .mf-mission__sub > span:first-child {
+    margin-inline-end: -8px;
 }
 /* Capitals keeps the question above one row of party controls. */
 .wg-quiz-party-stage .mf-quiz--capitals .mf-card.mf-mission {
@@ -270,8 +479,8 @@
     padding-inline: 12px;
     font-size: 1rem;
 }
-.wg-quiz-companions:not(.wg-quiz-companions--race) { flex-wrap: wrap; }
-.wg-quiz-companions:not(.wg-quiz-companions--race) .wg-quiz-race-standings__button {
+.wg-quiz-companions:not(.wg-quiz-companions--race, .wg-quiz-companions--scores) { flex-wrap: wrap; }
+.wg-quiz-companions:not(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-race-standings__button {
     flex: 1 1 8rem;
     min-width: min(100%, 8rem);
 }
@@ -301,6 +510,7 @@
         width: calc(100% + var(--party-width) + var(--party-left));
     }
     .wg-quiz-party-stage .mf-mission .mf-mission__sub { display: block; }
+    .wg-quiz-party-stage .mf-mission .mf-mission__sub > span:first-child { margin-inline-end: 0; }
 }
 @media (max-height: 500px) and (max-width: 639px) {
     .wg-quiz-party-stage .mf-quiz--mp .mf-panel {
@@ -443,21 +653,21 @@
     color: var(--mf-text-muted);
 }
 .wg-quiz-race-head > .mf-num { margin-left: auto; color: white; font-size: 1.125em; }
-.wg-quiz-companions--race .wg-quiz-companions__entries {
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__entries {
     flex-direction: column;
     gap: 2px;
 }
-.wg-quiz-companions--race .wg-quiz-companions__entry {
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__entry {
     align-items: center;
     padding: .38em .625em;
     gap: .5em;
     border: 0;
     border-radius: 10px;
 }
-.wg-quiz-companions--race .wg-quiz-companions__entry.is-me { background: #235b37; }
-.wg-quiz-companions--race .wg-quiz-companions__entry small { color: #b4f6be; font-size: .8em; }
-.wg-quiz-companions--race .wg-quiz-companions__rank { min-width: 2.3ch; opacity: .78; }
-.wg-quiz-companions--race .wg-quiz-companions__progress { font-size: .94em; }
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__entry.is-me { background: #235b37; }
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__entry small { color: #b4f6be; font-size: .8em; }
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__rank { min-width: 2.3ch; opacity: .78; }
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__progress { font-size: .94em; }
 @media (560px <= width < 768px), (min-width: 560px) and (max-height: 500px) {
     .wg-quiz-party-stage .mf-quiz--race { --race-table-width: clamp(204px, 30vw, 224px); }
     .wg-quiz-companions--race .wg-quiz-race-standings__button {
@@ -505,6 +715,70 @@
 @media (max-width: 359px) {
     .wg-quiz-race-head { gap: 8px; padding-inline: 8px; }
     .wg-quiz-race-compact, .wg-quiz-race-head > .mf-num { font-size: .875rem; }
+}
+/* One corner for the Capitals clock and scores. Phones show rank beside
+   the clock, so the question can start immediately below the navbar. */
+.wg-quiz-party-stage .mf-quiz--capitals {
+    --capitals-hud-width: clamp(218px, 23vw, 266px);
+}
+.wg-quiz-capitals-hud {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: var(--capitals-hud-width);
+    background: var(--wg-quiz-round-chip-bg);
+    border-radius: var(--mf-chip-radius);
+    box-shadow: var(--mf-plate-shadow);
+}
+.wg-quiz-stage .mf-quiz .wg-quiz-capitals-hud .round-chip {
+    width: 100%;
+    padding: 8px 6px;
+    font-size: clamp(1rem, 1.55vw, 1.2rem);
+    box-shadow: none;
+}
+.wg-quiz-capitals-hud .wg-quiz-race-standings__button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    max-width: none;
+    padding: 4px 7px 7px;
+    background: var(--wg-quiz-round-chip-bg);
+    border-radius: var(--mf-chip-radius);
+    box-shadow: none;
+    font-size: .875rem;
+    gap: 4px;
+}
+.wg-quiz-scores-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 .625em;
+    color: var(--mf-text-muted);
+}
+.wg-quiz-scores-rank { display: none; }
+@media (width < 860px), (max-height: 500px) {
+    .wg-quiz-capitals-hud {
+        width: min(17rem, calc(100vw - 82px));
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .wg-quiz-stage .mf-quiz .wg-quiz-capitals-hud .round-chip {
+        padding: 6px 4px;
+        font-size: clamp(.8125rem, 4vw, .9375rem);
+    }
+    .wg-quiz-capitals-hud .wg-quiz-race-standings__button {
+        padding: 4px 11px 4px 3px;
+        min-width: 0;
+        min-height: 44px;
+    }
+    .wg-quiz-scores-head { padding: 0; gap: 7px; }
+    .wg-quiz-scores-title, .wg-quiz-companions--scores .wg-quiz-companions__entries { display: none; }
+    .wg-quiz-scores-rank {
+        display: grid;
+        justify-items: center;
+        gap: 2px;
+        color: white;
+        white-space: nowrap;
+    }
+    .wg-quiz-scores-rank small { color: var(--mf-text-muted); }
 }
 /* Keep the globe's centre clear on short phones. */
 @media (width < 720px) and (max-height: 500px) and (orientation: landscape) {
@@ -556,13 +830,13 @@
 .wg-quiz-stage .mf-quiz__chip {
     top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
 }
-/* Solo rounds: the time and points line is a tenth larger than the chip's
-   base size, as on the Street View timer (.timer__main-row). */
-.wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz-chip__row { font-size: 1.1em; }
-/* An untimed scored chip is wide enough for "50,000 Points" on that line
-   (7.6em plus the side padding), so it keeps one width as the score grows. */
-.wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz:not(.mf-quiz--race) .mf-quiz-chip:not(.mf-quiz-chip--timed) {
-    min-width: max(var(--mf-chip-min, 9em), calc(7.6em + 32px));
+/* The round chip's phone size from the kit (its own chip had it). */
+@media (max-width: 999px), (max-height: 500px) {
+    .wg-quiz-stage .mf-quiz--find .round-chip,
+    .wg-quiz-stage .mf-quiz--capitals .round-chip {
+        padding: 8px 14px;
+        font-size: 1rem;
+    }
 }
 /* Short phones also need the stacked layout when the space between the
    two corners would squeeze the question down to a few letters. */
@@ -573,32 +847,14 @@
     .wg-quiz-stage .mf-quiz .mf-quiz__chip {
         top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 4px);
     }
-    .wg-quiz-stage .mf-quiz .mf-quiz-chip {
-        min-width: 8.4em;
+    .wg-quiz-stage .mf-quiz .round-chip {
         padding: 5px 14px;
         font-size: 1rem;
     }
     /* Solo rounds grow with the window like the Street View timer, from
        1rem on phones to 1.1rem from 880px, and stay in the navbar's row. */
-    .wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz .mf-quiz-chip {
+    .wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz .round-chip {
         font-size: clamp(1rem, 2vw, 1.1rem);
-    }
-    .wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz:not(.mf-quiz--race) .mf-quiz-chip:not(.mf-quiz-chip--timed) {
-        min-width: max(8.4em, calc(7.6em + 28px));
-    }
-    /* The race's chip holds two short numbers (the count and the clock):
-       they share one line. A scored round's chip keeps two lines: "Round
-       #3 / 10" and the points on one line would be long and hard to read. */
-    .wg-quiz-stage .mf-quiz--race .mf-quiz__chip {
-        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
-    }
-    .wg-quiz-stage .mf-quiz--race .mf-quiz-chip {
-        flex-direction: row;
-        align-items: baseline;
-        justify-content: center;
-        gap: 10px;
-        min-width: 0;
-        padding-block: 8px;
     }
     .wg-quiz-stage .mf-quiz--find .mf-card.mf-find,
     .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
@@ -613,6 +869,37 @@
         width: min(94vw, 34rem);
     }
 }
+/* The race's chip is one line at every size: the count and the clock in one
+   size, the count the quieter by its colour alone. (A scored round's chip
+   keeps two lines: "Round #3 / 10" and the points on one line would be long
+   and hard to read.) It is centred on the wordmark and Back, whose row is
+   centred 25px under the safe area. */
+.wg-quiz-stage .mf-quiz--race .mf-quiz__chip {
+    top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 25px);
+    translate: 0 -50%;
+}
+.wg-quiz-stage .mf-quiz--race .mf-quiz-chip {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-width: 0;
+    padding-block: 8px;
+}
+.wg-quiz-stage .mf-quiz--race .mf-quiz-chip__count {
+    font-size: 1em;
+}
+/* As tall as Back beside it on a wide screen (the kit's chip is 1.5rem). */
+@media (min-width: 1000px) {
+    .wg-quiz-stage .mf-quiz--race .mf-quiz-chip { font-size: 1.25rem; }
+}
+/* In the app the native X (44px tall, 8px under the safe area) is the
+   chip's neighbour at every size: the chip is centred on it, whatever its
+   height. */
+.wg-quiz-native .mf-quiz .mf-quiz__chip {
+    top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 30px);
+    translate: 0 -50%;
+}
 /* Align the question with the timer when both corners fit beside it: the
    card narrows to the room between them rather than taking a row of its own
    under them. Leave room for the wordmark and a translated Back button on
@@ -622,6 +909,9 @@
     .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
         top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
         max-width: calc(100% - 496px);
+    }
+    .wg-quiz-party-stage .mf-quiz--capitals .mf-card.mf-mission {
+        max-width: calc(100% - 2 * (var(--capitals-hud-width) + max(16px, env(safe-area-inset-right, 0px), var(--wg-inset-right, 0px)) + 12px));
     }
 }
 /* Reserve the same space on both sides of the party question, even if the
@@ -691,6 +981,12 @@
 .mf-quiz .wg-globe-marker {
     position: absolute;
 }
+/* The planted flag reads from across the globe: 76px on an 87px pole (the
+   kit's is 54px on 62px). The marker is anchored bottom-left, so the pole's
+   foot stays on the answer point. */
+.mf-quiz .mf-pole { width: 80px; height: 87px; }
+.mf-quiz .mf-pole__stick { width: 4px; height: 87px; }
+.mf-quiz .mf-pole__flag { left: 4px; width: 76px; }
 /* Start unfurling while the pole finishes rising on a correct tap. */
 .mf-quiz .mf-pole--hit .mf-pole__stick {
     animation-duration: 220ms;
@@ -810,20 +1106,39 @@
 }
 .mf-quiz .mf-recap__tile[aria-pressed="false"] { border-color: transparent; }
 .mf-quiz .quizResult { text-align: center; color: var(--mf-text); }
-.quizResult h2 { font: 600 18px/1.3 var(--mf-font-body); margin: 0 0 10px; }
+.quizResult h2 { font: 500 14px/1.3 var(--mf-font-body); color: rgba(255, 255, 255, 0.72); margin: 0 0 4px; }
 .quizResultScore {
     font: 800 clamp(36px, 12vw, 48px)/1.1 var(--mf-font-body);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.03em;
 }
-.quizResultScore span, .quizResult > p {
+.quizResultMax, .quizResult > p {
     font: 500 16px/1.3 var(--mf-font-body);
     letter-spacing: normal;
     color: rgba(255, 255, 255, 0.78);
     margin: 6px 0 0;
 }
-.quizResultScore span { margin-left: 6px; }
-.quizResult > strong { display: block; margin-top: 6px; font-size: 14px; color: var(--mf-gold); }
+.quizResultMax { margin-left: 6px; }
+/* The value rolls up over a hidden copy of the final one, which holds its width. */
+.quizResultRoll { display: inline-grid; }
+.quizResultRoll > span { grid-area: 1 / 1; justify-self: end; }
+.quizResultRoll > span:first-child { visibility: hidden; }
+/* As the roll lands: the sentence rises in, then a new best pops. */
+.quizResult > .quizResultCheer {
+    margin-top: 8px;
+    font: 600 17px/1.35 var(--mf-font-body);
+    color: #fff;
+    animation: quizCheerIn .5s cubic-bezier(.22, .7, .25, 1) .85s backwards;
+}
+@keyframes quizCheerIn { from { opacity: 0; transform: translateY(8px); } }
+.quizResult > strong {
+    display: block;
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--mf-gold);
+    animation: quizBestIn .6s cubic-bezier(.34, 1.56, .64, 1) 1.05s backwards;
+}
+@keyframes quizBestIn { from { opacity: 0; transform: scale(.6); } }
 .quizResultButtons { position: relative; display: flex; gap: 10px; margin-top: 20px; }
 .mf-quiz .quizResult .mf-btn { padding-inline: 7px; flex: 1; white-space: normal; }
 .quizShareGroup { display: flex; flex: 1.15; }
@@ -1040,6 +1355,8 @@
         height: clamp(44px, 34dvh - 62px, 112px);
     }
 }
+.wg-quiz-party-stage .mf-quiz--capitals .mf-facts .mf-facts__body { padding-bottom: 14px; }
+.wg-quiz-party-stage .mf-quiz--capitals .mf-facts .mf-facts__points { font-size: 1.25rem; }
 /* Place the score beside the city to leave room for the fact and Next. */
 @media (min-width: 460px) and (max-height: 520px) {
     .mf-quiz .mf-facts .mf-facts__body {
@@ -1071,15 +1388,37 @@
 .mf-quiz .mf-facts {
     transition: opacity 0.2s ease;
 }
-/* Tap targets. "Next round" is the only way on from a Capitals card, and the
-   kit makes it 40px tall. The review card's arrows are 36px circles: they
-   keep their size and get a wider hit area (the kit's own way for the Hint
-   pill), so the card's foot still fits a 320px phone. */
-.mf-quiz .mf-facts__next {
-    min-height: 44px;
+/* The primary action on an answer card, including the final See results. */
+.mf-quiz :is(.mf-facts__next, .mf-next) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 50px;
+    font-size: 1.0625rem;
+    line-height: 1.15;
 }
+.mf-quiz .mf-facts__next {
+    flex: 0 1 65%;
+    padding: 8px 12px;
+}
+.mf-quiz :is(.mf-facts__next, .mf-next)::after {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 3px 3px 0 0;
+    transform: rotate(45deg);
+}
+/* Keep the extra hit area on compact solo review cards. */
 .mf-quiz .mf-summary__arrow {
     position: relative;
+}
+.wg-quiz-review .mf-summary__arrow {
+    width: 44px;
+    height: 44px;
+    font-size: 28px;
 }
 .mf-quiz .mf-summary__arrow::after {
     content: '';
@@ -3715,10 +4054,7 @@
     .quizzesPage__show--compact .quizzesPage__friends { font-size: 13px; }
 }
 .quizzesPage__picker[open] {
-    animation: quizPickerIn 420ms var(--qh-ease-card) backwards;
-}
-@keyframes quizPickerIn {
-    from { transform: translateY(100%); }
+    animation: quizSheetIn 420ms var(--qh-ease-card) backwards;
 }
 .quizzesPage__picker::backdrop {
     background: rgba(0, 0, 0, 0.65);

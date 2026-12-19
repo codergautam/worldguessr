@@ -316,6 +316,15 @@ export default function ProfileTab({
                 {t(profileData.countryCode ? 'changeFlag' : 'setFlag')}
               </Text>
             </Pressable>
+            <Pressable
+              style={({ pressed }) => [
+                styles.logoutButton,
+                pressed && { opacity: 0.8 },
+              ]}
+              onPress={handleLogout}
+            >
+              <Text style={styles.logoutText} adjustsFontSizeToFit numberOfLines={1}>{t('logOut')}</Text>
+            </Pressable>
           </View>
         )}
       </ProfileDashboard>
@@ -340,18 +349,6 @@ export default function ProfileTab({
           )}
 
         </>
-      )}
-      {/* Logout Button (own profile only) */}
-      {isOwnProfile && (
-        <Pressable
-          style={({ pressed }) => [
-            styles.logoutButton,
-            pressed && { opacity: 0.8 },
-          ]}
-          onPress={handleLogout}
-        >
-          <Text style={styles.logoutText}>{t('logOut')}</Text>
-        </Pressable>
       )}
 
       {/* Name Change Modal */}
@@ -598,7 +595,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: 'Lexend',
   },
-  actions: { marginTop: 12, flexDirection: 'row', gap: 10, width: '100%', maxWidth: 580 },
+  actions: { marginTop: 12, flexDirection: 'row', gap: 6, width: '100%', maxWidth: 580 },
   edit: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     minHeight: 44, padding: 6, borderRadius: 15, borderWidth: 1, borderColor: '#7dde85',
@@ -608,10 +605,11 @@ const styles = StyleSheet.create({
   logoutText: { fontFamily: 'Lexend-SemiBold', fontSize: 15, color: 'white' },
   logoutButton: {
     minHeight: 42,
+    maxWidth: '34%',
     alignSelf: 'center',
     justifyContent: 'center',
     paddingVertical: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 10,
     borderRadius: 25,
     backgroundColor: 'rgba(220, 53, 69, 0.12)',
     borderWidth: 1,

@@ -310,6 +310,76 @@
   transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
+/* A saved quiz: opacity only, no scale or blur, so the globe keeps its size
+   from the first frame. The stage stays hidden until the globe is ready, then
+   it and its card fade in together as the compass fades out. */
+.quizHistory {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.9);
+  animation: quizHistoryFade 300ms ease-out backwards;
+  transition: opacity 300ms ease-in-out;
+}
+
+.quizHistory[data-exiting] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.quizHistory :global(.wg-quiz-stage) {
+  transition: opacity 450ms ease-in-out;
+}
+
+.quizHistory:not(:has(:global(.mf-globe--in))) :global(.wg-quiz-stage) {
+  opacity: 0;
+}
+
+.quizHistoryLoader {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  background: center / contain no-repeat;
+  pointer-events: none;
+  animation: quizHistoryFade 300ms ease-out 250ms backwards;
+  transition: opacity 300ms ease-in-out;
+}
+
+.quizHistory:has(:global(.mf-globe--in)) .quizHistoryLoader {
+  opacity: 0;
+}
+
+.quizHistoryNote {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0 24px;
+  transform: translateY(-50%);
+  color: white;
+  font: 500 1.1rem Lexend, sans-serif;
+  text-align: center;
+}
+
+@keyframes quizHistoryFade {
+  from {
+    opacity: 0;
+  }
+}
+
+.quizHistoryBack {
+  position: absolute;
+  z-index: 1000;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(2px, env(safe-area-inset-left));
+  display: flex;
+  height: 40px;
+}
+
 .historicalGameView.entering {
   animation: fadeInGameView 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
   opacity: 0;

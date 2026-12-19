@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { DEFAULT_MODE, NO_TIMER_SECONDS } from '@shared/modes/catalog';
-import { islandOption, manyRegions, MODE_LABEL_KEYS, quizOf, regionLabel, regionsOf } from '@shared/modes/client';
+import { defaultRegion, islandOption, manyRegions, MODE_LABEL_KEYS, quizOf, regionLabel, regionsOf } from '@shared/modes/client';
 import { partyQuizLabels, partyQuizOf, resolveQuizOptions, type QuizPreference } from '@shared/modes/party';
 import CountryFlag from '../CountryFlag';
 import { partyMapCountry, partyMapImage, partyQuizImage } from '@shared/game/partyMapImage';
@@ -54,16 +54,16 @@ export function partyRegionLabel(mode: string, region: string) {
   return regionLabel(mode, region, { t, countryName: (code) => nameFromCode(code, getCurrentLanguage()) });
 }
 
-export function readQuizDraft(game: GameData, mode: string) {
+export function readQuizDraft(game: GameData, mode: string, countryCode?: string | null) {
   const saved = game.partyPreferences?.[mode] as QuizPreference | undefined;
   const patch = game.mode === mode && game.region ? {
     mode, region: game.region, islands: game.islands, lengthChoice: game.lengthChoice,
     timePerRound: partyQuizOf(mode)?.race ? undefined : Math.round(game.timePerRound / 1000),
-  } : { mode };
+  } : { mode, region: saved?.region ?? defaultRegion(mode, countryCode) };
   return resolveQuizOptions(saved, patch).preference ?? resolveQuizOptions(undefined, { mode }).preference;
 }
 
-export function PartyQuizOptions({ draft, onChange, initialField }: { initialField?: PartyField; draft: QuizPreference; onChange: (draft: QuizPreference) => void }) {
+export function PartyQuizOptions({ draft, onChange, initialField, countryCode }: { countryCode?: string | null; initialField?: PartyField; draft: QuizPreference; onChange: (draft: QuizPreference) => void }) {
   const { mode } = draft;
   const spec = partyQuizOf(mode);
   const [smallInfoOpen, setSmallInfoOpen] = useState(false);
@@ -110,7 +110,7 @@ export function PartyQuizOptions({ draft, onChange, initialField }: { initialFie
         <OptionDropdown
           label={regionLabelText}
           value={draft.region}
-          options={regionsOf(mode).map((region) => ({ key: region, label: partyRegionLabel(mode, region) }))}
+          options={regionsOf(mode, countryCode).map((region) => ({ key: region, label: partyRegionLabel(mode, region) }))}
           open={regionOpen}
           onToggle={() => setRegionOpen((open) => !open)}
           onSelect={chooseRegion}

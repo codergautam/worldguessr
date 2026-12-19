@@ -19,6 +19,8 @@ import {
   TextInput,
   StyleSheet,
   ActivityIndicator,
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   ScrollView,
   Platform,
@@ -27,7 +29,7 @@ import {
 import type { TextInputInstance } from 'react-native';
 import SiteBackground from '../../src/components/SiteBackground';
 import { Pressable } from '../../src/components/ui/SfxPressable';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
@@ -54,22 +56,41 @@ export default function PartyJoinScreen() {
   // Landscape is height-bound: the auto-focused number pad covers most of a short
   // viewport, so the content is made scrollable and the input/button are compacted.
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isLandscape = width > height;
   const inputRef = useRef<TextInputInstance>(null);
   const [code, setCode] = useState('');
   const verified = useMultiplayerStore((s) => s.verified);
   const connecting = useMultiplayerStore((s) => s.connecting);
-  const joining = useMultiplayerStore((s) => !!s.partyJoin);
+  const joined = useMultiplayerStore((s) => s.inGame);
+  const joining = useMultiplayerStore((s) => !!s.partyJoin || s.inGame);
   const joinDisabled = connecting || (verified && (code.length !== 6 || joining));
 
   const joinPrivateGame = useMultiplayerStore((s) => s.joinPrivateGame);
   const joinError = useMultiplayerStore((s) => s.joinError);
 
-  // Auto-focus input
+  // The join route stays underneath the lobby. Keep the spinner through the
+  // server reply and fade the controls over the shared photo during the push.
+  const formOpacity = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    const timer = setTimeout(() => inputRef.current?.focus(), 300);
+    if (!joined) {
+      formOpacity.setValue(1);
+      return;
+    }
+    inputRef.current?.blur();
+    const fade = Animated.timing(formOpacity, {
+      toValue: 0, duration: 160, easing: Easing.out(Easing.quad), useNativeDriver: true,
+    });
+    fade.start();
+    return () => fade.stop();
+  }, [joined, formOpacity]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (navigation.isFocused() && !useMultiplayerStore.getState().inGame) inputRef.current?.focus();
+    }, 300);
     return () => clearTimeout(timer);
-  }, []);
+  }, [navigation]);
 
   // Clear error when code changes
   useEffect(() => {
@@ -111,7 +132,13 @@ export default function PartyJoinScreen() {
         ]}
         style={StyleSheet.absoluteFill}
       />
-      <SafeAreaView style={styles.flex} edges={['top', 'bottom', 'left', 'right']}>
+      <Animated.View
+        pointerEvents={joined ? 'none' : 'auto'}
+        style={[styles.flex, {
+          opacity: formOpacity, paddingTop: insets.top, paddingBottom: insets.bottom,
+          paddingLeft: insets.left, paddingRight: insets.right,
+        }]}
+      >
         <View style={styles.header}>
           <Pressable onPress={close} style={styles.backBtn}>
             <Ionicons name="close" size={24} color={colors.white} />
@@ -156,15 +183,14 @@ export default function PartyJoinScreen() {
               onPress={handleJoin}
               disabled={joinDisabled}
             >
-              {verified && joining ? (
-                <ActivityIndicator color={colors.white} />
-              ) : (
-                <Text style={styles.joinBtnText}>{t(connecting ? 'connecting' : verified ? 'join' : 'retry')}</Text>
-              )}
+              <Text style={[styles.joinBtnText, verified && joining && styles.hiddenLabel]}>
+                {t(connecting ? 'connecting' : verified ? 'join' : 'retry')}
+              </Text>
+              {verified && joining && <ActivityIndicator style={StyleSheet.absoluteFill} color={colors.white} />}
             </Pressable>
           </ScrollView>
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </Animated.View>
     </View>
   );
 }
@@ -231,5 +257,6 @@ const styles = StyleSheet.create({
   },
   joinBtnLandscape: { marginTop: spacing.lg },
   joinBtnDisabled: { opacity: 0.5 },
+  hiddenLabel: { opacity: 0 },
   joinBtnText: { color: colors.white, fontSize: fontSizes.md, fontFamily: 'Lexend-Bold' },
 });

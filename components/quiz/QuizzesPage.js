@@ -79,7 +79,7 @@ function useMatch(query) {
   return on;
 }
 
-export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
+export default function QuizzesPage({ countryCode: playerCountry, initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
   const { t: text, lang } = useTranslation('common');
   const [mode, setMode] = useState(() => (QUIZ_IDS.includes(initialMode) ? initialMode : ORDER[0]));
   // The chosen region of each list (regionStoreKey): the continents, shared
@@ -177,9 +177,10 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const quiz = quizOf(mode);
+  const countryCode = mounted ? playerCountry : null;
   const regionFor = (id) => {
     const r = regions[regionStoreKey(id)];
-    return isRegionOf(id, r) ? r : defaultRegion(id);
+    return isRegionOf(id, r) ? r : defaultRegion(id, countryCode);
   };
   const region = regionFor(mode);
   const compact = useMatch(COMPACT_BOARD_QUERY);
@@ -276,7 +277,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
     track.querySelectorAll('.quizzesPage__chip').forEach((c) => ro.observe(c));
     document.fonts?.ready.then(place);
     return () => ro.disconnect();
-  }, [region, mode, boardPicker]);
+  }, [region, mode, boardPicker, countryCode]);
 
   // The plate goes to the shown row (rows differ in height on phones, and
   // group headings sit between them).
@@ -538,7 +539,8 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
   const name = text(MODE_LABEL_KEYS[mode]);
   const { Tile: ShownTile } = hubView(quiz);
 
-  const regionButtons = regionsOf(mode).map((r) => (
+  const boardRegions = regionsOf(mode, countryCode);
+  const regionButtons = boardRegions.map((r) => (
     <button
       key={r}
       type="button"
@@ -760,7 +762,7 @@ export default function QuizzesPage({ initialMode, onPlay, onParty, onJoinParty,
                     <button type="button" className="quizzesPage__close" aria-label={text('close')} onClick={() => closeDialog(pickerRef.current)}><IoClose /></button>
                   </div>
                   <div className="quizzesPage__choices">
-                    {regionsOf(mode).map((r) => (
+                    {boardRegions.map((r) => (
                       <button type="button" key={r} aria-pressed={region === r} onClick={() => {
                         setRegion(r);
                         closeDialog(pickerRef.current);

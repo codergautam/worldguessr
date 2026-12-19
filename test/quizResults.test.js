@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import QuizResults, { resultLink } from '../components/quiz/QuizResults.jsx';
+import { quizUrl } from '../components/modes/quizClient.js';
 import en from '../public/locales/en/common.json';
 
 const host = {
@@ -14,6 +15,16 @@ const render = (mode, result) => renderToStaticMarkup(createElement(QuizResults,
 }));
 
 describe('solo quiz results', () => {
+  it('keeps the World board choice on reload without leaking it into other URLs', () => {
+    const path = '/quizzes/countries';
+    const selected = quizUrl(path, '?crazygames=true&foo=1', true);
+    expect(selected).toBe(path + '?crazygames=true&foo=1&islands=1');
+    const search = new URL(selected, 'https://www.worldguessr.com').search;
+    expect(quizUrl(path, search, false)).toBe(path + '?crazygames=true&foo=1');
+    expect(quizUrl('/quizzes', search)).toBe('/quizzes?crazygames=true&foo=1');
+    expect(quizUrl('/', '?islands=1')).toBe('/');
+  });
+
   it('uses the board unit and a single native share action for UK regions', () => {
     const html = renderToStaticMarkup(createElement(QuizResults, {
       host: { ...host, countryName: () => 'United Kingdom' }, mode: 'states', region: 'GB',
@@ -28,10 +39,16 @@ describe('solo quiz results', () => {
   it('offers a retry before opening the full list', () => {
     const html = render('countries', { time: '12:08.5', first: 113, count: 155, practice: () => {} });
     expect(html).not.toContain('first try');
+    expect(html).toContain('You found them all!');
     expect(html).toContain('Share');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('Retry 42 places');
     expect(html).not.toContain('<ol');
+  });
+
+  it('counts retries from the two places played on a shortened board', () => {
+    const html = render('countries', { time: '0:08', first: 1, count: 155, rows: () => [{}, {}], practice: () => {} });
+    expect(html).toContain('Retry 1 place');
   });
 
   it('offers only the places still left after practice', () => {
@@ -44,6 +61,12 @@ describe('solo quiz results', () => {
     const html = render('countries', { time: '12:08.5', first: 155, count: 155 });
     expect(html).not.toContain('Retry');
     expect(html).toContain('Share');
+  });
+
+  it('uses the mobile save decision even when the kit includes this score in best', () => {
+    const run = { score: 10000, best: 10000, history: [{ points: 5000 }, { points: 5000 }] };
+    expect(render('capitals', { ...run, newBest: false })).not.toContain('New best');
+    expect(render('capitals', { ...run, newBest: true })).toContain('New best');
   });
 
   it('shows the number of perfect rounds without opening the list', () => {
@@ -61,7 +84,8 @@ describe('solo quiz results', () => {
 
   it('keeps zero points and the actual maximum visible', () => {
     const html = render('shapes', { score: 0, best: 0, history: [{}, {}] });
-    expect(html).toContain('0<span>/ 10,000</span>');
+    expect(html).toContain('<span class="quizResultMax">/ 10,000</span>');
+    expect(html).toContain('Good start!');
     expect(html).not.toContain('New best');
     expect(html).toContain('Share');
   });

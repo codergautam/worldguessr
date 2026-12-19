@@ -45,6 +45,16 @@ function liveGame({ mode = 'flags', players, locations = [flagsRound], teamGame 
   return game;
 }
 
+it('gives Capitals six seconds between rounds and five seconds before final standings', () => {
+  const game = liveGame({ mode: 'capitals', players: [], locations: [flagsRound, flagsRound] });
+  expect(game.getRoundRevealMs()).toBe(6000);
+  game.curRound = 2;
+  expect(game.getRoundRevealMs()).toBe(5000);
+  game.curRound = 1;
+  game.mode = 'classic';
+  expect(game.getRoundRevealMs()).toBe(10000);
+});
+
 describe('flags scoring through Game.scoreFor', () => {
   it('free-for-all: inside the country is 5000, a miss is distance to the label point at missMaxDist', () => {
     const game = liveGame({ players: [{ id: 'a', guess: PARIS, final: true }, { id: 'b', guess: ATLANTIC, final: true }] });

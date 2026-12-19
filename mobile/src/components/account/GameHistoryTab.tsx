@@ -12,7 +12,7 @@ import { api } from '../../services/api';
 import { GlassCard, formatTimeAgo, formatTime, sharedStyles } from './shared';
 import { getCurrentLanguage, t } from '../../shared';
 import { nameFromCode } from '../../shared/data/countryHelpers';
-import { raceHistory, type RaceResult } from '@shared/modes/history';
+import { canOpenHistory, raceHistory, type RaceResult } from '@shared/modes/history';
 import { MODE_LABEL_KEYS, quizOf } from '@shared/modes/client';
 
 interface GameHistoryTabProps {
@@ -187,12 +187,13 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
         // matchmade 2v2 (gameType '2v2', which never sets the party-only flag).
         const isTeamGame = !!(game.settings?.teamGame || game.gameType === '2v2');
         const isVictory = game.userStats?.finalRank === 1;
+        const canOpen = canOpenHistory(game);
         const race = raceHistory(game, t, code => nameFromCode(code, getCurrentLanguage()));
 
         return (
           <Pressable
             key={game.gameId}
-            disabled={!!race}
+            disabled={!canOpen}
             onPress={() => router.push({
               pathname: '/game/results',
               params: { gameId: game.gameId, fromHistory: 'true' },
@@ -210,7 +211,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={styles.gameDate}>{formatTimeAgo(game.endedAt)}</Text>
-                {!race && <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.4)" />}
+                {canOpen && <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.4)" />}
               </View>
             </View>
 

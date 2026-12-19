@@ -27,14 +27,13 @@ import { adSlotComing } from "./utils/adArm";
 import useAdFree from "@/lib/adFree";
 import CrazyGamesBanner from "./bannerAdCrazyGames";
 import GameDistributionBanner from "./bannerAdGameDistribution";
-import AnimatedCounter from "./AnimatedCounter";
 import gameStorage from "./utils/localStorage";
 import HealthBar from "./duelHealthbar";
 import TeamScorebar from "./teamScorebar";
 import deriveTeamEndFallback from "./utils/teamDuelEndFallback";
 import getMyTeam from "./utils/getMyTeam";
 import { DUEL_INTRO_EXIT_MS } from "./utils/duelIntroTiming";
-import Countdown, { DIGIT_SLOT } from "./roundTimer";
+import RoundChip from "./RoundChip";
 import usePlaygamaPause from "./usePlaygamaPause";
 import { getPlaygamaPaused, sendPlaygamaMessage } from "./utils/playgamaBridge";
 import { isCrazyGamesHost } from "./utils/getPlatform";
@@ -2014,29 +2013,16 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
           the bars carry the real state here, so the round is a footnote and
           the clock is the hero. */}
       {multiplayerState?.gameData?.duel && multiplayerState?.gameData?.public && (
-      <span className={`timer duel timer--two-line ${!multiplayerTimerShown ? '' : 'shown'} ${mpFinal5 && !showAnswer && !pinPoint && multiplayerState?.gameData?.state === 'guess' ? 'critical' : ''}`}>
-        <span className="timer__round-label">{text("round", {r:multiplayerState?.gameData?.curRound, mr: multiplayerState?.gameData?.rounds})}</span>
-        <span className="timer__main-row">
-          {!(multiplayerState?.gameData?.timePerRound === 86400000 && mpOver120)
-            ? <span className="timer__countdown">
-                {/* deadline=null PAUSES the rAF loop entirely (roundTimer.js
-                    bails and renders null). While the pill is hidden it is
-                    opacity:0 but stays mounted, so the timer was burning a
-                    frame callback per frame through the entire answer reveal
-                    and end screen. Full pause is the cadence the roundTimer
-                    header ruling permits; re-show restarts the effect on the
-                    deadline change and useLayoutEffect writes digits before
-                    paint, so there is no blank frame. */}
-                <Countdown
-                  deadline={multiplayerTimerShown ? multiplayerState?.gameData?.nextEvtTime : null}
-                  timeOffset={timeOffset}
-                  template={`${DIGIT_SLOT}s`}
-                />
-              </span>
-            : null
-          }
-        </span>
-      </span>
+      // deadline=null pauses the countdown while the pill is hidden (it stays
+      // mounted at opacity 0); re-showing restarts it on the deadline change.
+      <RoundChip
+        className={`timer duel timer--two-line ${!multiplayerTimerShown ? '' : 'shown'}`}
+        critical={mpFinal5 && !showAnswer && !pinPoint && multiplayerState?.gameData?.state === 'guess'}
+        label={text("round", {r:multiplayerState?.gameData?.curRound, mr: multiplayerState?.gameData?.rounds})}
+        clock={!(multiplayerState?.gameData?.timePerRound === 86400000 && mpOver120)}
+        deadline={multiplayerTimerShown ? multiplayerState?.gameData?.nextEvtTime : null}
+        timeOffset={timeOffset}
+      />
       )}
 
       {/* Non-duel multiplayer timer — two line style. timer--with-scorebar:
@@ -2049,21 +2035,14 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
           top:100 on narrow screens, which is exactly where the centered
           stacked timer would land — CG keeps the right-anchored spot. */}
       {!(multiplayerState?.gameData?.duel && multiplayerState?.gameData?.public) && (
-      <span className={`timer timer--two-line ${multiplayerState?.gameData?.teamGame && !leaderboardVisible && !inCrazyGames ? 'timer--with-scorebar' : ''} ${!multiplayerTimerShown ? '' : 'shown'} ${mpFinal5 && !showAnswer && !pinPoint && multiplayerState?.gameData?.state === 'guess' ? 'critical' : ''}`}>
-        <span className="timer__round-label">{text("round", {r:multiplayerState?.gameData?.curRound, mr: multiplayerState?.gameData?.rounds})}</span>
-        <span className="timer__main-row">
-          {!(multiplayerState?.gameData?.timePerRound === 86400000 && mpOver120)
-            ? <span className="timer__countdown">
-                {/* deadline=null pauses the rAF — same note as the duel pill. */}
-                <Countdown
-                  deadline={multiplayerTimerShown ? multiplayerState?.gameData?.nextEvtTime : null}
-                  timeOffset={timeOffset}
-                  template={`${DIGIT_SLOT}s`}
-                />
-              </span>
-            : null
-          }
-        </span>
+      <RoundChip
+        className={`timer timer--two-line ${multiplayerState?.gameData?.teamGame && !leaderboardVisible && !inCrazyGames ? 'timer--with-scorebar' : ''} ${!multiplayerTimerShown ? '' : 'shown'}`}
+        critical={mpFinal5 && !showAnswer && !pinPoint && multiplayerState?.gameData?.state === 'guess'}
+        label={text("round", {r:multiplayerState?.gameData?.curRound, mr: multiplayerState?.gameData?.rounds})}
+        clock={!(multiplayerState?.gameData?.timePerRound === 86400000 && mpOver120)}
+        deadline={multiplayerTimerShown ? multiplayerState?.gameData?.nextEvtTime : null}
+        timeOffset={timeOffset}
+      >
         {/* Host stall-relief: with the timer disabled, idle players hold the
             round open forever — one tap collapses it to ~1s (server re-checks
             host + private). Gated on the same >120s condition that hides the
@@ -2083,41 +2062,32 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
             }}
           >{text("endRound")}</button>
         )}
-      </span>
+      </RoundChip>
       )}
 
-      <span className={`timer timer--two-line ${!onboardingTimerShown ? '' : 'shown'} ${obFinal5 && !showAnswer && !pinPoint && onboarding ? 'critical' : ''}`}>
-        <span className="timer__round-label">{onboarding ? text("tutorialRound", {round: onboarding.round, total: onboarding.locations?.length || 3}) : text("round", {r:onboarding?.round, mr: 5})}</span>
-        <span className="timer__main-row">
-          <span className="timer__score-width" aria-hidden="true">00,000 {text("points")}</span>
-          {obHasTime
-            ? <><span className="timer__countdown">
-                {/* deadline=null pauses the rAF — same note as the duel pill. */}
-                <Countdown deadline={onboardingTimerShown && !playgamaPaused ? onboarding?.nextRoundTime : null} template={`${DIGIT_SLOT}s`} />
-              </span> &middot; </>
-            : null
-          }
-          <AnimatedCounter value={onboarding?.points || 0} showIncrement={false} /> {text("points")}
-        </span>
-      </span>
+      <RoundChip
+        className={`timer timer--two-line ${!onboardingTimerShown ? '' : 'shown'}`}
+        critical={!!(obFinal5 && !showAnswer && !pinPoint && onboarding)}
+        label={onboarding ? text("tutorialRound", {round: onboarding.round, total: onboarding.locations?.length || 3}) : text("round", {r:onboarding?.round, mr: 5})}
+        scoreWidth={`00,000 ${text("points")}`}
+        clock={!!obHasTime}
+        deadline={onboardingTimerShown && !playgamaPaused ? onboarding?.nextRoundTime : null}
+        points={onboarding?.points || 0}
+        pointsLabel={text("points")}
+      />
 
         {
           singlePlayerRound && !singlePlayerRound?.done && (
-            <span className={`timer timer--two-line shown ${dailyMode ? 'onTop' : ''} ${spFinal5 && gameOptions.timePerRound > 0 && !showAnswer && !pinPoint ? 'critical' : ''}`}>
-              <span className="timer__round-label">{text("round", {r: singlePlayerRound.round, mr: singlePlayerRound.totalRounds})}</span>
-              <span className="timer__main-row">
-                <span className="timer__score-width" aria-hidden="true">
-                  {gameOptions.timePerRound > 0 && !blinkRound ? '000s · ' : ''}00,000 {text("points")}
-                </span>
-                {gameOptions.timePerRound > 0 && !showAnswer && spHasTime
-                  ? <><span className="timer__countdown">
-                      <Countdown deadline={roundStartTime && !playgamaPaused ? roundStartTime + gameOptions.timePerRound * 1000 : null} template={`${DIGIT_SLOT}s`} />
-                    </span> &middot; </>
-                  : null
-                }
-                <AnimatedCounter value={singlePlayerRound.locations.reduce((acc, cur) => acc + cur.points, 0)} showIncrement={false} /> {text("points")}
-              </span>
-            </span>
+            <RoundChip
+              className={`timer timer--two-line shown ${dailyMode ? 'onTop' : ''}`}
+              critical={!!(spFinal5 && gameOptions.timePerRound > 0 && !showAnswer && !pinPoint)}
+              label={text("round", {r: singlePlayerRound.round, mr: singlePlayerRound.totalRounds})}
+              scoreWidth={`${gameOptions.timePerRound > 0 && !blinkRound ? '000s · ' : ''}00,000 ${text("points")}`}
+              clock={!!(gameOptions.timePerRound > 0 && !showAnswer && spHasTime)}
+              deadline={roundStartTime && !playgamaPaused ? roundStartTime + gameOptions.timePerRound * 1000 : null}
+              points={singlePlayerRound.locations.reduce((acc, cur) => acc + cur.points, 0)}
+              pointsLabel={text("points")}
+            />
           )
         }
 

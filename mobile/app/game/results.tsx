@@ -41,6 +41,7 @@ import StampsEarnedDisplay from '../../src/components/multiplayer/StampsEarnedDi
 import EmoteReactions from '../../src/components/multiplayer/EmoteReactions';
 import GameChat from '../../src/components/multiplayer/GameChat';
 import TeamScoreline from '../../src/components/multiplayer/TeamScoreline';
+import { savedPartyQuiz, type SavedQuizParty } from '@shared/modes/history';
 import BackButton from '../../src/components/ui/BackButton';
 import ReviewPromptModal from '../../src/components/ReviewPromptModal';
 import QuizRoundTag, { type QuizRoundInfo } from '../../src/components/quiz/QuizRoundTag';
@@ -487,6 +488,8 @@ export default function GameResultsScreen() {
       || soloRequeue2v2);
 
   // History mode: fetch game details and transform into RoundResult[]
+  const [quizHistory, setQuizHistory] = useState<SavedQuizParty | null>(null);
+  const closeQuizLayer = useRef<(() => boolean) | null>(null);
   const [historyLoading, setHistoryLoading] = useState(!!gameId && !rounds);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyData, setHistoryData] = useState<{ score: number; rounds: RoundResult[] } | null>(null);
@@ -510,6 +513,11 @@ export default function GameResultsScreen() {
         const secret = useAuthStore.getState().secret;
         if (!secret) { setHistoryError(t('notAuthenticated')); setHistoryLoading(false); return; }
         const data = await api.gameDetails(secret, gameId);
+        const party = isHistoryView && savedPartyQuiz(data.game);
+        if (party) {
+          setQuizHistory(party);
+          return;
+        }
         const game = data.game as any;
         const myId: string = game.currentUserId;
         const myPlayer = game.players.find((p: any) => p.accountId === myId);
@@ -682,7 +690,7 @@ export default function GameResultsScreen() {
       }
     };
     fetchHistory();
-  }, [gameId]);
+  }, [gameId, isHistoryView, rounds]);
 
   // Built during render, not in an effect, so a duel's first frame already
   // shows its Victory/Defeat header instead of the solo stars and score.
@@ -1329,6 +1337,7 @@ export default function GameResultsScreen() {
   }, [isLiveMultiplayer, isPrivateParty, isPartyHost]);
   const handleBackPress = useCallback(() => {
     if (isHistoryView) {
+      if (closeQuizLayer.current?.()) return;
       router.back();
       return;
     }
@@ -1572,6 +1581,16 @@ export default function GameResultsScreen() {
         <Pressable onPress={() => router.back()} style={{ marginTop: 16 }}>
           <Text style={{ color: '#4CAF50', fontFamily: 'Lexend-SemiBold' }}>{t('back')}</Text>
         </Pressable>
+      </View>
+    );
+  }
+  if (quizHistory) {
+    // Keep the embedded globe out of the Street View results startup path.
+    const QuizWebView = require('../../src/components/quiz/QuizWebView').default as typeof import('../../src/components/quiz/QuizWebView').default;
+    return (
+      <View style={styles.root}>
+        <QuizWebView party={quizHistory} closeLayerRef={closeQuizLayer} onPartyIntent={() => {}} onExit={handleBackPress} />
+        <BackButton style={{ position: 'absolute', top: insets.top + 8, left: insets.left + 12 }} onPress={handleBackPress} />
       </View>
     );
   }

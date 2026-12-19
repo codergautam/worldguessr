@@ -51,7 +51,7 @@ export default async function handler(req, res) {
     // Fetch user's games with pagination
     const games = await Game.find({
       'players.accountId': user._id
-    })
+    }, { 'settings.raceOrder': 0, 'players.race.findMs': 0 })
     .sort({ endedAt: -1 }) // Most recent first
     .skip(skip)
     .limit(limitNum)
@@ -118,7 +118,8 @@ export default async function handler(req, res) {
           totalXp: userPlayer?.totalXp || 0,
           averageTimePerRound: userPlayer?.averageTimePerRound || 0,
           finalRank: userPlayer?.finalRank ?? 1,
-          ...(userPlayer?.race && { race: userPlayer.race }),
+          // A solo race with saved finds can be replayed; the finds themselves stay out of the list.
+          ...(userPlayer?.race && { race: (({ tiers, findMs, ...race }) => (tiers ? { ...race, replay: true } : race))(userPlayer.race) }),
           elo: userPlayer?.elo || null,
           team: userPlayer?.team || null
         },

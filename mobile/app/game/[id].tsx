@@ -26,7 +26,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, calcPoints, findDistance, getPlayerColor, pickBestTeamGuessIds } from '../../src/shared';
-import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
+import { spacing, fontSizes } from '../../src/styles/theme';
 import { GAME_HUD_MAX_FONT_MULT } from '../../src/styles/webType';
 import { gameUiScale, isTabletSize, useGameUiScale } from '../../src/styles/responsive';
 import { api } from '../../src/services/api';
@@ -59,7 +59,7 @@ import { hydrateSeenLocs, markSeenLoc, seenLocs } from '../../src/services/seenL
 import { clearPool, fillPool, takeRounds, type PoolMeta } from '../../src/services/locationPool';
 import { shuffle } from '../../src/shared/data/countryHelpers';
 import GameLoadingOverlay from '../../src/components/game/GameLoadingOverlay';
-import GameTimer from '../../src/components/game/GameTimer';
+import GameTimer, { HUD_PLATE } from '../../src/components/game/GameTimer';
 import MapSelectorModal, { SvMode } from '../../src/components/game/MapSelectorModal';
 import CountryEndBanner from '../../src/components/game/CountryEndBanner';
 import ClassicEndBanner, { type MpRoundVerdict } from '../../src/components/game/ClassicEndBanner';
@@ -3480,25 +3480,13 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   mapSelectorBtn: {
+    ...HUD_PLATE,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Platform.OS === 'android' ? '#1a4423' : 'rgba(26, 68, 35, 0.9)',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.primary,
     maxWidth: 210,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 10,
-      },
-      android: { elevation: 6 },
-    }),
   },
   mapSelectorBtnDisabled: {
     opacity: 0.65,

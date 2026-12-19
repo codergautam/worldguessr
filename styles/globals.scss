@@ -1898,7 +1898,8 @@ body:has(.map-launch) .navbar {
     transform: scale(1.05);
 }
 
-/* Fix for game options button overflow in navbar */
+/* The in-game map and mode pills: the round chip's plate (styles/roundChip.css
+   tokens), so the two read as one set, and they stay one line. */
 .gameBtn.navBtn.g2_green_button.g2_lexend {
     white-space: nowrap;
     overflow: hidden;
@@ -1907,6 +1908,18 @@ body:has(.map-launch) .navbar {
     display: flex;
     align-items: center;
     gap: 8px;
+    background: var(--hud-plate-bg);
+    background-color: var(--hud-plate-fill);
+    border: var(--hud-plate-border);
+    border-radius: var(--hud-plate-radius);
+    box-shadow: var(--hud-plate-shadow);
+    text-shadow: var(--hud-plate-text-shadow);
+    font-weight: 600;
+    letter-spacing: 0.025em;
+}
+
+.gameBtn.navBtn.g2_green_button.g2_lexend:hover {
+    background-color: var(--primary);
 }
 
 .gameBtn.navBtn.g2_green_button.g2_lexend svg {
@@ -2214,54 +2227,16 @@ h1, h2, h3, span, label {
     height: 80%;
 }
 
+// Where the game's round chip sits. How it looks and animates is the shared
+// chip's (styles/roundChip.css, components/RoundChip.js).
 .timer {
-    font-family: lexend;
-    font-weight: 600;
     z-index: 102;
     position: fixed;
     top: 50px;
     right: 0;
-    font-size: clamp(1.1rem, 2vw, 1.5rem);
-    /* NO backdrop-filter — same ruling as .g2_container and .health-bar-bg.
-       A backdrop-filter region is re-sampled and re-blurred every time the
-       pixels behind it change, and this chip is fixed over the LIVE Street View
-       pano AND rewrites its own text every tenth of a second in the last 10s.
-       That is a forced re-blur per digit, on the frames the player cares about
-       most. The blur is not coming back.
-
-       AND THE DARK UNDERLAY THAT REPLACED IT IS NOT COMING BACK EITHER. When the
-       blur came out, a flat `linear-gradient(rgba(6,16,10,0.55))` layer went in
-       to "do the frost's legibility job". It was compensating for nothing:
-       --primaryTransparent is rgba(36,87,52,0.85), so this pill was already 85%
-       opaque and the blur had almost no backdrop left to soften. All the layer
-       actually did was drop a 55% black sheet over the green and turn a light
-       HUD chip into a dark one. Removing the blur cost no legibility; adding
-       that did cost the look, and the owner said so.
-
-       What carries the text now is what carried it before the blur ever
-       existed: an 85% opaque plate, a 2px --primary frame and the text-shadow at
-       the bottom of this rule. If a future pano genuinely proves too bright for
-       it, raise --primaryTransparent's alpha or the text-shadow — do NOT stack a
-       black sheet on top, and do NOT reintroduce backdrop-filter. */
-    background: var(--gradLight);
-    background-color: var(--primaryTransparent);
-    padding: 12px 20px;
-    border: 2px solid var(--primary);
-    border-radius: 16px;
-    color: white;
-    user-select: none;
-    pointer-events: none;
-    width: max-content;
     // Keep round-to-round visibility changes instant.
     opacity: 0;
-    box-shadow:
-        0 8px 32px rgba(0, 0, 0, 0.35),
-        0 4px 12px rgba(36, 87, 52, 0.3),
-        inset 0 1px 0 rgba(255, 255, 255, 0.15);
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
     margin-right: 10px;
-    letter-spacing: 0.025em;
-    font-variant-numeric: tabular-nums;
 }
 
 .timer.shown {
@@ -2348,15 +2323,6 @@ body:has(.g2_slide_out) .navbar .friendBtn {
     top: 10px;
 }
 
-.timer--two-line {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: 2px;
-    padding: 8px 20px 12px;
-}
-
 // Host "End round" stall-relief button (timer-disabled private games only).
 .timer__force-end {
     // The pill itself is pointer-events:none so the HUD never eats map
@@ -2377,29 +2343,6 @@ body:has(.g2_slide_out) .navbar .friendBtn {
     &:hover {
         background: rgba(0, 0, 0, 0.45);
     }
-}
-
-.timer__round-label {
-    font-size: 0.7em;
-    opacity: 0.75;
-    letter-spacing: 0.05em;
-}
-
-.timer__main-row {
-    font-size: 1.1em;
-}
-
-// Reserve the full score at the counter's bold animation weight, even during reveals.
-.timer__score-width {
-    display: block;
-    height: 0;
-    visibility: hidden;
-    font-weight: 700;
-}
-
-.timer__countdown {
-    display: inline-block;
-    text-align: center;
 }
 
 .timer.duel {
@@ -2522,45 +2465,10 @@ body:has(.g2_slide_out) .navbar .friendBtn {
 
 
 
-// Critical timer states for under 5 seconds - softer red
+// The last five seconds' scale, kept with the chip's positioning transforms
+// (the red and the pulse are the shared chip's).
 .timer.critical {
-    /* The dark underlay came out here with the one on .timer itself. This red is
-       0.9 alpha over an 85% opaque plate, so the sheet behind it was doing
-       almost nothing except making the last five seconds a shade muddier than
-       the fifty before them — on the one state that is supposed to read hotter,
-       not darker. */
-    background: linear-gradient(135deg, rgba(220, 100, 100, 0.9) 0%, rgba(200, 80, 80, 0.9) 100%);
-    border-color: rgba(255, 200, 200, 0.5);
-    box-shadow:
-        0 8px 32px rgba(0, 0, 0, 0.4),
-        0 4px 20px rgba(220, 100, 100, 0.4),
-        0 0 25px rgba(220, 100, 100, 0.3),
-        inset 0 1px 0 rgba(255, 255, 255, 0.15);
     transform: translateY(0) scale(1.05);
-}
-
-/* Last-5s pulse. This used to animate box-shadow (4-5 layers, up to 60px blur)
-   AND filter: brightness() directly on .timer at 60fps. Neither is a compositor
-   property, so it forced a full repaint of the chip every frame for 5 seconds
-   straight — stacked on the backdrop-filter re-blur that used to live here and
-   on the digits changing 10x/sec. All three costs multiplied, in the exact
-   window the player is staring at the timer.
-   Now the extra glow is its own layer and OPACITY is the only thing that moves,
-   which the compositor handles without ever repainting. The shadow is outer, so
-   it paints outside the border box and can never cover the digits. */
-.timer.critical::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    box-shadow:
-        0 12px 40px rgba(0, 0, 0, 0.5),
-        0 6px 30px rgba(220, 100, 100, 0.6),
-        0 0 40px rgba(220, 100, 100, 0.5),
-        0 0 60px rgba(220, 100, 100, 0.2);
-    opacity: 0;
-    animation: timerPulse 1s ease-in-out infinite;
 }
 
 .timer.duel.critical {
@@ -2581,11 +2489,6 @@ body:has(.g2_slide_out) .navbar .friendBtn {
 //     border: 8px solid transparent;
 // }
 
-// Compositor-only: opacity on .timer.critical::after, nothing else.
-@keyframes timerPulse {
-    0%, 100% { opacity: 0; }
-    50% { opacity: 1; }
-}
 
 // @keyframes screenPulse {
 //     0% {
@@ -2629,79 +2532,6 @@ body:has(.g2_slide_out) .navbar .friendBtn {
 //     animation: screenPulse 1s ease-in-out infinite;
 //     border: 8px solid transparent;
 // }
-
-// Animated Counter Styles
-.animated-counter {
-    position: relative;
-    display: inline-block;
-    font-variant-numeric: tabular-nums;
-    /* `all` forced the browser to diff every animatable property on each style
-       recalc, and this element's text is rewritten 30x/sec during a count-up.
-       Colour is the only thing that ever transitions here (the green flash
-       itself lives on .counter-value's own animation). Same fix already applied
-       to .health-bar-container.modern and #miniMapArea.answerNotShown. */
-    transition: color 0.3s ease;
-}
-
-.animated-counter.animating .counter-value {
-    color: #22c55e;
-    font-weight: 700;
-    text-shadow: 0 0 8px rgba(34, 197, 94, 0.3);
-    animation: counterGlow 0.8s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-
-.increment-indicator {
-    position: absolute;
-    left: 100%;
-    top: -50%;
-    margin-left: 8px;
-    font-weight: 700;
-    font-size: 0.9em;
-    pointer-events: none;
-    white-space: nowrap;
-    // Duration comes inline from AnimatedCounter; name/curve/fill live here
-    // so scoped contexts can swap keyframes (see .team-scorebar).
-    animation-name: pointIncrement;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-    animation-fill-mode: forwards;
-}
-
-@keyframes pointIncrement {
-    0% {
-        opacity: 0;
-        transform: translateY(0) scale(0.8);
-    }
-    20% {
-        opacity: 1;
-        transform: translateY(-8px) scale(1.1);
-    }
-    50% {
-        opacity: 1;
-        transform: translateY(-16px) scale(1);
-    }
-    100% {
-        opacity: 0;
-        transform: translateY(-32px) scale(0.9);
-    }
-}
-
-@keyframes counterGlow {
-    0% {
-        color: inherit;
-        text-shadow: none;
-        transform: scale(1);
-    }
-    30% {
-        color: #22c55e;
-        text-shadow: 0 0 12px rgba(34, 197, 94, 0.5);
-        transform: scale(1.05);
-    }
-    100% {
-        color: inherit;
-        text-shadow: none;
-        transform: scale(1);
-    }
-}
 
 // Enhanced styling for round over screen point animations
 .points-display.animating {

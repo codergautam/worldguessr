@@ -47,7 +47,7 @@ import { DEFAULT_MODE, getMode, isQuizMode } from '../../shared/modes/catalog.js
 import { scoreGuess, scoreGuessDetailed } from '../../shared/modes/score.js';
 import { generateRounds, choicePoint } from '../../shared/modes/rounds.js';
 import { generatePartyRaceOrder, PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE } from '../partyOptions.js';
-import { acceptPick, awayChanged, createRace, depart, expire, hasQuorum, raceSnapshot, resumeRace, standings } from '../partyRace.js';
+import { acceptPick, awayChanged, createRace, depart, expire, finalStandings, hasQuorum, raceSnapshot, resumeRace, standings } from '../partyRace.js';
 const COUNTRY_INDEX = buildCountryIndex(borders);
 
 // The quiz fields a round location may carry, for the saved Game doc. Returns
@@ -421,7 +421,6 @@ export default class Game {
     const initial = this.getInitialSendState(player);
     if (requestId) initial.requestId = requestId;
     player.send(initial);
-    if (!this.public && !this.duel && !this.is2v2Lobby && this.state === 'waiting') this.sendStateUpdate();
   }
 
   getInitialSendState(player) {
@@ -557,12 +556,15 @@ export default class Game {
       // Undim for the OTHERS only — the rejoiner's snapshot above was
       // serialized after the flag cleared, so it already shows them live.
       if (wasDisconnected) {
+        const lobbyUpdate = this.state === 'waiting' && !this.public && !this.duel && !this.is2v2Lobby
+          ? { type: 'player', action: 'update', id: player.id, patch: { disconnected: false } }
+          : null;
         for (const playerId of Object.keys(this.players)) {
           if (playerId === player.id) continue;
           const p = players.get(playerId);
           if (!p) continue;
           try {
-            p.send(this.getSendableState(false, playerId));
+            p.send(lobbyUpdate ?? this.getSendableState(false, playerId));
           } catch (e) {
             console.error('rejoinGame undim: send failed for', playerId, e?.message);
           }
@@ -996,6 +998,14 @@ export default class Game {
     return this.locations.length === this.rounds;
   }
 
+  getRoundRevealMs() {
+    const finalRound = this.curRound >= this.rounds;
+    if (this.mode === 'capitals' && !finalRound) return 6000;
+    // Team reveals have a second more for the verdict, credit and damage.
+    return this.waitBetweenRounds - (finalRound && !this.duel ? 5000 : 0)
+      + (this.teamDuel || this.teamGame ? 1000 : 0);
+  }
+
   partyState() {
     if (this.public || this.duel || this.is2v2Lobby) return {};
     const { enabled, scoring, allowPick } = this.classicTeams ?? {};
@@ -1007,7 +1017,7 @@ export default class Game {
       runId: this.runId,
       ready: this.partyReady(),
       partyMapUnavailable: this.partyMapUnavailable,
-      partyQuizBlocked: this.partyQuizBlocked(),
+      partyQuizBlocked: isQuizMode(this.mode) && this.partyQuizBlocked(),
       partyPreferences: this.partyPreferences,
       classicTeam: this.mode !== DEFAULT_MODE && this.classicTeams ? { enabled, scoring, allowPick } : null,
       ...(isQuizMode(this.mode) || this.classicTeams ? { roundPoints: this.lastRoundPoints } : {}),
@@ -1169,6 +1179,21 @@ export default class Game {
     // matchmade flag dissolve their team on cancel.
     if (this.is2v2Lobby) this.autoPaired = false;
 
+    // A real departure removes a seat. A connection drop keeps it for rejoin.
+    // Send the lobby snapshot directly, without a one-player live quiz in between.
+    if (this.runId && isQuizMode(this.mode) && !isPlayerHost && !this.cleanupInProgress &&
+        ['getready', 'guess'].includes(this.state) && Object.keys(this.players).length === 1) {
+      // Races have zero rounds. Keep earned times and let an expired race score normally.
+      const unfinished = this.race
+        ? Date.now() < this.race.deadlineAt && !this.race.seats.some(seat => seat.elapsedMs !== null)
+        : !matchDecided;
+      if (unfinished) {
+        this.resetGame();
+        this.sendAllPlayers({ type: 'toast', key: 'quizOpponentLeft', toastType: 'info' });
+        return;
+      }
+    }
+
     this.sendAllPlayers({
       type: 'player',
       id: player.id,
@@ -1177,10 +1202,6 @@ export default class Game {
 
     if (this.race && !isPlayerHost && !this.cleanupInProgress) this.stepPartyRace(Date.now(), player.id);
     else this.checkRemaining();
-    if (!this.public && !this.duel && !this.is2v2Lobby && this.state === 'waiting' && !isPlayerHost) {
-      this.sendStateUpdate();
-    }
-
     // self destruct if no players or it is a Party and host left.
     // 2v2 staging lobbies are exempt from the host rule: they must survive
     // host loss (disconnect purge, code-hop) while members sit in the 2v2
@@ -1324,7 +1345,8 @@ export default class Game {
 
     const ids = Object.keys(this.players);
     const isQuiz = isQuizMode(this.mode);
-    if (ids.length < 2 || (isQuiz && !hasQuorum(ids, this.connectedPartyIds()))) {
+    const starters = !this.public && !this.duel ? this.connectedPartyIds() : ids;
+    if (starters.length < 2) {
       console.log('Cannot start game: not enough players', Object.keys(this.players).length);
       if (hostPlayer) {
         hostPlayer.send({
@@ -1359,7 +1381,7 @@ export default class Game {
       for (const p of Object.values(this.players)) {
         if (p.team !== 'a' && p.team !== 'b') p.team = this.autoAssignTeam();
       }
-      if (!this.teamMembers('a').length || !this.teamMembers('b').length) {
+      if (!starters.some(id => this.players[id].team === 'a') || !starters.some(id => this.players[id].team === 'b')) {
         if (hostPlayer) {
           hostPlayer.send({
             type: 'toast',
@@ -1485,7 +1507,7 @@ export default class Game {
       this.nextEvtTime = now + 7_200_000;
       this.flushPartyRace();
       const results = standings(next);
-      this.sendAllPlayers({ type: 'raceFinish', runId: this.runId, seq: ++this.raceSeq, standings: results });
+      this.sendAllPlayers({ type: 'raceFinish', runId: this.runId, seq: ++this.raceSeq, standings: finalStandings(next) });
       this.sendStateUpdate(true);
       this.finishCasual(results);
     } else if (next.deadlineAt !== previous.deadlineAt) {
@@ -1722,7 +1744,7 @@ export default class Game {
           // LEFT. The roster guard prevents that false signal.
           const postGuessSeconds = postGuessSecondsFor(this);
           const postGuessMs = postGuessSeconds * 1000;
-          if(remainingCount === 1 && Object.keys(this.players).length > 1 && (this.nextEvtTime - Date.now()) > postGuessMs) {
+          if(remainingCount === 1 && counted.length > 1 && (this.nextEvtTime - Date.now()) > postGuessMs) {
             this.nextEvtTime = Date.now() + postGuessMs;
             this.sendStateUpdate();
 
@@ -2783,7 +2805,7 @@ export default class Game {
       mode: this.mode || DEFAULT_MODE,
       region: quiz && getMode(this.mode)?.supportsRegion ? this.region : null,
       rounds: this.race?.order.length ?? this.roundHistory.length,
-      ...(this.race && { islands: this.islands }),
+      ...(this.race && { islands: this.islands, raceOrder: this.race.order }),
       maxDist: this.maxDist || 20000,
       timePerRound: this.race ? null : this.timePerRound || (this.duel ? 60000 : 30000),
       official,
@@ -3197,6 +3219,7 @@ export default class Game {
           ...(raceResults && { race: {
             count: raceResults[index].count,
             elapsedMs: raceResults[index].elapsedMs,
+            findMs: this.race.findMs?.[player.id],
             left: raceResults[index].rank === null,
           } }),
           team: player.team || null,

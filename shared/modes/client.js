@@ -44,6 +44,12 @@ export const QUIZ_IDS = Object.values(MODES)
   .filter((m) => m.id !== 'classic' && m.enabled)
   .map((m) => m.id);
 
+const PATH_RE = new RegExp(`^/quizzes/(${QUIZ_IDS.join('|')})/?$`);
+export function quizModeFromPath(pathname) {
+  const m = PATH_RE.exec(pathname || '');
+  return m ? m[1] : null;
+}
+
 // A mode's strings follow one convention, so a new mode only adds its text
 // (public/locales/en/common.json): quiz<Id> (its name), quiz<Id>Prompt (the
 // round's question and the one line on the Quizzes page), quiz<Id>TabTitle and quiz<Id>DescMeta (its landing page).
@@ -102,8 +108,14 @@ export const regionKey = (region) => (region === 'all' ? 'allCountries' : `conti
 // A mode picks from the continents (REGIONS, the world first), or from its
 // own list on its spec: States plays one country's board at a time, so its
 // regions are the countries that have one. The first entry is the default.
-export const regionsOf = (id) => quizOf(id)?.regions || REGIONS;
-export const defaultRegion = (id) => regionsOf(id)[0];
+export function regionsOf(id, countryCode) {
+  const boards = quizOf(id)?.regions;
+  if (!boards) return REGIONS;
+  const country = countryCode?.toUpperCase();
+  if (!country || boards[0] === country || !boards.includes(country)) return boards;
+  return [country, ...boards.filter(r => r !== country)];
+}
+export const defaultRegion = (id, countryCode) => regionsOf(id, countryCode)[0];
 export const isRegionOf = (id, region) => regionsOf(id).includes(region);
 // Long country lists use the phone sheet’s country picker.
 export const manyRegions = (id) => regionsOf(id).length > 8;

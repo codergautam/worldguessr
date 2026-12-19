@@ -10,6 +10,10 @@
 // Callers also stop these runs from saving a best or posting a run.
 import { getMode } from '@mapfinder/quiz-kit/core';
 
+// Temporary for playtesting. Set to false to restore normal solo and party lengths.
+const TWO_ROUND_QUIZZES = false;
+export const QUIZ_TEST_ROUNDS = TWO_ROUND_QUIZZES ? 2 : 0;
+
 export const DEV_QUIZ_SHORT_OPTIONS = ['0', '3', 'end-mixed', 'end-perfect', 'end-one', 'end-zero', 'end-mixed-nobest'];
 
 export function devQuizShortProps(value) {

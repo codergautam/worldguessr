@@ -38,6 +38,7 @@ import { nameFromCode } from '../../src/shared/data/countryHelpers';
 import { logEvent } from '../../src/services/analytics';
 import { haptics } from '../../src/services/haptics';
 import { runGameInterstitial } from '../../src/services/ads';
+import { useQuizCountry } from '../../src/components/quiz/useQuizCountry';
 import { readBests, readHubChoices, saveIslands, saveRegion, type QuizBests } from '../../src/services/quizStore';
 import { useSiteAccent } from '../../src/store/siteBackgroundStore';
 import { useMultiplayerStore, type PartyQuizOptions } from '../../src/store/multiplayerStore';
@@ -62,20 +63,15 @@ const PREVIEW_AFTER_OPEN_MS = 100;
 // preview's cards have been dealt (hubTiles DeckItem: 140ms delay + 600ms
 // from PREVIEW_AFTER_OPEN_MS).
 const WARM_AFTER_SHEET_MS = 300;
+// With the sheet shut, the hidden globe is made once the push into the hub
+// is over. It needs about a second to build, so a quick Play still finds it
+// ready; the page takes ~0.1s of the UI thread while the rows come in.
+const WARM_ON_LIST_MS = 350;
 
 const DIM = 'rgba(255, 255, 255, 0.78)';
 const SOFT = 'rgba(255, 255, 255, 0.85)';
 // The sheet's surface (opaque: the list must not show through).
 const SHEET_BG = 'rgb(12, 14, 13)';
-// TEMP sheet frame-rate test, remove before commit. Each stage adds to the last:
-// 'bare' the surface and its head only; 'shadow' + the drop shadow;
-// 'panel' + the carousel, text and buttons; 'full' + the hidden globe (normal).
-// 'nocarousel' is 'full' without the carousel.
-const SHEET_TEST = 'full' as 'bare' | 'shadow' | 'panel' | 'full' | 'nocarousel';
-const TEST_SHADOW = SHEET_TEST !== 'bare';
-const TEST_PANEL = SHEET_TEST === 'panel' || SHEET_TEST === 'full' || SHEET_TEST === 'nocarousel';
-const TEST_MAP = SHEET_TEST === 'full' || SHEET_TEST === 'nocarousel';
-const TEST_CAROUSEL = SHEET_TEST !== 'nocarousel';
 const GOLD = '#ffd700';
 // The room between a row's name and its record (web: .quizzesPage__end).
 const RECORD_GAP = 12;
@@ -308,9 +304,10 @@ export default function QuizHubScreen() {
   const [islands, setIslands] = useState(false);
   // The shown mode keeps the sheet's content through its close.
   const [mode, setMode] = useState(HUB_ORDER[0]);
+  const countryCode = useQuizCountry();
   const regionFor = (id: string) => {
     const r = regions[regionStoreKey(id)];
-    return isRegionOf(id, r) ? r : defaultRegion(id);
+    return isRegionOf(id, r) ? r : defaultRegion(id, countryCode);
   };
   const region = regionFor(mode);
   const [open, setOpen] = useState(false);
@@ -321,6 +318,8 @@ export default function QuizHubScreen() {
   const [launching, setLaunching] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [warmMode, setWarmMode] = useState<string | null>(null);
+  // Counts finished runs: a page that has played a run is replaced by a fresh one.
+  const [runSeq, setRunSeq] = useState(0);
   const [focused, setFocused] = useState(true);
   const launch = useRef(new Animated.Value(0)).current;
   const railExit = useRef(new Animated.Value(0)).current;
@@ -619,17 +618,22 @@ export default function QuizHubScreen() {
   // under the preview, then reveal that same instance on Play.
   // Making the WebView and handing it its ~4 MB page holds the UI thread for
   // several frames, which would stall the sheet's native slide or the deal,
-  // so it is made only once the sheet is up and its cards are dealt. It stays
+  // so it is made only while neither moves: once the sheet is up and its
+  // cards are dealt, or as soon as the hub is in with the sheet shut (the
+  // selected mode, so a first Play finds its globe already built). It stays
   // through a close: reopening the same mode makes nothing.
-  const warmable = TEST_MAP && focused && !friendsBoard && !partyBusy && !partyPending;
-  const warmReady = !sheet || sheetIn;
+  const warmable = focused && !friendsBoard && !partyBusy && !partyPending;
+  const listIdle = sheet && closed && !open;
+  const warmReady = !sheet || sheetIn || listIdle;
   useEffect(() => {
     if (!warmable || launching || !warmReady) return;
-    const timer = setTimeout(() => setWarmMode(mode), sheet ? WARM_AFTER_SHEET_MS : 100);
+    const timer = setTimeout(() => setWarmMode(mode), !sheet ? 100 : listIdle ? WARM_ON_LIST_MS : WARM_AFTER_SHEET_MS);
     return () => clearTimeout(timer);
-  }, [warmable, launching, warmReady, sheet, mode]);
-  // Another mode, a run or a party drops it.
-  useEffect(() => () => setWarmMode(null), [warmable, launching, mode]);
+  }, [warmable, launching, warmReady, sheet, listIdle, mode]);
+  // Another mode or a party drops it. A run keeps it: leaving the run swaps
+  // in a fresh page for the same mode (runSeq), which builds its globe while
+  // the hub is up, so the next Play is as quick as the first.
+  useEffect(() => () => setWarmMode(null), [warmable, mode]);
 
   const exitRun = useCallback(() => {
     setOpen(false);
@@ -646,6 +650,8 @@ export default function QuizHubScreen() {
       launchingRef.current = false;
       setPlaying(false);
       setLaunching(false);
+      setRunSeq((n) => n + 1);
+      setWarmMode(modeRef.current);
     });
   }, [sheetP, launch, railExit]);
 
@@ -816,7 +822,7 @@ export default function QuizHubScreen() {
     </Pressable>
   );
   const smallDialog = smallInfoOpen && <SmallNationsDialog onClose={() => setSmallInfoOpen(false)} />;
-  const boardRegions = regionsOf(mode);
+  const boardRegions = regionsOf(mode, countryCode);
   const regionButtons = boardRegions.map((r, i) => (
     <Pressable
       key={r}
@@ -1032,7 +1038,7 @@ export default function QuizHubScreen() {
       onContentSizeChange={(_, h) => measurePanel('content', h)}
     >
       <View style={[styles.stage, { minHeight: L.stageMin }]}>
-        {(!sheet || TEST_CAROUSEL) && <HubPreview mode={previewMode} region={regionFor(previewMode)} on={previewOn} compact={L.previewCompact} />}
+        <HubPreview mode={previewMode} region={regionFor(previewMode)} on={previewOn} compact={L.previewCompact} />
       </View>
 
       {actionsBeside ? (
@@ -1149,7 +1155,7 @@ export default function QuizHubScreen() {
                 </Pressable>
               </View>
               <ScrollView contentContainerStyle={[styles.choices, { paddingBottom: 32 + insets.bottom }]}>
-                {regionsOf(mode).map((r) => (
+                {boardRegions.map((r) => (
                   <Pressable key={r} accessibilityRole="button" accessibilityState={{ selected: region === r }}
                     onPress={() => chooseRegion(r)}
                     style={[styles.country, actionsBeside && styles.landscapePickerItem,
@@ -1200,7 +1206,7 @@ export default function QuizHubScreen() {
               {...(panelFits ? pan.panHandlers : null)}
               pointerEvents={open ? 'auto' : 'none'}
               accessibilityViewIsModal={open}
-              style={[styles.sheetShadow, !TEST_SHADOW && { shadowOpacity: 0 }, {
+              style={[styles.sheetShadow, {
                 height: L.sheetH,
                 transform: [{ translateY: sheetP.interpolate({ inputRange: [0, 1], outputRange: [0, closedY], extrapolate: 'clamp' }) }],
               }]}
@@ -1228,7 +1234,7 @@ export default function QuizHubScreen() {
                       </Pressable>
                     </View>
                   </View>
-                  {TEST_PANEL && panel}
+                  {panel}
                 </View>
               )}
             </Animated.View>
@@ -1244,7 +1250,7 @@ export default function QuizHubScreen() {
           importantForAccessibility={playing ? 'yes' : 'no-hide-descendants'}
         >
           <QuizRunScreen
-            key={spec?.pool === 'board' ? mode + ':' + region : mode}
+            key={(spec?.pool === 'board' ? mode + ':' + region : mode) + ':' + runSeq}
             hub={{ mode, region, islands, standby: !playing, veil: !sheet, exit: exitRun }}
           />
         </Animated.View>

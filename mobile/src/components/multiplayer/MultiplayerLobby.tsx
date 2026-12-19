@@ -10,8 +10,9 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { DEFAULT_MODE, NO_TIMER_SECONDS, QUIZ_PARTIES, usesPanorama } from '@shared/modes/catalog';
-import { HUB_ORDER, playChoice } from '@shared/modes/client';
-import { partyQuizLabels, partyQuizOf, type QuizPreference } from '@shared/modes/party';
+import { useQuizCountry } from '../quiz/useQuizCountry';
+import { defaultRegion, HUB_ORDER, playChoice } from '@shared/modes/client';
+import { partyQuizLabels, partyQuizOf, partyStartStatus, type QuizPreference } from '@shared/modes/party';
 import {
   View,
   Text,
@@ -32,6 +33,7 @@ import ReAnimated, {
   FadeIn,
   FadeOut,
   LinearTransition,
+  ReduceMotion,
 } from 'react-native-reanimated';
 import { Pressable } from '../ui/SfxPressable';
 import BackButton from '../ui/BackButton';
@@ -133,6 +135,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   const serverDisableChat = !!game.disableChat;
   // Guest hosts pick emotes or off only — never chat, which they can neither
   // send nor moderate. The server pins their room chat-free regardless.
+  const countryCode = useQuizCountry();
   const canHostChat = !!useAuthStore((s) => s.user?.username);
   const guestHost = game?.hostGuest ?? !canHostChat;
   const teamGame = TEAM_SUPPORT && !is2v2 && !quiz && serverTeamGame;
@@ -212,7 +215,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   const openEditor = (field?: PartyField) => {
     if (partyControlsBlocked || !game?.host) return;
     draftScope.current = { id: game.gameId, revision: game.configRevision };
-    const initialQuizDraft = quiz ? readQuizDraft(game, activeMode) : undefined;
+    const initialQuizDraft = quiz ? readQuizDraft(game, activeMode, countryCode) : undefined;
     setQuizDrafts(initialQuizDraft ? { [activeMode]: initialQuizDraft } : {});
     setEditField(field);
     setEditMode(activeMode);
@@ -261,7 +264,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   const chooseGame = (mode: string) => {
     if (partyControlsBlocked || !quizPickerEnabled || !game || !draftIsCurrent()) return;
     if (mode !== DEFAULT_MODE && !quizDrafts[mode]) {
-      const draft = readQuizDraft(game, mode);
+      const draft = readQuizDraft(game, mode, countryCode);
       if (!draft) return;
       setQuizDrafts((previous) => ({ ...previous, [mode]: draft }));
     }
@@ -282,7 +285,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   const teamA = teamGame ? roster.filter((p) => p.team === 'a') : [];
   const teamB = teamGame ? roster.filter((p) => p.team === 'b') : [];
   const unassigned = teamGame ? roster.filter((p) => p.team !== 'a' && p.team !== 'b') : [];
-  const teamBlocked = teamGame && (teamA.length === 0 || teamB.length === 0);
+  const { enoughPlayers, teamBlocked } = partyStartStatus(roster, teamGame);
   // Web parity (partyLobby.js generatingBlocked): locations generate while the
   // lobby sits open, and MID-GAME broadcasts never re-send them (only start()
   // and end() include `locations`) — so a game started early leaves every
@@ -292,8 +295,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   // (matching web's `rounds > generated` undefined semantics).
   const generatingBlocked = game?.ready === false || (usesPanorama(activeMode) &&
     typeof serverRounds === 'number' && typeof generated === 'number' && generated < serverRounds);
-  const connectedSeats = players?.filter((player) => !player.disconnected).length ?? 0;
-  const startDisabled = connectedSeats < 2 || teamBlocked || generatingBlocked || partyControlsBlocked;
+  const startDisabled = !enoughPlayers || teamBlocked || generatingBlocked || partyControlsBlocked;
   const canMove = (p: { id: string }) => !!(isHost || (allowTeamPick && p.id === myId));
 
   // Pulse the row that just switched columns (optimistic move or broadcast) —
@@ -411,7 +413,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
   };
 
   const handleStart = () => {
-    if (connectedSeats < 2) {
+    if (!enoughPlayers) {
       Alert.alert(t('needPlayersTitle'), t('needMorePlayers'));
       return;
     }
@@ -568,7 +570,9 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
         ]}
         style={StyleSheet.absoluteFill}
       />
-      <View
+      <ReAnimated.View
+        key={game.gameId}
+        entering={!isHost && !is2v2 ? FadeIn.duration(320).reduceMotion(ReduceMotion.Never) : undefined}
         style={[
           styles.flex,
           {
@@ -891,7 +895,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
             >
               {!startDisabled && <Ionicons name="play" size={17} color={colors.white} />}
               <Text style={[styles.startBtnText, editInFooter && styles.optionsBtnText]}>
-                {connectedSeats < 2
+                {!enoughPlayers
                   ? t('waitingForPlayersShort')
                   : teamBlocked
                     ? t('teamNeedsPlayers')
@@ -903,7 +907,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
           )}
         </View>
         </View>
-      </View>
+      </ReAnimated.View>
 
       {/* Emote FAB — web parity: lobbies are chatty (server broadcasts emotes in
           the 'waiting' state; stage-1 teammate search included). Names always show
@@ -977,13 +981,13 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
           mapLabel: editMode === DEFAULT_MODE ? mapName : undefined,
           choices: quizPickerEnabled ? [DEFAULT_MODE, ...HUB_ORDER].map((id) => ({
             key: id, label: partyGameLabel(id),
-            artwork: <PartyGameArtwork mode={id} region={quizDrafts[id]?.region ?? game?.partyPreferences?.[id]?.region} size={30} />,
+            artwork: <PartyGameArtwork mode={id} region={quizDrafts[id]?.region ?? game?.partyPreferences?.[id]?.region ?? defaultRegion(id, countryCode)} size={30} />,
             disabled: id !== DEFAULT_MODE && !!game?.partyQuizBlocked,
           })) : [],
           onChange: chooseGame,
           unavailable: game?.partyQuizBlocked,
         } : undefined}
-        quizOptions={quizDraft ? <PartyQuizOptions key={quizDraft.mode} draft={quizDraft} initialField={editMode === activeMode ? editField : undefined}
+        quizOptions={quizDraft ? <PartyQuizOptions countryCode={countryCode} key={quizDraft.mode} draft={quizDraft} initialField={editMode === activeMode ? editField : undefined}
           onChange={(draft) => setQuizDrafts((previous) => ({ ...previous, [draft.mode]: draft }))} /> : undefined}
         onSelectMap={(slug, name) => {
           setMapSlug(slug);
@@ -1022,7 +1026,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
 const detailGap = PixelRatio.roundToNearestPixel(14);
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a1a0c' },
+  container: { flex: 1, backgroundColor: 'transparent' },
   darkOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
   flex: { flex: 1 },
   header: {

@@ -1,0 +1,17 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -3712,8 +3712,12 @@
+         hint,
+         splash,
+         discs: props.renderResults && phase === "done" ? undefined : discs,
+-        overview: phase === "recap" || party?.ended ? `recap-${runKey}${reviewing ? ":review" : ""}` : null,
+-        overviewFit: phase === "recap" && !party ? reviewing : void 0,
++        // A party racer who has found everything sees the whole globe at
++        // once, as a solo run's end does, while the others race on.
++        overview: phase === "recap" || party?.ended || party && order.length > 0 && idx >= order.length ? `recap-${runKey}${reviewing ? ":review" : ""}` : null,
++        // A party card docked across the bottom (a phone) keeps the globe in
++        // the room above it, as a solo card's open Review does.
++        overviewFit: party ? true : phase === "recap" ? reviewing : void 0,
+         focus: phase === "recap" && !party ? focus : null,
+         onPick,
+         onLanded

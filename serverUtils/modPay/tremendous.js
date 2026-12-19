@@ -72,7 +72,7 @@ export async function sendReward({ externalId, cents, email, name, campaignId },
   return { kind: 'unknown', error: message };
 }
 
-/** Current status of an existing order: { status } or { error }. */
+/** Look up an order by ID or external ID. Only a structured 404 indicates a missing order. */
 export async function getOrderStatus(orderId, cfg, fetchImpl = fetch) {
   try {
     const res = await fetchImpl(`${cfg.baseUrl}/orders/${encodeURIComponent(orderId)}`, {
@@ -80,7 +80,11 @@ export async function getOrderStatus(orderId, cfg, fetchImpl = fetch) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const json = await res.json().catch(() => null);
+    if (res.status === 404 && json?.errors?.message && !json.order) return { missing: true, error: json.errors.message };
     if (res.status !== 200 || !json?.order?.status) return { error: json?.errors?.message || `HTTP ${res.status}` };
+    if (!json.order.id || (json.order.id !== orderId && json.order.external_id !== orderId)) {
+      return { error: 'Tremendous did not return the requested order.' };
+    }
     return { status: json.order.status, dead: DEAD_ORDER.has(json.order.status) };
   } catch (e) {
     return { error: `No response from Tremendous (${e?.name === 'TimeoutError' ? 'timeout' : 'network error'})` };

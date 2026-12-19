@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import User from '../../models/User.js';
 import ModPayProfile from '../../models/ModPayProfile.js';
@@ -17,9 +18,9 @@ import { tremendousConfig, sendReward, getOrderStatus } from '../../serverUtils/
  * action 'overview' {month?}     -> settings, months, that month's payouts and weeks, links, carried balances
  * action 'week' {weekKey}        -> full calculation of one week (live if not frozen yet)
  * action 'settings' {dashboardCents, appealsCents, campaignId} -> pots from next week, campaign now
- * action 'approve' {payoutId}    -> send that payout (simulated when TREMENDOUS_API_KEY=sandbox)
+ * action 'approve' {payoutId, confirmation} -> send the payout shown in the overview
  * action 'refresh' {payoutId}    -> re-read a sent order's status from Tremendous
- * action 'markFailed' {payoutId} -> admin checked Tremendous: an unclear order does not exist
+ * action 'markFailed' {payoutId, confirmation} -> verify an unclear order before allowing corrections
  * action 'confirmLink' / 'unlink' {userId} -> approve or remove a mod's Discord link
  */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -28,6 +29,24 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STALE_SENDING_MS = 10 * 60 * 1000;
 
 const validId = id => mongoose.Types.ObjectId.isValid(id) && String(id).length === 24;
+
+// Bind both clicks to the same row. A timeout retry keeps its external ID
+// and attempt number, but has a new approvedAt even if it times out again.
+function confirmationFor(p, email) {
+  return createHash('sha256').update(JSON.stringify([
+    p._id, p.status, p.attempt, p.approvedAt, p.externalId, p.cents, email?.trim().toLowerCase(),
+  ])).digest('hex');
+}
+
+function claimFilter(p) {
+  return {
+    _id: p._id, status: p.status, attempt: p.attempt,
+    approvedAt: p.approvedAt ?? { $exists: false },
+    externalId: p.externalId ?? { $exists: false },
+  };
+}
+
+const changed = [409, { message: 'Payout or recipient changed. Check the updated details and confirm again.' }];
 
 async function usersById(ids) {
   const valid = [...new Set(ids)].filter(validId);
@@ -71,17 +90,16 @@ async function overview(month, mode) {
     month: selected,
     payouts: payouts.map(p => {
       const u = users.get(p.userId);
+      const email = (p.status === 'unknown' || p.status === 'sending' || (p.status === 'sent' && !(p.sandbox && mode === 'live')))
+        ? (p.email || null)
+        : (String(u?.email || '').trim() || null);
       return {
         id: String(p._id), userId: p.userId, username: p.username, cents: p.cents, carriedCents: p.carriedCents || 0,
         dashboardCents: (p.weeks || []).reduce((a, w) => a + (w.dashboardCents || 0), 0),
         appealsCents: (p.weeks || []).reduce((a, w) => a + (w.appealsCents || 0), 0),
         status: p.status, sandbox: !!p.sandbox, error: p.error || null, tremendousStatus: p.tremendousStatus || null,
         stale: p.status === 'sending' && Date.now() - new Date(p.approvedAt).getTime() > STALE_SENDING_MS,
-        // An unclear retry must reuse the email already sent; show that one.
-        // The address an order went to (sent / unknown / sending), else where the next one will go.
-        email: (p.status === 'unknown' || p.status === 'sending' || (p.status === 'sent' && !(p.sandbox && mode === 'live')))
-          ? (p.email || null)
-          : (String(u?.email || '').trim() || null),
+        email, confirmation: confirmationFor(p, email),
         discordUsername: byUser.get(p.userId)?.discordUsername || null,
         stillStaff: !!u?.staff,
       };
@@ -128,7 +146,7 @@ async function saveSettings(body) {
   return [200, { ok: true }];
 }
 
-async function approve(payoutId, admin, mode) {
+async function approve(payoutId, admin, mode, confirmation) {
   if (!validId(payoutId)) return [400, { message: 'Invalid payout' }];
   const payout = await ModPayout.findById(payoutId).lean();
   if (!payout) return [404, { message: 'Payout not found' }];
@@ -146,7 +164,8 @@ async function approve(payoutId, admin, mode) {
   // unknown / stale sending: a live order may exist, so resend the IDENTICAL order.
   const reuse = payout.status === 'unknown' || stale;
   // Never "settle" a possibly-live order in sandbox: that would hide a real payment.
-  if (reuse && mode !== 'live') return [409, { message: 'This payout may have been sent for real. Check it with the live key.' }];
+  const keepId = reuse || payout.retrySameId;
+  if (keepId && mode !== 'live') return [409, { message: 'This payout may have been sent for real. Check it with the live key.' }];
   // A retry reuses the campaign it first used, so only a new order needs one set now.
   if (mode === 'live' && !reuse && !settings.campaignId) return [400, { message: 'Set the Tremendous campaign in settings first.' }];
   let attempt = payout.attempt || 0;
@@ -158,28 +177,27 @@ async function approve(payoutId, admin, mode) {
     const user = validId(payout.userId) ? await User.findById(payout.userId, { email: 1 }).lean() : null;
     email = String(user?.email || '').trim().toLowerCase();
     if (!email || !EMAIL_RE.test(email)) return [400, { message: 'This mod has no email on their account.' }];
-    attempt += 1;
-    externalId = `wgmodpay-${payout._id}-${attempt}`;
+    if (!keepId) {
+      attempt += 1;
+      externalId = `wgmodpay-${payout._id}-${attempt}`;
+    }
   }
   if (!email || !externalId) return [409, { message: 'Missing the original order details. Check Tremendous before retrying.' }];
+  if (confirmation !== confirmationFor(payout, email)) return changed;
 
   // Claim atomically: only one approval can move it out of its current state.
-  const claimAt = new Date(now);
+  const claimAt = new Date(Math.max(now, Number(payout.approvedAt || 0) + 1));
   const claimed = await ModPayout.findOneAndUpdate(
-    {
-      _id: payout._id, status: payout.status, attempt: payout.attempt || 0,
-      // a stale 'sending' claim keeps its status, so pin the old claim time too
-      ...(payout.status === 'sending' ? { approvedAt: payout.approvedAt } : {}),
-    },
+    claimFilter(payout),
     {
       $set: {
-        status: 'sending', attempt, email, externalId, campaignId, error: null, approvedAt: claimAt,
+        status: 'sending', attempt, email, externalId, campaignId, retrySameId: false, error: null, approvedAt: claimAt,
         approvedBy: { accountId: String(admin._id), username: admin.username },
       },
     },
     { new: true },
   ).lean();
-  if (!claimed) return [409, { message: 'This payout changed. Reload and try again.' }];
+  if (!claimed) return changed;
 
   const result = mode === 'sandbox'
     ? { kind: 'sent', orderId: null, status: 'SANDBOX' }
@@ -187,7 +205,7 @@ async function approve(payoutId, admin, mode) {
   let set;
   if (result.kind === 'sent') {
     set = { status: 'sent', sentAt: new Date(), tremendousOrderId: result.orderId, tremendousStatus: result.status, sandbox: mode === 'sandbox', error: null };
-  } else if (result.kind === 'failed' && reuse && !result.orderSeen) {
+  } else if (result.kind === 'failed' && keepId && !result.orderSeen) {
     // Retrying an unclear order: a refusal now does not prove the first one
     // was never created. Stay unknown; only Tremendous's own answer or an
     // admin who checked Tremendous (markFailed) may start a new order.
@@ -219,18 +237,24 @@ async function refresh(payoutId, mode) {
   return [200, { ok: true, status: r.dead ? 'failed' : 'sent', tremendousStatus: r.status }];
 }
 
-// For an unclear payout, or a send stuck for over 10 minutes: the admin checked
-// Tremendous and no order exists, so the next approval may start a new order.
-async function markFailed(payoutId, admin) {
+// A missing order may still be in flight. Allow correcting the recipient
+// but keep the idempotency key unless Tremendous confirms a dead order.
+async function markFailed(payoutId, admin, confirmation) {
   if (!validId(payoutId)) return [400, { message: 'Invalid payout' }];
   const payout = await ModPayout.findById(payoutId).lean();
   const stuck = payout?.status === 'sending' && Date.now() - new Date(payout.approvedAt).getTime() > STALE_SENDING_MS;
   if (!payout || !(payout.status === 'unknown' || stuck)) return [409, { message: 'Only an unclear or stuck payout can be marked failed.' }];
+  if (confirmation !== confirmationFor(payout, payout.email)) return changed;
+  const cfg = tremendousConfig();
+  if (!cfg || !payout.externalId) return [409, { message: 'Checking this order requires its original ID and the live key.' }];
+  const order = await getOrderStatus(payout.externalId, cfg);
+  if (!order.missing && order.error) return [502, { message: order.error }];
+  if (!order.missing && !order.dead) return [409, { message: 'Tremendous already has this order. Retry to recover its status.' }];
   const r = await ModPayout.updateOne(
-    { _id: payout._id, status: payout.status, ...(stuck ? { approvedAt: payout.approvedAt } : {}) },
-    { $set: { status: 'failed', error: `Marked failed by ${admin.username} after checking Tremendous` } },
+    claimFilter(payout),
+    { $set: { status: 'failed', retrySameId: !!order.missing, error: `Marked failed by ${admin.username} after checking Tremendous` } },
   );
-  return r.matchedCount ? [200, { ok: true }] : [409, { message: 'This payout changed. Reload and try again.' }];
+  return r.matchedCount ? [200, { ok: true }] : changed;
 }
 
 async function setLink(userId, action, discordUsername) {
@@ -265,9 +289,9 @@ export default async function handler(req, res) {
   }
   let result;
   if (action === 'settings') result = await saveSettings(req.body);
-  else if (action === 'approve') result = await approve(String(req.body.payoutId || ''), user, mode);
+  else if (action === 'approve') result = await approve(String(req.body.payoutId || ''), user, mode, req.body.confirmation);
   else if (action === 'refresh') result = await refresh(String(req.body.payoutId || ''), mode);
-  else if (action === 'markFailed') result = await markFailed(String(req.body.payoutId || ''), user);
+  else if (action === 'markFailed') result = await markFailed(String(req.body.payoutId || ''), user, req.body.confirmation);
   else if (action === 'confirmLink' || action === 'unlink') result = await setLink(String(req.body.userId || ''), action, req.body.discordUsername);
   else return res.status(400).json({ message: 'Invalid action' });
   return res.status(result[0]).json(result[1]);

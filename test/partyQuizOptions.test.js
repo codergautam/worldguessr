@@ -1,10 +1,13 @@
 import { readFileSync, statSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { partyMapImage, partyMapCountry, PARTY_STREET_IMAGE } from '../shared/game/partyMapImage.js';
 import { applyRaceFrame, buildRaceOrder, partyQuizLabels, resolveQuizOptions } from '../shared/modes/party.js';
 import { QUIZ_IDS, quizOf, regionsOf } from '../shared/modes/client.js';
 import { prepareQuizOptions } from '../ws/partyOptions.js';
 import { raceRounds, seededRng } from '../shared/modes/rounds.js';
+
+const playtest = vi.hoisted(() => ({ QUIZ_TEST_ROUNDS: 0 }));
+vi.mock('../shared/dev/quizDevShort.js', () => playtest);
 
 it('keeps the street photo for the game and flags only official country maps', () => {
   expect(partyMapImage('all')).toBe('/world-tile.jpg');
@@ -41,6 +44,19 @@ it('uses a distinct local thumbnail for each States board only', () => {
 });
 
 describe('private quiz boards', () => {
+  it('limits both the picker and the generated game during a short playtest', ({ onTestFinished }) => {
+    playtest.QUIZ_TEST_ROUNDS = 2;
+    onTestFinished(() => { playtest.QUIZ_TEST_ROUNDS = 0; });
+    for (const mode of QUIZ_IDS) {
+      for (const region of regionsOf(mode)) {
+        const { lengths, active, order, locations } = prepareQuizOptions(null, { mode, region, lengthChoice: 'all' });
+        expect(lengths.map(option => option.count)).toEqual([2]);
+        expect(active.raceCount ?? active.rounds).toBe(2);
+        expect(order ?? locations).toHaveLength(2);
+      }
+    }
+  });
+
   it('names the targets and marks only complete boards as All', () => {
     const en = JSON.parse(readFileSync(new URL('../public/locales/en/common.json', import.meta.url)));
     const t = (key, vars) => en[key].replace('{{count}}', vars?.count);
@@ -60,11 +76,11 @@ describe('private quiz boards', () => {
   });
 
   it('uses party defaults and keeps the timer in seconds until it enters game state', () => {
-    expect(resolveQuizOptions(null, { mode: 'countries' }).active).toMatchObject({ raceCount: 100, islands: false });
+    expect(resolveQuizOptions(null, { mode: 'countries' }).active).toMatchObject({ raceCount: 50, islands: false });
     expect(resolveQuizOptions(null, { mode: 'states' }).active).toMatchObject({ raceCount: 50, region: 'US' });
     const mode = 'capitals';
     const { active, preference } = resolveQuizOptions(null, { mode, timePerRound: 40 });
-    expect(active).toMatchObject({ rounds: 20, timePerRound: 40000 });
+    expect(active).toMatchObject({ rounds: 10, timePerRound: 40000 });
     expect(preference.seconds).toBe(40);
     expect(resolveQuizOptions(preference, { mode }).active).toEqual(active);
   });
@@ -74,7 +90,7 @@ describe('private quiz boards', () => {
     const { shapes } = JSON.parse(readFileSync(new URL('../public/modes/shapes.json', import.meta.url)));
     expect(quizOf(mode).race).toBeFalsy(); // Solo still scores attempts.
     for (const region of regionsOf(mode)) {
-      const { active, eligible, order, locations } = prepareQuizOptions(null, { mode, region });
+      const { active, eligible, order, locations } = prepareQuizOptions(null, { mode, region, lengthChoice: 'all' });
       expect(active.raceCount).toBe(eligible);
       expect(active.timePerRound).toBeUndefined();
       expect(locations).toEqual([]);
@@ -89,8 +105,7 @@ describe('private quiz boards', () => {
       for (const region of regionsOf(mode)) {
         const { active, eligible, lengths } = resolveQuizOptions(null, { mode, region });
         const counts = lengths.map(length => length.count);
-        const worldCountries = mode === 'countries' && region === 'all';
-        expect(active.raceCount ?? active.rounds).toBe(worldCountries ? 100 : counts.at(-1));
+        expect(active.raceCount ?? active.rounds).toBe(counts[Math.floor((counts.length - 1) / 2)]);
         expect([...new Set(counts)].sort((a, b) => a - b)).toEqual(counts);
         for (const { count, choice } of lengths) {
           const result = resolveQuizOptions(null, { mode, region, lengthChoice: choice });
@@ -102,12 +117,15 @@ describe('private quiz boards', () => {
     expect(resolveQuizOptions(null, { mode: 'states', region: 'AU' }).lengths).toEqual([{ count: 8, choice: 'all' }]);
   });
 
-  it('limits only the default World Countries race to 100 and keeps explicit choices', () => {
+  it('defaults every board to its middle length and keeps explicit choices', () => {
     const mode = 'countries';
     const world = resolveQuizOptions(null, { mode, region: 'all', islands: true, lengthChoice: 'default' });
-    expect(world.active.raceCount).toBe(100);
+    expect(world.active.raceCount).toBe(50);
     const africa = resolveQuizOptions(world.preference, { mode, region: 'Africa' });
-    expect(africa.active.raceCount).toBe(africa.eligible);
+    expect(africa.active.raceCount).toBe(25);
+    expect(resolveQuizOptions(null, { mode: 'capitals', region: 'Oceania' }).active.rounds).toBe(10);
+    expect(resolveQuizOptions(null, { mode: 'capitals', region: 'Oceania', lengthChoice: 'all' }).active.rounds).toBe(14);
+    expect(resolveQuizOptions(null, { mode: 'capitals', lengthChoice: 'all' }).active.rounds).toBe(20);
     expect(resolveQuizOptions(africa.preference, { mode, region: 'all' }).active).toEqual(world.active);
     const shorter = resolveQuizOptions(world.preference, { mode, lengthChoice: 25 });
     expect(resolveQuizOptions(shorter.preference, { mode }).active.raceCount).toBe(25);
@@ -136,7 +154,7 @@ describe('private quiz boards', () => {
     [{ mode: 'shapes', timePerRound: 30 }, 'timerOnRace'],
     [{ mode: 'countries', timePerRound: 30 }, 'timerOnRace'],
     [{ mode: 'states', lengthChoice: -1 }, 'badLength'],
-    [{ mode: 'capitals', lengthChoice: 'all' }, 'badLength'],
+    [{ mode: 'capitals', lengthChoice: 15 }, 'badLength'],
     [{ mode: 'capitals', timePerRound: 30000 }, 'badTimer'],
   ])('rejects %j', (patch, error) => {
     expect(resolveQuizOptions(null, patch)).toEqual({ error });

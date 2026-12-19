@@ -7,7 +7,7 @@ import Link from 'next/link';
 import CountryFlag from './utils/countryFlag';
 import { cachedNameGlowProps } from './utils/usernameWithFlag';
 import { quizOf, MODE_LABEL_KEYS } from './modes/quizClient';
-import { raceHistory } from '../shared/modes/history.js';
+import { canOpenHistory, raceHistory } from '../shared/modes/history.js';
 import nameFromCode from './utils/nameFromCode';
 
 /**
@@ -198,6 +198,7 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
       <div className={styles.gamesList}>
         {games.map((game) => {
           const gameTypeInfo = getGameTypeDisplay(game.gameType);
+          const canOpen = canOpenHistory(game) && !(targetUserId && game.userStats?.race);
           const race = raceHistory(game, text, code => nameFromCode(code, lang));
           // Team games — BOTH kinds: party team mode (settings.teamGame) and
           // matchmade 2v2 duels (gameType '2v2', which never sets the
@@ -207,8 +208,8 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
           return (
             <div
               key={game.gameId}
-              className={race ? `${styles.gameItem} ${styles.race}` : styles.gameItem}
-              onClick={race ? undefined : () => onGameClick(game)}
+              className={!canOpen ? `${styles.gameItem} ${styles.race}` : styles.gameItem}
+              onClick={canOpen ? () => onGameClick(game) : undefined}
             >
               {/* Mod-only: flag this game as suspicious evidence for a ban (ranked duels and 2v2) */}
               {selectable && (game.gameType === 'ranked_duel' || game.gameType === '2v2') && (
@@ -430,7 +431,7 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                 </>}
               </div>
 
-              {!race && <div className={styles.gameArrow}>→</div>}
+              {canOpen && <div className={styles.gameArrow}>→</div>}
             </div>
           );
         })}

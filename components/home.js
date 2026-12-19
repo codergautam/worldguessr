@@ -2506,7 +2506,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         screen, setScreen, initialScreen, skipUrlSync,
         inGame: !!multiplayerState?.inGame,
         partyMode: multiplayerState?.inGame ? multiplayerState.gameData?.mode : null,
-        session, options,
+        session,
         partyEnabled: !!multiplayerState?.connected && partyQuizVersion >= 2 && !maintenance,
         midgameAd: (then) => crazyMidgame(then),
         startParty: (config) => handleMultiplayerAction("createLobby", "party", config),
@@ -3508,23 +3508,25 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 // A match (or private game) started — we're no longer waiting on a
                 // queue ack, so retire the watchdog.
                 clearQueueConfirmWatchdog();
-                // Dispatch global event to close any open modals/screens
-                window.dispatchEvent(new CustomEvent('gameStarting'));
-
-                // Close all open modals except party modal for party games
-                setAccountModalOpen(false);
-                // Shop mounts only while open (its render is flag-gated), so
-                // this unmounts it instantly — same treatment as the account
-                // modal, and it also covers a profile→shop handoff in flight.
-                setShopModalOpen(false);
-                setShopModalCoveredEntry(false);
-                setGameOptionsModalShown(false);
-                setSettingsModal(false);
-                setMapModal(false);
-                setFriendsModal(false);
-                if (!partyLogin.keepsLoginOpen(data)) setLoginModalOpen(false);
-                setShowDiscordModal(false);
-                setSelectCountryModalShown(false);
+                // Map generation and settings can refresh the lobby while the
+                // host is picking a map or inviting friends.
+                const room = multiplayerStateRef.current.gameData;
+                const lobbyRefresh = data.myId == null && data.state === 'waiting'
+                    && room?.state === 'waiting' && room.gameId === data.gameId
+                    && room.public === false && !room.duel && !room.is2v2Lobby;
+                if (!lobbyRefresh) {
+                    window.dispatchEvent(new CustomEvent('gameStarting'));
+                    setAccountModalOpen(false);
+                    setShopModalOpen(false);
+                    setShopModalCoveredEntry(false);
+                    setGameOptionsModalShown(false);
+                    setSettingsModal(false);
+                    setMapModal(false);
+                    setFriendsModal(false);
+                    if (!partyLogin.keepsLoginOpen(data)) setLoginModalOpen(false);
+                    setShowDiscordModal(false);
+                    setSelectCountryModalShown(false);
+                }
                 setConnectionErrorModalShown(false);
 
                 setScreen("multiplayer")

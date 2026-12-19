@@ -1,0 +1,74 @@
+/* components/AnimatedCounter.js: the count-up's green flash and the
+   floating "+N" badge. Its own file so the app's quiz page (no globals.scss)
+   gets the same count-up as web. */
+.animated-counter {
+    position: relative;
+    display: inline-block;
+    font-variant-numeric: tabular-nums;
+    /* `all` forced the browser to diff every animatable property on each style
+       recalc, and this element's text is rewritten 30x/sec during a count-up.
+       Colour is the only thing that ever transitions here (the green flash
+       itself lives on .counter-value's own animation). Same fix already applied
+       to .health-bar-container.modern and #miniMapArea.answerNotShown. */
+    transition: color 0.3s ease;
+}
+
+.animated-counter.animating .counter-value {
+    color: #22c55e;
+    font-weight: 700;
+    text-shadow: 0 0 8px rgba(34, 197, 94, 0.3);
+    animation: counterGlow 0.8s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.increment-indicator {
+    position: absolute;
+    left: 100%;
+    top: -50%;
+    margin-left: 8px;
+    font-weight: 700;
+    font-size: 0.9em;
+    pointer-events: none;
+    white-space: nowrap;
+    /* Duration comes inline from AnimatedCounter; name/curve/fill live here */
+    /* so scoped contexts can swap keyframes (see .team-scorebar). */
+    animation-name: pointIncrement;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    animation-fill-mode: forwards;
+}
+
+@keyframes pointIncrement {
+    0% {
+        opacity: 0;
+        transform: translateY(0) scale(0.8);
+    }
+    20% {
+        opacity: 1;
+        transform: translateY(-8px) scale(1.1);
+    }
+    50% {
+        opacity: 1;
+        transform: translateY(-16px) scale(1);
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(-32px) scale(0.9);
+    }
+}
+
+@keyframes counterGlow {
+    0% {
+        color: inherit;
+        text-shadow: none;
+        transform: scale(1);
+    }
+    30% {
+        color: #22c55e;
+        text-shadow: 0 0 12px rgba(34, 197, 94, 0.5);
+        transform: scale(1.05);
+    }
+    100% {
+        color: inherit;
+        text-shadow: none;
+        transform: scale(1);
+    }
+}

@@ -192,8 +192,9 @@ function Settings({ secret, data, onSaved }) {
 
 function PayoutAction({ payout, live, act }) {
   const held = payout.tremendousStatus && !['EXECUTED', 'SANDBOX'].includes(payout.tremendousStatus);
+  const confirm = action => act(action, payout.id, { confirmation: payout.confirmation });
   const send = (label) => payout.email
-    ? <ConfirmButton primary label={label} confirmLabel={`Send ${money(payout.cents)} to ${payout.email}`} onConfirm={() => act('approve', payout.id)} />
+    ? <ConfirmButton primary label={label} confirmLabel={`Send ${money(payout.cents)} to ${payout.email}`} onConfirm={() => confirm('approve')} />
     : <span className={s.error}>No email on account</span>;
 
   if (payout.status === 'sent' && payout.sandbox) {
@@ -213,7 +214,7 @@ function PayoutAction({ payout, live, act }) {
     return (
       <>
         {send('Retry')}
-        <ConfirmButton asLink label="No order in Tremendous?" confirmLabel="Yes, mark failed" onConfirm={() => act('markFailed', payout.id)} />
+        <ConfirmButton asLink label="No order in Tremendous?" confirmLabel="Yes, mark failed" onConfirm={() => confirm('markFailed')} />
       </>
     );
   }
@@ -329,7 +330,7 @@ function Payouts({ secret, picker }) {
               <td>{money(p.appealsCents)}</td>
               <td>{money(p.cents)}{p.carriedCents > 0 && <span className={s.muted}> incl. {money(p.carriedCents)} carried</span>}</td>
               <td className={s.actions}>
-                <PayoutAction payout={p} live={data.mode === 'live'} act={act} />
+                <PayoutAction key={p.confirmation} payout={p} live={data.mode === 'live'} act={act} />
                 {p.error && <span className={s.error} title={p.error}>{p.status === 'unknown' ? 'Result unclear, retry is safe' : p.error}</span>}
               </td>
             </tr>

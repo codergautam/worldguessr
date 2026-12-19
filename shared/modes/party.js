@@ -1,3 +1,4 @@
+import { QUIZ_TEST_ROUNDS } from '../dev/quizDevShort.js';
 import { effectiveTimePerRound, NO_TIMER_SECONDS, usesPanorama } from './catalog.js';
 import { defaultRegion, islandOption, isRegionOf, playChoice, quizOf } from './client.js';
 import { poolSize, raceRounds } from './rounds.js';
@@ -6,6 +7,14 @@ import { poolSize, raceRounds } from './rounds.js';
 export function partyQuizOf(id) {
   const spec = quizOf(id);
   return spec?.partyRace ? { ...spec, race: true } : spec;
+}
+
+export function partyStartStatus(players, teamGame) {
+  const connected = players.filter(player => !player.disconnected);
+  return {
+    enoughPlayers: connected.length >= 2,
+    teamBlocked: teamGame && (!connected.some(p => p.team === 'a') || !connected.some(p => p.team === 'b')),
+  };
 }
 
 // A team update advances the accepted board revision. Guest access is
@@ -52,13 +61,15 @@ function lengthPresets(spec) {
 
 export function partyLengths(spec, eligible) {
   if (!Number.isSafeInteger(eligible) || eligible < 1) return [];
+  if (QUIZ_TEST_ROUNDS) return [{ count: Math.min(QUIZ_TEST_ROUNDS, eligible), choice: 'default' }];
   const presets = lengthPresets(spec);
   const limit = spec.race ? eligible : Math.min(eligible, 20);
   const counts = [...presets.filter(n => n < limit), limit];
+  // 'all' is the board's longest option: every target in a race, or a
+  // Capitals pool shorter than 20.
   return counts.map(count => ({
     count,
-    choice: spec.race && count === eligible ? 'all'
-      : presets.includes(count) ? count : 'default',
+    choice: (spec.race && count === eligible) || !presets.includes(count) ? 'all' : count,
   }));
 }
 
@@ -89,18 +100,20 @@ export function resolveQuizOptions(saved, patch) {
   const lengths = partyLengths(spec, eligible);
   if (!lengths.length) return { error: 'emptyBoard' };
 
-  const initial = mode === 'countries' && region === 'all' ? 100 : lengths.at(-1).count;
+  // With no choice, play the middle option (the shorter one of two middles).
+  const initial = lengths[Math.floor((lengths.length - 1) / 2)].count;
   let { lengthChoice = saved?.lengthChoice ?? 'default' } = patch;
   // Older States clients and saved preferences may still request a partial board.
   if (spec.pool === 'board' && [10, 20].includes(lengthChoice)) lengthChoice = 'all';
   if (!spec.race && lengthChoice === eligible && eligible < 20) {
     lengthChoice = lengths.at(-1).choice;
   }
-  if (lengthChoice !== 'default' && !(spec.race && lengthChoice === 'all') &&
+  if (lengthChoice !== 'default' && lengthChoice !== 'all' &&
       !lengthPresets(spec).includes(lengthChoice)) return { error: 'badLength' };
   const target = lengthChoice === 'default' ? initial
-    : lengthChoice === 'all' ? eligible : lengthChoice;
-  const count = Math.min(target, eligible);
+    : lengthChoice === 'all' ? lengths.at(-1).count : lengthChoice;
+  // Saved choices and older hosts must respect the maximum offered by this board.
+  const count = Math.min(target, lengths.at(-1).count);
   const preference = { mode, region, worldIslands, lengthChoice };
   const active = { mode, region, islands, lengthChoice };
   if (spec.race) {

@@ -1,0 +1,56 @@
+--- a/package/dist/index.js	2026-12-18 18:19:45
++++ b/package/dist/index.js	2026-12-18 18:20:01
+@@ -2854,6 +2854,15 @@
+     }];
+   });
+ }
++// Once the reveal lands, every other player's guess gets a line to the answer.
++function partyGuessLinks(mp, round) {
++  const to = round.location;
++  if (!to) return [];
++  return Object.entries(round.guesses ?? {}).flatMap(([id, guess]) => {
++    if (id === mp.myId || !Number.isFinite(guess.lat) || !Number.isFinite(guess.long)) return [];
++    return [{ from: [guess.long, guess.lat], to: [to.long, to.lat] }];
++  });
++}
+ function usePartyPin(mp, round, countries) {
+   const [sent, setSent] = useState5(null);
+   useEffect5(() => {
+@@ -4854,7 +4863,7 @@
+         overview: !party && phase === "done" && !focusRow ? `done-${runKey}` : null,
+         overviewFit: !party && phase === "done" ? true : void 0,
+         names: phase === "reveal" && landed && !closing || phase === "done" && !!focusRow,
+-        links: phase === "done" && !focusRow ? history.filter((h) => h.guessLat != null && h.guessLong != null && h.points < 5e3).map((h) => ({ from: [h.guessLong, h.guessLat], to: [h.long, h.lat], points: h.points })) : EMPTY3,
++        links: party ? phase === "reveal" && landed ? partyGuessLinks(mp, party) : EMPTY3 : phase === "done" && !focusRow ? history.filter((h) => h.guessLat != null && h.guessLong != null && h.points < 5e3).map((h) => ({ from: [h.guessLong, h.guessLat], to: [h.long, h.lat], points: h.points })) : EMPTY3,
+         reveal: phase === "done" ? recapReveal : reveal,
+         interactive: phase === "guess" && !leaving && !standby && (!party || partyPin.guessing && !partyClock.over),
+         onPick,
+@@ -5676,7 +5685,9 @@
+   topInsets,
+   totalArea,
+   trailingHits,
++  useConfetti,
+   useCountUp,
++  useEndConfetti,
+   usePresence,
+   useTones,
+   usesPanorama
+--- a/package/dist/index.d.ts	2026-12-18 18:19:45
++++ b/package/dist/index.d.ts	2026-12-18 18:20:01
+@@ -327,6 +327,10 @@
+ }): react.JSX.Element;
+ 
+ declare function flagPalette(src: string | null | undefined): Promise<string[]>;
++/** A burst function drawing on `canvasRef`'s canvas: fire(colors, x, y). */
++declare function useConfetti(canvasRef: { current: HTMLCanvasElement | null }): (colors: string[], x: number, y: number) => void;
++/** The solo end's burst from the top of the results card, once `ended` turns true. */
++declare function useEndConfetti(fire: (colors: string[], x: number, y: number) => void, ended: boolean): void;
+ declare function createConfetti(canvas: HTMLCanvasElement): {
+     fire(colors: string[], x: number, y: number): Promise<void>;
+     reset: () => void | undefined;
+@@ -684,4 +688,4 @@
+ /** A find's time as the results card shows it: "4.2s", "38s", then "1:04". */
+ declare function raceSecs(ms: number): string;
+ 
+-export { type Basemap, Bounds, CRITICAL_MS, ChoiceButtons, type CircleShape, type CityIntel, type CityIntelProvider, Clock, ClothFlag, CountryData, DOCK_QUERY, GlobeEngine, type GlobeEngineHandle, type GlobeEngineProps, type GlobeRing, HINT_PULSE_MS, HINT_SETTLE_MS, type Insets, LABEL_SOURCE, Linger, MetricsCache, ModeSpec, ModeStimulus, type MpGameData, NO_INSETS, Outline, type PinRenderer, type PolygonsBasemap, type QuizAssets, QuizCapitals, QuizChip, QuizFind, QuizGame, type QuizGameProps, QuizGlobe, type QuizGlobeProps, type QuizHint, type QuizLabel, type QuizMarkTip, type QuizMp, type QuizPin, QuizRace, QuizRail, type QuizReveal, QuizRound, QuizRoundTag, type QuizScreenProps, QuizSummary, REGION_VIEW, RING_LAYER, RING_SOURCE, type RailState, ResultPoints, type RoundRow, type RoundTier, type RunEnd, SATELLITE_STYLE, type ScreenPoint, type Sfx, Swap, TONES, type Tier, type Tones, type Translate, bumpChip, choiceState, clockSeconds, countUpValue, createConfetti, createIdSet, deadlineState, defaultCountryName, dockedInsets, easeInOutCubic, easeOutCubic, easeOutQuart, flagPalette, guessRate, hintPulse, insetsChanged, isHit, isSubmitted, languageName, latScale, loadShapes, metricsKey, mpCorrect, mpStreak, nextDigitMs, pitchForZoom, polygonsStyle, popPoints, preloadRound, railState, revealFlightMs, ringCardinals, roundRow, sideInsets, streakBurst, styleFor, tierOfAttempt, tierOfResult, tierOfRow, topInsets, trailingHits, useCountUp, usePresence, useTones, raceSecs };
++export { type Basemap, Bounds, CRITICAL_MS, ChoiceButtons, type CircleShape, type CityIntel, type CityIntelProvider, Clock, ClothFlag, CountryData, DOCK_QUERY, GlobeEngine, type GlobeEngineHandle, type GlobeEngineProps, type GlobeRing, HINT_PULSE_MS, HINT_SETTLE_MS, type Insets, LABEL_SOURCE, Linger, MetricsCache, ModeSpec, ModeStimulus, type MpGameData, NO_INSETS, Outline, type PinRenderer, type PolygonsBasemap, type QuizAssets, QuizCapitals, QuizChip, QuizFind, QuizGame, type QuizGameProps, QuizGlobe, type QuizGlobeProps, type QuizHint, type QuizLabel, type QuizMarkTip, type QuizMp, type QuizPin, QuizRace, QuizRail, type QuizReveal, QuizRound, QuizRoundTag, type QuizScreenProps, QuizSummary, REGION_VIEW, RING_LAYER, RING_SOURCE, type RailState, ResultPoints, type RoundRow, type RoundTier, type RunEnd, SATELLITE_STYLE, type ScreenPoint, type Sfx, Swap, TONES, type Tier, type Tones, type Translate, bumpChip, choiceState, clockSeconds, countUpValue, createConfetti, createIdSet, deadlineState, defaultCountryName, dockedInsets, easeInOutCubic, easeOutCubic, easeOutQuart, flagPalette, guessRate, hintPulse, insetsChanged, isHit, isSubmitted, languageName, latScale, loadShapes, metricsKey, mpCorrect, mpStreak, nextDigitMs, pitchForZoom, polygonsStyle, popPoints, preloadRound, railState, revealFlightMs, ringCardinals, roundRow, sideInsets, streakBurst, styleFor, tierOfAttempt, tierOfResult, tierOfRow, topInsets, trailingHits, useConfetti, useCountUp, useEndConfetti, usePresence, useTones, raceSecs };

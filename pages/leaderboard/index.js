@@ -271,7 +271,7 @@ const Leaderboard = ({ }) => {
 
         {!loading && !error && (
           <div className={styles.leaderboardContainer}>
-            {session && leaderboardData?.myRank && (
+            {session && leaderboardData?.myRank && !leaderboardData.myRankHidden && (
               <div className={styles.myRankCard}>
                 <div className={styles.rankBadge}>#{leaderboardData.myRank}</div>
                 <div className={styles.playerInfo}>
@@ -291,15 +291,16 @@ const Leaderboard = ({ }) => {
             )}
 
             <div className={styles.leaderboardList}>
-              {leaderboardData && leaderboardData.leaderboard && leaderboardData.leaderboard.map((user, index) => (
-                <div key={index} className={`${styles.leaderboardItem} ${index < 3 ? styles.topThree : ''}`}>
-                  <div className={`${styles.rankNumber} ${index === 0 ? styles.first : index === 1 ? styles.second : index === 2 ? styles.third : ''}`}>
-                    {index < 3 ? (
+              {leaderboardData && leaderboardData.leaderboard && leaderboardData.leaderboard.map((user, index) => {
+                const rank = user.rank ?? index + 1;
+                return <div key={index} className={`${styles.leaderboardItem} ${rank <= 3 ? styles.topThree : ''}`}>
+                  <div className={`${styles.rankNumber} ${rank === 1 ? styles.first : rank === 2 ? styles.second : rank === 3 ? styles.third : ''}`}>
+                    {rank <= 3 ? (
                       <div className={styles.medal}>
-                        {index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'}
+                        {rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉'}
                       </div>
                     ) : (
-                      `#${index + 1}`
+                      `#${rank}`
                     )}
                   </div>
 
@@ -336,8 +337,8 @@ const Leaderboard = ({ }) => {
                     </span>
                     <span className={styles.scoreLabel}>{result.forElo ? 'Elo' : 'XP'}</span>
                   </div>
-                </div>
-              ))}
+                </div>;
+              })}
             </div>
           </div>
         )}

@@ -108,7 +108,14 @@ function race(s, host, now) {
     seats,
     progress: Object.fromEntries(seats.map(seat => [seat.id, seat.count])),
   };
-  snapshot.standings = standings(snapshot);
+  // Splits as the server sends them with the final standings: each find's
+  // share of the finisher's time.
+  snapshot.standings = standings(snapshot).map(row => {
+    if (row.elapsedMs == null) return { ...row, findMs: null };
+    const weights = order.map(() => 0.3 + rng() * 1.7);
+    const sum = weights.reduce((a, b) => a + b, 0);
+    return { ...row, findMs: weights.map(w => Math.round(row.elapsedMs * w / sum)) };
+  });
   const players = ids.map((id, i) => ({
     id, username: nameOf(id), countryCode: null, host: host ? id === ME : i === (ids[0] === ME ? 1 : 0), score: 0,
   }));

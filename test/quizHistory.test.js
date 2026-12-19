@@ -8,8 +8,9 @@ import UserStatsService from '../components/utils/userStatsService.js';
 import Game from '../ws/classes/Game.js';
 import { getMode } from '../shared/modes/catalog.js';
 import { runBody } from '../shared/modes/run.js';
-import { raceHistory } from '../shared/modes/history.js';
+import { raceHistory, savedPartyQuiz, canOpenHistory, opensAsQuiz } from '../shared/modes/history.js';
 import { postRun } from '../components/quiz/runStore.js';
+import { raceBoardCodes } from '../ws/partyOptions.js';
 
 vi.mock('../components/utils/ratelimitMiddleware.js', () => ({ default: handler => handler }));
 
@@ -59,15 +60,66 @@ test.each([
   ['states', 'US', 50, false], ['countries', 'Africa', 54, true],
   ['countries', 'all', 155, false], ['countries', 'all', 195, true],
 ])('solo %s board %s (%i) reaches history with its time and first tries', async (mode, region, count, islands) => {
+  // An older client sends no finds: the race saves and earns XP, but cannot be replayed.
   const race = { elapsedMs: 62123, count, first: count - 1, islands };
   const body = runBody({ spec: getMode(mode), region, history: [], race });
   expect((await request(storeGame, body)).code).toBe(200);
+  const xp = Math.min(500, (count - 1) * 10 + 4);
   expect((await request(gameHistory)).data.games).toMatchObject([{
     gameType: 'singleplayer', totalDuration: 62.123, roundsPlayed: count,
     settings: { mode, region, rounds: count, islands },
-    userStats: { totalXp: 0, race: { elapsedMs: 62123, count, first: count - 1 } },
+    userStats: { totalXp: xp, race: { elapsedMs: 62123, count, first: count - 1 } },
   }]);
-  expect(User.updateOne).toHaveBeenCalledWith({ secret: user.secret }, { $inc: { totalGamesPlayed: 1, totalXp: 0 } });
+  const [solo] = (await request(gameHistory)).data.games;
+  expect(canOpenHistory(solo)).toBe(true);
+  expect(opensAsQuiz(solo)).toBe(true);
+  const detail = (await request(gameDetails, { gameId: solo.gameId })).data.game;
+  expect(savedPartyQuiz(detail)?.gameData).toMatchObject({
+    solo: true, mode, region, race: { order: [], standings: [{ count, first: count - 1, elapsedMs: 62123 }] },
+  });
+  expect(User.updateOne).toHaveBeenCalledWith({ secret: user.secret }, { $inc: { totalGamesPlayed: 1, totalXp: xp } });
+});
+
+// Finds in board order, each 1.2s; the second and third took more tries.
+function soloFinds(mode, region, islands) {
+  const codes = raceBoardCodes({ mode, region, islands });
+  const finds = codes.map((code, i) => ({ code, tier: i === 1 ? 'few' : i === 2 ? 'missed' : 'first', took: 1200 }));
+  return { codes, finds, race: { elapsedMs: 1200 * codes.length, count: codes.length, first: codes.length - 2, islands, finds } };
+}
+
+test.each([['countries', 'Oceania', true], ['states', 'US', false]])('a solo %s race on %s keeps its finds and opens from history', async (mode, region, islands) => {
+  const { codes, race } = soloFinds(mode, region, islands);
+  expect((await request(storeGame, runBody({ spec: getMode(mode), region, history: [], race }))).code).toBe(200);
+  const [row] = (await request(gameHistory)).data.games;
+  expect(row.userStats.race).toEqual({ count: codes.length, elapsedMs: race.elapsedMs, first: codes.length - 2, replay: true });
+  expect(row.userStats.totalXp).toBe(Math.min(500, (codes.length - 2) * 10 + 8));
+  expect(canOpenHistory(row)).toBe(true);
+  expect(opensAsQuiz(row)).toBe(true);
+  const detail = (await request(gameDetails, { gameId: row.gameId })).data.game;
+  expect(savedPartyQuiz(detail)).toMatchObject({
+    seat: 'account-a',
+    gameData: {
+      mode, region, history: true, solo: true, state: 'end',
+      race: { order: codes, standings: [{ id: 'account-a', rank: 1, elapsedMs: race.elapsedMs,
+        findMs: codes.map(() => 1200), tiers: 'fwm' + 'f'.repeat(codes.length - 3) }] },
+    },
+  });
+});
+
+test.each([
+  ['a code off the board', f => [{ ...f[0], code: 'ZZ' }, ...f.slice(1)]],
+  ['a repeated code', f => [f[0], { ...f[1], code: f[0].code }, ...f.slice(2)]],
+  ['times that do not add up', f => f.map(x => ({ ...x, took: 9000 }))],
+  ['first tries that do not match', f => f.map(x => ({ ...x, tier: 'first' }))],
+  ['a missing find', f => f.slice(1)],
+])('a solo race with %s saves without its finds', async (_, broken) => {
+  const { race } = soloFinds('countries', 'Oceania', true);
+  const body = runBody({ spec: getMode('countries'), region: 'Oceania', history: [], race: { ...race, finds: broken(race.finds) } });
+  expect((await request(storeGame, body)).code).toBe(200);
+  const [row] = (await request(gameHistory)).data.games;
+  expect(row.userStats.race.replay).toBeUndefined();
+  expect(canOpenHistory(row)).toBe(true);
+  expect(saved[0].settings.raceOrder).toBeUndefined();
 });
 
 test('a race requires a real full board and cannot submit points or XP', async () => {
@@ -106,6 +158,14 @@ test('a Capitals party still saves its scored round for review', async () => {
   const [row] = (await request(gameHistory)).data.games;
   expect(row).toMatchObject({ roundsPlayed: 1, userStats: { totalPoints: 5000, totalXp: 0 } });
   expect(raceHistory(row)).toBeNull();
+  expect(opensAsQuiz(row)).toBe(true);
+  const { game: detail } = (await request(gameDetails, { gameId: row.gameId })).data;
+  expect(savedPartyQuiz(detail)).toMatchObject({
+    seat: user._id, blocked: true, gameData: {
+      mode: 'capitals', state: 'end', locations: [{ text: 'Paris' }],
+      roundHistory: [{ round: 1, players: { [user._id]: { lat: 48.85, long: 2.35, points: 5000 } } }],
+    },
+  });
   expect(saved[0].rounds[0].location.text).toBe('Paris');
 });
 
@@ -149,5 +209,20 @@ test.each(['countries', 'states', 'shapes'])('party %s saves standings once per 
   });
   expect(raceHistory(row, k => k, c => c).stats).toEqual([['time', '0:01.234'], ['rank', '#1 / 3']]);
   const { game: detail } = (await request(gameDetails, { gameId: row.gameId })).data;
+  expect(canOpenHistory(row)).toBe(true);
+  expect(opensAsQuiz(row)).toBe(true);
+  expect(detail.settings.raceOrder).toEqual([choice]);
+  expect(savedPartyQuiz(detail)).toMatchObject({
+    seat: user._id, blocked: true, gameData: {
+      mode, state: 'end', race: { order: [choice], standings: [
+        { id: user._id, rank: 1, elapsedMs: 1234, findMs: [1234] }, { id: 'b', rank: 2, elapsedMs: null },
+        { id: 'account-c', rank: null, left: true },
+      ] },
+    },
+  });
+  delete detail.settings.raceOrder;
+  const legacy = savedPartyQuiz(detail);
+  expect(legacy.gameData.race.order).toEqual([]);
+  expect(legacy.gameData.race.standings).toHaveLength(3);
   expect(detail.players.map(p => p.race)).toEqual(saved[0].players.map(p => p.race));
 });

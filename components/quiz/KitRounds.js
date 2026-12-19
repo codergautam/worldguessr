@@ -3,8 +3,7 @@
 // socket and chrome. Client only (useQuizScreens loads it with ssr:false), so
 // the globe engine stays out of the home bundle and never runs during prerender.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
 import { useTranslation } from '@/components/useTranslations';
 import { asset } from '@/lib/basePath';
@@ -17,11 +16,10 @@ import { HIDE_ACCOUNT_UI } from '../utils/accountUi';
 import { readBest, saveBest, postRun } from './runStore';
 import { cityIntel } from './cityIntel';
 import { translatedHost } from './translatedHost';
-import { devQuizShortProps } from '@/shared/dev/quizDevShort';
+import { quizRoundChip } from './quizRoundChip';
+import { devQuizShortProps, QUIZ_TEST_ROUNDS } from '@/shared/dev/quizDevShort';
 import QuizResults from './QuizResults';
 import PartyQuizRenderer from './PartyQuizRenderer';
-
-const RoundOverScreen = dynamic(() => import('../roundOverScreen'), { ssr: false });
 
 // Sounds in play are the kit's own MapFinder tones; WG only passes its volume
 // setting (0 = muted). The hub and menus keep WG's click sound.
@@ -73,6 +71,7 @@ function useHost(session, mode) {
     readBest,
     saveBest,
     postRun: (run) => postRun({ session, ...run }),
+    renderChip: quizRoundChip(text),
     ...translated,
   }), [text, lang, session, mode, volume, translated]);
 }
@@ -82,6 +81,7 @@ function useHost(session, mode) {
 // `?quizShort=0`. These runs save no best and post no run.
 export const DEV_SHORT_KEY = 'wg_dev_quiz_short';
 function devShort() {
+  if (QUIZ_TEST_ROUNDS) return { devRounds: QUIZ_TEST_ROUNDS };
   if (process.env.NODE_ENV === 'production') return null;
   try {
     const asked = new URLSearchParams(window.location.search).get('quizShort');
@@ -98,8 +98,10 @@ const noop = () => {};
 // require play to pause). `standby`: a landing page's intro is
 // over the screen, so the planet only turns and the run waits for its Play.
 // `insets`: the screen the intro's words cover (the planet frames itself in
-// the rest), then the whole screen once Play is pressed.
-export function SoloRound({ mode, region, islands, session, standby = false, insets, onExit, onPlayAgainSp, onPlaying }) {
+// the rest), then the room below the question card once Play is pressed
+// (useRoundInsets). `insetsKeepZoom`: a change during the run keeps the
+// planet's size.
+export function SoloRound({ mode, region, islands, session, standby = false, insets, insetsKeepZoom, onExit, onPlayAgainSp, onPlaying }) {
   const host = useHost(session, mode);
   const [short] = useState(devShort);
   const [analytics] = useState(() => soloQuizAnalytics(sendEvent, { mode, region, islands }));
@@ -145,6 +147,7 @@ export function SoloRound({ mode, region, islands, session, standby = false, ins
       islands={islands}
       standby={standby}
       insets={insets}
+      insetsKeepZoom={insetsKeepZoom}
       renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} result={result} />}
       onExit={onExit}
       onRunEnd={() => {
@@ -156,22 +159,18 @@ export function SoloRound({ mode, region, islands, session, standby = false, ins
   );
 }
 
+export function QuizHistory({ party, session, reviewBackRef }) {
+  const host = useHost(session, party.gameData.mode);
+  return <PartyQuizRenderer gameData={party.gameData} myId={party.seat} blocked {...{ host, reviewBackRef }} />;
+}
+
 const trackParty = partyQuizAnalytics(sendEvent);
 
-// The quiz owns standings and host controls. The web app owns the socket
-// and its full round-by-round review map.
-export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, options, backBtnPressed, reviewBackRef, blocked, leaving }) {
+// The same quiz globe owns play, standings and review on both platforms.
+export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, backBtnPressed, reviewBackRef, blocked, leaving }) {
   const gd = multiplayerState?.inGame ? multiplayerState.gameData : null;
   const host = useHost(session, gd?.mode);
   useEffect(() => { trackParty(gd); }, [gd]);
-  const [reviewRun, setReviewRun] = useState(null);
-  const reviewing = gd?.state === 'end' && !!gd.runId && reviewRun === gd.runId;
-  // Both Back buttons close the breakdown. Only Back on standings can leave the party.
-  useLayoutEffect(() => {
-    if (!reviewing) return;
-    reviewBackRef.current = () => setReviewRun(null);
-    return () => { reviewBackRef.current = null; };
-  }, [reviewing, reviewBackRef]);
   const needsSync = gd?.race?.needsSync;
   useEffect(() => {
     if (!needsSync || blocked || ws?.readyState !== 1) return;
@@ -192,28 +191,14 @@ export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, opti
       return false;
     }
   };
-  // The breakdown opens over the standings, which stay mounted: rebuilding
-  // the quiz on Back replayed its globe, last reveal and end card.
   return (
-    <>
-      <PartyQuizRenderer
-        {...{ host, send, timeOffset }}
-        onExit={gd.host ? () => backBtnPressed() : undefined}
-        onReview={() => setReviewRun(gd.runId)}
-        gameData={gd}
-        myId={gd.myId}
-        blocked={blocked || needsSync || ws?.readyState !== 1}
-        leaving={leaving}
-      />
-      {reviewing && !leaving && (
-        // RoundOverScreen reads the room's raw roundHistory from multiplayerState
-        // and converts its nested locations and guesses into map coordinates.
-        <RoundOverScreen
-          duel={false} multiplayerState={multiplayerState} gameId={gd.code} session={session} options={options}
-          points={gd.players?.find(p => p.id === gd.myId)?.score || 0} maxPoints={gd.rounds * 5000}
-          button2Text={host.t('back')} button2Press={() => setReviewRun(null)}
-        />
-      )}
-    </>
+    <PartyQuizRenderer
+      {...{ host, send, timeOffset, reviewBackRef }}
+      onExit={gd.host ? () => backBtnPressed() : undefined}
+      gameData={gd}
+      myId={gd.myId}
+      blocked={blocked || needsSync || ws?.readyState !== 1}
+      leaving={leaving}
+    />
   );
 }

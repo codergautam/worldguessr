@@ -159,6 +159,20 @@ describe('mobile party join cancellation', () => {
 });
 
 describe('mobile party entry', () => {
+  it('keeps the lobby and discards late race updates after the last opponent leaves', () => {
+    receive({ ...room, state: 'guess', runId: 'run', players: [...room.players, { id: 'guest' }] });
+    receive({ type: 'raceSnapshot', runId: 'run', seq: 1, progress: { me: 3, guest: 1 } });
+    expect(store.getState().gameData.race.progress.me).toBe(3);
+    receive({ ...roster, configRevision: 1, race: null });
+    receive({ type: 'toast', key: 'quizOpponentLeft', toastType: 'info' });
+    receive({ type: 'raceSnapshot', runId: 'run', seq: 2, progress: { me: 4 } });
+    expect(store.getState()).toMatchObject({
+      inGame: true,
+      gameData: { gameId: room.gameId, code: room.code, host: true, state: 'waiting', players: room.players, runId: null, race: null },
+      toasts: [{ key: 'quizOpponentLeft' }],
+    });
+  });
+
   it('ignores both the cancelled create reply and the roster broadcast that follows it', () => {
     const state = store.getState();
     const requestId = state.requestQuizCreate({ mode: 'states', region: 'US', islands: false, lengthChoice: 'default' });

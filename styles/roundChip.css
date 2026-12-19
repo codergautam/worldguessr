@@ -1,0 +1,122 @@
+/* The round chip ("Round #3 / 5" over "42s · 8,331 Points"): one look for
+   the Street View game and every quiz, drawn by components/RoundChip.js.
+   Where it sits belongs to its host (.timer in globals.scss, the kit's
+   .mf-quiz__chip in a quiz); this file is only how it looks and moves.
+
+   No backdrop-filter and no dark underlay: the chip rewrites its digits ten
+   times a second over a live panorama, and a backdrop-filter re-blurs on
+   every one of those frames. The plate is already 85% opaque, so the frame
+   and the text-shadow carry legibility.
+
+   The plate itself is shared: the in-game navbar pills beside the chip (the
+   map and mode buttons, globals.scss) wear these same tokens. */
+:root {
+    --hud-plate-bg: var(--gradLight);
+    --hud-plate-fill: var(--primaryTransparent);
+    --hud-plate-border: 2px solid var(--primary);
+    --hud-plate-radius: 16px;
+    --hud-plate-shadow:
+        0 8px 32px rgba(0, 0, 0, 0.35),
+        0 4px 12px rgba(36, 87, 52, 0.3),
+        inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    --hud-plate-text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.round-chip {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    box-sizing: border-box;
+    width: max-content;
+    padding: 8px 20px 10px;
+    font-family: lexend, "Lexend", sans-serif;
+    font-weight: 600;
+    font-size: clamp(1.1rem, 2vw, 1.5rem);
+    line-height: 1.15;
+    letter-spacing: 0.025em;
+    font-variant-numeric: tabular-nums;
+    color: white;
+    background: var(--hud-plate-bg);
+    background-color: var(--hud-plate-fill);
+    border: var(--hud-plate-border);
+    border-radius: var(--hud-plate-radius);
+    box-shadow: var(--hud-plate-shadow);
+    text-shadow: var(--hud-plate-text-shadow);
+    user-select: none;
+    pointer-events: none;
+    transition: transform 0.25s ease-out, border-color 0.25s ease-out;
+}
+
+.round-chip .timer__round-label {
+    font-size: 0.7em;
+    opacity: 0.75;
+    letter-spacing: 0.05em;
+}
+
+.round-chip .timer__main-row {
+    font-size: 1.1em;
+    white-space: nowrap;
+}
+
+/* Holds the widest score the row can show (at the counter's bold animation
+   weight), so the chip keeps one width while the clock stops and the score
+   grows, and the visible row stays centred under the round. */
+.round-chip .timer__score-width {
+    display: block;
+    height: 0;
+    visibility: hidden;
+    font-weight: 700;
+}
+
+.round-chip .timer__countdown {
+    display: inline-block;
+    text-align: center;
+}
+
+/* The last five seconds. The red is its own layer that fades in under the
+   text, and the scale eases, so the chip turns red in one smooth motion
+   instead of swapping its background and jumping a size in one frame. */
+.round-chip::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(135deg, rgba(220, 100, 100, 0.95) 0%, rgba(200, 80, 80, 0.95) 100%);
+    opacity: 0;
+    transition: opacity 0.25s ease-out;
+}
+
+.round-chip.critical {
+    border-color: rgba(255, 200, 200, 0.5);
+    transform: scale(1.05);
+}
+
+.round-chip.critical::before {
+    opacity: 1;
+}
+
+/* The pulse is an outer glow on its own layer, and only its opacity moves,
+   so the compositor runs it without repainting the chip. */
+.round-chip.critical::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow:
+        0 12px 40px rgba(0, 0, 0, 0.5),
+        0 6px 30px rgba(220, 100, 100, 0.6),
+        0 0 40px rgba(220, 100, 100, 0.5),
+        0 0 60px rgba(220, 100, 100, 0.2);
+    opacity: 0;
+    animation: roundChipPulse 1s ease-in-out 0.25s infinite;
+}
+
+@keyframes roundChipPulse {
+    0%, 100% { opacity: 0; }
+    50% { opacity: 1; }
+}

@@ -1,4 +1,6 @@
 import { isPokiBuild } from "@/components/utils/poki";
+import "@/styles/roundChip.css";
+import "@/styles/animatedCounter.css";
 import "@/styles/globals.scss";
 import "@/styles/accountModal.css";
 import "@/styles/mapModal.css";

@@ -1,0 +1,157 @@
+--- a/package/dist/chunk-F5NYO3ED.js
++++ b/package/dist/chunk-F5NYO3ED.js
+@@ -3383,6 +3383,7 @@
+ // src/core/countries.ts
+ function createCountryData(data) {
+   const index = buildCountryIndex(data);
++  const reaches = /* @__PURE__ */ new Map();
+   return {
+     data,
+     index,
+@@ -3394,6 +3395,11 @@
+       if (!b || b.crossesAntimeridian) return null;
+       return [[b.minLng, b.minLat], [b.maxLng, b.maxLat]];
+     },
++    reach(code) {
++      if (!code) return null;
++      if (!reaches.has(code)) reaches.set(code, countryReach(data.features.filter((f) => f.properties?.code === code)));
++      return reaches.get(code);
++    },
+     features(codes) {
+       if (!codes?.length) return [];
+       return data.features.filter((f) => codes.includes(f.properties?.code));
+@@ -3417,19 +3423,57 @@
+ }
+ 
+ // src/core/hintRing.ts
+-function ringKm(bounds, lat, lng, min = 220) {
+-  const b = bounds;
+-  if (!b) return 450;
+-  const half = haversineKm(b[0][1], b[0][0], b[1][1], b[1][0]) / 2;
+-  const off = haversineKm(lat, lng, (b[0][1] + b[1][1]) / 2, (b[0][0] + b[1][0]) / 2);
+-  return Math.min(1500, Math.max(min, (half + off) * 1.3));
++// A circle around a country's main landmass: centre and radius in km. Starts
++// at the vertices' mean and steps toward the farthest vertex (Badoiu-Clarkson),
++// in 3D so a country across the antimeridian (Russia, Fiji) works too.
++function countryReach(features) {
++  if (!features?.length) return null;
++  const pts = primaryCluster(polygonsOf(features).polygons).flatMap((p) => p.ring);
++  if (!pts.length) return null;
++  const rad = Math.PI / 180;
++  const vec = ([lng, lat]) => [Math.cos(lat * rad) * Math.cos(lng * rad), Math.cos(lat * rad) * Math.sin(lng * rad), Math.sin(lat * rad)];
++  const all = pts.map(vec);
++  // The centre is found on at most ~1500 vertices; the radius uses them all.
++  const stride = Math.ceil(all.length / 1500);
++  const few = stride > 1 ? all.filter((_, i) => i % stride === 0) : all;
++  const norm = (v) => {
++    const n = Math.hypot(v[0], v[1], v[2]) || 1;
++    return [v[0] / n, v[1] / n, v[2] / n];
++  };
++  const far = (c, vs) => {
++    let best = vs[0], dot = 2;
++    for (const v of vs) {
++      const d = v[0] * c[0] + v[1] * c[1] + v[2] * c[2];
++      if (d < dot) {
++        dot = d;
++        best = v;
++      }
++    }
++    return [best, Math.acos(Math.max(-1, Math.min(1, dot)))];
++  };
++  let c = vec(sphericalCenter(pts) ?? pts[0]);
++  for (let i = 1; i <= 80; i++) {
++    const [f] = far(c, few);
++    c = norm([c[0] + (f[0] - c[0]) / (i + 1), c[1] + (f[1] - c[1]) / (i + 1), c[2] + (f[2] - c[2]) / (i + 1)]);
++  }
++  const lat = Math.asin(c[2]) / rad;
++  const lng = Math.atan2(c[1], c[0]) / rad;
++  return { lat, lng, km: far(c, all)[1] * 6371 };
+ }
+-function hintCircle(key, bounds, lat, lng, rng = Math.random, min) {
+-  const km = Math.min(1600, ringKm(bounds, lat, lng, min) * 1.3);
+-  const d = (0.35 + rng() * 0.35) * km / 6371;
++// The circle shown after the last wrong try: the whole country, centred.
++function ringKm(reach, min = 220) {
++  return reach ? Math.max(min, reach.km * 1.15) : 450;
++}
++// A requested hint: a circle that holds the whole main landmass with room to
++// spare, its centre moved at random within that room so the country is not
++// in the middle. Without the shape it falls back to the anchor point.
++function hintCircle(key, reach, lat, lng, rng = Math.random, min = 220) {
++  const r = reach ?? { lat, lng, km: 0 };
++  const km = Math.max(min * 1.3, r.km + Math.min(r.km * 0.7, 800));
++  const d = (0.35 + rng() * 0.35) * (km - r.km) / 6371;
+   const brg = rng() * 2 * Math.PI;
+-  const p1 = lat * Math.PI / 180;
+-  const l1 = lng * Math.PI / 180;
++  const p1 = r.lat * Math.PI / 180;
++  const l1 = r.lng * Math.PI / 180;
+   const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(brg));
+   const l2 = l1 + Math.atan2(Math.sin(brg) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+   return { key, lat: p2 * 180 / Math.PI, lng: (l2 * 180 / Math.PI + 540) % 360 - 180, km };
+--- a/package/dist/core/index.d.ts
++++ b/package/dist/core/index.d.ts
+@@ -273,6 +273,8 @@
+     index: CountryIndexEntry[];
+     /** Main-landmass bounds, or null when unknown or crossing the antimeridian. */
+     bounds(code: string | null | undefined): Bounds | null;
++    /** A circle around the main landmass (centre, radius in km), antimeridian included. */
++    reach(code: string | null | undefined): Reach | null;
+     /** Every feature of these countries, for the globe's answer wash. */
+     features(codes: string[] | null | undefined): BorderFeature[];
+     /** The country under a point by the scoring polygons, holes respected, or null for the ocean. */
+@@ -286,8 +288,13 @@
+ }>;
+ declare function loadCountryData(source: string | BorderCollection, fetchFn?: FetchLike): Promise<CountryData>;
+ 
+-declare function ringKm(bounds: Bounds | null | undefined, lat: number, lng: number): number;
+-declare function hintCircle<K>(key: K, bounds: Bounds | null | undefined, lat: number, lng: number, rng?: () => number, min?: number): {
++type Reach = {
++    lat: number;
++    lng: number;
++    km: number;
++};
++declare function ringKm(reach: Reach | null | undefined, min?: number): number;
++declare function hintCircle<K>(key: K, reach: Reach | null | undefined, lat: number, lng: number, rng?: () => number, min?: number): {
+     key: K;
+     lat: number;
+     lng: number;
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -3557,7 +3557,7 @@
+   const ringFor = (c, key) => {
+     const at = pool.get(c);
+     if (!at) return null;
+-    return hintCircle(key, countries?.bounds(c), at.lat, at.long, partyRng(party?.runId, c), hintMin);
++    return hintCircle(key, countries?.reach(c), at.lat, at.long, partyRng(party?.runId, c), hintMin);
+   };
+   const finish = (all, b, stoppedAt = performance.now()) => {
+     const elapsedMs = stoppedAt - startedAt;
+@@ -3971,7 +3971,7 @@
+   const usedHint = hintFor === roundId;
+   const hintable = !!spec?.hint;
+   const hintRing = useMemo4(
+-    () => usedHint && round ? hintCircle(`hint:${roundId}`, countries?.bounds(round.country), round.lat, round.long) : null,
++    () => usedHint && round ? hintCircle(`hint:${roundId}`, countries?.reach(round.country), round.lat, round.long) : null,
+     [usedHint, roundId, round, countries]
+   );
+   const fact = useCountryFact(round?.country, roundId, !!spec?.showName && (lang.startsWith("en") || !!props.countryFacts), lang.startsWith("en") ? null : props.countryFacts);
+@@ -4055,7 +4055,8 @@
+       const tried = [...wrong, code];
+       setWrong(tried);
+       if (tried.length >= MAX_TRIES) {
+-        setHint({ key, lat: round.lat, lng: round.long, km: ringKm(countries?.bounds(round.country), round.lat, round.long) });
++        const reach = countries?.reach(round.country);
++        setHint({ key, lat: reach?.lat ?? round.lat, lng: reach?.lng ?? round.long, km: ringKm(reach) });
+         say("missed", t("quizInCircle"));
+       } else {
+         say("wrong", tried.length === MAX_TRIES - 1 ? t("quizOneMoreTry") : t("quizNotQuite"));
+@@ -5179,7 +5180,7 @@
+     setHintFor(roundKey);
+   };
+   const hintRing = useMemo6(
+-    () => usedHint && location2 ? hintCircle(`hint:${roundKey}`, countries?.bounds(location2.country), location2.lat, location2.long, partyRng(gd?.runId, location2.country)) : null,
++    () => usedHint && location2 ? hintCircle(`hint:${roundKey}`, countries?.reach(location2.country), location2.lat, location2.long, partyRng(gd?.runId, location2.country)) : null,
+     [usedHint, roundKey, location2, countries]
+   );
+   const mpPoints = party?.points;

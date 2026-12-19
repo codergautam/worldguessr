@@ -1,8 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
+import { FaArrowLeft } from 'react-icons/fa';
 import { useTranslation } from '@/components/useTranslations';
 import { preloadPinImages } from '@/lib/markerIcons';
+import { asset } from '@/lib/basePath';
+import { opensAsQuiz, savedPartyQuiz } from '@/shared/modes/history';
 import styles from '../styles/gameHistory.module.css';
+
+const QuizHistory = dynamic(() => import('./quiz/KitRounds').then(m => m.QuizHistory), { ssr: false });
 
 // loading with an error fallback: a failed chunk fetch (stale tab across a
 // deploy, flaky network) otherwise renders null forever inside the opaque
@@ -48,6 +53,7 @@ const GameSummary = dynamic(() => import('./roundOverScreen'), {
 export default function HistoricalGameView({ game, session, viewerMarkerSkin, onBack, options, onUsernameLookup }) {
   const { t: text } = useTranslation("common");
   const [fullGameData, setFullGameData] = useState(null);
+  const reviewBackRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isExiting, setIsExiting] = useState(false);
@@ -126,6 +132,28 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
       fetchFullGameData();
     }
   }, [game, session?.token?.secret]);
+
+  // A saved quiz is one layer from the click: the compass while its details
+  // load, then the globe and its card fade in together once the globe is
+  // framed (styles/gameHistory.module.css).
+  if (!options?.isModView && opensAsQuiz(game)) {
+    const party = fullGameData && savedPartyQuiz(fullGameData);
+    const partyBack = () => reviewBackRef.current ? reviewBackRef.current.close() : handleBack();
+    return (
+      <div className={styles.quizHistory} data-exiting={isExiting || undefined}>
+        {party && <QuizHistory {...{ party, session, reviewBackRef }} />}
+        {!loading && !party ? (
+          <p className={styles.quizHistoryNote}>{text(error ? 'errorLoadingGame' : 'gameNotFound')}</p>
+        ) : (
+          <span className={styles.quizHistoryLoader} aria-hidden="true" style={{ backgroundImage: `url(${asset('/loader.webp')})` }} />
+        )}
+        <div className={styles.quizHistoryBack}>
+          <button type="button" className="gameBtn navBtn backBtn g2_red_button desktop" onClick={partyBack}>{text('back')}</button>
+          <button type="button" className="gameBtn navBtn backBtn g2_red_button mobile" onClick={partyBack} aria-label={text('back')}><FaArrowLeft /></button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

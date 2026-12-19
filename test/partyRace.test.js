@@ -4,7 +4,10 @@ import Game from '../ws/classes/Game.js';
 import MapModel from '../models/Map.js';
 import { getMode } from '../shared/modes/catalog.js';
 import { prepareQuizOptions } from '../ws/partyOptions.js';
-import { acceptPick, awayChanged, createRace, depart, expire, hasQuorum, resumeRace, standings } from '../ws/partyRace.js';
+import { acceptPick, awayChanged, createRace, depart, expire, hasQuorum, raceSnapshot, resumeRace, standings } from '../ws/partyRace.js';
+
+// Exercise complete race boards even while short playtests are enabled.
+vi.mock('../shared/dev/quizDevShort.js', () => ({ QUIZ_TEST_ROUNDS: 0 }));
 
 const startAt = 1_000;
 
@@ -39,6 +42,17 @@ test('picks accept only consecutive matching targets from the current run and se
   assert.equal(first.seats[0].count, 1);
   assert.equal(second.seats[0].count, 2);
   assert.equal(second.seats[1].count, 0);
+});
+
+test('saves each target duration separately without counting restarts or resends', () => {
+  const first = pick(setup(), 'a', 0, startAt + 1200);
+  const other = pick(first, 'b', 0, startAt + 2000);
+  const resumed = resumeRace(other, 5000);
+  assert.equal(pick(resumed, 'a', 0, startAt + 7500), resumed);
+  const last = pick(resumed, 'a', 1, startAt + 9400);
+  assert.deepEqual(last.findMs, { a: [1200, 3200], b: [2000] });
+  assert.equal(last.seats[0].elapsedMs, 4400);
+  assert.equal(JSON.stringify(raceSnapshot(last, 3)).includes('findMs'), false);
 });
 
 test('half the racers finishing opens a capped window and the deadline is exclusive', () => {

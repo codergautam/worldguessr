@@ -5,7 +5,7 @@
  * through window.__embedApply, the page posts what a run leaves behind.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ActivityIndicator, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { type WebViewMessageEvent } from 'react-native-webview';
 import { WebView, type WebViewHandle } from '../ui/WebView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +14,7 @@ import { QUIZ_EMBED_HTML, QUIZ_HEADER, QUIZ_MAPS } from '../../generated/quizEmb
 import { INBOUND, OUTBOUND, APPLY_FN } from '@shared/embed/protocol';
 import { partyQuizAnalytics, soloQuizAnalytics } from '@shared/modes/quizAnalytics';
 import { devQuizShort } from '../../services/quizDevShort';
+import { shareQuizResult } from '../../services/quizShare';
 import { logEvent } from '../../services/analytics';
 import type { QuizRunBody } from '@shared/modes/run';
 import { Pressable } from '../ui/SfxPressable';
@@ -22,6 +23,7 @@ import { SITE_URL } from '../../constants/config';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { QuizBests } from '../../services/quizStore';
 import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
+import type { SavedQuizParty } from '@shared/modes/history';
 import type { GameData } from '../../store/multiplayerStore';
 
 // The page is ~4 MB of script (MapLibre and its worker); slow phones need a while.
@@ -55,7 +57,7 @@ interface SoloProps {
 }
 
 interface PartyProps {
-  party: { gameData: GameData; seat: string; timeOffset: number; blocked: boolean };
+  party: SavedQuizParty | { gameData: GameData; seat: string; timeOffset: number; blocked: boolean };
   closeLayerRef: RefObject<(() => boolean) | null>;
   onPartyIntent: (gameId: string, runId: string, pick: unknown) => void;
   onExit: (gameId: string, runId: string) => void;
@@ -65,8 +67,9 @@ const trackParty = partyQuizAnalytics(logEvent);
 
 export default function QuizWebView(props: SoloProps | PartyProps) {
   const { party } = props;
-  const mode = props.party ? undefined : props.mode;
-  const region = props.party ? '' : props.region;
+  const saved = party && 'history' in party.gameData ? party.gameData : null;
+  const mode = props.party ? saved?.mode : props.mode;
+  const region = props.party ? saved?.region ?? '' : props.region;
   const source = useMemo(() => quizSource(mode, region), [mode, region]);
   const webRef = useRef<WebViewHandle>(null);
   const [status, setStatus] = useState<'loading' | 'waiting' | 'ready' | 'failed'>('loading');
@@ -75,9 +78,11 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
   const [attempt, setAttempt] = useState(0);
   const attemptRef = useRef(0);
   const readyRef = useRef(false);
+  const t0Ref = useRef(Date.now()); // TEMPPERF
+  useEffect(() => { t0Ref.current = Date.now(); console.log('[TEMPPERF] mount', mode, 'attempt', attempt); }, [attempt]); // TEMPPERF
   const solo = useRef<ReturnType<typeof soloQuizAnalytics> | null>(null);
   useEffect(() => {
-    if (status === 'ready' && party) trackParty(party.gameData);
+    if (status === 'ready' && party && !('history' in party.gameData)) trackParty(party.gameData);
   }, [status, party]);
   const openLayer = useRef<{ gameId: string; runId: string } | null>(null);
   const language = useSettingsStore((s) => s.language);
@@ -179,7 +184,9 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
       return;
     }
     const { props: current } = latest.current;
+    if (msg?.type === 'TEMPPERF') { console.log('[TEMPPERF]', msg.what, Date.now() - t0Ref.current, 'ms'); return; } // TEMPPERF
     if (msg?.type === OUTBOUND.READY) {
+      console.log('[TEMPPERF] READY', Date.now() - t0Ref.current, 'ms'); // TEMPPERF
       if (readyRef.current) return;
       setStatus('waiting');
       return;
@@ -208,7 +215,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         onRunEnd();
         break;
       case OUTBOUND.QUIZ_SHARE:
-        if (typeof msg.message === 'string') Share.share({ message: msg.message }).catch(() => {});
+        if (typeof msg.message === 'string') shareQuizResult(msg.message, msg.image).catch(() => {});
         break;
       case OUTBOUND.QUIZ_PLAY_AGAIN:
         onPlayAgain().catch(() => {}).then(() => {
@@ -246,6 +253,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         source={source}
         originWhitelist={['*']}
         onMessage={onMessage}
+        injectedJavaScriptBeforeContentLoaded={`(function(){var p=function(w){try{window.ReactNativeWebView.postMessage(JSON.stringify({type:'TEMPPERF',what:w}))}catch(e){}};p('start');document.addEventListener('DOMContentLoaded',function(){p('dcl')});var seen={};var iv=setInterval(function(){var g=document.querySelector('.mf-globe');if(g&&!seen.g){seen.g=1;p('globe-el')}if(g&&g.classList.contains('mf-globe--in')&&!seen.i){seen.i=1;p('globe-in');clearInterval(iv)}},16);var last=performance.now(),n=0;(function f(){var now=performance.now();if(now-last>200&&n<20){n++;p('raf-gap '+Math.round(now-last))}last=now;requestAnimationFrame(f)})();})();true;`} // TEMPPERF
         onError={() => { if (attempt === attemptRef.current) fail(); }}
         // The OS killed the page's process (WebGL in the background, low
         // memory): load it again; the new page gets INIT and starts a new run.

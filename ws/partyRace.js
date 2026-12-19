@@ -57,7 +57,12 @@ export function acceptPick(race, playerId, pick, now, away = new Set()) {
 
   const count = seat.count + 1;
   const elapsedMs = count === race.order.length ? now - race.startAt : null;
-  return updateSeat(race, seat, { count, advancedAt: now, elapsedMs }, now, away);
+  // Keep the splits off seats: those are broadcast on every progress update.
+  // Both clocks are shifted by resumeRace when the server is down.
+  const next = updateSeat(race, seat, { count, advancedAt: now, elapsedMs }, now, away);
+  const times = [...(race.findMs?.[playerId] ?? [])];
+  times[seat.count] = Math.max(0, now - (seat.advancedAt ?? race.startAt));
+  return { ...next, findMs: { ...race.findMs, [playerId]: times } };
 }
 
 export function depart(race, playerId, now, away = new Set()) {
@@ -93,6 +98,12 @@ export function resumeRace(race, downtimeMs) {
   };
 }
 
+// The final standings with each player's time per find, sent once when the
+// race ends (never on progress updates).
+export function finalStandings(race) {
+  return standings(race).map(row => ({ ...row, findMs: race.findMs?.[row.id] ?? null }));
+}
+
 export function raceSnapshot(race, seq) {
   return {
     runId: race.runId,
@@ -104,6 +115,6 @@ export function raceSnapshot(race, seq) {
     hardDeadlineAt: race.hardDeadlineAt,
     seats: race.seats,
     progress: Object.fromEntries(race.seats.map(seat => [seat.id, seat.count])),
-    standings: race.endedAt === null ? null : standings(race),
+    standings: race.endedAt === null ? null : finalStandings(race),
   };
 }

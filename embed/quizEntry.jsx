@@ -14,9 +14,13 @@ import { QuizFind, QuizGame } from '@mapfinder/quiz-kit';
 import kitCss from '@mapfinder/quiz-kit/quiz-kit.css';
 import themeCss from '@mapfinder/quiz-kit/themes/mapfinder.css';
 import quizCss from '@/styles/quiz.css';
+import roundChipCss from '@/styles/roundChip.css';
+import animatedCounterCss from '@/styles/animatedCounter.css';
 // Everything the globe fetches ships in the page, so a run needs the network
 // for map tiles and flags only.
 import pinPng from '../public/src-v2.png';
+import shareGlobe from '../public/world-tile.jpg';
+import jockeyOne from '../public/fonts/jockey-one-latin.woff2';
 import lexendLatin from '../public/fonts/lexend-latin.woff2';
 import lexendLatinExt from '../public/fonts/lexend-latin-ext.woff2';
 import rubikCyrillic from '../public/fonts/rubik-cyrillic.woff2';
@@ -25,8 +29,10 @@ import { useTranslation } from '@/components/useTranslations';
 import nameFromCode from '@/components/utils/nameFromCode';
 import { cityIntel } from '@/components/quiz/cityIntel';
 import { translatedHost } from '@/components/quiz/translatedHost';
+import { quizRoundChip } from '@/components/quiz/quizRoundChip';
 import QuizResults from '@/components/quiz/QuizResults';
 import PartyQuizRenderer from '@/components/quiz/PartyQuizRenderer';
+import useRoundInsets from '@/components/quiz/useRoundInsets';
 // Facts and capital names in the player's language (web loads them from
 // /modes/facts/<lang>.json); parsed only for the run's language.
 import factsDe from 'text:public/modes/facts/de.json';
@@ -75,11 +81,12 @@ const face = (src, range) =>
   `@font-face{font-family:Lexend;font-weight:100 900;src:url(${src}) format("woff2");unicode-range:${range}}`;
 const style = document.createElement('style');
 style.textContent =
+  `@font-face{font-family:"Jockey One";src:url(${jockeyOne}) format("woff2")}` +
   face(rubikCyrillic, 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116') +
   face(rubikCyrillicExt, 'U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F') +
   face(lexendLatinExt, 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF') +
   face(lexendLatin, 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD') +
-  kitCss + themeCss + quizCss +
+  kitCss + themeCss + roundChipCss + animatedCounterCss + quizCss +
   'html,body,#root{height:100%;margin:0;padding:0;background:transparent;overflow:hidden;}' +
   // The page is full screen in the app, so the top safe-area inset is real
   // here (on web it is 0). Under 1000px wide the chip's and the Find and
@@ -120,11 +127,39 @@ function postOut(msg) {
   return false;
 }
 
-function Run({ run }) {
+// Only the Share tap allocates a canvas or sends an image over the bridge.
+async function shareResult(message, draw) {
+  const payload = { type: OUTBOUND.QUIZ_SHARE, message };
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 630;
+    const blob = await draw(canvas, shareGlobe);
+    if (blob) {
+      const image = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.readAsDataURL(blob);
+      });
+      if (image && postOut({ ...payload, image })) return;
+    }
+  } catch {
+    // A WebView that cannot export a PNG can still share the challenge.
+  }
+  postOut(payload);
+}
+
+function Run({ run, reviewBackRef }) {
   const { t, lang } = useTranslation('common');
   const mode = run.party?.gameData?.mode ?? run.mode;
+  const { gameId, runId } = run.party?.gameData ?? {};
+  const onLayerChange = useCallback(open => {
+    postOut({ type: OUTBOUND.QUIZ_PARTY_LAYER, gameId, runId, open });
+  }, [gameId, runId]);
   // The bests the host sent, kept current as this page's runs beat them.
   const bestsRef = useRef(run.bests || {});
+  // The kit includes this score in result.best, so only the save can distinguish ties.
+  const newScoreBest = useRef(false);
   const host = useMemo(() => ({
     t,
     lang,
@@ -139,29 +174,34 @@ function Run({ run }) {
     readBest: (mode, board) => bestsRef.current[bestId(mode, board)] || 0,
     saveBest: (mode, total, board) => {
       const id = bestId(mode, board);
-      if (!isBetter(mode, total, bestsRef.current[id] || 0)) return;
+      const improved = isBetter(mode, total, bestsRef.current[id] || 0);
+      newScoreBest.current = improved;
+      if (!improved) return;
       bestsRef.current = { ...bestsRef.current, [id]: total };
       postOut({ type: OUTBOUND.QUIZ_BEST, mode, total, board });
     },
     postRun: (result) => {
       if (result.race || result.history.length) postOut({ type: OUTBOUND.QUIZ_RUN, body: runBody(result) });
     },
+    renderChip: quizRoundChip(t),
     ...translatedHost({ lang, data: factsFor(lang), load: () => Promise.resolve(factsFor(lang)), cityIntel }),
   }), [t, lang, mode, run.volume]);
   // Dev builds' short runs and instant ends (`devShort`) save no best and post no run.
   const dev = useMemo(() => devQuizShortProps(run.devShort), [run.devShort]);
+  // The planet frames itself below the question card.
+  const [stage, setStage] = useState(null);
+  const insets = useRoundInsets(stage);
 
   if (run.party) {
     const { gameData, seat, timeOffset, blocked } = run.party;
     if (!gameData) return null;
-    const { gameId, runId } = gameData;
     return (
       <PartyQuizRenderer
         {...{ gameData, host, timeOffset, blocked }}
         myId={seat}
         onExit={gameData.host ? () => postOut({ type: OUTBOUND.QUIZ_EXIT, gameId, runId }) : undefined}
-        onReview={() => postOut({ type: OUTBOUND.QUIZ_PARTY_INTENT, gameId, runId, pick: { type: 'reviewRounds', runId } })}
-        onLayerChange={(open) => postOut({ type: OUTBOUND.QUIZ_PARTY_LAYER, gameId, runId, open })}
+        reviewBackRef={reviewBackRef}
+        onLayerChange={onLayerChange}
         send={(pick) => postOut({ type: OUTBOUND.QUIZ_PARTY_INTENT, gameId, runId, pick })}
       />
     );
@@ -174,16 +214,19 @@ function Run({ run }) {
   // tablets. A board (Languages) shows at once, as on web.
   const board = quizOf(run.mode)?.input === 'choice';
   return (
-    <div className={`wg-quiz-stage wg-quiz-native${board ? ' wg-quiz-stage--instant' : ''}`}>
+    <div ref={setStage} className={`wg-quiz-stage wg-quiz-native${board ? ' wg-quiz-stage--instant' : ''}`}>
       <Screen
         {...host}
+        insets={insets}
+        insetsKeepZoom
         mode={run.mode}
         {...(dev ? { ...dev, saveBest: () => {}, postRun: () => {} } : null)}
         standby={!!run.standby}
         region={region}
         islands={!!run.islands}
-        renderResults={result => <QuizResults host={host} mode={run.mode} region={region} islands={!!run.islands} result={result}
-          onShare={message => postOut({ type: OUTBOUND.QUIZ_SHARE, message })} />}
+        renderResults={result => <QuizResults host={host} mode={run.mode} region={region} islands={!!run.islands}
+          result={result.time || dev ? result : { ...result, newBest: newScoreBest.current }}
+          onShare={shareResult} />}
         onRunEnd={() => postOut({ type: OUTBOUND.QUIZ_RUN_END })}
         onExit={() => postOut({ type: OUTBOUND.QUIZ_EXIT })}
         onPlayAgain={(restart) => {
@@ -199,10 +242,13 @@ function Run({ run }) {
 
 function App() {
   const [run, setRun] = useState(null);
+  const reviewBackRef = useRef(null);
 
   const applyInbound = useCallback((msg) => {
     if (!msg) return;
     if (msg.type === INBOUND.QUIZ_CLOSE_PARTY_LAYER) {
+      const review = reviewBackRef.current;
+      if (review && review.gameId === msg.gameId && review.runId === msg.runId) return review.close();
       const layer = document.querySelector('.wg-quiz-race-standings__dialog[open]');
       if (layer && layer.dataset.gameId === msg.gameId && layer.dataset.runId === msg.runId) layer.close();
       return;
@@ -261,7 +307,7 @@ function App() {
     };
   }, [applyInbound]);
 
-  return run && quizOf(run.party?.gameData?.mode ?? run.mode) ? <Run run={run} /> : null;
+  return run && quizOf(run.party?.gameData?.mode ?? run.mode) ? <Run run={run} reviewBackRef={reviewBackRef} /> : null;
 }
 
 createRoot(document.getElementById('root')).render(<App />);

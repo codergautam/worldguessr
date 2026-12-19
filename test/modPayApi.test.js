@@ -307,8 +307,16 @@ describe('earnings (mod self view + Discord link)', () => {
 });
 
 describe('payouts approve', () => {
-  const post = async (body, secret = 's-admin') => call((await import('../api/mod/payouts.js')).default, { secret, ...body });
+  const request = async (body, secret = 's-admin') => call((await import('../api/mod/payouts.js')).default, { secret, ...body });
+  const snapshot = async () => (await request({ action: 'overview', month: '2026-11' })).body.payouts[0];
+  const post = async (body, secret = 's-admin') => {
+    if (secret === 's-admin' && ['approve', 'markFailed'].includes(body.action)) {
+      return request({ confirmation: (await snapshot()).confirmation, ...body }, secret);
+    }
+    return request(body, secret);
+  };
   const seed = (over = {}) => {
+    db.weeks = [{ weekKey: '2026-W45', start: new Date('2026-11-02'), rows: [], pots: db.settings.pots[0] }];
     db.profiles = [{ userId: MOD_ID, discordUsername: 'bob', discordConfirmed: true }];
     db.payouts = [{ _id: ID, userId: MOD_ID, username: 'modB', month: '2026-11', cents: 1234, status: 'pending', attempt: 0, ...over }];
   };
@@ -317,7 +325,7 @@ describe('payouts approve', () => {
     seed();
     expect((await post({ action: 'approve', payoutId: ID }, 's-mod')).status).toBe(403);
     db.users[0].admin = false;
-    expect((await post({ action: 'approve', payoutId: ID })).status).toBe(403);
+    expect((await request({ action: 'approve', payoutId: ID })).status).toBe(403);
   });
 
   it('is off (enabled: false) when the key is empty', async () => {
@@ -374,6 +382,36 @@ describe('payouts approve', () => {
     release();
     expect((await first).status).toBe(200);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['pending', 'failed'])('requires the recipient shown at confirmation for a %s payout', async status => {
+    live(); seed({ status });
+    const fetch = tremendousReply(200, { order: { id: 'ORD', status: 'EXECUTED' } });
+    vi.stubGlobal('fetch', fetch);
+    const old = await snapshot();
+    db.users[1].email = 'new@example.org';
+    for (const confirmation of [old.confirmation, undefined]) {
+      expect((await request({ action: 'approve', payoutId: ID, confirmation })).status).toBe(409);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(db.payouts[0]).toMatchObject({ status, attempt: 0 });
+    expect((await post({ action: 'approve', payoutId: ID })).status).toBe(200);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).reward.recipient.email).toBe('new@example.org');
+  });
+
+  it('rejects stale approvals and resets even when a retry timed out on the same order id', async () => {
+    live(); seed();
+    const fetch = tremendousReply(504, {});
+    vi.stubGlobal('fetch', fetch);
+    await post({ action: 'approve', payoutId: ID });
+    const { confirmation } = await snapshot();
+    await post({ action: 'approve', payoutId: ID });
+    expect(db.payouts[0]).toMatchObject({ status: 'unknown', attempt: 1 });
+    for (const action of ['markFailed', 'approve']) {
+      expect((await request({ action, payoutId: ID, confirmation })).status).toBe(409);
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(db.payouts[0].status).toBe('unknown');
   });
 
   it('timeout -> unknown; the retry reuses the SAME id, email and campaign even if they changed', async () => {
@@ -439,6 +477,8 @@ describe('payouts approve', () => {
   });
 
   it('markFailed also frees a stuck send (over 10 min), never a fresh one', async () => {
+    live();
+    vi.stubGlobal('fetch', tremendousReply(404, { errors: { message: 'Order not found' } }));
     seed({ status: 'sending', attempt: 1, externalId: `wgmodpay-${ID}-1`, approvedAt: new Date() });
     expect((await post({ action: 'markFailed', payoutId: ID })).status).toBe(409);
     db.payouts[0].approvedAt = new Date(Date.now() - 11 * 60e3);
@@ -456,16 +496,59 @@ describe('payouts approve', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body).reward.campaign_id).toBe('CAMP1');
   });
 
-  it('markFailed only works on an unclear payout, then the next approve is a new order', async () => {
+  it('a missing order keeps its id even after a manual reset and a changed recipient', async () => {
     live();
     seed({ status: 'unknown', attempt: 1, email: 'bob@mail.com', externalId: `wgmodpay-${ID}-1` });
+    const lookup = tremendousReply(404, { errors: { message: 'Order not found' } });
+    vi.stubGlobal('fetch', lookup);
     expect((await post({ action: 'markFailed', payoutId: ID }, 's-mod')).status).toBe(403);
     expect((await post({ action: 'markFailed', payoutId: ID })).status).toBe(200);
+    expect(lookup.mock.calls[0][0]).toBe(`https://api.tremendous.com/api/v2/orders/wgmodpay-${ID}-1`);
     expect((await post({ action: 'markFailed', payoutId: ID })).status).toBe(409);
-    const fetch = tremendousReply(200, { order: { id: 'ORD2', status: 'EXECUTED' } });
+    db.users[1].email = 'fixed@example.org';
+    const fetch = tremendousReply(409, { errors: { message: 'Existing order' } });
     vi.stubGlobal('fetch', fetch);
     await post({ action: 'approve', payoutId: ID });
-    expect(JSON.parse(fetch.mock.calls[0][1].body).external_id).toBe(`wgmodpay-${ID}-2`);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+      external_id: `wgmodpay-${ID}-1`, reward: { recipient: { email: 'fixed@example.org' } },
+    });
+    expect(db.payouts[0].status).toBe('unknown');
+  });
+
+  it.each([
+    [200, { order: { id: 'ORD', external_id: 'original', status: 'EXECUTED' } }],
+    [200, { order: { id: 'ORD', external_id: 'original', status: 'PENDING APPROVAL' } }],
+    [200, { order: { id: 'ORD', external_id: 'unrelated', status: 'FAILED' } }],
+    [404, null], [500, {}], [401, {}],
+  ])('blocks a reset for an existing order or inconclusive lookup (%s, %j)', async (code, body) => {
+    live(); seed({ status: 'unknown', attempt: 1, email: 'bob@mail.com', externalId: 'original' });
+    vi.stubGlobal('fetch', tremendousReply(code, body));
+    expect((await post({ action: 'markFailed', payoutId: ID })).status).toBeGreaterThanOrEqual(400);
+    expect(db.payouts[0].status).toBe('unknown');
+  });
+
+  it('allows a new id only for a confirmed dead order and rejects a reset from an older tab', async () => {
+    live(); seed({ status: 'unknown', attempt: 1, email: 'bob@mail.com', externalId: 'original' });
+    const { confirmation } = await snapshot();
+    vi.stubGlobal('fetch', tremendousReply(200, { order: { id: 'ORD', external_id: 'original', status: 'CANCELED' } }));
+    expect((await post({ action: 'markFailed', payoutId: ID })).status).toBe(200);
+    const send = tremendousReply(504, {});
+    vi.stubGlobal('fetch', send);
+    await post({ action: 'approve', payoutId: ID });
+    expect(JSON.parse(send.mock.calls[0][1].body).external_id).toBe(`wgmodpay-${ID}-2`);
+    expect((await request({ action: 'markFailed', payoutId: ID, confirmation })).status).toBe(409);
+    expect(db.payouts[0]).toMatchObject({ status: 'unknown', attempt: 2 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not clear a new claim that timed out while checking the previous one', async () => {
+    live(); seed({ status: 'unknown', attempt: 1, email: 'bob@mail.com', externalId: 'original', approvedAt: new Date(0) });
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      db.payouts[0].approvedAt = new Date(1000);
+      return { status: 404, json: async () => ({ errors: { message: 'Order not found' } }) };
+    }));
+    expect((await post({ action: 'markFailed', payoutId: ID })).status).toBe(409);
+    expect(db.payouts[0].status).toBe('unknown');
   });
 
   it.each(['sandbox', 'TEST_mock'])('a %s send can be sent again for real once live, and only once', async key => {

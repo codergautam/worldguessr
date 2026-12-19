@@ -9,7 +9,8 @@ import MapsModal from "./maps/mapsModal";
 import PartyGameTile from "./partyGameTile";
 import styles from "@/styles/partyModal.module.css";
 import { NO_TIMER_SECONDS, QUIZ_PARTIES } from "../shared/modes/catalog.js";
-import { HUB_ORDER, quizKey, quizOf, MODE_LABEL_KEYS, regionLabel, regionsOf, islandOption } from "../shared/modes/client.js";
+import { quizCountry } from "./quiz/quizCountry";
+import { defaultRegion, HUB_ORDER, quizKey, quizOf, MODE_LABEL_KEYS, regionLabel, regionsOf, islandOption } from "../shared/modes/client.js";
 import { partyQuizLabels, partyQuizOf, resolveQuizOptions } from "../shared/modes/party.js";
 import nameFromCode from "./utils/nameFromCode";
 import { useMultiplayer } from "./multiplayer/MultiplayerProvider";
@@ -165,8 +166,9 @@ export default function PartyModal({ editField, onClose, ws, setWs, multiplayerE
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shown, room?.gameId, editField]);
 
+    const countryCode = shown ? quizCountry(session) : null;
     const quiz = partyQuizOf(localMode);
-    const board = quiz && resolveQuizOptions(preferences[localMode], { mode: localMode });
+    const board = quiz && resolveQuizOptions(preferences[localMode], { mode: localMode, region: preferences[localMode]?.region ?? defaultRegion(localMode, countryCode) });
     const active = board?.active;
     const showSmallNations = active && islandOption(localMode, active.region);
     const labels = active && partyQuizLabels(text, localMode, active.region);
@@ -310,7 +312,7 @@ export default function PartyModal({ editField, onClose, ws, setWs, multiplayerE
                                         )}
                                         <button aria-pressed={id === localMode} disabled={id !== 'classic' && room?.partyQuizBlocked}
                                             onClick={() => changeGame(id)}>
-                                            <PartyGameTile quiz={quizOf(id)} region={preferences[id]?.region} />
+                                            <PartyGameTile quiz={quizOf(id)} region={preferences[id]?.region ?? defaultRegion(id, countryCode)} />
                                             {gameName(id)}
                                             <span className={styles.check} aria-hidden="true">{id === localMode && <FaCheck />}</span>
                                         </button>
@@ -338,7 +340,7 @@ export default function PartyModal({ editField, onClose, ws, setWs, multiplayerE
                             {text(quiz.regions ? 'country' : 'quizRegion')}
                             <span className={styles.region}>
                                 <select ref={focusFor('region')} value={active.region} onChange={e => patchBoard({ region: e.target.value })}>
-                                    {regionsOf(localMode).map(r => (
+                                    {regionsOf(localMode, countryCode).map(r => (
                                         <option key={r} value={r}>
                                             {regionLabel(localMode, r, { t: text, countryName: c => nameFromCode(c, lang) })}
                                         </option>

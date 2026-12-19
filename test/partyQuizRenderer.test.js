@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { QuizGame, QuizRace } from '@mapfinder/quiz-kit';
-import PartyQuizRenderer from '../components/quiz/PartyQuizRenderer.jsx';
+import PartyQuizRenderer, { PartyReview } from '../components/quiz/PartyQuizRenderer.jsx';
 
 const host = {
   t: (key) => key,
@@ -29,7 +29,8 @@ function expectCountdownOnly(html) {
 
 describe('party quiz kit rendering', () => {
   const scored = (changes, blocked = false) => renderToStaticMarkup(createElement(PartyQuizRenderer, {
-    host, myId: 'me', send: () => true, blocked, onReview: () => {},
+    host: { ...host, lang: 'en', renderChip: ({ round, points }) => `Round ${round} · ${points}` },
+    myId: 'me', send: () => true, blocked,
     onExit: changes.host === false ? undefined : () => {},
     gameData: {
       gameId: 'room', runId: 'run', mode: 'capitals', region: 'all', host: true, public: false,
@@ -41,7 +42,26 @@ describe('party quiz kit rendering', () => {
   }));
 
   it('shows only the timer and compass before a scored quiz', () => {
-    expectCountdownOnly(scored({ state: 'getready' }));
+    const html = scored({ state: 'getready' });
+    expectCountdownOnly(html);
+    expect(html).not.toContain('wg-quiz-companions--scores');
+  });
+
+  it('keeps the Capitals leaders and my tied rank in the score button through the reveal', () => {
+    const players = ['Lena', 'Leo', 'Jo', 'Max', 'me'].map((id, i) => ({
+      id, username: id, score: [8000, 7500, 7100, 6400, 6400][i],
+    }));
+    const roundPoints = { round: 1, points: { me: 400 } };
+    for (const phase of [{ state: 'guess', curRound: 1 }, { state: 'getready', curRound: 2, roundPoints }]) {
+      const html = scored({ players, rounds: 2, ...phase });
+      expect(html).toContain('Round 1 · 6400');
+      expect(html.match(/wg-quiz-companions--scores/g)).toHaveLength(1);
+      const [button, dialog] = html.split('wg-quiz-companions--scores')[1].split('</button>');
+      expect(button).toMatch(/aria-haspopup="dialog".*quizPartyPlace.*#4.*Lena.*8,000.*Leo.*Jo.*is-me.*#4.*you.*6,400/);
+      expect(button).not.toContain('Max');
+      expect(dialog).toMatch(/<dialog.*Max.*is-me.*you/);
+    }
+    expect(scored({ state: 'end', players })).not.toContain('wg-quiz-companions--scores');
   });
 
   it('lets an untimed private host end the round even after locking in', () => {
@@ -57,7 +77,8 @@ describe('party quiz kit rendering', () => {
     const result = scored(end);
     expect(result).toMatch(/<h2>quizCapitals<\/h2>.*results__place">quizPlace_one<.*quizPartyTie.*>1<.*>you<.*>1<.*Leo.*roundBreakdown.*quizPartyBack/);
     const guest = scored({ ...end, host: false });
-    expect(guest).toMatch(/roundBreakdown.*waitingForHostToStart/);
+    expect(guest).toContain('roundBreakdown');
+    expect(guest).not.toContain('waitingForHostToStart');
     expect(guest).not.toContain('quizPartyBack');
     expect(scored({ state: 'end' })).not.toContain('roundBreakdown');
   });
@@ -66,9 +87,29 @@ describe('party quiz kit rendering', () => {
     const html = renderScored('capitals');
     expect(html).toContain('mf-quiz--capitals');
     expect(html).toContain('Paris');
+    expect(html).toMatch(/mf-mission__country">France\s*<img [^>]*src="\/flag\/FR.png"[^>]*><\/span>/);
     expect(html).toMatch(/wg-quiz-party-guess">guess<\/button>/);
     expect(renderScored('capitals', {}, true)).toContain('wg-quiz-party-guess" disabled=""');
     expect(renderScored('capitals', { players: [{ id: 'me', final: true }] })).toContain('Party roster');
+  });
+
+  it('reviews the selected round’s pins and scores, including a missed guess and a departed player', () => {
+    const location = { country: 'FR', text: 'Paris', lat: 48.85, long: 2.35 };
+    const players = {
+      me: { lat: 49.85, long: 2.35, points: 4400 },
+      gone: { username: 'Lena', lat: 48.85, long: 2.35, points: 5000 },
+      missed: { username: 'Jo', lat: null, long: null, points: 0 },
+    };
+    const gameData = { rounds: 2, roundHistory: [
+      { round: 1, location, players },
+      { round: 2, location: { ...location, text: 'Rome', country: 'IT' }, players: { me: players.missed } },
+    ] };
+    const review = index => renderToStaticMarkup(createElement(PartyReview, {
+      gameData, index, myId: 'me', host: { ...host, countryName: code => code }, value: p => p.score,
+    }));
+    expect(review(0)).toMatch(/quizPreviousRound" disabled.*Paris, FR.*Lena.*0 km.*5000.*you.*111 km.*4400.*Jo.*noGuess.*quizPartyStandings/);
+    expect(review(1)).toMatch(/nextRound" disabled.*Rome, IT.*you.*noGuess/);
+    expect(review(1)).not.toMatch(/Paris|Lena|quizPartyBack/);
   });
 
   it('does not offer hints in the scored multiplayer renderer', () => {
@@ -107,16 +148,23 @@ describe('party quiz kit rendering', () => {
     expect(html).not.toContain('mf-quiz__chip');
     expect(html).not.toMatch(/wg-quiz-party-guess|wg-quiz-party-end-round|quizPartyHintCost/);
     const standings = [{ ...seats[0], count: 2, rank: 1, elapsedMs: 63456 }, { ...seats[1], rank: 2 }];
+    // A finisher sees their final place and everyone's progress in the end card's place.
     const finished = scored({ ...room, race: { ...race, standings } });
-    expect(finished.split('</button>')[0]).toMatch(/>1:03</);
-    expect(finished).toContain('1:03.456');
+    expect(finished).not.toContain('wg-quiz-race-head');
+    expect(finished).toMatch(/wg-quiz-party-results__place">quizPlace_one<.*>1:03\.456<.*>Leo<.*>0 \/ 2</);
+    expect(finished).not.toContain('wg-quiz-party-results__detail');
+    expect(finished).not.toContain('wg-quiz-party-results__note');
+    const finishedClosing = scored({ ...room, race: { ...race, hardDeadlineAt: race.deadlineAt + 60_000, standings } });
+    expect(finishedClosing).toMatch(/wg-quiz-party-results__top">.*wg-quiz-party-results__note">.*quizPartyTimeLeft/);
     expect(scored({ ...room, state: 'end', race: { ...race, standings } })).toContain('1:03.456');
+    expect(scored({ ...room, state: 'end', host: false, race: { ...race, standings } }))
+      .not.toMatch(/waitingForHostToStart|roundBreakdown|quizPartyBack|mf-recap__actions/);
   });
 
   it('leads the end card with this player\'s place and one sentence about it', () => {
     const says = { ...host, lang: 'en', t: (key, vars) => (vars ? `${key}(${Object.values(vars).join('|')})` : key) };
     const end = (gameData) => renderToStaticMarkup(createElement(PartyQuizRenderer, {
-      host: says, myId: 'me', send: () => true, onReview: () => {}, onExit: () => {},
+      host: says, myId: 'me', send: () => true, onExit: () => {},
       gameData: { gameId: 'room', runId: 'run', region: 'all', host: true, state: 'end', curRound: 1, rounds: 1, ...gameData },
     }));
     const race = (seats) => {

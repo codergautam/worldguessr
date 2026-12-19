@@ -10,9 +10,8 @@ import mongoose from 'mongoose';
 //   sending  - claimed by an approval; the Tremendous request is in flight
 //   sent     - Tremendous accepted the order. Never sent again (unless it was
 //              a sandbox send, or Tremendous later reports it CANCELED/FAILED).
-//   failed   - Tremendous clearly refused it (bad email, no funds...). No
-//              order exists, so a retry uses a NEW external id (attempt + 1)
-//              and the current email.
+//   failed   - Retry with the current email. A clear refusal or dead order
+//              allows a new external id. A lookup miss keeps the original id.
 //   unknown  - we do not know if the order was created (timeout, 5xx). A
 //              retry MUST reuse the same external id, amount and email, which
 //              Tremendous treats as the same order, so it can never pay twice.
@@ -31,6 +30,7 @@ const modPayoutSchema = new mongoose.Schema({
   // Snapshot of what was sent on the current attempt, reused on an unknown retry.
   email: { type: String },
   externalId: { type: String },
+  retrySameId: { type: Boolean },
   campaignId: { type: String },
   approvedBy: { accountId: String, username: String },
   approvedAt: { type: Date },

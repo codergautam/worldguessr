@@ -1,0 +1,42 @@
+diff -ru a/package/dist/index.d.ts b/package/dist/index.d.ts
+--- a/package/dist/index.d.ts	2026-12-17 21:23:48
++++ b/package/dist/index.d.ts	2026-12-18 14:05:26
+@@ -483,6 +483,8 @@
+         time: string; first: number; count: number; fixing: boolean; newBest: boolean; practice?: () => void;
+         rows: () => { code: string; name: string; tier: RoundTier; time: string }[];
+     })) => ReactNode;
++    /** Draws the round chip in place of the kit's (the host's own chip). */
++    renderChip?: (chip: { round: number; total: number; points: number; deadline?: number | null; offset?: number; timed?: boolean; critical?: boolean }) => ReactNode;
+     onRunEnd?: (run: RunEnd) => void;
+     /** Summary's "Quizzes" button. */
+     onExit?: () => void;
+diff -ru a/package/dist/index.js b/package/dist/index.js
+--- a/package/dist/index.js	2026-12-18 14:04:33
++++ b/package/dist/index.js	2026-12-18 14:05:26
+@@ -4200,7 +4200,7 @@
+       }
+     ),
+     /* @__PURE__ */ jsx7("canvas", { ref: canvasRef, className: "mf-confetti", "aria-hidden": true }),
+-    !standby && /* @__PURE__ */ jsx7("div", { className: `mf-quiz__chip${phase === "done" ? " mf-quiz__chip--gone" : ""}`, children: /* @__PURE__ */ jsx7(QuizChip, { t, round: Math.min(idx + 1, total), total, points: chipScore, chipRef }) }),
++    !standby && /* @__PURE__ */ jsx7("div", { className: `mf-quiz__chip${phase === "done" ? " mf-quiz__chip--gone" : ""}`, children: props.renderChip ? props.renderChip({ round: Math.min(idx + 1, total), total, points: chipScore }) : /* @__PURE__ */ jsx7(QuizChip, { t, round: Math.min(idx + 1, total), total, points: chipScore, chipRef }) }),
+     !standby && /* @__PURE__ */ jsxs7("section", { ref: cardRef, "data-blocks-map": "", className: `mf-plate mf-card mf-find${showName ? " mf-find--named" : ""}${phase === "done" ? " mf-card--gone" : ""}`, "aria-live": "polite", children: [
+       hintable && // A tab on the card's edge, so asking for help costs the card no
+       // height; the ::after widens the tap target to 44px.
+@@ -4786,7 +4786,7 @@
+         onGesture: (on) => floatRef.current?.classList.toggle("mf-facts--ghost", on)
+       }
+     ),
+-    !standby && !partyEnded && /* @__PURE__ */ jsx8("div", { className: `mf-quiz__chip${phase === "done" ? " mf-quiz__chip--gone" : ""}`, children: /* @__PURE__ */ jsx8(QuizChip, { t, round: Math.min(idx + 1, total), total, points: result && !landed ? score - result.points : score, deadline: party?.deadline, offset: mp?.timeOffset, timed: party?.timed, critical: partyClock.critical }) }),
++    !standby && !partyEnded && /* @__PURE__ */ jsx8("div", { className: `mf-quiz__chip${phase === "done" ? " mf-quiz__chip--gone" : ""}`, children: props.renderChip ? props.renderChip({ round: Math.min(idx + 1, total), total, points: result && !landed ? score - result.points : score, deadline: party?.deadline ?? null, offset: mp?.timeOffset ?? 0, timed: !!party?.timed, critical: partyClock.critical }) : /* @__PURE__ */ jsx8(QuizChip, { t, round: Math.min(idx + 1, total), total, points: result && !landed ? score - result.points : score, deadline: party?.deadline, offset: mp?.timeOffset, timed: party?.timed, critical: partyClock.critical }) }),
+     round && phase !== "done" && /* @__PURE__ */ jsxs8(
+       "section",
+       {
+@@ -5405,7 +5405,7 @@
+       }
+     ),
+     /* @__PURE__ */ jsx9("canvas", { ref: canvasRef, className: "mf-confetti", "aria-hidden": true }),
+-    total > 0 && !mpEnded && !board && /* @__PURE__ */ jsx9("div", { className: "mf-quiz__chip", children: /* @__PURE__ */ jsx9(
++    total > 0 && !mpEnded && !board && /* @__PURE__ */ jsx9("div", { className: "mf-quiz__chip", children: props.renderChip ? props.renderChip({ round: roundNumber, total, points: chipScore, deadline: deadline ?? null, offset: mp ? offset : 0, timed: !!timed, critical: !!critical }) : /* @__PURE__ */ jsx9(
+       QuizChip,
+       {
+         t,

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AppState, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { canEndQuizRound, partyQuizOf } from '@shared/modes/party';
 import { useMultiplayerStore } from '../../store/multiplayerStore';
@@ -25,13 +24,7 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [probing, setProbing] = useState(() => wsService.checkingLiveness);
-  const router = useRouter();
   const sentRace = useRef<{ gameId: string; runId: string; snapshot: number; next: number } | null>(null);
-  // One review screen per tap burst: a second intent before this screen
-  // loses focus would push another copy.
-  const reviewOpen = useRef(false);
-  useEffect(() => { if (focused) reviewOpen.current = false; }, [focused]);
-
   useEffect(() => {
     const state = AppState.addEventListener('change', (next) => {
       if (next !== 'active' || wsService.checkingLiveness || !wsService.isVerified) setProbing(true);
@@ -77,20 +70,6 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
     const me = gd.players.find((p) => p.id === gd.myId);
     const quiz = partyQuizOf(gd.mode);
     if (!quiz || !me || pick.runId !== runId) return;
-    if (pick.type === 'reviewRounds') {
-      if (gd.state !== 'end' || quiz.race || !gd.roundHistory?.length || reviewOpen.current) return;
-      reviewOpen.current = true;
-      // Open the completed rounds read-only. Back returns to standings,
-      // and a new party run dismisses the review via the live room identity.
-      router.push({
-        pathname: '/game/results',
-        params: {
-          fromHistory: 'true', multiplayer: 'true', public: 'false', myId: gd.myId,
-          totalScore: String(me.score ?? 0), rounds: JSON.stringify(gd.roundHistory), players: JSON.stringify(gd.players),
-        },
-      });
-      return;
-    }
     if (!state.verified || !wsService.isVerified || wsService.checkingLiveness || state.rejoiningGame
       || !gd.ready || gd.state !== 'guess' || me.disconnected) return;
 
@@ -131,7 +110,7 @@ export default function QuizPartyGame({ focused, onLeave, closeLayerRef }: {
       const [lat, long] = pick.latLong;
       wsService.send({ type: 'place', runId, round: gd.curRound, latLong: [lat, ((long % 360) + 540) % 360 - 180], final: pick.final });
     }
-  }, [focused, router]);
+  }, [focused]);
 
   const onEmbedExit = useCallback((gameId: string, runId: string) => {
     const gd = useMultiplayerStore.getState().gameData;
