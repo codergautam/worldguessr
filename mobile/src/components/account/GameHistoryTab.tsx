@@ -46,7 +46,7 @@ interface Game {
     totalPoints: number;
     totalXp: number;
     finalRank?: number;
-    elo?: { change: number | null };
+    elo?: { change: number | null; refund?: number };
     /** Team assignment in team modes ('a' | 'b'); null on solo modes. */
     team?: 'a' | 'b' | null;
   };
@@ -278,6 +278,26 @@ function HistoryResults({ secret, onNavigateToUser, player, gameType, onCounts }
         // Team games — BOTH kinds: party team mode (settings.teamGame) and
         // matchmade 2v2 (gameType '2v2', which never sets the party-only flag).
         const isTeamGame = !!(game.settings?.teamGame || game.gameType === '2v2');
+        const { change, refund = 0 } = game.userStats.elo ?? {};
+        const eloStat = (
+          <View style={[styles.gameStat, isTeamGame && styles.teamStatTile]}>
+            <Text style={styles.gameStatLabel}>{t('elo')}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.gameStatValue, {
+              color: (change ?? 0) >= 0 ? '#4CAF50' : '#F44336'
+            }]}>
+              {refund > 0 ? (
+                <>
+                  <Text style={{ textDecorationLine: 'line-through' }}>{change}</Text>
+                  <Text style={{ color: '#4CAF50', fontFamily: 'Lexend-Medium', fontSize: 12 }}>
+                    {'  '}({t('gameEloRefund')})
+                  </Text>
+                </>
+              ) : (
+                <>{(change ?? 0) > 0 ? '+' : ''}{change ?? 0}</>
+              )}
+            </Text>
+          </View>
+        );
         const isVictory = game.userStats?.finalRank === 1;
         const canOpen = canOpenHistory(game);
         const race = raceHistory(game, t, code => nameFromCode(code, getCurrentLanguage()));
@@ -365,16 +385,7 @@ function HistoryResults({ secret, onNavigateToUser, player, gameType, onCounts }
                       </Text>
                     </Text>
                   </View>
-                  {typeof game.userStats?.elo?.change === 'number' && (
-                    <View style={[styles.gameStat, styles.teamStatTile]}>
-                      <Text style={styles.gameStatLabel}>{t('elo')}</Text>
-                      <Text style={[styles.gameStatValue, {
-                        color: game.userStats.elo.change >= 0 ? '#4CAF50' : '#F44336'
-                      }]}>
-                        {game.userStats.elo.change > 0 ? '+' : ''}{game.userStats.elo.change}
-                      </Text>
-                    </View>
-                  )}
+                  {typeof change === 'number' && eloStat}
                   {game.userStats.totalXp > 0 && (
                     <View style={[styles.gameStat, styles.teamStatTile]}>
                       <Text style={styles.gameStatLabel}>{t('xp')}</Text>
@@ -402,14 +413,7 @@ function HistoryResults({ secret, onNavigateToUser, player, gameType, onCounts }
                       {t(isVictory ? 'victory' : 'defeat')}
                     </Text>
                   </View>
-                  <View style={styles.gameStat}>
-                    <Text style={styles.gameStatLabel}>{t('elo')}</Text>
-                    <Text style={[styles.gameStatValue, {
-                      color: (game.userStats?.elo?.change ?? 0) >= 0 ? '#4CAF50' : '#F44336'
-                    }]}>
-                      {(game.userStats?.elo?.change ?? 0) > 0 ? '+' : ''}{game.userStats?.elo?.change ?? 0}
-                    </Text>
-                  </View>
+                  {eloStat}
                   {game.opponent?.username && (
                     <View style={styles.gameStat}>
                       <Text style={styles.gameStatLabel}>{t('opponent')}</Text>

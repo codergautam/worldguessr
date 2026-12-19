@@ -9,11 +9,10 @@ afterEach(() => vi.restoreAllMocks());
 
 it('counts all submitted reports when a new report pushes an actioned one off the recent list', async () => {
   vi.spyOn(User, 'findOne').mockResolvedValue({ _id: 'reporter' });
-  for (const model of [UserStats, ModerationLog]) {
-    vi.spyOn(model, 'find').mockReturnValue({
-      sort: () => ({ limit: () => ({ lean: async () => [] }) })
-    });
-  }
+  vi.spyOn(UserStats, 'aggregate').mockResolvedValue([{ recent: [], totals: [] }]);
+  vi.spyOn(ModerationLog, 'find').mockReturnValue({
+    sort: () => ({ limit: () => ({ lean: async () => [] }) })
+  });
 
   const reports = Array.from({ length: 60 }, (_, index) => ({
     _id: index + 1,

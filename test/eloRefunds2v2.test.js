@@ -5,18 +5,18 @@ const statsRows = [];
 const ratings = { v1: 1088, v2: 891 };
 vi.mock('../models/User.js', () => ({
   default: {
-    updateOne: vi.fn(async (filter, update) => { updates.push({ filter, update }); return {}; }),
-    findOneAndUpdate: vi.fn(async (filter, update) => {
-      updates.push({ filter, update });
-      return { _id: filter._id, elo: 1000, totalXp: 50, elo2v2: ratings[filter._id] + (update.$inc?.elo2v2 || 0) };
-    }),
-    findById: vi.fn(() => ({ select: () => ({ lean: async () => null }) })),
+    findOneAndUpdate: vi.fn((filter, update) => ({ lean: async () => {
+      const changes = update[0].$set;
+      updates.push({ filter, changes });
+      const elo2v2 = ratings[filter._id] + changes.elo2v2.$add[1];
+      return { refundReceipts: { batch: { elo: 1000, totalXp: 50, elo2v2, teamId: filter._id } } };
+    } })),
   },
 }));
 vi.mock('../models/UserStats.js', () => ({
   default: {
     findOne: () => ({ sort: () => ({ select: () => ({ lean: async () => ({ xpRank: 30, eloRank: 40 }) }) }) }),
-    create: vi.fn(async (doc) => { statsRows.push(doc); return doc; }),
+    updateOne: vi.fn(async (filter, update) => { statsRows.push(update.$setOnInsert); }),
   },
 }));
 vi.mock('../serverUtils/eloRankQuery.js', () => ({
@@ -27,6 +27,7 @@ vi.mock('../serverUtils/userEloCaches.js', () => ({ clearUserEloCaches: async ()
 
 const savedGame = {
   _id: 'g1',
+  refundOffenderTeam: 'a',
   gameType: '2v2',
   createdAt: new Date('2026-12-14T00:00:00Z'),
   result: { isDraw: false },
@@ -39,8 +40,21 @@ const savedGame = {
 };
 vi.mock('../models/Game.js', () => ({
   default: {
-    find: () => ({ distinct: async () => ['g1'] }),
-    findOneAndUpdate: vi.fn(async () => savedGame),
+    find: () => ({
+      distinct: async () => ['g1'],
+      select: () => ({ sort: () => ({ lean: async () => [savedGame] }) }),
+    }),
+    updateMany: vi.fn(),
+    bulkWrite: vi.fn(),
+  },
+}));
+
+vi.mock('../models/PendingEloRefund.js', () => ({
+  default: {
+    find: () => ({ lean: async () => [] }),
+    create: async data => ({ _id: 'batch', ...data }),
+    findOneAndUpdate: () => ({ lean: async () => ({ gameIds: ['g1'] }) }),
+    deleteOne: vi.fn(),
   },
 }));
 
@@ -54,11 +68,11 @@ describe('ranked 2v2 ban refunds', () => {
     expect(res.refundDetails2v2).toEqual({ v1: 12, v2: 9 });
     expect(res.refundDetails).toEqual({});
 
-    const eloWrites = updates.filter((u) => u.update.$inc?.elo2v2);
-    expect(eloWrites.map((u) => [u.filter._id, u.update.$inc.elo2v2])).toEqual([['v1', 12], ['v2', 9]]);
+    expect(res).toMatchObject({ totalRefunded: 21, opponentsAffected: 2, gamesProcessed: 1 });
+    expect(updates.map((u) => [u.filter._id, u.changes.elo2v2.$add[1]])).toEqual([['v1', 12], ['v2', 9]]);
     expect(updates.some((u) => u.filter._id === 'mate')).toBe(false);
     // The 1v1 rating is never touched by a 2v2 refund.
-    expect(updates.some((u) => JSON.stringify(u.update).includes('"elo"'))).toBe(false);
+    expect(updates.some((u) => 'elo' in u.changes)).toBe(false);
   });
 
   it('records each 2v2 refund as its own point on the 2v2 graph', async () => {

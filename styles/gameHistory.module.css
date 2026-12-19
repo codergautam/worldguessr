@@ -323,6 +323,14 @@
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 
+.eloRefund {
+  margin-left: 6px;
+  color: #4CAF50;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .statPercentage {
   color: rgba(255, 255, 255, 0.8);
   font-weight: 500;

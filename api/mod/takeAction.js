@@ -8,6 +8,7 @@ import DailyLeaderboard from '../../models/DailyLeaderboard.js';
 import { syncedClearCache } from '../../serverUtils/cacheBus.js';
 import { invalidateDailyPublicCache } from '../dailyChallenge/results.js';
 import { addBannedIdentity, removeBannedIdentity } from '../../serverUtils/bannedIdentities.js';
+import { eloRefundSummary } from '../../shared/profile/eloRefundSummary.js';
 import { refundEloToOpponents, refundEloForReportedGames } from '../../serverUtils/eloRefunds.js';
 import { isValidRestoredStreak, isValidStreakMode, setCountryStreakRestore, MAX_RESTORED_STREAK, STREAK_MODE_LABELS } from '../../serverUtils/countryStreakRestore.js';
 
@@ -450,11 +451,6 @@ export default async function handler(req, res) {
 
         syncedClearCache(`userAuth_${targetUser.secret}`);
 
-        // Refund ELO to opponents who lost ELO playing against this user (unless skipped)
-        if (!skipEloRefund) {
-          eloRefundResult = await refundEloToOpponents(targetUserId, targetUser.username);
-        }
-
         // Strip the user from every daily leaderboard surface
         leaderboardScrubResult = await scrubFromDailyLeaderboards(targetUserId);
 
@@ -516,9 +512,12 @@ export default async function handler(req, res) {
           reason: reason, // Internal reason
           relatedReports: [...resolvedReportsBan, ...previouslyIgnoredBan.reportIds], // Include both pending and retroactive reports
           notes: publicNote || '', // Public note for reference
-          eloRefund: eloRefundResult, // Store refund details in log
+          eloRefund: skipEloRefund ? null : { pending: true },
           suspiciousGames // Mod-flagged evidence games (internal only)
         });
+        if (!skipEloRefund) {
+          eloRefundResult = await refundEloToOpponents(targetUserId, targetUser.username, moderationLog._id);
+        }
 
         break;
 
@@ -614,9 +613,6 @@ export default async function handler(req, res) {
 
         // Refund ELO only for the specific games that were reported
         const uniqueReportedGameIds = [...new Set(reportedGameIdsTempBan)];
-        if (uniqueReportedGameIds.length > 0) {
-          eloRefundResult = await refundEloForReportedGames(targetUserId, targetUser.username, uniqueReportedGameIds);
-        }
 
         // Create moderation log (internal - stores both reason and public note)
         moderationLog = await ModerationLog.create({
@@ -635,9 +631,12 @@ export default async function handler(req, res) {
           reason: reason, // Internal reason
           relatedReports: [...resolvedReportsTempBan, ...previouslyIgnoredTempBan.reportIds], // Include both pending and retroactive reports
           notes: publicNote || '', // Public note for reference
-          eloRefund: eloRefundResult, // Store refund details in log
+          eloRefund: uniqueReportedGameIds.length ? { pending: true } : null,
           suspiciousGames // Mod-flagged evidence games (internal only)
         });
+        if (uniqueReportedGameIds.length) {
+          eloRefundResult = await refundEloForReportedGames(targetUserId, targetUser.username, uniqueReportedGameIds, moderationLog._id);
+        }
 
         break;
 
@@ -902,8 +901,10 @@ function getSuccessMessage(action, username, eloRefundResult = null, leaderboard
   }
 
   // Add ELO refund info to message if applicable
-  if (eloRefundResult && eloRefundResult.totalRefunded > 0) {
-    message += `. Refunded ${eloRefundResult.totalRefunded} ELO to ${eloRefundResult.opponentsAffected} opponent(s) across ${eloRefundResult.gamesProcessed} game(s)`;
+  if (eloRefundResult?.pending) {
+    message += '. ELO refunds pending. Unfinished refunds will retry automatically.';
+  } else if (eloRefundResult?.totalRefunded > 0) {
+    message += `. Refunded ${eloRefundSummary(eloRefundResult)}`;
   }
 
   if (leaderboardScrubResult) {

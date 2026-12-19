@@ -18,6 +18,7 @@ const duoSchema = new mongoose.Schema({
   wins: { type: Number, default: 0 },
   losses: { type: Number, default: 0 },
   ties: { type: Number, default: 0 },
+  refundedGames: { type: [mongoose.Schema.Types.ObjectId], default: undefined, select: false },
   lastPlayedAt: { type: Date, default: null },
 });
 

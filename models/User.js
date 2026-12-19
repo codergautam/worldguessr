@@ -366,6 +366,10 @@ const userSchema = new mongoose.Schema({
   },
   // ===== END RANKED SEASON / ECONOMY FIELDS =====
 
+  // Written atomically with the ratings and counters. A retry uses the
+  // original balance and timestamp even if another game has since finished.
+  refundReceipts: { type: mongoose.Schema.Types.Mixed, select: false },
+
   // Ranked 2v2 rating, separate from the 1v1 `elo`. null until the account's
   // first rated 2v2, which seeds it from `elo` (ws.js stampTeamRating).
   elo2v2: {

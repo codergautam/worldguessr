@@ -721,7 +721,7 @@ export const api = {
           totalPoints: number;
           totalXp: number;
           finalRank?: number;
-          elo?: { change: number };
+          elo?: { change: number; refund?: number };
           /** Team assignment in team modes ('a' | 'b'); null on solo modes. */
           team?: 'a' | 'b' | null;
         };
@@ -859,7 +859,7 @@ export const api = {
     return fetchApi<{
       totalEloRefunded: number;
       reportStats: { total: number; open: number; ignored: number; actionTaken: number };
-      eloRefunds: Array<{ id: string; amount: number; bannedUsername: string; date: string; newElo?: number }>;
+      eloRefunds: Array<{ id: string; mode?: '1v1' | '2v2'; amount: number; bannedUsername: string; date: string; newElo?: number }>;
       moderationHistory: Array<{ id: string; actionType: string; actionDescription: string; publicNote?: string; date: string; expiresAt?: string; durationString?: string }>;
       submittedReports: Array<{ id: string; reportedUsername: string; reason: string; status: string; date: string }>;
     }>('/api/userModerationData', {

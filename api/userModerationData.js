@@ -1,5 +1,5 @@
 import User from '../models/User.js';
-import UserStats from '../models/UserStats.js';
+import { eloRefundHistory } from '../serverUtils/eloRefundHistory.js';
 import ModerationLog from '../models/ModerationLog.js';
 import Report from '../models/Report.js';
 
@@ -36,23 +36,7 @@ export default async function handler(req, res) {
 
     const accountId = user._id.toString();
 
-    // 1. Get ELO refunds from UserStats
-    const eloRefunds = await UserStats.find({
-      userId: accountId,
-      triggerEvent: 'elo_refund'
-    })
-      .sort({ timestamp: -1 })
-      .limit(100)
-      .lean();
-
-    // Format ELO refunds for frontend
-    const formattedRefunds = eloRefunds.map(refund => ({
-      id: refund._id,
-      amount: refund.eloRefundDetails?.amount || 0,
-      bannedUsername: refund.eloRefundDetails?.bannedUsername || 'Unknown',
-      date: refund.timestamp,
-      newElo: refund.elo
-    }));
+    const refunds = await eloRefundHistory(accountId);
 
     // 2. Get moderation actions against this user (public info only)
     // Single source of truth: action types the user may see, mapped to their public
@@ -127,12 +111,8 @@ export default async function handler(req, res) {
       reportCounts[getDisplayStatus(status)] += count;
     });
 
-    // Calculate summary stats
-    const totalEloRefunded = formattedRefunds.reduce((sum, r) => sum + r.amount, 0);
-
     return res.status(200).json({
-      eloRefunds: formattedRefunds,
-      totalEloRefunded,
+      ...refunds,
       moderationHistory: formattedModerationHistory,
       submittedReports: formattedReports,
       reportStats: {

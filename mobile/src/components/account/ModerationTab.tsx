@@ -21,27 +21,7 @@ interface ModerationTabProps {
   pendingNameChangePublicNote?: string;
 }
 
-interface ModerationData {
-  totalEloRefunded: number;
-  reportStats: { total: number; actionTaken: number };
-  eloRefunds: Array<{ id: string; amount: number; bannedUsername: string; date: string }>;
-  moderationHistory: Array<{
-    id: string;
-    actionType: string;
-    actionDescription: string;
-    publicNote?: string;
-    date: string;
-    expiresAt?: string;
-    durationString?: string;
-  }>;
-  submittedReports: Array<{
-    id: string;
-    reportedUsername: string;
-    reason: string;
-    status: string;
-    date: string;
-  }>;
-}
+type ModerationData = Awaited<ReturnType<typeof api.userModerationData>>;
 
 type SubTab = 'refunds' | 'history' | 'reports';
 
@@ -275,17 +255,24 @@ export default function ModerationTab({
             {(data?.eloRefunds?.length || 0) > 0 ? (
               data!.eloRefunds.map((refund) => (
                 <View key={refund.id} style={styles.listItem}>
-                  <View>
+                  <View style={{ flex: 1, marginRight: 8 }}>
                     <Text style={{ color: '#4caf50', fontFamily: 'Lexend-Bold', fontSize: 16 }}>
-                      {t('eloRefundAmount', { amount: refund.amount })}
+                      {t('eloRefundAmount', { amount: refund.amount })} ({refund.mode ?? '1v1'})
                     </Text>
                     <Text style={{ color: '#888', fontSize: 12, fontFamily: 'Lexend', marginTop: 4 }}>
                       {t('fromLabel')} <Text style={{ color: '#f44336' }}>{refund.bannedUsername}</Text>
                     </Text>
                   </View>
-                  <Text style={{ color: '#888', fontSize: 12, fontFamily: 'Lexend' }}>
-                    {formatDate(refund.date)}
-                  </Text>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={{ color: '#b0b0b0', fontSize: 12, fontFamily: 'Lexend' }}>
+                      {formatDate(refund.date)}
+                    </Text>
+                    {typeof refund.newElo === 'number' && (
+                      <Text style={{ color: '#e0e0e0', fontSize: 12, fontFamily: 'Lexend', marginTop: 4 }}>
+                        {refund.newElo - refund.amount} → {refund.newElo}
+                      </Text>
+                    )}
+                  </View>
                 </View>
               ))
             ) : (

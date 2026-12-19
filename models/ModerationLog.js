@@ -89,6 +89,7 @@ const moderationLogSchema = new mongoose.Schema({
 
   // ELO refund details (for bans)
   eloRefund: {
+    pending: Boolean,
     totalRefunded: { type: Number, default: 0 },
     opponentsAffected: { type: Number, default: 0 },
     gamesProcessed: { type: Number, default: 0 },
@@ -98,10 +99,11 @@ const moderationLogSchema = new mongoose.Schema({
     gamesMarkedRefunded: { type: Number, default: 0 },
     lossesReversed: { type: Number, default: 0 },
     tiesReversed: { type: Number, default: 0 },
-    // 2v2 voiding (no ELO recorded there — counter reversals only)
+    // Ranked 2v2 uses its own rating and team counters.
     team2v2LossesReversed: { type: Number, default: 0 },
     team2v2TiesReversed: { type: Number, default: 0 },
-    refundDetails: { type: Map, of: Number, default: {} } // { accountId: refundAmount }
+    refundDetails: { type: Map, of: Number, default: {} }, // { accountId: refundAmount }
+    refundDetails2v2: { type: Map, of: Number }
   },
 
   // Games the moderator flagged as the suspicious evidence/trigger for this action.

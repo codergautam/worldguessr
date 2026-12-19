@@ -64,8 +64,9 @@ export default function GameHistory(props) {
             gap: '15px',
             flexWrap: 'wrap'
           }}>
+            <span>1v1 Elo: {targetUserData.elo}</span>
+            <span>2v2 Elo: {targetUserData.elo2v2 ?? '—'}</span>
             <span>Total XP: {targetUserData.totalXp?.toLocaleString()}</span>
-            <span>Elo: {targetUserData.elo}</span>
             <span>Games: {targetUserData.totalGamesPlayed}</span>
             <span>Joined: {new Date(targetUserData.created_at).toLocaleDateString()}</span>
             {targetUserData.banned && <span style={{color: '#f44336', fontWeight: 'bold'}}>BANNED</span>}
@@ -252,6 +253,20 @@ function HistoryResults({ player, gameType, onCounts, session, onGameClick, targ
           // matchmade 2v2 duels (gameType '2v2', which never sets the
           // party-only flag).
           const isTeamGame = game.settings?.teamGame || game.gameType === '2v2';
+          const elo = game.userStats?.elo ?? game.userPlayer?.elo;
+          const change = elo?.change ?? 0;
+          const eloStat = (
+            <div className={styles.statItem}>
+              <span className={styles.statLabel}>{text('elo')}</span>
+              <span className={styles.statValue} style={{ color: change >= 0 ? '#4CAF50' : '#F44336' }}>
+                {elo?.refund > 0 ? (
+                  <><s>{change}</s><span className={styles.eloRefund}>({text('gameEloRefund')})</span></>
+                ) : (
+                  <>{change > 0 ? '+' : ''}{change}</>
+                )}
+              </span>
+            </div>
+          );
 
           return (
             <div
@@ -339,14 +354,7 @@ function HistoryResults({ player, gameType, onCounts, session, onGameClick, targ
                         </span>
                       </span>
                     </div>
-                    {typeof game.userStats?.elo?.change === 'number' && (
-                      <div className={styles.statItem}>
-                        <span className={styles.statLabel}>{text('elo')}</span>
-                        <span className={styles.statValue} style={{ color: game.userStats.elo.change >= 0 ? '#4CAF50' : '#F44336' }}>
-                          {game.userStats.elo.change > 0 ? '+' : ''}{game.userStats.elo.change}
-                        </span>
-                      </div>
-                    )}
+                    {typeof elo?.change === 'number' && eloStat}
                     {game.userStats.totalXp > 0 && (
                       <div className={styles.statItem}>
                         <span className={styles.statLabel}>XP</span>
@@ -378,14 +386,7 @@ function HistoryResults({ player, gameType, onCounts, session, onGameClick, targ
                         {(game.userStats?.finalRank === 1 || game.userPlayer?.finalRank === 1) ? text('victory') : text('defeat')}
                       </span>
                     </div>
-                    <div className={styles.statItem}>
-                      <span className={styles.statLabel}>{text('elo')}</span>
-                      <span className={styles.statValue} style={{
-                        color: (game.userStats?.elo?.change >= 0 || game.userPlayer?.elo?.change >= 0) ? '#4CAF50' : '#F44336'
-                      }}>
-                        {((game.userStats?.elo?.change || game.userPlayer?.elo?.change) > 0) ? '+' : ''}{(game.userStats?.elo?.change || game.userPlayer?.elo?.change) ?? 0}
-                      </span>
-                    </div>
+                    {eloStat}
                     <div className={styles.statItem}>
                       <span className={styles.statLabel}>{text('opponent')}</span>
                       <span className={styles.statValue} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>

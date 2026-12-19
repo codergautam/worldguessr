@@ -112,7 +112,8 @@ const playerSummarySchema = new mongoose.Schema({
   elo: {
     before: { type: Number, default: null },
     after: { type: Number, default: null },
-    change: { type: Number, default: null }
+    change: { type: Number, default: null },
+    refund: Number
   },
 
   // How long this player sat in the ranked queue before this match, in ms.
@@ -221,6 +222,8 @@ const gameSchema = new mongoose.Schema({
   // Moderation - tracks if ELO has been refunded for this game (to prevent double refunds on re-ban)
   eloRefunded: { type: Boolean, default: false },
   eloRefundedAt: { type: Date, default: null },
+  // A claim can be resumed by its owner until the credits and history are complete.
+  refundBatchId: { type: mongoose.Schema.Types.ObjectId, select: false },
   // The offender's teammate keeps their result when the other side is refunded.
   refundOffenderTeam: { type: String, select: false },
   // Tracks if the opponents' duel WIN/LOSS counters were reconciled for this

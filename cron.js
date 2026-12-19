@@ -16,6 +16,7 @@ import StampLedger from './models/StampLedger.js';
 import StampQuests from './models/StampQuests.js';
 import UserStatsService from './components/utils/userStatsService.js';
 import { purgeUserCascade } from './serverUtils/purgeUserCascade.js';
+import { retryPendingRefunds } from './serverUtils/eloRefunds.js';
 import { runModPay } from './serverUtils/modPay/weeks.js';
 import { scheduleAligned, nextUtcMidnight } from './serverUtils/scheduleAligned.js';
 import { dayKeyUTC } from './serverUtils/stamps/periods.js';
@@ -806,6 +807,10 @@ const startStampLedgerReconcileTimer = () => {
 };
 
 startStampLedgerReconcileTimer();
+
+if (dbEnabled) {
+  safeInterval('eloRefunds', 5 * 60 * 1000, retryPendingRefunds);
+}
 
 // ============================================================================
 // COUNTRY LOCATIONS SYSTEM - Uses pre-processed JSON files with embedded country codes

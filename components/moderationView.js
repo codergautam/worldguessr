@@ -455,16 +455,21 @@ export default function ModerationView({ session }) {
                                 {data.eloRefunds.map((refund) => (
                                     <div key={refund.id} style={itemStyle}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                                            <div>
-                                                <span style={{ color: '#4caf50', fontWeight: 'bold', fontSize: 'clamp(16px, 3.5vw, 20px)' }}>
-                                                    {text("eloRefundAmount", { amount: refund.amount })}
-                                                </span>
-                                                <span style={{ color: '#888', marginLeft: '10px', fontSize: 'clamp(12px, 2.5vw, 14px)' }}>
+                                            <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                                                <div style={{ color: '#4caf50', fontWeight: 'bold', fontSize: 'clamp(16px, 3.5vw, 20px)' }}>
+                                                    {text("eloRefundAmount", { amount: refund.amount })} ({refund.mode ?? '1v1'})
+                                                </div>
+                                                <div style={{ color: '#b0b0b0', marginTop: '4px', fontSize: 'clamp(12px, 2.5vw, 14px)' }}>
                                                     {text("fromBannedPlayer")}: <span style={{ color: '#f44336' }}>{refund.bannedUsername}</span>
-                                                </span>
+                                                </div>
                                             </div>
-                                            <div style={{ color: '#888', fontSize: 'clamp(11px, 2.5vw, 13px)' }}>
+                                            <div style={{ color: '#b0b0b0', textAlign: 'right', fontSize: 'clamp(11px, 2.5vw, 13px)' }}>
                                                 {formatDate(refund.date)}
+                                                {typeof refund.newElo === 'number' && (
+                                                    <div style={{ color: '#e0e0e0', marginTop: '4px' }}>
+                                                        {refund.newElo - refund.amount} → {refund.newElo}
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
