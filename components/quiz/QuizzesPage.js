@@ -17,6 +17,7 @@ import {
   HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, fmtBest, maxBest,
   regionsOf, defaultRegion, isRegionOf, flagSrc, regionStoreKey, regionLabel, islandOption, playChoice, hubAskKeys, sheetDismissal,
 } from '../../shared/modes/client.js';
+import { QUIZ_PARTIES } from '../../shared/modes/catalog.js';
 import { bestId, bestBoards, hubBoard } from '../../shared/modes/run.js';
 import sendEvent from '../utils/sendEvent';
 import nameFromCode from '../utils/nameFromCode';
@@ -569,7 +570,7 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
         {text('quizPlay')}
         <IoPlay aria-hidden="true" />
       </button>
-      {partyEnabled && (
+      {QUIZ_PARTIES && (
         <button type="button" className="quizzesPage__party quizzesPage__friends" aria-haspopup="dialog" aria-label={text('quizPlayWithFriends')}
           onClick={() => openPicker(friendsRef)} disabled={busy}>
           <IoPeopleOutline aria-hidden="true" />
