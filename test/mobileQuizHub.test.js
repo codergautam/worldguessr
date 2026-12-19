@@ -7,6 +7,15 @@ import { OUTBOUND, INBOUND } from '../shared/embed/protocol.js';
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 describe('the mobile quiz hub', () => {
+  it('keeps the leaderboard trophy out of the question and personal best rows', () => {
+    const hub = read('mobile/app/quiz/index.tsx');
+    const question = hub.slice(hub.indexOf('const panelQuestion ='), hub.indexOf('const panelRegions ='));
+    expect(question).not.toMatch(/leaderboard|setShowTop|topButton/);
+    expect(hub).toMatch(/<HubPreview [^>]+\/>\s*\{!sheet && topButton\}/);
+    expect(hub).toMatch(/styles\.sheetName[^>]+>\s*\{t\(MODE_LABEL_KEYS\[mode\]\)\}\s*<\/Text>\s*\{topButton\}/);
+    expect(hub).toMatch(/onPress=\{\(\) => setShowTop\(true\)\}>\s*<Ionicons name="trophy"/);
+  });
+
   it('carries swipe velocity into the exit and spends less time on shorter exits', () => {
     const { duration, curve } = sheetDismissal(504, 1.2);
     expect(504 / duration * curve[1] / curve[0]).toBeCloseTo(1.2);

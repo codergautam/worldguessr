@@ -17,11 +17,16 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, {
   Easing,
+  FadeInLeft,
+  FadeOut,
+  LinearTransition,
+  ReduceMotion,
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
-import { withDelay, withTiming } from '../../src/components/daily/anims';
+import { withDelay, withRepeat, withSequence, withTiming } from '../../src/components/daily/anims';
 import { t, getCurrentLanguage } from '../../src/shared';
 import { api, type LeaderboardDuo, type LeaderboardDuoPlayer } from '../../src/services/api';
 import PlayerName from '../../src/components/PlayerName';
@@ -110,11 +115,61 @@ const MEDALS = {
 
 function RankMedal({ rank }: { rank: 1 | 2 | 3 }) {
   return (
-    <LinearGradient colors={MEDALS[rank].colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.medal}>
-      <Text style={[styles.medalText, { color: MEDALS[rank].text }]}>{rank}</Text>
+    <LinearGradient
+      colors={MEDALS[rank].colors}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={[styles.medal, rank === 1 && styles.medalFirst, { shadowColor: `rgb(${TIERS[rank]})` }]}
+    >
+      <Text style={[styles.medalText, rank === 1 && styles.medalTextFirst, { color: MEDALS[rank].text }]}>{rank}</Text>
     </LinearGradient>
   );
 }
+
+// Ranks 1 to 3 wear their medal's colour: a tinted row, the score in that
+// colour, and a sheen that crosses the row now and then (as on web).
+const TIERS = { 1: '255, 200, 40', 2: '205, 214, 228', 3: '222, 136, 74' } as const;
+const tierColor = (rank: number) => (rank <= 3 ? `rgb(${TIERS[rank as 1 | 2 | 3]})` : undefined);
+
+function TierBackdrop({ rank }: { rank: 1 | 2 | 3 }) {
+  const sweep = useSharedValue(0);
+  useEffect(() => {
+    sweep.value = withDelay(300 * (rank - 1), withRepeat(withSequence(
+      withTiming(0, { duration: 4500 }),
+      withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.quad) }),
+    ), -1));
+    return () => cancelAnimation(sweep);
+  }, [rank, sweep]);
+  const sheenStyle = useAnimatedStyle(() => ({ left: `${-100 + sweep.value * 200}%` as const }));
+  const rgb = TIERS[rank];
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <LinearGradient
+        colors={[`rgba(${rgb}, 0.22)`, `rgba(${rgb}, 0.07)`, 'rgba(255, 255, 255, 0.03)']}
+        locations={[0, 0.55, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <Animated.View style={[styles.sheen, sheenStyle]}>
+        <LinearGradient
+          colors={['rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.13)', 'rgba(255, 255, 255, 0)']}
+          locations={[0.4, 0.5, 0.6]}
+          start={{ x: 0, y: 0.4 }}
+          end={{ x: 1, y: 0.6 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+    </View>
+  );
+}
+
+// Showing or hiding inactive players: rows glide to their new places, new
+// players and a returning Your Rank card slide in, a card with nothing to
+// show fades out. Same lengths and curve as web.
+const GLIDE = LinearTransition.duration(480).easing(EASE_OUT).reduceMotion(ReduceMotion.Never);
+const ARRIVE = FadeInLeft.duration(380).delay(160).easing(EASE_OUT).reduceMotion(ReduceMotion.Never);
+const LEAVE = FadeOut.duration(260).reduceMotion(ReduceMotion.Never);
 
 function BoardSwitch({ labels, index, onSelect }: {
   labels: string[];
@@ -240,8 +295,44 @@ export default function LeaderboardScreen() {
     fetchLeaderboard();
   }, [fetchLeaderboard]);
 
+  // Showing or hiding inactive players keeps this board on screen (dimmed)
+  // while the other list loads, then lets its rows glide for a moment.
+  const boardKey = JSON.stringify({ ...request, includeInactive: false });
+  const [switchBoard, setSwitchBoard] = useState<string | null>(null);
+  const previousNames = useRef<Set<string> | null>(null);
+  const switching = switchBoard === boardKey;
+  const refreshingInactive = loading && switching && !error;
+  useEffect(() => {
+    if (!switchBoard || loading) return;
+    const id = setTimeout(() => setSwitchBoard(null), 700);
+    return () => clearTimeout(id);
+  }, [switchBoard, loading]);
+  const toggleInactive = () => {
+    previousNames.current = new Set(data.leaderboard.map((u) => u.username));
+    setSwitchBoard(boardKey);
+    setShowInactive((v) => !v);
+  };
+  const arriving = (username?: string) => switching && !!username && !!previousNames.current && !previousNames.current.has(username);
+  const dim = useSharedValue(1);
+  const bar = useSharedValue(0);
+  const barShown = useSharedValue(0);
+  useEffect(() => {
+    dim.value = withTiming(refreshingInactive ? 0.45 : 1, { duration: 220 });
+    barShown.value = withTiming(refreshingInactive ? 1 : 0, { duration: 200 });
+    if (refreshingInactive) {
+      bar.value = 0;
+      bar.value = withRepeat(withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }), -1);
+    } else {
+      cancelAnimation(bar);
+    }
+  }, [refreshingInactive, dim, bar, barShown]);
+  const dimStyle = useAnimatedStyle(() => ({ opacity: dim.value }));
+  const barStyle = useAnimatedStyle(() => ({ opacity: barShown.value, left: `${-40 + bar.value * 140}%` as const }));
+
   const team = mode === 'elo2v2';
-  const resultsStyle = useSwitchReveal(requestKey, loading);
+  const resultsStyle = useSwitchReveal(boardKey, loading);
+  const activityLabelStyle = useSwitchReveal(String(showInactive));
+  const rankSwapStyle = useSwitchReveal(String(data.myRank ?? ''));
   const flagStyle = useSwitchReveal(country || '');
   const labelsStyle = useSwitchReveal(team ? 'team' : 'time');
   const spinner = useSharedValue(0);
@@ -260,7 +351,8 @@ export default function LeaderboardScreen() {
     if (item.players) {
       const mine = !!me && item.players.some((p) => p.username.toLowerCase() === me);
       return (
-        <View style={[styles.leaderboardItem, styles.duoItem, isTopThree && styles.topThree, mine && styles.mineItem]}>
+        <View style={[styles.leaderboardItem, styles.duoItem, isTopThree && styles.topThree, rank === 1 && styles.tierFirst, mine && styles.mineItem]}>
+          {isTopThree && <TierBackdrop rank={rank as 1 | 2 | 3} />}
           <View style={[styles.rankNumber, styles.duoRank]}>
             {isTopThree ? (
               <RankMedal rank={rank as 1 | 2 | 3} />
@@ -283,7 +375,7 @@ export default function LeaderboardScreen() {
             ))}
           </View>
           <View style={styles.scoreContainer}>
-            <Text style={styles.score}>
+            <Text style={[styles.score, isTopThree && { color: tierColor(rank) }, rank === 1 && styles.scoreFirst]}>
               {item.wins}
               <Text style={styles.winsLabel}> {winsLabel(item.wins ?? 0)}</Text>
             </Text>
@@ -294,14 +386,17 @@ export default function LeaderboardScreen() {
     }
 
     return (
+      <Animated.View entering={arriving(item.username) ? ARRIVE : undefined}>
       <Pressable
         style={({ pressed }) => [
           styles.leaderboardItem,
           isTopThree && styles.topThree,
+          rank === 1 && styles.tierFirst,
           pressed && { opacity: 0.8 },
         ]}
         onPress={() => router.push(`/user/${item.username}` as any)}
       >
+        {isTopThree && <TierBackdrop rank={rank as 1 | 2 | 3} />}
         {/* Rank / Medal */}
         <View style={styles.rankNumber}>
           {isTopThree ? (
@@ -317,7 +412,7 @@ export default function LeaderboardScreen() {
             name={item.username}
             countryCode={item.countryCode}
             flagSize={18}
-            textStyle={styles.username}
+            textStyle={[styles.username, rank === 1 && styles.usernameFirst]}
             style={styles.usernameRow}
             glow={item.nameGlow}
             // Animated (Aug 11, "animated nametag not working in places like
@@ -331,18 +426,24 @@ export default function LeaderboardScreen() {
 
         {/* Score */}
         <View style={styles.scoreContainer}>
-          <Text style={styles.score}>
+          <Text style={[styles.score, isTopThree && { color: tierColor(rank) }, rank === 1 && styles.scoreFirst]}>
             {formatScore(mode !== 'xp' ? item.elo : item.totalXp, isDailyLeaderboard)}
           </Text>
           <Text style={styles.scoreLabel}>{t(mode !== 'xp' ? 'ELO' : 'xp')}</Text>
         </View>
       </Pressable>
+      </Animated.View>
     );
   };
 
   // The activity window is in force on this board (the server only sends the
   // field then). Duos are lifetime records with no window.
   const activityDays = !error && apiMode !== 'duos' ? data.activityWindowDays ?? 0 : 0;
+  const boardHeading = apiMode === 'duos' ? t('leaderboardTopDuos', undefined, 'Top duos')
+    : mode === 'elo2v2' ? t('leaderboardTop2v2Players', undefined, 'Top 2v2 players')
+    : mode === 'xp'
+      ? (isDailyLeaderboard ? t('leaderboardTopXpDay', undefined, 'Most XP (24h)') : t('leaderboardTopXp', undefined, 'Most XP'))
+      : (isDailyLeaderboard ? t('leaderboardTopClimbersDay', undefined, 'Top climbers (24h)') : t('leaderboardTopRanked', undefined, 'Top ranked players'));
 
   const countryAnim = useSharedValue(0);
   const afterCountryClose = useRef<(() => void) | null>(null);
@@ -388,20 +489,6 @@ export default function LeaderboardScreen() {
 
   const ListHeader = () => (
     <>
-      {activityDays > 0 && (
-        <View style={styles.activityLine}>
-          <Text style={styles.activityText}>
-            {showInactive
-              ? t('leaderboardAllPlayers', undefined, 'All players')
-              : t('leaderboardActiveOnly', { days: activityDays }, `Active in the last ${activityDays} days`)}
-          </Text>
-          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowInactive((v) => !v)}>
-            <Text style={styles.activityButtonText}>
-              {t(showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
-            </Text>
-          </Pressable>
-        </View>
-      )}
 
       {session && apiMode === 'duos' && (data.myDuos?.length ?? 0) > 0 && (
         <View style={styles.myDuosCard}>
@@ -440,9 +527,9 @@ export default function LeaderboardScreen() {
 
       {/* My Rank Card — renders when user is logged in and has a rank */}
       {session && apiMode !== 'duos' && data.myRank && !data.myRankHidden && (
-        <View style={styles.myRankCard}>
+        <Animated.View style={styles.myRankCard} entering={switching ? ARRIVE : undefined} exiting={switching ? LEAVE : undefined}>
           <View style={styles.rankBadge}>
-            <Text style={styles.rankBadgeText}>#{data.myRank}</Text>
+            <Animated.Text style={[styles.rankBadgeText, rankSwapStyle]}>#{data.myRank}</Animated.Text>
           </View>
           <View style={styles.playerInfo}>
             <PlayerName
@@ -462,11 +549,26 @@ export default function LeaderboardScreen() {
             </Text>
           </View>
           <Text style={styles.myRankLabel}>{t('yourRank')}</Text>
-        </View>
+        </Animated.View>
       )}
 
-      {apiMode === 'duos' && data.leaderboard.length > 0 && (
-        <Text style={styles.sectionLabel}>{t('leaderboardTopDuos', undefined, 'Top duos')}</Text>
+      {(data.leaderboard.length > 0 || activityDays > 0) && (
+        <Text style={styles.sectionLabel}>{boardHeading}</Text>
+      )}
+
+      {activityDays > 0 && (
+        <View style={styles.activityLine}>
+          <Animated.Text style={[styles.activityText, activityLabelStyle]}>
+            {showInactive
+              ? t('leaderboardAllPlayers', undefined, 'All players')
+              : t('leaderboardActiveOnly', { days: activityDays }, `Active in the last ${activityDays} days`)}
+          </Animated.Text>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={toggleInactive}>
+            <Animated.Text style={[styles.activityButtonText, activityLabelStyle]}>
+              {t(showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
+            </Animated.Text>
+          </Pressable>
+        </View>
       )}
     </>
   );
@@ -598,7 +700,7 @@ export default function LeaderboardScreen() {
         )}
 
         {/* Loading State */}
-        {loading && !error && (
+        {loading && !error && !refreshingInactive && (
           <Animated.View style={[styles.loadingContainer, spinnerStyle]}>
             <ActivityIndicator size="large" color="#4CAF50" />
             <Text style={styles.loadingText}>{t('loading')}</Text>
@@ -606,12 +708,15 @@ export default function LeaderboardScreen() {
         )}
 
         {/* Leaderboard List */}
-        {!loading && !error && (
+        {(!loading || refreshingInactive) && !error && (
           <Animated.View style={[styles.leaderboardContainer, resultsStyle]}>
-            <FlatList
+            <Animated.View style={[styles.refreshBar, barStyle]} pointerEvents="none" />
+            <Animated.View style={[styles.listDim, dimStyle]} pointerEvents={refreshingInactive ? 'none' : 'auto'}>
+            <Animated.FlatList
               data={data.leaderboard}
-              keyExtractor={(item, index) => `${index}-${item.username}`}
+              keyExtractor={(item, index) => (item.players ? item.players.map((p) => p.username).join('+') : item.username || String(index))}
               renderItem={renderItem}
+              itemLayoutAnimation={switching ? GLIDE : undefined}
               // An element, not the inline component: a new component type each
               // render remounted the header.
               ListHeaderComponent={ListHeader()}
@@ -632,6 +737,7 @@ export default function LeaderboardScreen() {
                 </View>
               }
             />
+            </Animated.View>
           </Animated.View>
         )}
       </SafeAreaView>
@@ -746,6 +852,19 @@ const styles = StyleSheet.create({
     padding: 12,
     paddingBottom: 100,
   },
+  listDim: {
+    flex: 1,
+  },
+  refreshBar: {
+    position: 'absolute',
+    top: 0,
+    zIndex: 1,
+    width: '40%',
+    height: 3,
+    borderTopRightRadius: 3,
+    borderBottomRightRadius: 3,
+    backgroundColor: '#4CAF50',
+  },
 
   activityOverlay: {
     flex: 1,
@@ -837,8 +956,28 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
   topThree: {
-    backgroundColor: 'rgba(255, 215, 0, 0.08)',
-    borderColor: 'rgba(255, 215, 0, 0.2)',
+    backgroundColor: 'transparent',
+    borderColor: 'transparent',
+    overflow: 'hidden',
+  },
+  tierFirst: {
+    paddingVertical: 16,
+  },
+  sheen: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: '100%',
+  },
+  usernameFirst: {
+    fontSize: 17,
+    fontFamily: 'Lexend-Bold',
+  },
+  scoreFirst: {
+    fontSize: 21,
+    textShadowColor: 'rgba(255, 200, 40, 0.45)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
   },
 
   // ── Rank ──────────────────────────────────────────────────
@@ -853,27 +992,41 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.8)',
   },
   medal: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    borderColor: 'rgba(255, 255, 255, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 6,
+  },
+  medalFirst: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    shadowOpacity: 0.7,
+    shadowRadius: 8,
   },
   medalText: {
     fontSize: 15,
     fontFamily: 'Lexend-Bold',
   },
-  // Top of the list on boards with the activity window.
+  medalTextFirst: {
+    fontSize: 18,
+  },
+  // Under the board's heading where the activity window applies.
   activityLine: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     columnGap: 12,
     rowGap: 4,
-    marginBottom: 10,
+    marginTop: -6,
+    marginBottom: 12,
     paddingHorizontal: 4,
   },
   activityText: {
@@ -1043,7 +1196,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(76, 175, 80, 0.12)',
     borderColor: 'rgba(76, 175, 80, 0.55)',
   },
-  // Heads the duo list, below the Your duos card.
+  // Heads every board's list, below the Your Rank or Your duos card.
   sectionLabel: {
     marginTop: 8,
     marginBottom: 12,

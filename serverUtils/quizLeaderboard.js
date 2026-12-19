@@ -60,3 +60,24 @@ export function quizTopTen(board, mode, now = new Date()) {
     { $project: { _id: 0, account: 1, gameId: 1, value: 1, username: '$player.username', countryCode: '$player.countryCode' } },
   ]).option({ maxTimeMS: 2000 });
 }
+
+// Every hub open and every ranked save reads the board, so keep each board's
+// top ten for 30s. A save that could place refreshes it, so its rank is exact.
+const TOP_TTL_MS = 30000;
+const tops = new Map();
+export function refreshTopTen(board, mode) {
+  const rows = quizTopTen(board, mode);
+  tops.set(board, { at: Date.now(), rows });
+  rows.catch(() => { if (tops.get(board)?.rows === rows) tops.delete(board); });
+  return rows;
+}
+export function cachedTopTen(board, mode) {
+  const hit = tops.get(board);
+  return hit && Date.now() - hit.at < TOP_TTL_MS ? hit.rows : refreshTopTen(board, mode);
+}
+// Whether a run's value could enter the cached top ten (ties go to the earlier run).
+export function couldPlace(top, mode, value) {
+  if (top.length < 10) return true;
+  const last = top[top.length - 1].value;
+  return quizOf(mode).race ? value < last : value > last;
+}

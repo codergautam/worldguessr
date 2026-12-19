@@ -912,6 +912,13 @@ export default function QuizHubScreen() {
     </>
   );
 
+  const topButton = !!secret && (
+    <Pressable accessibilityRole="button" accessibilityLabel={t('leaderboard') + ' ' + t('quizTopWindow')} hitSlop={5}
+      style={[styles.topButton, !sheet && styles.topCorner]} onPress={() => setShowTop(true)}>
+      <Ionicons name="trophy" size={17} color="rgba(255, 255, 255, 0.65)" />
+    </Pressable>
+  );
+
   const playButton = (
     <Pressable
       sfx="ui"
@@ -964,21 +971,15 @@ export default function QuizHubScreen() {
               {tagline(mode)}
             </Text>
           )}
-          {(!!secret || bestOf(mode) > 0) && <View style={[styles.records, stacked && { justifyContent: 'center' }]}>
-            {bestOf(mode) > 0 && (
-              // fades in when it comes back (web: quizzesPage__best--swap)
-              <FadeIn key={hubBoard(mode, region, islands) ?? 'best'}>
-                <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sheetBest, { fontSize: L.best }]}>
-                  {bestPre}<Text style={[styles.sheetBestScore, { fontSize: L.bestScore }]}>{fmtBest(mode, bestOf(mode))}</Text>
-                  {L.bestMax && shownMax ? <Text style={[styles.sheetBestOf, { fontSize: L.best - 1 }]}> / {shownMax.toLocaleString()}</Text> : null}{bestPost}
-                </Text>
-              </FadeIn>
-            )}
-            {!!secret && <Pressable accessibilityRole="button" accessibilityLabel={t('leaderboard') + ' ' + t('quizTopWindow')} hitSlop={5}
-              style={styles.topButton} onPress={() => setShowTop(true)}>
-              <Text style={styles.topLink}>{t('leaderboard')}</Text>
-            </Pressable>}
-          </View>}
+          {bestOf(mode) > 0 && (
+            // fades in when it comes back (web: quizzesPage__best--swap)
+            <FadeIn key={hubBoard(mode, region, islands) ?? 'best'}>
+              <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={[styles.sheetBest, { fontSize: L.best }]}>
+                {bestPre}<Text style={[styles.sheetBestScore, { fontSize: L.bestScore }]}>{fmtBest(mode, bestOf(mode))}</Text>
+                {L.bestMax && shownMax ? <Text style={[styles.sheetBestOf, { fontSize: L.best - 1 }]}> / {shownMax.toLocaleString()}</Text> : null}{bestPost}
+              </Text>
+            </FadeIn>
+          )}
         </FadeIn>
       </EaseHeight>
   );
@@ -1090,6 +1091,7 @@ export default function QuizHubScreen() {
     >
       <View style={[styles.stage, { minHeight: L.stageMin }]}>
         <HubPreview mode={previewMode} region={regionFor(previewMode)} on={previewOn} compact={L.previewCompact} />
+        {!sheet && topButton}
       </View>
 
       {actionsBeside ? (
@@ -1328,6 +1330,7 @@ export default function QuizHubScreen() {
                       <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.sheetName} numberOfLines={1}>
                         {t(MODE_LABEL_KEYS[mode])}
                       </Text>
+                      {topButton}
                       {/* a 48 box around the 40 circle; its margins keep the row as it was */}
                       <Pressable onPress={closeSheet} style={styles.closeBox} accessibilityLabel={t('close')}>
                         <View style={styles.close}>
@@ -1490,9 +1493,8 @@ const styles = StyleSheet.create({
     textShadowRadius: 12,
   },
   lede: { color: 'rgba(255, 255, 255, 0.8)', fontFamily: 'Lexend' },
-  records: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 16 },
-  topButton: { justifyContent: 'center', minHeight: 32 },
-  topLink: { color: 'rgba(255, 255, 255, 0.7)', fontFamily: 'Lexend', fontSize: 13, textDecorationLine: 'underline' },
+  topButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  topCorner: { position: 'absolute', top: 0, end: 0 },
   topDialog: { maxWidth: 400, maxHeight: '100%' },
   topBoard: { marginTop: 2, color: 'rgba(255, 255, 255, 0.72)', fontFamily: 'Lexend-Medium', fontSize: 15 },
   topWindow: {

@@ -1522,7 +1522,7 @@ export default function GameResultsScreen() {
         } catch (err) {
           console.log('Error submitting report for', target.username, err);
           failures.push({
-            name: target.username || 'Player',
+            name: target.username || t('player'),
             message:
               err instanceof Error && err.message
                 ? err.message
@@ -1543,7 +1543,7 @@ export default function GameResultsScreen() {
       if (succeeded.size > 0) {
         const names = realTargets
           .filter((p) => succeeded.has(p.playerId))
-          .map((p) => p.username || 'Player')
+          .map((p) => p.username || t('player'))
           .join(', ');
         feedback.push({
           type: 'success',
@@ -2120,7 +2120,7 @@ export default function GameResultsScreen() {
               <Text style={[styles.modalTitle, { flex: 1, marginBottom: 0 }]} numberOfLines={2}>
                 {inPickerStep
                   ? t('reportAPlayer')
-                  : `${t('report')} ${selectedNames || 'Player'}`}
+                  : t('reportPlayersTitle', { names: selectedNames || t('player') })}
               </Text>
               <Pressable onPress={closeReportModal} hitSlop={8} accessibilityLabel={t('cancel')}>
                 <Ionicons name="close" size={22} color="rgba(255,255,255,0.7)" />

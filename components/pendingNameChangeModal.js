@@ -48,7 +48,7 @@ export default function PendingNameChangeModal({ session, onClose, isOpen = true
 
   const submitNameChange = async () => {
     if (!newUsername.trim()) {
-      setError('Please enter a new username');
+      setError(text('enterNewName'));
       return;
     }
 
@@ -60,7 +60,7 @@ export default function PendingNameChangeModal({ session, onClose, isOpen = true
     }
 
     if (!/^[a-zA-Z0-9_]+$/.test(trimmed)) {
-      setError('Username can only contain letters, numbers, and underscores');
+      setError(text('usernameCharsError'));
       return;
     }
 
@@ -83,83 +83,90 @@ export default function PendingNameChangeModal({ session, onClose, isOpen = true
         setSuccess(true);
         setExistingRequest({ requestedUsername: trimmed, status: 'pending' });
       } else {
-        setError(data.message || 'Failed to submit name change');
+        setError(data.message || text('nameChangeSubmitFailed'));
       }
     } catch (err) {
-      setError('Network error occurred');
+      setError(text('errorNetworkRequest'));
     } finally {
       setLoading(false);
     }
   };
 
+  const requestMessage = (key) => {
+    const [before, after] = text(key).split('{{name}}');
+    return <>{before}<strong>{existingRequest.requestedUsername}</strong>{after}</>;
+  };
+  const email = 'support@worldguessr.com';
+  const [beforeEmail, afterEmail] = text('needHelpContactSupport').split(email);
+
   return (
     <div style={styles.overlay}>
       <div style={styles.modal}>
         <div style={styles.header}>
-          <h2 style={styles.title}>⚠️ Username Change Required</h2>
+          <h2 style={styles.title}>⚠️ {text('usernameChangeRequired')}</h2>
           {onClose && (
-            <button onClick={onClose} style={styles.closeBtn}>×</button>
+            <button onClick={onClose} style={styles.closeBtn} aria-label={text('close')}>×</button>
           )}
         </div>
 
         <div style={styles.body}>
           <p style={styles.description}>
-            Your username has been flagged as inappropriate. You can still play singleplayer, but multiplayer is disabled until your new name is approved.
+            {text('usernameFlaggedMobileExplanation')}
           </p>
 
           {session?.token?.pendingNameChangeReason && (
             <p style={styles.reason}>
-              <strong>Reason:</strong> {session.token.pendingNameChangeReason}
+              <strong>{text('reason')}:</strong> {session.token.pendingNameChangeReason}
             </p>
           )}
 
           {existingRequest?.status === 'pending' ? (
             <div style={styles.pendingBox}>
-              <h3 style={styles.pendingTitle}>⏳ Awaiting Approval</h3>
+              <h3 style={styles.pendingTitle}>⏳ {text('awaitingApproval')}</h3>
               <p style={styles.pendingText}>
-                Your requested username <strong>&quot;{existingRequest.requestedUsername}&quot;</strong> is being reviewed by our moderation team.
+                {requestMessage('nameChangeUnderReview')}
               </p>
               <p style={styles.pendingNote}>
-                You will be able to play multiplayer once your new username is approved. This usually takes less than 7 days.
+                {text('nameChangeApprovalEta')}
               </p>
 
               <div style={styles.divider}>
-                <span>or submit a different name</span>
+                <span>{text('orSubmitDifferentName')}</span>
               </div>
             </div>
           ) : existingRequest?.status === 'rejected' ? (
             <div style={styles.rejectedBox}>
-              <h3 style={styles.rejectedTitle}>❌ Name Rejected</h3>
+              <h3 style={styles.rejectedTitle}>❌ {text('nameRejected')}</h3>
               <p style={styles.rejectedText}>
-                Your requested username <strong>&quot;{existingRequest.requestedUsername}&quot;</strong> was rejected.
+                {requestMessage('nameChangeRejectedBody')}
               </p>
               {existingRequest.rejectionReason && (
                 <p style={styles.rejectedReason}>
-                  Reason: {existingRequest.rejectionReason}
+                  {text('reason')}: {existingRequest.rejectionReason}
                 </p>
               )}
               <p style={styles.pendingNote}>
-                Please choose a different username below.
+                {text('chooseDifferentUsername')}
               </p>
             </div>
           ) : null}
 
           {success && !existingRequest ? (
             <div style={styles.successBox}>
-              <h3 style={styles.successTitle}>✅ Request Submitted</h3>
+              <h3 style={styles.successTitle}>✅ {text('requestSubmitted')}</h3>
               <p style={styles.successText}>
-                Your name change request has been submitted for review.
+                {text('nameChangeSubmittedForReview')}
               </p>
             </div>
           ) : (
             <>
               <div style={styles.inputGroup}>
-                <label style={styles.label}>New Username:</label>
+                <label style={styles.label}>{text('newUsername')}:</label>
                 <input
                   type="text"
                   value={newUsername}
                   onChange={(e) => setNewUsername(e.target.value)}
-                  placeholder="Enter new username..."
+                  placeholder={text('enterNewName')}
                   style={styles.input}
                   maxLength={USERNAME_LEN.max}
                   disabled={loading}
@@ -181,13 +188,13 @@ export default function PendingNameChangeModal({ session, onClose, isOpen = true
                   opacity: loading || !newUsername.trim() ? 0.5 : 1
                 }}
               >
-                {loading ? 'Submitting...' : 'Submit New Username'}
+                {text(loading ? 'submitting' : 'submitNewUsername')}
               </button>
             </>
           )}
 
           <p style={styles.contactInfo}>
-            Need help? Contact <a href="mailto:support@worldguessr.com" style={styles.link}>support@worldguessr.com</a>
+            {beforeEmail}<a href={`mailto:${email}`} style={styles.link}>{email}</a>{afterEmail}
           </p>
         </div>
       </div>

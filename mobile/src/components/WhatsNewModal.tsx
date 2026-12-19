@@ -17,6 +17,7 @@ import { withTiming, withSpring } from './daily/anims';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isVersionHigher } from '../utils/versionCompare';
+import { releaseDate } from '@shared/time/releaseDate';
 import { useAuthStore } from '../store/authStore';
 import { t } from '../shared';
 import changelogData from '../data/changelog.json';
@@ -33,7 +34,7 @@ interface ChangelogEntry {
   version: string;
   date?: string;
   change?: string;
-  highlights?: { title: string; image: keyof typeof highlightImages; text: string }[];
+  highlights?: { titleKey: string; image: keyof typeof highlightImages; textKey: string }[];
   forumUrl?: string;
   postedBy?: string;
 }
@@ -228,7 +229,7 @@ export default function WhatsNewModal({ forceOpen, onForceClose }: Props) {
             <Text style={styles.title}>{t('whatsNew')}</Text>
             {!!latestEntry.date && (
               <Text style={styles.releaseLine}>
-                {t('versionReleasedOn', { version: latestEntry.version, date: latestEntry.date })}
+                {t('versionReleasedOn', { version: latestEntry.version, date: releaseDate(latestEntry.date, t('lang')) })}
               </Text>
             )}
 
@@ -237,12 +238,12 @@ export default function WhatsNewModal({ forceOpen, onForceClose }: Props) {
               contentContainerStyle={styles.bodyContent}
               showsVerticalScrollIndicator={false}
             >
-              {latestEntry.highlights?.map(({ title, image, text }) => (
-                <View key={title} style={styles.highlight}>
+              {latestEntry.highlights?.map(({ titleKey, image, textKey }) => (
+                <View key={titleKey} style={styles.highlight}>
                   <Image source={highlightImages[image]} style={styles.thumbnail} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.highlightTitle}>{title}</Text>
-                    <Text style={styles.paragraph}>{text}</Text>
+                    <Text style={styles.highlightTitle}>{t(titleKey)}</Text>
+                    <Text style={styles.paragraph}>{t(textKey)}</Text>
                   </View>
                 </View>
               ))}

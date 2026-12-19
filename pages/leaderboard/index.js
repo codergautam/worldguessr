@@ -65,6 +65,9 @@ const lossesLabel = (text, n) => (n === 1
 // cache length, so going back to a board shows it at once.
 const RESPONSE_REUSE_MS = 60000;
 
+// The Your Rank card's place among the rows that slide when inactive players are shown or hidden.
+const MY_RANK_ROW = ':me';
+
 /** A player's name and flag, linking to their profile where the build allows. */
 function PlayerName({ user }) {
   const content = <>
@@ -186,7 +189,7 @@ const Leaderboard = ({ }) => {
     if (patch.mode === 'elo2v2') next.pastDay = false;
     if (patch.pastDay && view.mode === 'elo2v2') next.mode = 'elo';
     if (Object.keys(next).every(key => next[key] === view[key])) return;
-    if (next.showInactive !== view.showInactive) rowsBefore.current = rowPositions();
+    if (next.showInactive !== view.showInactive) rowsBefore.current = snapshotRows(next);
     setView(next);
     const reused = reusable(queryFor(next));
     setResult(r => (reused ? stamped(reused, next) : { ...r, status: 'loading' }));
@@ -255,39 +258,71 @@ const Leaderboard = ({ }) => {
   const refreshing = loading && !!result.data && result.forInactive !== view.showInactive
     && result.forMode === boardMode(view) && result.forPastDay === view.pastDay && result.forCountry === view.country;
 
-  const listRef = useRef(null);
+  const boardRef = useRef(null);
   const rowsBefore = useRef(null);
-  const rowPositions = () => {
-    const rows = listRef.current?.querySelectorAll('[data-row]') ?? [];
-    return new Map([...rows].map(row => [row.dataset.row, row.getBoundingClientRect().top]));
+  const lastStatus = useRef(result.status);
+  const boardOf = (mode, pastDay, country) => `${mode}|${pastDay}|${country}`;
+  // Where each row (and the Your Rank card) sits in the board just before the
+  // switch, measured mid-slide if one is still running, plus a copy of the card in
+  // case the other list has no card to show.
+  const snapshotRows = (next) => {
+    const board = boardRef.current;
+    if (!board) return null;
+    const rows = [...board.querySelectorAll('[data-row]')];
+    const card = rows.find(row => row.dataset.row === MY_RANK_ROW);
+    const origin = board.getBoundingClientRect().top;
+    return {
+      board: boardOf(boardMode(next), next.pastDay, next.country),
+      tops: new Map(rows.map(row => [row.dataset.row, row.getBoundingClientRect().top - origin])),
+      card: card && { node: card.cloneNode(true), top: card.offsetTop, left: card.offsetLeft, width: card.offsetWidth },
+    };
   };
-  // After the switch, rows that stayed slide from their old place to their new
-  // one and players who just joined the list fade in. Rows outside the visible
-  // list are left alone.
+  // After the switch, rows that stayed slide from their old place to their
+  // new one, players who just joined fade in, and a Your Rank card that has
+  // nothing to show on this list fades out where it was while the rows close
+  // the gap. Rows outside the window are left alone.
   useLayoutEffect(() => {
+    const wasLoading = lastStatus.current === 'loading';
+    lastStatus.current = result.status;
     const before = rowsBefore.current;
-    const list = listRef.current;
-    if (!before || result.status !== 'ready' || !list) return;
+    const board = boardRef.current;
+    if (!before || result.status === 'loading') return;
     rowsBefore.current = null;
-    const box = list.getBoundingClientRect();
-    const top = Math.max(box.top, 0);
-    const bottom = Math.min(box.bottom, window.innerHeight);
-    const visible = y => y > top - 120 && y < bottom + 120;
-    list.querySelectorAll('[data-row]').forEach(row => {
-      const now = row.getBoundingClientRect().top;
-      const was = before.get(row.dataset.row);
+    // A failed load, or another tab picked before the list arrived.
+    if (result.status !== 'ready' || !board || before.board !== boardOf(result.forMode, result.forPastDay, result.forCountry)) return;
+    const rows = [...board.querySelectorAll('[data-row]')];
+    rows.forEach(row => row.getAnimations().forEach(a => {
+      if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.cancel();
+    }));
+    const box = board.getBoundingClientRect();
+    // Rows within 120px of the window, in board coordinates.
+    const visible = y => y > -box.top - 120 && y < window.innerHeight - box.top + 120;
+    const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    rows.forEach(row => {
+      const now = row.getBoundingClientRect().top - box.top;
+      const was = before.tops.get(row.dataset.row);
       if (was === undefined) {
         if (visible(now)) row.animate(
           [{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }],
-          { duration: 380, delay: 160, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' }
+          { duration: 380, delay: 160, easing: ease, fill: 'backwards' }
         );
       } else if (was !== now && (visible(was) || visible(now))) {
-        row.animate(
-          [{ transform: `translateY(${was - now}px)` }, { transform: 'none' }],
-          { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-        );
+        row.animate([{ transform: `translateY(${was - now}px)` }, { transform: 'none' }], { duration: 480, easing: ease });
       }
     });
+    if (before.card && !rows.some(row => row.dataset.row === MY_RANK_ROW)) {
+      const ghost = before.card.node;
+      Object.assign(ghost.style, {
+        position: 'absolute', top: `${before.card.top}px`, left: `${before.card.left}px`,
+        width: `${before.card.width}px`, margin: '0', zIndex: '1', pointerEvents: 'none', animation: 'none',
+      });
+      ghost.removeAttribute('data-row');
+      board.appendChild(ghost);
+      ghost.animate(
+        [{ opacity: wasLoading ? 0.45 : 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.97)' }],
+        { duration: 260, easing: 'ease-in', fill: 'forwards' }
+      ).onfinish = () => ghost.remove();
+    }
   }, [result]);
 
   const countryDialog = useRef(null);
@@ -425,22 +460,9 @@ const Leaderboard = ({ }) => {
         {(!loading || refreshing) && !error && (
           <div
             key={queryFor({ ...view, showInactive: false })}
+            ref={boardRef}
             className={`${styles.leaderboardContainer} ${refreshing ? styles.refreshing : ''}`}
           >
-            {activityDays > 0 && (
-              <div className={styles.activityLine}>
-                <span key={String(view.showInactive)} className={styles.activityLabel}>
-                  {view.showInactive
-                    ? withFallback(text, 'leaderboardAllPlayers', 'All players')
-                    : withFallback(text, 'leaderboardActiveOnly', 'Active in the last {{days}} days', { days: activityDays })}
-                </span>
-                <button type="button" onClick={() => switchView({ showInactive: !view.showInactive })}>
-                  <span key={String(view.showInactive)} className={styles.activityLabel}>
-                    {text(view.showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
-                  </span>
-                </button>
-              </div>
-            )}
             {session && result.forMode === 'duos' && leaderboardData?.myDuos?.length > 0 && (
               <div className={`${styles.myRankCard} ${styles.myDuosCard}`}>
                 <div className={styles.myDuosHead}>
@@ -467,8 +489,8 @@ const Leaderboard = ({ }) => {
             )}
 
             {session && result.forMode !== 'duos' && leaderboardData?.myRank && !leaderboardData.myRankHidden && (
-              <div className={styles.myRankCard}>
-                <div className={styles.rankBadge}>#{leaderboardData.myRank}</div>
+              <div className={styles.myRankCard} data-row={MY_RANK_ROW}>
+                <div key={leaderboardData.myRank} className={`${styles.rankBadge} ${styles.rankSwap}`}>#{leaderboardData.myRank}</div>
                 <div className={styles.playerInfo}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px'}}>
                     <span className={styles.playerName}>
@@ -485,12 +507,28 @@ const Leaderboard = ({ }) => {
               </div>
             )}
 
-            <div ref={listRef} className={styles.leaderboardList}>
-              {view.country && leaderboardData?.leaderboard?.length === 0 && (
-                <p className={styles.emptyBoard}>{withFallback(text, 'leaderboardCountryEmpty', 'No one with this flag yet')}</p>
-              )}
-              {leaderboardData?.leaderboard?.length > 0 && (
+            <div className={styles.leaderboardList}>
+              {(leaderboardData?.leaderboard?.length > 0 || activityDays > 0) && (
                 <h2 className={styles.sectionLabel}>{boardHeading}</h2>
+              )}
+              {activityDays > 0 && (
+                <div className={styles.activityLine}>
+                  <span key={String(view.showInactive)} className={styles.activityLabel}>
+                    {view.showInactive
+                      ? withFallback(text, 'leaderboardAllPlayers', 'All players')
+                      : withFallback(text, 'leaderboardActiveOnly', 'Active in the last {{days}} days', { days: activityDays })}
+                  </span>
+                  <button type="button" onClick={() => switchView({ showInactive: !view.showInactive })}>
+                    <span key={String(view.showInactive)} className={styles.activityLabel}>
+                      {text(view.showInactive ? 'leaderboardHideInactive' : 'leaderboardShowInactive')}
+                    </span>
+                  </button>
+                </div>
+              )}
+              {leaderboardData?.leaderboard?.length === 0 && (
+                <p className={styles.emptyBoard}>
+                  {view.country ? withFallback(text, 'leaderboardCountryEmpty', 'No one with this flag yet') : text('noEntriesYet')}
+                </p>
               )}
               {result.forMode === 'duos' && leaderboardData?.leaderboard?.map((duo, index) => {
                 const rank = duo.rank ?? index + 1;

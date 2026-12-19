@@ -25,19 +25,19 @@
     "date": "12/18/2026",
     "highlights": [
       {
-        "title": "Geography Quizzes",
+        "titleKey": "whatsNewQuizzesTitle",
         "image": "/modes/party/countries.png",
-        "text": "Explore our new Quizzes section! Find countries, capitals and states, or guess a country by its shape."
+        "textKey": "whatsNewQuizzesText"
       },
       {
-        "title": "Blink Mode",
+        "titleKey": "whatsNewBlinkTitle",
         "image": "/modes/blink.jpg",
-        "text": "Timed rounds too easy? Try guessing where you are with just a 0.1-second glimpse of the street!"
+        "textKey": "whatsNewBlinkText"
       },
       {
-        "title": "Ranked 2v2",
+        "titleKey": "twovtwo",
         "image": "/platinum_star.png",
-        "text": "2v2 now has its own Elo rating! Team up with a friend and climb the leaderboard together."
+        "textKey": "whatsNewRankedText"
       }
     ],
     "postedBy": "gautam @ WorldGuessr"

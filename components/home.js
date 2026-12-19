@@ -4067,21 +4067,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         setScreen("home");
                     }
                 } else {
-                    // Map ONLY the known bad-code strings to locale keys;
-                    // any other server sentence (gate messages like 'Choose a
-                    // username first') passes through verbatim — collapsing
-                    // unknowns into invalidPartyCode told gated users the code
-                    // was bad instead of showing the real reason. Mirrors the
-                    // mobile store's gameJoinError mapping.
+                    // Gate sentences double as locale keys. Unknown ones still
+                    // show the server's reason, including on older clients.
                     const errorKey = data.error === 'Game is full' ? 'partyFull'
                         : data.error === 'Invalid game code' ? 'invalidPartyCode'
-                            // Gate sentences that name Google/login ("Log in to
-                            // join this party", the 2v2 link message) swap to
-                            // neutral copy on no-account builds; null everywhere
-                            // else, so the server's own wording still passes.
-                            : neutralGateKey(data.error)
-                                ?? null;
-                    const errorMsg = errorKey ? (text(errorKey) || data.error) : data.error;
+                            : neutralGateKey(data.error) ?? data.error;
+                    const errorMsg = text(errorKey);
                     if (multiplayerState.lobbyIntent) {
                         // On the join screen (or a lobby shell) → inline error.
                         setMultiplayerState((prev) => ({
@@ -6310,7 +6301,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         <button
                             onClick={() => setDismissedNameChangeBanner(true)}
                             className="modBanner__close"
-                            title="Dismiss"
+                            title={text("dismiss")}
                         >
                             ×
                         </button>
@@ -6321,7 +6312,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                 onClick={() => setPendingNameChangeModal(true)}
                                 className="modBanner__btn modBanner__btn--dark"
                             >
-                                Change Name
+                                {text("changeName")}
                             </button>
                         </div>
                         {session?.token?.pendingNameChangePublicNote && (
@@ -6338,7 +6329,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         <button
                             onClick={() => setDismissedBanBanner(true)}
                             className="modBanner__close"
-                            title="Dismiss"
+                            title={text("dismiss")}
                         >
                             ×
                         </button>
@@ -6348,7 +6339,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                 {text("accountSuspended")}
                                 {session?.token?.banType === 'temporary' && session?.token?.banExpiresAt && (
                                     <span className="modBanner__expires">
-                                        (Expires: {new Date(session.token.banExpiresAt).toLocaleDateString()})
+                                        ({text("expires")}: {new Date(session.token.banExpiresAt).toLocaleDateString(text("lang"))})
                                     </span>
                                 )}
                             </span>
@@ -6377,7 +6368,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         <button
                             onClick={() => setDismissedDeletionBanner(true)}
                             className="modBanner__close"
-                            title="Dismiss"
+                            title={text("dismiss")}
                         >
                             ×
                         </button>
@@ -6770,7 +6761,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                         {!inPoki && !inSixX && (
                                         <Link href={"/leaderboard" + (inCrazyGames ? "?crazygames" : "")}>
 
-                                            <button className="g2_hover_effect home__squarebtn gameBtn g2_container_full " aria-label="Leaderboard"><FaRankingStar className="home__squarebtnicon" /></button></Link>
+                                            <button className="g2_hover_effect home__squarebtn gameBtn g2_container_full " aria-label={text("leaderboard")}><FaRankingStar className="home__squarebtnicon" /></button></Link>
                                         )}
                                     </>
                                 )}
@@ -6799,7 +6790,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                     <a className="home__squarebtnlink" href={MORE_GAMES_URL} target="_blank" rel="noopener"><button className="g2_hover_effect home__squarebtn home__squarebtn--labeled gameBtn g2_container_full"><IoGameControllerOutline className="home__squarebtnicon" aria-hidden="true" /><span className="home__squarebtnlabel">{text("moreGames")}</span></button></a>
                                 )}
 
-                                <button className="g2_hover_effect home__squarebtn gameBtn g2_container_full " aria-label="Settings" onClick={() => setSettingsModal(true)}><FaGear className="home__squarebtnicon" /></button>
+                                <button className="g2_hover_effect home__squarebtn gameBtn g2_container_full " aria-label={text("settings")} onClick={() => setSettingsModal(true)}><FaGear className="home__squarebtnicon" /></button>
                             </div>
                         </div>
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Modal from './Modal';
 import { isVersionHigher } from '../utils/versionCompare';
+import { releaseDate } from '@/shared/time/releaseDate';
 import { useSession } from '../auth/auth';
 import { NO_EXTERNAL_LINKS } from '../utils/externalLinks';
 
@@ -111,7 +112,7 @@ export default function WhatsNewModal({ changelog, text }) {
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={`What's New!`}
+      title={text('whatsNew')}
       actions={actions}
       variant="default"
     >
@@ -126,16 +127,16 @@ export default function WhatsNewModal({ changelog, text }) {
             marginBottom: '16px',
             fontStyle: 'italic'
           }}>
-            {currentEntry.version} Released on {currentEntry.date}
+            {text('versionReleasedOn', { version: currentEntry.version, date: releaseDate(currentEntry.date, text('lang')) })}
           </div>
         )}
 
-        {currentEntry.highlights?.map(({ title, image, text }) => (
-          <div key={title} style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
+        {currentEntry.highlights?.map(({ titleKey, image, textKey }) => (
+          <div key={titleKey} style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
             <img src={image} alt="" width={56} height={44} style={{ flexShrink: 0, borderRadius: 8, objectFit: 'cover' }} />
             <div style={{ fontSize: 14, lineHeight: 1.4 }}>
-              <strong style={{ color: '#85dc89', fontSize: 16 }}>{title}</strong>
-              <div>{text}</div>
+              <strong style={{ color: '#85dc89', fontSize: 16 }}>{text(titleKey)}</strong>
+              <div>{text(textKey)}</div>
             </div>
           </div>
         ))}

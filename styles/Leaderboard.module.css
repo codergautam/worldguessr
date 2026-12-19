@@ -666,6 +666,11 @@
   align-items: flex-end;
 }
 
+/* The number swaps in when the viewer's rank changes with the list. */
+.rankSwap {
+  animation: slideIn 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .rankBadge {
   background: rgba(76, 175, 80, 0.8);
   color: white;
@@ -758,8 +763,8 @@
   border-color: rgba(255, 255, 255, 0.1);
 }
 
-/* Ranks 1 to 3 wear their medal's colour: a tinted row with a coloured edge,
-   the score in that colour, and a sheen that crosses the row now and then.
+/* Ranks 1 to 3 wear their medal's colour: a tinted row, the score in that
+   colour, and a sheen that crosses the row now and then.
    First place is a little taller. */
 .tier1 { --tier: 255, 200, 40; }
 .tier2 { --tier: 205, 214, 228; }
@@ -769,14 +774,12 @@
   position: relative;
   overflow: hidden;
   background: linear-gradient(90deg, rgba(var(--tier), 0.22) 0%, rgba(var(--tier), 0.07) 55%, rgba(255, 255, 255, 0.03) 100%);
-  border-color: rgba(var(--tier), 0.45);
-  box-shadow: inset 4px 0 0 rgba(var(--tier), 0.9), 0 4px 18px rgba(var(--tier), 0.12);
+  border-color: transparent;
 }
 
 .topThree:hover {
   background: linear-gradient(90deg, rgba(var(--tier), 0.3) 0%, rgba(var(--tier), 0.1) 55%, rgba(255, 255, 255, 0.05) 100%);
-  border-color: rgba(var(--tier), 0.6);
-  box-shadow: inset 4px 0 0 rgba(var(--tier), 1), 0 6px 22px rgba(var(--tier), 0.2);
+  border-color: transparent;
 }
 
 .topThree::after {
@@ -859,15 +862,15 @@
   box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.5), inset 0 -2px 4px rgba(0, 0, 0, 0.18), 0 0 12px rgba(192, 113, 58, 0.4);
 }
 
-/* Top of the list on boards with the activity window: what is shown, and
-   the switch to show or hide inactive players. */
+/* Under the board's heading where the activity window applies: what is
+   shown, and the link to show or hide inactive players. */
 .activityLine {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 4px 12px;
-  margin: 1rem 1rem 0;
+  margin: -0.5rem 0.5rem 1rem;
   font-size: 0.85rem;
   color: rgba(255, 255, 255, 0.6);
 }

@@ -2125,32 +2125,21 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         });
         return;
       }
-      // Manual entry: the /party/join screen is mounted and renders `joinError`
-      // inline, so just hand it the message. (The 2v2 login gate never reaches
-      // here — it returned above with the login sheet instead of red text.)
-      if (state.enteringGameCode) {
-        set({ joinError: data.error });
-        return;
-      }
-      // Joined via a shared party link: no join screen is on screen, so an inline
-      // `joinError` would be invisible (the silent-failure bug). Surface a toast
-      // and drop any half-built game state, exactly like web's else-branch.
-      // Map ONLY the known server strings to locale keys; anything else (the
-      // team-gate sentences: 'Play team games on worldguessr.com for now',
-      // 'Link your Google account to play 2v2') passes through verbatim as a
-      // sentence-as-key — t() renders unresolved keys as-is. Collapsing
-      // unknowns into invalidPartyCode showed flagless users "Invalid or
-      // expired party code" instead of the upgrade message.
-      //
-      // The 2v2 login gate never reaches here either: it returned above and
-      // raised the login sheet, which carries the inviter's name in its own
-      // copy — a far better conversion surface than an error toast.
+      // Gate sentences double as locale keys. Unknown ones still show the
+      // server's reason, both inline and in a shared-link toast.
       const errorKey =
         data.error === 'Game is full'
           ? 'partyFull'
           : data.error === 'Invalid game code'
             ? 'invalidPartyCode'
             : data.error;
+      if (state.enteringGameCode) {
+        set({ joinError: t(errorKey) });
+        return;
+      }
+      // Joined via a shared party link: no join screen is on screen, so an inline
+      // `joinError` would be invisible (the silent-failure bug). Surface a toast
+      // and drop any half-built game state, exactly like web's else-branch.
       get().pushToast({
         key: errorKey,
         toastType: 'error',

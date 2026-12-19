@@ -468,6 +468,9 @@ function RaceHud({ gameData, raceExit, myId, timeOffset, total, host, onExit, on
   const clock = <Clock deadline={race.deadlineAt} offset={timeOffset} suffix="s" />;
   const timeLeft = clockText(t, 'quizPartyTimeLeft', 'time', clock);
   const value = (row) => row.elapsedMs != null ? standingTime(host.lang, row.elapsedMs, rows) : row.left ? t('quizPartyLeftEarly') : `${row.count} / ${total}`;
+  // End cards (including a finisher's card while others race) say "N found", never "N / total".
+  const endValue = (row) => row.elapsedMs != null ? standingTime(host.lang, row.elapsedMs, rows)
+    : row.left ? t('quizPartyLeftEarly') : t('quizPartyFoundCount', { count: row.count });
   // Once this player is done, every row opens to show how that player is
   // getting on. Never while racing: it would show the targets ahead.
   const opens = state === 'end' || me?.elapsedMs != null;
@@ -494,8 +497,6 @@ function RaceHud({ gameData, raceExit, myId, timeOffset, total, host, onExit, on
       if (first || row.rank !== 1) return t('quizPartyToGo', { count: total - row.count });
       return row.count ? t('quizPartyMostFound') : t('quizPartyTimesUp');
     }, () => t('quizPartyYouWon'));
-    const endValue = (row) => row.elapsedMs != null ? standingTime(host.lang, row.elapsedMs, rows)
-      : row.left ? t('quizPartyLeftEarly') : t('quizPartyFoundCount', { count: row.count });
     // The same tree as the finished card below, so that card becomes the results without re-entering.
     return <><PartyResults title={quizRunTitle(host, gameData.mode, gameData.region, gameData.islands)} value={endValue}
       {...{ place, detail, rows, myId, t, onExit, onReview, rowDetail, celebrate }} /></>;
@@ -512,7 +513,7 @@ function RaceHud({ gameData, raceExit, myId, timeOffset, total, host, onExit, on
       <>
         <PartyResults title={quizRunTitle(host, gameData.mode, gameData.region, gameData.islands)}
           place={ordinal(host, me.rank)}
-          note={closing ? timeLeft : null} {...{ rows, myId, t, value, rowDetail, celebrate }} />
+          note={closing ? timeLeft : null} value={endValue} {...{ rows, myId, t, rowDetail, celebrate }} />
         {showClosing && closer && <div className="wg-quiz-closing mf-plate" role="status">{t('quizPartyFinished', { name: closer.username })} · {timeLeft}</div>}
       </>
     );

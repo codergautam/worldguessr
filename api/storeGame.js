@@ -7,7 +7,7 @@ import { createUUID } from '../components/createUUID.js';
 import { getMode, isQuizMode } from '../shared/modes/catalog.js';
 import { isRegionOf } from '../shared/modes/client.js';
 import { resolveQuizOptions } from '../shared/modes/party.js';
-import { rankedBoard, quizTopTen } from '../serverUtils/quizLeaderboard.js';
+import { cachedTopTen, couldPlace, rankedBoard, refreshTopTen } from '../serverUtils/quizLeaderboard.js';
 import { raceBoardCodes } from '../ws/partyOptions.js';
 
 const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : undefined);
@@ -282,9 +282,12 @@ async function guess(req, res) {
 
         if (board) {
           try {
-            const top = await quizTopTen(board, mode);
-            const rank = top.findIndex(row => row.gameId === gameId) + 1;
-            if (rank) return res.status(200).json({ success: true, rank });
+            const value = race ? race.elapsedMs : totalPoints;
+            if (couldPlace(await cachedTopTen(board, mode), mode, value)) {
+              const top = await refreshTopTen(board, mode);
+              const rank = top.findIndex(row => row.gameId === gameId) + 1;
+              if (rank) return res.status(200).json({ success: true, rank });
+            }
           } catch (error) {
             console.warn('Quiz placement unavailable:', error);
           }

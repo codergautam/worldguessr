@@ -59,27 +59,27 @@ export default function ReportModal({
   const handleSubmit = async () => {
     // Validation
     if (!reason) {
-      toast.error('Please select a reason for the report');
+      toast.error(text('reportSelectReason'));
       return;
     }
 
     if (!description.trim()) {
-      toast.error('Please provide a description');
+      toast.error(text('reportEnterDescription'));
       return;
     }
 
     if (wordCount < 5) {
-      toast.error('Please provide a more detailed description (at least 5 words)');
+      toast.error(text('reportNeedMoreDetail'));
       return;
     }
 
     if (!session?.token?.secret) {
-      toast.error('You must be logged in to submit a report');
+      toast.error(text('reportLoginRequired'));
       return;
     }
 
     if (!selectedTargets.length) {
-      toast.error('Please select a player to report');
+      toast.error(text('reportSelectPlayer'));
       return;
     }
 
@@ -89,7 +89,7 @@ export default function ReportModal({
     const realTargets = selectedTargets.filter(t => t?.accountId);
 
     if (realTargets.length === 0) {
-      toast.success('Report submitted successfully. Our moderators will review it.');
+      toast.success(text('reportSubmittedToast'));
       resetAndClose();
       return;
     }
@@ -128,16 +128,16 @@ export default function ReportModal({
             // The API always answers JSON, but a gateway 502/504 serves
             // HTML — parse defensively instead of throwing mid-loop.
             const errorData = await response.json().catch(() => null);
-            failures.push({ target, message: errorData?.message || 'Failed to submit report' });
+            failures.push({ target, message: errorData?.message || text('reportSubmitFailed') });
           }
         } catch (error) {
           console.error('Error submitting report:', error);
-          failures.push({ target, message: 'Network error occurred' });
+          failures.push({ target, message: text('errorNetworkRequest') });
         }
       }
 
       if (failures.length === 0) {
-        toast.success('Report submitted successfully. Our moderators will review it.');
+        toast.success(text('reportSubmittedToast'));
         resetAndClose();
       } else {
         // At least one report did NOT go through: keep the modal open with
@@ -147,15 +147,15 @@ export default function ReportModal({
         if (succeededIds.size > 0) {
           const reportedNames = realTargets
             .filter(t => succeededIds.has(t.accountId))
-            .map(t => t.username || 'Player')
+            .map(t => t.username || text('player'))
             .join(', ');
-          toast.success(`Report submitted for ${reportedNames}`);
+          toast.success(text('reportSubmittedFor', { names: reportedNames }));
           if (usePicker) {
             setSelectedIds(prev => prev.filter(i => !succeededIds.has(candidates[i]?.accountId)));
           }
         }
         for (const { target, message } of failures) {
-          toast.error(realTargets.length > 1 ? `${target.username || 'Player'}: ${message}` : message);
+          toast.error(realTargets.length > 1 ? `${target.username || text('player')}: ${message}` : message);
         }
       }
     } finally {
@@ -164,9 +164,9 @@ export default function ReportModal({
   };
 
   const reasonOptions = [
-    { value: 'inappropriate_username', label: 'Inappropriate Username' },
-    { value: 'cheating', label: 'Cheating' },
-    { value: 'other', label: 'Other' }
+    { value: 'inappropriate_username', label: text('reportReasonInappropriateUsername') },
+    { value: 'cheating', label: text('reportReasonCheating') },
+    { value: 'other', label: text('reportReasonOther') }
   ];
 
   const toggleCandidate = (index) => {
@@ -178,8 +178,8 @@ export default function ReportModal({
   const inPickerStep = usePicker && !pickerDone;
 
   const title = inPickerStep
-    ? 'Report a player'
-    : `Report ${selectedTargets.map(t => t?.username).filter(Boolean).join(', ') || reportedUser?.username || 'Player'}`;
+    ? text('reportAPlayer')
+    : text('reportPlayersTitle', { names: selectedTargets.map(t => t?.username).filter(Boolean).join(', ') || reportedUser?.username || text('player') });
 
   return (
     <Modal
@@ -197,14 +197,14 @@ export default function ReportModal({
                 border: '1px solid rgba(255, 255, 255, 0.2)'
               }}
             >
-              Cancel
+              {text('cancel')}
             </button>
             <button
               onClick={() => setPickerDone(true)}
               disabled={selectedIds.length === 0}
               style={{ opacity: selectedIds.length === 0 ? 0.5 : 1 }}
             >
-              Next
+              {text('next')}
             </button>
           </>
         ) : (
@@ -217,7 +217,7 @@ export default function ReportModal({
                 border: '1px solid rgba(255, 255, 255, 0.2)'
               }}
             >
-              {usePicker ? 'Back' : 'Cancel'}
+              {text(usePicker ? 'back' : 'cancel')}
             </button>
             <button
               onClick={handleSubmit}
@@ -226,7 +226,7 @@ export default function ReportModal({
                 opacity: (submitting || !reason || !description.trim()) ? 0.5 : 1
               }}
             >
-              {submitting ? 'Submitting...' : 'Submit Report'}
+              {text(submitting ? 'submitting' : 'submitReport')}
             </button>
           </>
         )
@@ -235,7 +235,7 @@ export default function ReportModal({
       {inPickerStep ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <p style={{ margin: 0, color: 'rgba(255, 255, 255, 0.8)', fontSize: '14px' }}>
-            Who are you reporting? Select one or more players.
+            {text('reportWhoPrompt')}
           </p>
           {candidates.map((c, index) => (
             <label
@@ -262,7 +262,7 @@ export default function ReportModal({
                 onChange={() => toggleCandidate(index)}
                 style={{ cursor: 'pointer' }}
               />
-              <span>{c.username || 'Player'}</span>
+              <span>{c.username || text('player')}</span>
               {c.relationshipLabel && (
                 <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
                   {c.relationshipLabel}
@@ -274,7 +274,7 @@ export default function ReportModal({
       ) : (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         <p style={{ margin: 0, color: 'rgba(255, 255, 255, 0.8)', fontSize: '14px' }}>
-          Please provide details about why you are reporting {selectedTargets.length > 1 ? 'these players' : 'this player'}. False reports may result in restrictions.
+          {text(selectedTargets.length > 1 ? 'reportDetailsPromptPlural' : 'reportDetailsPrompt')}
         </p>
 
         <div>
@@ -284,7 +284,7 @@ export default function ReportModal({
             fontWeight: '500',
             color: 'white'
           }}>
-            Reason for Report *
+            {text('reportReasonLabel')}
           </label>
           <select
             value={reason}
@@ -302,7 +302,7 @@ export default function ReportModal({
               cursor: 'pointer'
             }}
           >
-            <option value="" style={{ background: '#1a1a1a' }}>-- Select a reason --</option>
+            <option value="" style={{ background: '#1a1a1a' }}>-- {text('reportSelectReason')} --</option>
             {reasonOptions.map(option => (
               <option
                 key={option.value}
@@ -324,20 +324,22 @@ export default function ReportModal({
             display: 'flex',
             justifyContent: 'space-between'
           }}>
-            <span>Description *</span>
+            <span>{text('reportDescriptionShort')}</span>
             <span style={{
               fontSize: '12px',
               color: wordCount > 100 ? '#ff6b6b' : 'rgba(255, 255, 255, 0.6)',
               fontWeight: 'normal'
             }}>
-              {wordCount > 4 ? `${wordCount}/100 words` : `Need ${5 - wordCount} more ${5 - wordCount === 1 ? 'word' : 'words'}`}
+              {wordCount > 4
+                ? text('wordCountOfMax', { count: wordCount })
+                : wordCount === 4 ? text('wordCountNeedOne') : text('wordCountNeedMore', { count: 5 - wordCount })}
             </span>
           </label>
           <textarea
             value={description}
             onChange={handleDescriptionChange}
             disabled={submitting}
-            placeholder="Please describe the issue in detail..."
+            placeholder={text('reportDescriptionPlaceholder')}
             rows={6}
             style={{
               width: '100%',
@@ -357,7 +359,7 @@ export default function ReportModal({
             fontSize: '12px',
             color: 'rgba(255, 255, 255, 0.5)'
           }}>
-            Provide as much detail as possible. Minimum 5 words required.
+            {text('reportDetailHint')}
           </p>
         </div>
 
@@ -369,7 +371,7 @@ export default function ReportModal({
           fontSize: '13px',
           color: 'rgba(255, 255, 255, 0.9)'
         }}>
-          <strong>Note:</strong> This report will be reviewed by moderators. Abuse of the reporting system may result in action against your account.
+          {text('reportModNote')}
         </div>
       </div>
       )}
