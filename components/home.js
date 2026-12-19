@@ -4230,7 +4230,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // teardown; "rejoinFailed" does this work if the hold gives up.
         if (prevWsForCloseRef.current && !ws && !multiplayerState?.inGame) {
             pendingPartyJoinRef.current = null;
-            if (window.screen !== "home" && window.screen !== "singleplayer" && window.screen !== "onboarding" && window.screen !== "countryGuesser" && window.screen !== "daily") {
+            if (window.screen !== "home" && window.screen !== "singleplayer" && window.screen !== "onboarding" && window.screen !== "countryGuesser" && window.screen !== "daily" && !modeScreensRef.current.some((m) => m.owns(window.screen))) {
                 setMultiplayerError(true);
                 setLoading(false);
                 toast.info(textRef.current("connectionLostRecov"));
