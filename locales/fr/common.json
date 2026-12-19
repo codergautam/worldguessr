@@ -1140,7 +1140,7 @@
   "aboutMapsThousands": "des milliers de",
   "quizBest": "Record {{score}}",
   "quizTopWindow": "Dernières 24 h",
-  "quizPlacement": "N° {{rank}} mondial sur les dernières 24 h !",
+  "quizPlacement": "N° {{rank}} mondial aujourd’hui !",
   "quizTopEmpty": "Sois le premier à finir !",
   "quizTopLogin": "Connecte-toi pour rejoindre le classement",
   "quizTopEmptyHint": "Termine une partie et prends la première place.",

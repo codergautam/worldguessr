@@ -1140,7 +1140,7 @@
   "aboutMapsThousands": "miles de",
   "quizBest": "Mejor {{score}}",
   "quizTopWindow": "Últimas 24 h",
-  "quizPlacement": "¡Puesto {{rank}} mundial en las últimas 24 h!",
+  "quizPlacement": "¡Hoy eres el n.º {{rank}} del mundo!",
   "quizTopEmpty": "¡Sé el primero en terminar!",
   "quizTopLogin": "Inicia sesión para entrar en la clasificación",
   "quizTopEmptyHint": "Termina una partida y quédate con el primer puesto.",
