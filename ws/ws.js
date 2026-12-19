@@ -1838,7 +1838,7 @@ app.ws('/wg', {
       // accounts (guests read-only).
       if (json.type === 'chat' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
-        if (json.teamOnly && (!(game.teamGame || game.teamDuel) ||
+        if (json.teamOnly && (!(game.teamGame || game.teamDuel || game.is2v2Lobby) ||
             (json.gameId !== undefined && json.gameId !== game.id) ||
             (json.configRevision !== undefined && json.configRevision !== game.configRevision) ||
             (json.team !== undefined && json.team !== game.players[player.id]?.team))) return;
@@ -1894,7 +1894,7 @@ app.ws('/wg', {
       // No stop-typing message — clients prune on a ~3s TTL.
       if (json.type === 'chatTyping' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
-        if (json.teamOnly && (!(game.teamGame || game.teamDuel) ||
+        if (json.teamOnly && (!(game.teamGame || game.teamDuel || game.is2v2Lobby) ||
             (json.gameId !== undefined && json.gameId !== game.id) ||
             (json.configRevision !== undefined && json.configRevision !== game.configRevision) ||
             (json.team !== undefined && json.team !== game.players[player.id]?.team))) return;
