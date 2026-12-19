@@ -18,21 +18,25 @@ export const BLINK_BLUR_MS = 320;
 export const BLINK_SHORT_UNBLUR_MS = 80;
 export const BLINK_SHORT_BLUR_MS = 150;
 
+// Web guess phase: after the blur ease the veil fades to an opaque cover,
+// then the Google embed parks (display:none) until the guess.
+export const BLINK_COVER_MS = 250;
+
 export function blinkShortEase(phase, revealMs) {
   return revealMs < BLINK_UNBLUR_MS && (phase === 'reveal' || phase === 'blurred');
 }
 
-// Inline transition for the blink pano (streetView.js, customStreetView.js).
-// Keeps #streetview's own opacity fade, which an inline transition replaces.
+export function blinkEase(blurred, short = false) {
+  const ms = blurred
+    ? (short ? BLINK_SHORT_BLUR_MS : BLINK_BLUR_MS)
+    : (short ? BLINK_SHORT_UNBLUR_MS : BLINK_UNBLUR_MS);
+  return `${ms}ms ${blurred ? 'ease-in-out' : 'ease-out'}`;
+}
+
+// Keep #streetview's own opacity fade when animating the WebGL canvas.
 export function blinkPanoTransition(blurred, short = false) {
-  if (short) {
-    const ms = blurred ? BLINK_SHORT_BLUR_MS : BLINK_SHORT_UNBLUR_MS;
-    const ease = blurred ? 'ease-in-out' : 'ease-out';
-    return `opacity 0.2s ease-out, filter ${ms}ms ${ease}, transform ${ms}ms ${ease}`;
-  }
-  const ms = blurred ? BLINK_BLUR_MS : BLINK_UNBLUR_MS;
-  const ease = blurred ? 'ease-in-out' : 'ease-out';
-  return `opacity 0.2s ease-out, filter ${ms}ms ${ease}, transform ${ms}ms ${ease}`;
+  const ease = blinkEase(blurred, short);
+  return `opacity 0.2s ease-out, filter ${ease}, transform ${ease}`;
 }
 
 // Round-timer slider/stepper stops. The low end is the blink range.

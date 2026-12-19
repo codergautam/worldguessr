@@ -4,7 +4,7 @@ import { Loader } from '@googlemaps/js-api-loader';
 import { tileUrl as baiduTileUrl, fetchSdata, parseSdata, buildBaiduNav, centerBearingDeg } from '../china/baidu';
 // ChinaGuessr (temporary): projected movement chrome for Baidu panos.
 import SvNavOverlay from './svNavOverlay';
-import { blinkPanoTransition } from '@/shared/game/blink';
+import { blinkCovers, blinkPanoTransition, BLINK_BLUR_MS, BLINK_SHORT_BLUR_MS } from '@/shared/game/blink';
 
 // Same options as findLatLong.js — the Loader is a singleton and throws if
 // constructed twice with different options.
@@ -255,8 +255,9 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     cssW = canvas.clientWidth || window.innerWidth;
     cssH = canvas.clientHeight || window.innerHeight;
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
+    const width = Math.round(cssW * dpr), height = Math.round(cssH * dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     aspect = canvas.width / canvas.height;
     // A 0x0 element (WebView measured before first layout) would make aspect
     // NaN and poison every fov clamp. The strict-!== camera compare fails SAFE
@@ -282,7 +283,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
     } else {
       texBudget = TEX_BUDGET; texTrim = TEX_TRIM;
     }
-    // The canvas.width write above REALLOCATED AND CLEARED the drawing buffer.
+    // A size change reallocates and clears the drawing buffer.
     // Whatever was on screen is gone — a resize is always a repaint, including
     // one that lands while hidden (its repaint is owed at the unhide).
     dirty = true;
@@ -1975,10 +1976,7 @@ const CustomStreetView = ({
   npz = false,
   showAnswer = false,
   hidden = false,
-  // Blink mode: blur the painted pano (CSS only; the engine keeps drawing).
-  blurred = false,
-  blink = false,
-  blinkShortEase = false,
+  blink = null,
   // Mobile host only: the WebView is fully covered by a native screen (result
   // view). Gates DRAWING only — tile streaming, prewarm and the prefetched
   // signal keep flowing, so commitPreload can still answer 'ready'. Kept
@@ -2032,7 +2030,10 @@ const CustomStreetView = ({
   // NMPZ freeze — same contract as the iframe: locked during the round,
   // interactive again once the answer is shown.
   const frozen = npz && !showAnswer;
-  frozenRef.current = frozen;
+  const blinkCovered = blinkCovers(blink);
+  const guessing = blink?.phase === 'blurred';
+  const blurMs = blink?.shortEase ? BLINK_SHORT_BLUR_MS : BLINK_BLUR_MS;
+  frozenRef.current = frozen || blinkCovered;
 
   const hasCoords = lat !== null && lat !== undefined && long !== null && long !== undefined && !(lat === 0 && long === 0);
 
@@ -2186,8 +2187,31 @@ const CustomStreetView = ({
   // pre-effect composite is invisible, and setGate's synchronous paint lands
   // before the next frame.
   useEffect(() => {
-    if (engineRef.current) engineRef.current.setGate(hidden, covered);
-  }, [hidden, covered, hasCoords, engineKey]);
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (!guessing || hidden || covered) {
+      engine.setGate(hidden, covered);
+      return;
+    }
+
+    // Keep the last frame after the ease, including during an untimed guess.
+    // A resize clears the buffer, so let it repaint before parking again.
+    const canvas = canvasRef.current;
+    let timer;
+    const parkAfterPaint = () => {
+      clearTimeout(timer);
+      engine.setGate(false, false);
+      timer = setTimeout(() => engine.setGate(true, false), blurMs);
+    };
+    parkAfterPaint();
+    window.addEventListener('resize', parkAfterPaint);
+    canvas.addEventListener('webglcontextrestored', parkAfterPaint);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', parkAfterPaint);
+      canvas.removeEventListener('webglcontextrestored', parkAfterPaint);
+    };
+  }, [hidden, covered, hasCoords, engineKey, provider, guessing, blurMs]);
 
   useEffect(() => {
     if (!hasCoords) return;
@@ -2222,7 +2246,6 @@ const CustomStreetView = ({
 
   // Blink: while the pano is covered, no input reaches it and the compass and
   // move arrows hide (they render unblurred above it and would leak heading).
-  const blinkCovered = !!(blink && blurred);
   const navVisible = provider === 'baidu' && allowMove && !hidden && !frozen && !blinkCovered; // ChinaGuessr (temporary)
 
   return (
@@ -2243,9 +2266,9 @@ const CustomStreetView = ({
           // Blink: blur + a slight zoom (which also hides the blur's soft
           // edges). Eases both ways: into the reveal, back to blur, and off
           // at the guess (a snap there read as a flash).
-          filter: blink ? (blurred ? "blur(28px) brightness(0.6)" : "none") : undefined,
-          transform: blink ? (blurred ? "scale(1.08)" : "none") : undefined,
-          transition: blink ? blinkPanoTransition(blurred, blinkShortEase) : undefined,
+          filter: blink ? (blinkCovered ? "blur(28px) brightness(0.6)" : "none") : undefined,
+          transform: blink ? (blinkCovered ? "scale(1.08)" : "none") : undefined,
+          transition: blink ? blinkPanoTransition(blinkCovered, blink.shortEase) : undefined,
           pointerEvents: blinkCovered ? "none" : undefined,
         }}
       />

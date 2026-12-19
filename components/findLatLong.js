@@ -35,7 +35,9 @@ function generateLatLong(location, { requireKnownCountry, requireKnownContinent 
         console.log("[PERF] getRandomPointInCountry failed", e);
         return resolve({ __fatal: e });
       }
-      if (!data) return resolve(null);
+      // No border feature matches this location (e.g. a community map slug):
+      // every retry would fail the same way, so fail fast.
+      if (!data) return resolve({ __fatal: new Error(`No borders for location ${location}`) });
       const panorama = new google.maps.StreetViewService();
       console.log("Trying to get panorama for ", data);
       const lat = data[0];
@@ -130,5 +132,9 @@ export default async function findLatLongRandom(gameOptions) {
       throw data.__fatal;
     }
     console.log(`[PERF] Attempt ${attempts} failed, retrying...`);
+    // Yield to the event loop between attempts. An attempt that fails
+    // without a network round trip resolves as a microtask, and retrying
+    // straight away froze the tab and grew its memory without bound.
+    await new Promise((r) => setTimeout(r, Math.min(1000, 20 * attempts)));
   }
 }

@@ -5805,7 +5805,22 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // No `screen === "home"` term: the home sweeper (above) unmounts the SV
     // components outright on the menu (latLong null), which beats display:none.
     // `hidden` keeps a home term as belt-and-braces for any unswept mount.
-    const svFrameIdle = mpIdle;
+    // Once the reserved panorama has loaded under the answer map it can
+    // stop rendering. Advancing clears concealment under the loading cover.
+    const soloSummary = (screen === "singleplayer" || screen === "countryGuesser") && singlePlayerRound?.done;
+    const svFrameIdle = !!(mpIdle || spPanoConcealed || soloSummary);
+    // Blink guess phase: once the veil has covered the Google embed, park the
+    // iframe (display:none) until the guess. Kept out of `hidden`: the veil
+    // hides it. The WebGL engine parks itself (customStreetView.js).
+    // Never leave the live pano rendering under the blur for the untimed
+    // guess: Safari runs the Google embed in the page's process and that
+    // process runs out of memory within a few rounds.
+    const blinkGuessing = blink?.phase === 'blurred';
+    // Set from the veil's transitionend, so the park never lands before the
+    // cover is actually opaque (a timer races a CSS fade on a slow frame).
+    const [blinkCoverOpaque, setBlinkCoverOpaque] = useState(false);
+    useEffect(() => { if (!blinkGuessing) setBlinkCoverOpaque(false); }, [blinkGuessing]);
+    const blinkParked = blinkGuessing && blinkCoverOpaque;
     // `display` is not transitionable, so BOTH edges of the idle state need a
     // grace or the 200ms opacity fade dies:
     // - ENTRY: applying display:none in the same commit as .hidden hard-cuts
@@ -5836,7 +5851,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
         setIdleSettled(false);
     }, [svFrameIdle]);
-    const svFrameIdleApplied = svFrameIdle && idleSettled;
+    const svFrameIdleApplied = (svFrameIdle && idleSettled) || blinkParked;
     const prevSvIdleRef = useRef(false);
     const [unIdleGrace, setUnIdleGrace] = useState(false);
     useLayoutEffect(() => {
@@ -6054,9 +6069,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         allowMove={chinaCanMove}
                         npz={gameOptions?.npz}
                         showAnswer={showAnswer}
-                        blink={!!blink}
-                        blinkShortEase={!!blink?.shortEase}
-                        blurred={blinkCovers(blink)}
+                        blink={blink}
                         slowEnter={duelPanoEnter}
                         /* LOAD-BEARING: `loading` must stay a hidden term. Every
                            path that changes the load-effect deps in the same
@@ -6064,7 +6077,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                            loading — that is the invariant that makes
                            "unhide == already painted" true for the engine's
                            synchronous reveal paint. */
-                        hidden={!!((!panoSource || !panoSource.lat || !panoSource.long) || loading) || panoConcealed || mpIdle}
+                        hidden={!!((!panoSource || !panoSource.lat || !panoSource.long) || loading) || panoConcealed || mpIdle || !!soloSummary}
                         refreshKey={latLongKey}
                         onLoad={(degraded) => {
                             // degraded = the engine is UNBLOCKING the round
@@ -6148,6 +6161,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     blink={!!blink}
                     blinkShortEase={!!blink?.shortEase}
                     blurred={blinkCovers(blink)}
+                    blinkGuessing={blinkGuessing}
+                    onBlinkCovered={() => setBlinkCoverOpaque(true)}
                     lat={panoSource?.lat}
                     long={panoSource?.long}
                     panoId={panoSource?.panoId}

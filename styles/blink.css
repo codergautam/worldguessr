@@ -1,3 +1,21 @@
+/* Only the cover fades. Keep the blur radius fixed and stop sampling the
+   backdrop once the veil is hidden. Opaque fallback for older browsers. */
+.blink-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  background: #1a1a2e;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .blink-veil {
+    background: transparent;
+    -webkit-backdrop-filter: blur(28px) brightness(0.6);
+    backdrop-filter: blur(28px) brightness(0.6);
+  }
+}
+
 /* Blink rounds: the centered 3-2-1 and the guess prompt over the blurred
    pano (components/blink/BlinkCountdown.js). The digit pops in once per
    step (keyed remount); the duration matches BLINK_COUNTDOWN_STEP_MS. */

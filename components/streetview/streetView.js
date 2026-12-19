@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { blinkPanoTransition } from "@/shared/game/blink";
+import { blinkEase, BLINK_BLUR_MS, BLINK_SHORT_BLUR_MS, BLINK_UNBLUR_MS, BLINK_SHORT_UNBLUR_MS, BLINK_COVER_MS } from "@/shared/game/blink";
 
 const StreetView = ({
   nm = false,
@@ -17,17 +17,18 @@ const StreetView = ({
   // PURE-IDLE state (home menu, staging lobby, join screen, queue, 2v2 end):
   // the frame gets display:none, which is the ONLY thing that makes Chrome
   // stop servicing a cross-origin iframe's rAF — opacity:0 keeps the Google
-  // embed rendering at full rate. Never set for loading/conceal windows
-  // (those fade back in; display kills the transition) — home.js pairs every
-  // idle exit with a 2-frame `hidden` grace for exactly that reason.
+  // embed rendering at full rate. Wait for a preload to finish and fade out
+  // before parking it. home.js holds `hidden` for two frames on idle exit.
   idle = false,
   slowEnter = false,
-  // Blink round: blur the frame between the countdown and the guess (eased,
-  // with a slight zoom that also hides the blur's soft edges). Input is off
-  // while blurred so a blind pan cannot move the pano.
+  // Blink keeps the embed at its native size and fades a separate cover.
   blink = false,
   blinkShortEase = false,
   blurred = false,
+  // Blink guess phase: the veil turns opaque after the blur, then
+  // onBlinkCovered lets home.js park the embed under it until the guess.
+  blinkGuessing = false,
+  onBlinkCovered,
   refreshKey = 0,
   onLoad
 }) => {
@@ -96,20 +97,23 @@ const StreetView = ({
   // back "" when unset, and assigning "" resolves against the page's base
   // URL — the pano frame would load worldguessr inside itself, whose copy
   // opens a second WS on the same account and gets the real tab uac-kicked.
-  const reloadLocation = () => {
-    const iframe = document.getElementById("streetview");
-    if (!iframe) return;
-    // Also recovers a src-less frame instead of reloading "nothing".
-    if ((lat && long) || panoId) iframe.src = reloadSrc();
-  };
-  if(typeof window !== 'undefined')  window.reloadLoc = reloadLocation;
+  useEffect(() => {
+    const reloadLocation = () => {
+      const iframe = iframeRef.current;
+      if (iframe && ((lat && long) || panoId)) iframe.src = reloadSrc();
+    };
+    window.reloadLoc = reloadLocation;
+    return () => { if (window.reloadLoc === reloadLocation) window.reloadLoc = null; };
+  }, [lat, long, panoId, heading, forcedPitch, showRoadLabels]);
 
   if((!lat || !long) && !panoId) {
     return null;
   }
 
   // panoId path intentionally disabled — game resolves panoramas by lat/lng.
+  const ease = blink && blinkEase(blurred, blinkShortEase);
   return (
+    <>
     <iframe
       ref={iframeRef}
       className={`${(npz && nm && !showAnswer) ? 'nmpz' : ''} ${hidden ? "hidden" : ""} ${idle ? "sv-idle" : ""} ${slowEnter ? "streetview--duel-enter" : ""} streetview`}
@@ -131,10 +135,7 @@ const StreetView = ({
         // and fetches tiles for the hidden strip too.
         height: "calc(100vh + 95px)",
         zIndex: 100,
-        transform: blink && blurred ? "translateY(-80px) scale(1.08)" : "translateY(-80px)",
-        filter: blink ? (blurred ? "blur(28px) brightness(0.6)" : "none") : undefined,
-        // Eases both ways: into the reveal, back to blur, and off at the guess.
-        transition: blink ? blinkPanoTransition(blurred, blinkShortEase) : undefined,
+        transform: "translateY(-80px)",
         pointerEvents: blink && blurred ? "none" : undefined,
         border: "none",
         backgroundColor: "#1a1a2e", // Dark background to prevent white flash during loading
@@ -142,6 +143,27 @@ const StreetView = ({
       id="streetview"
       title="Street View"
     />
+    {blink && (
+      <div
+        aria-hidden="true"
+        className="blink-veil"
+        onTransitionEnd={(e) => {
+          if (blinkGuessing && e.target === e.currentTarget && e.propertyName === "background-color") onBlinkCovered?.();
+        }}
+        style={{
+          opacity: blurred ? 1 : 0,
+          visibility: blurred && !hidden ? "visible" : "hidden",
+          // Guessing: fade to the opaque cover once the blur has settled. On
+          // the way out the cover stays opaque until the veil has faded.
+          backgroundColor: blinkGuessing ? "#1a1a2e" : undefined,
+          transition: `opacity ${ease}, visibility ${hidden ? "0.2s" : ease}, background-color `
+            + (blinkGuessing
+              ? `${BLINK_COVER_MS}ms ease-in ${blinkShortEase ? BLINK_SHORT_BLUR_MS : BLINK_BLUR_MS}ms`
+              : `0s linear ${blinkShortEase ? BLINK_SHORT_UNBLUR_MS : BLINK_UNBLUR_MS}ms`),
+        }}
+      />
+    )}
+    </>
   );
 };
 
