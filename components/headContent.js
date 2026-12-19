@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/router";
 import { asset, stripBase } from '@/lib/basePath';
 import { getLangFromPath } from '@/components/useTranslations';
+import { installCloseAdGuard } from '@/components/utils/closeAdGuard';
 import { loadAdStack, preloadAdStack } from '@/components/utils/adArm';
 import { loadPlaygamaBridge } from '@/components/utils/playgamaBridge';
 import { APP_STORE_URL, DISCORD_URL, GITHUB_URL, PLAY_STORE_RATING, PLAY_STORE_URL, YOUTUBE_URL } from '@/lib/aboutContent';
@@ -129,7 +130,9 @@ export default function HeadContent({ text, inCoolMathGames, inCrazyGames = fals
         else window.addEventListener('load', scheduleTouchFallback, { once: true });
       }
 
+      const stopCloseAdGuard = installCloseAdGuard();
       return () => {
+        stopCloseAdGuard();
         removeInteractionListeners();
         window.removeEventListener('load', schedulePreload);
         window.removeEventListener('load', scheduleTouchFallback);

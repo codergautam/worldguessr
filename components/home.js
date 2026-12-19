@@ -1064,6 +1064,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const hasEnteredSingleplayer = useRef(false);
     const lastSingleplayerScreen = useRef(null);
     const [showQuizzesBadge, setShowQuizzesBadge] = useState(() => !gameStorage.getItem("quizzesSeen"));
+    const [show2v2Badge, setShow2v2Badge] = useState(() => !gameStorage.getItem("ranked2v2Seen"));
 
     // Guest clicked a login-locked mode: '2v2' | 'ranked' picks the variant
     // copy the LoginModal renders as its title/subtitle. (leaveConfirm-style)
@@ -6684,7 +6685,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                             navSlideOutThen(() => handleMultiplayerAction("unrankedDuel"), { keepCorner: true });
                                                         }} />
                                                     {!HIDE_ACCOUNT_UI && (
-                                                        <ModeItem className="home__mode--2v2" icon={<IoPeopleOutline />} label={text("twovtwoDuel")} onClick={() => {
+                                                        <ModeItem className="home__mode--2v2" icon={<IoPeopleOutline />} label={text("twovtwo")} onClick={() => {
+                                                            if (show2v2Badge) {
+                                                                gameStorage.setItem("ranked2v2Seen", "1");
+                                                                setShow2v2Badge(false);
+                                                            }
                                                             if (!session?.token?.secret) {
                                                                 openLoginUpsell('2v2');
                                                                 return;
@@ -6694,7 +6699,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                                 return;
                                                             }
                                                             navSlideOutThen(() => handleMultiplayerAction("createLobby", "2v2"));
-                                                        }} />
+                                                        }}>
+                                                            {show2v2Badge && <span className="home__mode__new">{text("newBest")}</span>}
+                                                        </ModeItem>
                                                     )}
                                                 </div>
 

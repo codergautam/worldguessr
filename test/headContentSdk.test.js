@@ -21,8 +21,12 @@ function mountSdkEffect(env = {}, search = '') {
     getElementById: () => null,
     getElementsByTagName: () => [{ parentNode: { insertBefore: (script) => scripts.push(script) } }],
   };
+  const stop = vi.fn();
+  const installCloseAdGuard = vi.fn(() => stop);
+  let cleanup;
   vm.runInNewContext(effect, {
-    useEffect: (callback) => callback(),
+    installCloseAdGuard,
+    useEffect: (callback) => { cleanup = callback(); },
     process: { env },
     window: {
       location: { search },
@@ -38,7 +42,7 @@ function mountSdkEffect(env = {}, search = '') {
     setTimeout: vi.fn(),
     clearTimeout: vi.fn(),
   });
-  return { scripts, listeners, loadPlaygamaBridge, loadAdStack };
+  return { cleanup, installCloseAdGuard, stop, scripts, listeners, loadPlaygamaBridge, loadAdStack };
 }
 
 describe('portal SDK selection', () => {
@@ -49,6 +53,7 @@ describe('portal SDK selection', () => {
     ['', { NEXT_PUBLIC_COOLMATH: 'true', NEXT_PUBLIC_GAMEDISTRIBUTION: 'true' }],
   ])('6x loads only Bridge for query %s and other portal flags %j', (search, otherEnv) => {
     const result = mountSdkEffect({ ...otherEnv, NEXT_PUBLIC_6X: 'true' }, search);
+    expect(result.installCloseAdGuard).not.toHaveBeenCalled();
     expect(result.loadPlaygamaBridge).toHaveBeenCalledOnce();
     expect(result.scripts).toEqual([]);
     expect(result.listeners).toEqual([]);
@@ -69,5 +74,8 @@ describe('portal SDK selection', () => {
     expect(result.loadAdStack).not.toHaveBeenCalled();
     expect(result.scripts).toEqual([]);
     expect(result.listeners).toContain('pointerdown');
+    expect(result.installCloseAdGuard).toHaveBeenCalledOnce();
+    result.cleanup();
+    expect(result.stop).toHaveBeenCalledOnce();
   });
 });

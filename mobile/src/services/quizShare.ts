@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform, Share } from 'react-native';
+import { t } from '../shared/locale';
 
 const PNG = 'data:image/png;base64,';
 type QuizShare = { share(image: string, message: string, title: string): Promise<void> };
@@ -11,9 +12,8 @@ export async function shareQuizResult(message: string, image: unknown, title?: u
     try {
       const native = requireOptionalNativeModule<QuizShare>('QuizShare');
       const data = image.slice(PNG.length);
-      const preview = typeof title === 'string' ? title : message.split('\n')[0];
       if (Platform.OS === 'ios' && native) {
-        await native.share(data, message, preview);
+        await native.share(data, message, t('quizBeatScore'));
         return;
       }
       if (native || Platform.OS === 'ios') {
@@ -30,7 +30,7 @@ export async function shareQuizResult(message: string, image: unknown, title?: u
         folder.create({ idempotent: true });
         const file = new File(folder, 'WorldGuessr.png');
         await file.write(data, { encoding: 'base64' });
-        if (native) await native.share(file.contentUri, message, preview);
+        if (native) await native.share(file.contentUri, message, typeof title === 'string' ? title : message.split('\n')[0]);
         else await Share.share({ message, url: file.uri });
         return;
       }

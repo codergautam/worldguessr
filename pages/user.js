@@ -306,9 +306,11 @@ export default function UserProfilePage() {
                 <button 
                   className="retry-button"
                   onClick={() => {
-                    const extractedUsername = router.query.u || (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('u') : null);
-                    if (extractedUsername) {
-                      fetchPublicProfile(extractedUsername);
+                    const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+                    const extractedUsername = router.query.u || urlParams?.get('u');
+                    const extractedId = router.query.id || urlParams?.get('id');
+                    if (extractedUsername || extractedId) {
+                      fetchPublicProfile({ username: extractedUsername, id: extractedId });
                     } else {
                       setError('No username provided');
                     }

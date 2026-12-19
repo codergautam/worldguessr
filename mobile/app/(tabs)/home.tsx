@@ -1348,7 +1348,7 @@ export default function HomeScreen() {
                 {TEAM_SUPPORT && (
                   <ModeItem
                     icon="people-outline"
-                    label={t('twovtwoDuel')}
+                    label={t('twovtwo')}
                     onPress={() => handleModePress('2v2')}
                   />
                 )}

@@ -130,6 +130,7 @@ function PlaywireAd({
   return (
     <div
       className={`playwire-ad-slot${isClient === "debug" ? " pw-debug" : ""}`}
+      data-width={size[0]}
       style={{
         position: "relative",
         display: "inline-block",

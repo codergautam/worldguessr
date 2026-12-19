@@ -8101,13 +8101,14 @@ div[style*="background-color: white; font-weight: 500; font-family: Roboto, sans
   margin-top: 0;
 }
 
-// Leave room for the centered leaderboard beside Back, reload and a
-// three-digit player count. Keep the full navbar when the slot is empty.
-@media screen and (max-width: 1520px) {
-    body:has(.topAdFixed > .playwire-ad-slot) .navbar:has(#playerCnt) {
-        .nonHome .desktop { display: none; }
-        .nonHome .mobile { display: block; }
-        #playerCnt { font-size: 1.125em; }
+// The full wordmark, translated Back, reload and three-digit count need
+// 380px. Keep the banner centered until its left edge reaches that space.
+body:has(.navbar:not(.hidden) #playerCnt):has(.topAdFixed > .playwire-ad-slot[data-width="728"]) {
+    .topAdFixed { left: max(50%, 380px + 364px); }
+
+    // Leave room for the round timer and the host's End Round button.
+    @media screen and (max-width: 1340px) {
+        .gameUI > .timer { top: 108px; }
     }
 }
 

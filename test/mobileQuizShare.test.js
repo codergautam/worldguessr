@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import en from '../public/locales/en/common.json';
 
 const { platform, share, send, moduleFor, write, stale, recent } = vi.hoisted(() => ({
   platform: { OS: 'ios' }, share: vi.fn(), send: vi.fn(), moduleFor: vi.fn(), write: vi.fn(),
   stale: vi.fn(), recent: vi.fn(),
 }));
 vi.mock('../mobile/node_modules/react-native/index.js', () => ({ Platform: platform, Share: { share } }));
+vi.mock('../mobile/src/shared/locale', () => ({ t: key => en[key] }));
 vi.mock('../mobile/node_modules/expo/build/Expo.js', () => ({ requireOptionalNativeModule: moduleFor }));
 vi.mock('../mobile/node_modules/expo-file-system/build/index.js', () => ({
   Paths: { cache: 'cache' },
@@ -44,10 +46,10 @@ describe('native quiz sharing', () => {
     moduleFor.mockReturnValue({ share: send });
   });
 
-  it('sends the result image and full challenge directly to the iOS preview without sharing a filename', async () => {
+  it('uses the challenge question as the iOS preview title and sends the full image and message', async () => {
     await shareQuizResult(message, image, title);
     expect(moduleFor).toHaveBeenCalledWith('QuizShare');
-    expect(send).toHaveBeenCalledExactlyOnceWith(data, message, title);
+    expect(send).toHaveBeenCalledExactlyOnceWith(data, message, 'Can you beat my score?');
     expect(write).not.toHaveBeenCalled();
     expect(share).not.toHaveBeenCalled();
   });
