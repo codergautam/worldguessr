@@ -421,6 +421,7 @@
   "usernameChangeExplanation": "Su nombre de usuario ha sido marcado como inapropiado. Debes cambiar tu nombre de usuario antes de poder continuar jugando juegos multijugador.",
   "goToProfileToChange": "Vaya a la pestaña Perfil para cambiar su nombre de usuario.",
   "eloRefunded": "ELO reembolsado",
+  "gameEloRefund": "reembolsado",
   "reportsFiled": "Informes presentados",
   "effectiveReports": "Informes efectivos",
   "eloRefundsTab": "Reembolsos ELO",
