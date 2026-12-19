@@ -342,3 +342,4 @@ These repository-specific rules are additional non-negotiables:
 - Switching modes on the quiz hub never mounts or unmounts a control. Where the continent picker meets States' inline words, keep both mounted, fade the picker and ease the words' box from the picker's height. (Corrected 2026-12-18.)
 - Large windows use their space: past 1920×1080 the web quiz hub scales up as one piece (`zoom` on `.quizzesPage__layout`), and the public profile's side-by-side cards grow into a tall window's height. (Corrected 2026-12-18.)
 - In saved quiz History, center only the wordmark and keep Back at its original 40px height on desktop and mobile.
+- Keep the web menu’s NEW! badge close to Quizzes with compact padding. Center the pill on the visible letters, which sit slightly below the flex row’s center. (Corrected 2026-12-18.)

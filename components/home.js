@@ -1063,6 +1063,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const [countryGuessrMode, setCountryGuessrMode] = useState({ subMode: "country", region: "all" });
     const hasEnteredSingleplayer = useRef(false);
     const lastSingleplayerScreen = useRef(null);
+    const [showQuizzesBadge, setShowQuizzesBadge] = useState(() => !gameStorage.getItem("quizzesSeen"));
 
     // Guest clicked a login-locked mode: '2v2' | 'ranked' picks the variant
     // copy the LoginModal renders as its title/subtitle. (leaveConfirm-style)
@@ -6630,8 +6631,14 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                     <ModeItem className="home__mode--quizzes" icon={<IoFlagOutline />} label={text("quizModes")}
                                                         onClick={() => {
                                                             if (loading) return;
+                                                            if (showQuizzesBadge) {
+                                                                gameStorage.setItem("quizzesSeen", "1");
+                                                                setShowQuizzesBadge(false);
+                                                            }
                                                             navSlideOutThen(() => quizScreens.openHub(), { keepWash: true });
-                                                        }} />
+                                                        }}>
+                                                        {showQuizzesBadge && <span className="home__mode__new">{text("newBest")}</span>}
+                                                    </ModeItem>
                                                 </div>
 
                                                 {/* No rule between two single-row groups: on the account-less
