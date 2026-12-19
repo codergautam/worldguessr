@@ -1009,6 +1009,7 @@
   "leaderboardCountryFilter": "Фильтр по флагу",
   "leaderboardCountryEmpty": "Пока никого с этим флагом",
   "leaderboardHideInactive": "Скрыть неактивных игроков",
+  "leaderboardInactiveYou": "Неактивен",
   "leaderboardInactiveShown": "Здесь также показаны неактивные игроки.",
   "ogBadgeLabel": "Ветеран WorldGuessr",
   "ogBadgeNote": "Аккаунт, созданный до версии WorldGuessr v2.5",

@@ -1009,6 +1009,7 @@
   "leaderboardCountryFilter": "Filtrer par drapeau",
   "leaderboardCountryEmpty": "Personne avec ce drapeau pour l'instant",
   "leaderboardHideInactive": "Masquer les joueurs inactifs",
+  "leaderboardInactiveYou": "Inactif",
   "leaderboardInactiveShown": "Les joueurs inactifs sont aussi affichés.",
   "ogBadgeLabel": "Vétéran de WorldGuessr",
   "ogBadgeNote": "Compte créé avant WorldGuessr v2.5",

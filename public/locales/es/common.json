@@ -1009,6 +1009,7 @@
   "leaderboardCountryFilter": "Filtrar por bandera",
   "leaderboardCountryEmpty": "Todavía nadie con esta bandera",
   "leaderboardHideInactive": "Ocultar jugadores inactivos",
+  "leaderboardInactiveYou": "Inactivo",
   "leaderboardInactiveShown": "Aquí también se muestran los jugadores inactivos.",
   "ogBadgeLabel": "Veterano de WorldGuessr",
   "ogBadgeNote": "Cuenta creada antes de WorldGuessr v2.5",

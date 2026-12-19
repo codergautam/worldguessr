@@ -343,6 +343,8 @@ const Leaderboard = ({ }) => {
       ? (result.forPastDay ? withFallback(text, 'leaderboardTopXpDay', 'Most XP (24h)') : withFallback(text, 'leaderboardTopXp', 'Most XP'))
       : (result.forPastDay ? withFallback(text, 'leaderboardTopClimbersDay', 'Top climbers (24h)') : withFallback(text, 'leaderboardTopRanked', 'Top ranked players'));
   const tierClass = rank => (rank <= 3 ? `${styles.topThree} ${styles[`tier${rank}`]}` : '');
+  // Rows below the first screen all arrive with the last visible one.
+  const rowDelay = index => ({ '--row': Math.min(index, 16) });
 
   // <dialog>.close() is instant, so play the exit animation first.
   const closeDialog = (dialog, then) => {
@@ -478,17 +480,17 @@ const Leaderboard = ({ }) => {
                     <div className={styles.rankBadge}>#{duo.rank}</div>
                     <div className={styles.myDuoPartner}>
                       <PlayerName user={duo.partner} />
-                      <span className={styles.duoLosses}>{lossesLabel(text, duo.losses)}</span>
                     </div>
                     <div className={styles.myDuoScore}>
                       <span className={styles.playerScore}>{duo.wins}<span className={styles.scoreType}>{winsLabel(text, duo.wins)}</span></span>
+                      <span className={styles.duoLosses}>{lossesLabel(text, duo.losses)}</span>
                     </div>
                   </div>
                 ))}
               </div>
             )}
 
-            {session && result.forMode !== 'duos' && leaderboardData?.myRank && !leaderboardData.myRankHidden && (
+            {session && result.forMode !== 'duos' && leaderboardData?.myRank && (
               <div className={styles.myRankCard} data-row={MY_RANK_ROW}>
                 <div key={leaderboardData.myRank} className={`${styles.rankBadge} ${styles.rankSwap}`}>#{leaderboardData.myRank}</div>
                 <div className={styles.playerInfo}>
@@ -497,6 +499,7 @@ const Leaderboard = ({ }) => {
                       <GlowName name={session.token.username} glow={leaderboardData.myNameGlow} />
                     </span>
                     {leaderboardData.myCountryCode && <CountryFlag countryCode={leaderboardData.myCountryCode} style={{ fontSize: '0.9em' }} />}
+                    {leaderboardData.myRankHidden && <span className={styles.inactivePill}>{withFallback(text, 'leaderboardInactiveYou', 'Inactive')}</span>}
                   </div>
                   <span className={styles.playerScore}>
                     {formatScore(result.forElo ? leaderboardData?.myElo : leaderboardData?.myXp, result.forPastDay)}
@@ -534,7 +537,7 @@ const Leaderboard = ({ }) => {
                 const rank = duo.rank ?? index + 1;
                 const me = session?.token?.username?.toLowerCase();
                 const mine = me && duo.players.some(p => p.username.toLowerCase() === me);
-                return <div key={index} className={`${styles.leaderboardItem} ${styles.duoRow} ${tierClass(rank)} ${mine ? styles.mineRow : ''}`}>
+                return <div key={index} style={rowDelay(index)} className={`${styles.leaderboardItem} ${styles.duoRow} ${tierClass(rank)} ${mine ? styles.mineRow : ''}`}>
                   <div className={`${styles.rankNumber} ${rank === 1 ? styles.first : rank === 2 ? styles.second : rank === 3 ? styles.third : ''}`}>
                     {rank <= 3 ? <span className={`${styles.medal} ${styles[`medal${rank}`]}`}>{rank}</span> : `#${rank}`}
                   </div>
@@ -552,7 +555,7 @@ const Leaderboard = ({ }) => {
               })}
               {result.forMode !== 'duos' && leaderboardData && leaderboardData.leaderboard && leaderboardData.leaderboard.map((user, index) => {
                 const rank = user.rank ?? index + 1;
-                return <div key={user.username ?? index} data-row={user.username} className={`${styles.leaderboardItem} ${tierClass(rank)}`}>
+                return <div key={user.username ?? index} data-row={user.username} style={rowDelay(index)} className={`${styles.leaderboardItem} ${tierClass(rank)}`}>
                   <div className={`${styles.rankNumber} ${rank === 1 ? styles.first : rank === 2 ? styles.second : rank === 3 ? styles.third : ''}`}>
                     {rank <= 3 ? <span className={`${styles.medal} ${styles[`medal${rank}`]}`}>{rank}</span> : `#${rank}`}
                   </div>

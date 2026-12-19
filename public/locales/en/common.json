@@ -1009,6 +1009,7 @@
   "leaderboardCountryFilter": "Filter by flag",
   "leaderboardCountryEmpty": "No one with this flag yet",
   "leaderboardHideInactive": "Hide inactive players",
+  "leaderboardInactiveYou": "Inactive",
   "leaderboardInactiveShown": "This view includes inactive players.",
   "ogBadgeLabel": "WorldGuessr veteran",
   "ogBadgeNote": "Account made before WorldGuessr v2.5",

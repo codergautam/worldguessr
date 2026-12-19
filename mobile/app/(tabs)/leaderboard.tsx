@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, {
   Easing,
+  FadeInDown,
   FadeInLeft,
   FadeOut,
   LinearTransition,
@@ -26,7 +27,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
-import { withDelay, withRepeat, withSequence, withTiming } from '../../src/components/daily/anims';
+import { withDelay, withRepeat, withTiming } from '../../src/components/daily/anims';
 import { t, getCurrentLanguage } from '../../src/shared';
 import { api, type LeaderboardDuo, type LeaderboardDuoPlayer } from '../../src/services/api';
 import PlayerName from '../../src/components/PlayerName';
@@ -127,20 +128,11 @@ function RankMedal({ rank }: { rank: 1 | 2 | 3 }) {
 }
 
 // Ranks 1 to 3 wear their medal's colour: a tinted row, the score in that
-// colour, and a sheen that crosses the row now and then (as on web).
+// colour (web adds a sheen on hover; a phone has no hover, so none here).
 const TIERS = { 1: '255, 200, 40', 2: '205, 214, 228', 3: '222, 136, 74' } as const;
 const tierColor = (rank: number) => (rank <= 3 ? `rgb(${TIERS[rank as 1 | 2 | 3]})` : undefined);
 
 function TierBackdrop({ rank }: { rank: 1 | 2 | 3 }) {
-  const sweep = useSharedValue(0);
-  useEffect(() => {
-    sweep.value = withDelay(300 * (rank - 1), withRepeat(withSequence(
-      withTiming(0, { duration: 4500 }),
-      withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.quad) }),
-    ), -1));
-    return () => cancelAnimation(sweep);
-  }, [rank, sweep]);
-  const sheenStyle = useAnimatedStyle(() => ({ left: `${-100 + sweep.value * 200}%` as const }));
   const rgb = TIERS[rank];
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -151,15 +143,6 @@ function TierBackdrop({ rank }: { rank: 1 | 2 | 3 }) {
         end={{ x: 1, y: 0 }}
         style={StyleSheet.absoluteFill}
       />
-      <Animated.View style={[styles.sheen, sheenStyle]}>
-        <LinearGradient
-          colors={['rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.13)', 'rgba(255, 255, 255, 0)']}
-          locations={[0.4, 0.5, 0.6]}
-          start={{ x: 0, y: 0.4 }}
-          end={{ x: 1, y: 0.6 }}
-          style={StyleSheet.absoluteFill}
-        />
-      </Animated.View>
     </View>
   );
 }
@@ -170,6 +153,10 @@ function TierBackdrop({ rank }: { rank: 1 | 2 | 3 }) {
 const GLIDE = LinearTransition.duration(480).easing(EASE_OUT).reduceMotion(ReduceMotion.Never);
 const ARRIVE = FadeInLeft.duration(380).delay(160).easing(EASE_OUT).reduceMotion(ReduceMotion.Never);
 const LEAVE = FadeOut.duration(260).reduceMotion(ReduceMotion.Never);
+// A board that opens brings its rows in one by one, top first, as on web.
+// Rows past the first screen arrive with the last visible one.
+const rowIn = (index: number) => FadeInDown.duration(520).delay(120 + Math.min(index, 16) * 60)
+  .easing(EASE_OUT).reduceMotion(ReduceMotion.Never);
 
 function BoardSwitch({ labels, index, onSelect }: {
   labels: string[];
@@ -179,7 +166,7 @@ function BoardSwitch({ labels, index, onSelect }: {
   const main = labels.length === 3;
   const position = useSharedValue(index);
   useEffect(() => {
-    position.value = withTiming(index, { duration: 240, easing: EASE_OUT });
+    position.value = withTiming(index, { duration: 380, easing: EASE_OUT });
   }, [index, position]);
   const count = labels.length;
   const slide = useAnimatedStyle(() => ({ left: `${position.value * 100 / count}%` as const }));
@@ -313,6 +300,17 @@ export default function LeaderboardScreen() {
     setShowInactive((v) => !v);
   };
   const arriving = (username?: string) => switching && !!username && !!previousNames.current && !previousNames.current.has(username);
+  // Rows mounted in the moment a board appears come in one by one; rows the
+  // list mounts later while scrolling just appear.
+  const revealUntil = useRef(0);
+  const wasLoading = useRef(true);
+  if (loading) wasLoading.current = true;
+  else if (wasLoading.current) {
+    wasLoading.current = false;
+    if (!switching) revealUntil.current = Date.now() + 1500;
+  }
+  const rowEntering = (index: number, username?: string) =>
+    Date.now() < revealUntil.current ? rowIn(index) : arriving(username) ? ARRIVE : undefined;
   const dim = useSharedValue(1);
   const bar = useSharedValue(0);
   const barShown = useSharedValue(0);
@@ -351,7 +349,7 @@ export default function LeaderboardScreen() {
     if (item.players) {
       const mine = !!me && item.players.some((p) => p.username.toLowerCase() === me);
       return (
-        <View style={[styles.leaderboardItem, styles.duoItem, isTopThree && styles.topThree, rank === 1 && styles.tierFirst, mine && styles.mineItem]}>
+        <Animated.View entering={rowEntering(index)} style={[styles.leaderboardItem, styles.duoItem, isTopThree && styles.topThree, rank === 1 && styles.tierFirst, mine && styles.mineItem]}>
           {isTopThree && <TierBackdrop rank={rank as 1 | 2 | 3} />}
           <View style={[styles.rankNumber, styles.duoRank]}>
             {isTopThree ? (
@@ -381,12 +379,12 @@ export default function LeaderboardScreen() {
             </Text>
             <Text style={styles.duoLosses}>{lossesLabel(item.losses ?? 0)}</Text>
           </View>
-        </View>
+        </Animated.View>
       );
     }
 
     return (
-      <Animated.View entering={arriving(item.username) ? ARRIVE : undefined}>
+      <Animated.View entering={rowEntering(index, item.username)}>
       <Pressable
         style={({ pressed }) => [
           styles.leaderboardItem,
@@ -514,35 +512,42 @@ export default function LeaderboardScreen() {
                   style={styles.usernameRow}
                   glow={duo.partner.nameGlow}
                 />
-                <Text style={styles.duoLosses}>{lossesLabel(duo.losses)}</Text>
               </Pressable>
-              <Text style={styles.myDuoWins}>
-                {duo.wins}
-                <Text style={styles.winsLabel}> {winsLabel(duo.wins)}</Text>
-              </Text>
+              <View style={styles.scoreContainer}>
+                <Text style={styles.myDuoWins}>
+                  {duo.wins}
+                  <Text style={styles.winsLabel}> {winsLabel(duo.wins)}</Text>
+                </Text>
+                <Text style={styles.duoLosses}>{lossesLabel(duo.losses)}</Text>
+              </View>
             </View>
           ))}
         </View>
       )}
 
       {/* My Rank Card — renders when user is logged in and has a rank */}
-      {session && apiMode !== 'duos' && data.myRank && !data.myRankHidden && (
+      {session && apiMode !== 'duos' && data.myRank && (
         <Animated.View style={styles.myRankCard} entering={switching ? ARRIVE : undefined} exiting={switching ? LEAVE : undefined}>
           <View style={styles.rankBadge}>
             <Animated.Text style={[styles.rankBadgeText, rankSwapStyle]}>#{data.myRank}</Animated.Text>
           </View>
           <View style={styles.playerInfo}>
-            <PlayerName
-              name={session.username}
-              countryCode={data.myCountryCode}
-              flagSize={18}
-              textStyle={styles.playerName}
-              style={styles.usernameRow}
-              // ANIMATED, unlike the rows above: this is exactly one card,
-              // pinned outside the list, and it is the card the buyer came to
-              // look at.
-              glow={data.myNameGlow}
-            />
+            <View style={styles.myNameRow}>
+              <PlayerName
+                name={session.username}
+                countryCode={data.myCountryCode}
+                flagSize={18}
+                textStyle={styles.playerName}
+                style={styles.usernameRow}
+                // ANIMATED, unlike the rows above: this is exactly one card,
+                // pinned outside the list, and it is the card the buyer came to
+                // look at.
+                glow={data.myNameGlow}
+              />
+              {data.myRankHidden && (
+                <Text style={styles.inactivePill}>{t('leaderboardInactiveYou', undefined, 'Inactive')}</Text>
+              )}
+            </View>
             <Text style={styles.playerScore}>
               {formatScore(mode !== 'xp' ? data.myElo : data.myXp, isDailyLeaderboard)}
               <Text style={styles.scoreType}> {t(mode !== 'xp' ? 'ELO' : 'xp')}</Text>
@@ -963,11 +968,21 @@ const styles = StyleSheet.create({
   tierFirst: {
     paddingVertical: 16,
   },
-  sheen: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: '100%',
+  myNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  inactivePill: {
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    color: 'rgba(255, 255, 255, 0.78)',
+    fontFamily: 'Lexend-Medium',
+    fontSize: 12,
   },
   usernameFirst: {
     fontSize: 17,

@@ -26,7 +26,8 @@ it('uses the same 2v2 ranks for tied rows and the viewer, respecting the active 
   const tied = await board('B');
   expect(tied.leaderboard.map(row => row.rank)).toEqual([1, 1, 3]);
   expect(tied.myRank).toBe(1);
-  expect(await board('Inactive')).toMatchObject({ myRankHidden: true, myRank: null });
+  expect(await board('Inactive')).toMatchObject({ myRankHidden: true, myRank: 1 });
+  count.mockClear();
   const included = await board('Inactive', 'true');
   expect(included.myRank).toBe(1);
   expect(included.leaderboard.map(row => row.rank)).toEqual([1, 2, 2, 4]);

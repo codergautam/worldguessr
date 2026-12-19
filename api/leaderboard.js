@@ -310,7 +310,8 @@ async function handle2v2(req, res, myUsername, country) {
         if (!includeInactive) {
           myRankHidden = !user.lastRanked2v2At || user.lastRanked2v2At < activity.lastRanked2v2At.$gte;
         }
-        if (!myRankHidden && !user.banned && !user.pendingNameChange && (!country || user.countryCode === country)) {
+        // An inactive viewer still sees where they would stand among the active players.
+        if (!user.banned && !user.pendingNameChange && (!country || user.countryCode === country)) {
           // Keep the personal card in sync with the cached list between refreshes.
           const row = leaderboard.find(entry => entry.username === user.username);
           myScore = row?.elo ?? myScore;
