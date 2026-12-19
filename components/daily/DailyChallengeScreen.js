@@ -151,16 +151,14 @@ export default function DailyChallengeScreen({
 
   const [phase, setPhase] = useState('landing');
 
+  const [starting, setStarting] = useState(false);
+
   // Surface phase changes to home.js so the navbar can hide its back button
   // only during the actual round (phase === 'game'), not on landing/results.
   useEffect(() => {
     onPhaseChange?.(phase);
   }, [phase, onPhaseChange]);
 
-  // If /api/dailyChallenge/locations errors out, the previous behavior was
-  // to leave the user staring at a blank "daily-loading" shell forever
-  // because phase stays 'loading' without locationData. Surface a toast and
-  // drop them back to the landing so they can retry.
   // The hook stores a fresh Error on each failure, so a ref is enough to
   // dedupe — every retry that fails again toasts again.
   const lastLocationErrorRef = useRef(null);
@@ -169,7 +167,8 @@ export default function DailyChallengeScreen({
     if (lastLocationErrorRef.current === locationError) return;
     lastLocationErrorRef.current = locationError;
     toast.error(text('dailyLocationsLoadFailed'));
-    setPhase((prev) => (prev === 'loading' || prev === 'confirming' ? 'landing' : prev));
+    setStarting(false);
+    setPhase((prev) => (prev === 'confirming' ? 'landing' : prev));
   }, [locationError, text]);
 
   // Local game state (kept here, not in home — only StreetView inputs are shared)
@@ -211,15 +210,18 @@ export default function DailyChallengeScreen({
   // can skip the "Loading today's challenge…" flicker entirely. Also fetched
   // on `results` so that revisiting the results screen (after already playing)
   // still has the locations needed to build the per-round Street View links.
+  const needsLocations = starting || phase === 'confirming' || phase === 'results';
   useEffect(() => {
-    if ((phase === 'confirming' || phase === 'loading' || phase === 'results') && !locationData) {
+    if (needsLocations && !locationData) {
       fetchLocations();
     }
-  }, [phase, locationData, fetchLocations]);
+  }, [needsLocations, locationData, fetchLocations]);
 
-  // Transition to game once locations are in
+  // Keep the current screen mounted until we can fade directly into round one.
+  const leaving = starting && !!locationData?.locations?.length;
   useEffect(() => {
-    if (phase === 'loading' && locationData?.locations?.length) {
+    if (!leaving) return;
+    const timer = setTimeout(() => {
       setSinglePlayerRound({
         round: 1,
         totalRounds: locationData.locations.length,
@@ -228,9 +230,11 @@ export default function DailyChallengeScreen({
       setShowAnswer(false);
       setPinPoint(null);
       setHintShown(false);
+      setStarting(false);
       setPhase('game');
-    }
-  }, [phase, locationData]);
+    }, 240);
+    return () => clearTimeout(timer);
+  }, [leaving, locationData]);
 
   // Drive home's latLong from singlePlayerRound.round (source of truth).
   // Also resets per-round UI state (showAnswer, pin, hint, loading).
@@ -440,22 +444,8 @@ export default function DailyChallengeScreen({
     // Defensive reset — if this component instance somehow plays again, we
     // don't want yesterday's prefetched submit shorting out today's results.
     prefetchRef.current = null;
-    // If the prefetch already landed, skip the 'loading' screen and jump
-    // straight into the game to avoid a brief flicker.
-    if (locationData?.locations?.length) {
-      setSinglePlayerRound({
-        round: 1,
-        totalRounds: locationData.locations.length,
-        locations: [],
-      });
-      setShowAnswer(false);
-      setPinPoint(null);
-      setHintShown(false);
-      setPhase('game');
-    } else {
-      setPhase('loading');
-    }
-  }, [locationData]);
+    setStarting(true);
+  }, []);
 
   const dailyUser = results?.user || landingBootstrap?.userData;
   const handleStart = useCallback(() => {
@@ -592,13 +582,13 @@ export default function DailyChallengeScreen({
     return () => clearTimeout(t);
   }, [phase, landingShouldWait, landingEntranceActive]);
   const renderDailyShell = content => (
-    <>
+    <div className={leaving ? 'daily-shell daily-shell--leaving' : 'daily-shell'} inert={starting} aria-busy={starting}>
       <div
         className={`daily-page-backdrop ${landingEntranceActive ? 'daily-page-backdrop--opening' : ''}`}
         aria-hidden="true"
       />
       {content}
-    </>
+    </div>
   );
   if (phase === 'landing' && landingShouldWait) {
     return renderDailyShell(
@@ -651,7 +641,7 @@ export default function DailyChallengeScreen({
     );
   }
 
-  if (phase === 'loading' || (phase === 'game' && !locationData)) {
+  if (phase === 'game' && !locationData) {
     return renderDailyShell(
       <div className="daily-loading">
       </div>

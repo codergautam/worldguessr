@@ -1164,6 +1164,15 @@
 
 /* Landing — uses fixed positioning so the flex-row `.home` parent can't squeeze it.
    Background comes from home.js's site-background layer (fixed, always rendered). */
+.daily-shell {
+  display: contents;
+}
+.daily-shell--leaving > * {
+  animation: dailyLeave 240ms ease-in-out both;
+}
+@keyframes dailyLeave {
+  to { opacity: 0; }
+}
 .daily-page-backdrop {
   position: fixed;
   inset: 0;
