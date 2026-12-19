@@ -358,3 +358,5 @@ These repository-specific rules are additional non-negotiables:
 - For a code-only memory review, trace resource lifetimes across the full requested diff, skip runtime tests and separate retained objects from estimated drawing costs.
 
 - In web and mobile Game History, strike through the original ELO loss and put “(refunded)” beside it on the same line, without repeating the amount. Keep the heading “ELO” and show 1v1 or 2v2 beside each credit in the player's ELO Refunds tab.
+
+- On the 404 page, keep the globe and pin still. Only the eyes follow the mouse. Leave out confetti, spinning and timed changes. Label the quiz link “Try a quiz!”

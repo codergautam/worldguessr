@@ -1,0 +1,119 @@
+.page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden auto;
+  padding: clamp(12px, 4vh, 48px) 16px;
+  background: radial-gradient(ellipse, rgba(0, 16, 11, 0.56), rgba(0, 0, 0, 0.25));
+  color: white;
+  text-align: center;
+  text-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
+}
+
+.page a {
+  color: white;
+  text-decoration: none;
+}
+
+.wordmark {
+  font: 400 clamp(26px, 4.5vh, 46px)/1 "Jockey One", "Jockey One Fallback", sans-serif;
+  text-shadow: 2px 2px black;
+}
+
+.content {
+  width: 100%;
+  margin: auto;
+  padding: 20px 0 6vh;
+}
+
+.scene {
+  display: block;
+  position: relative;
+  width: min(95vw, 96vh, 1000px);
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: clamp(14px, 3vh, 36px);
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.35));
+}
+
+.four {
+  font-size: 264px;
+  font-weight: 850;
+  fill: white;
+  text-shadow: 0 8px #bad5e0, 0 10px 6px rgba(0, 0, 0, 0.35);
+}
+
+.pin {
+  filter: drop-shadow(0 4px #bd222f);
+}
+
+.pupil {
+  transform: var(--look, translate(-9px, -2px));
+}
+
+.page h1 {
+  font-size: clamp(1.65rem, min(6.9vw, 5.6vh), 4rem);
+  font-weight: 700;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.page p {
+  margin-top: 10px;
+  font-size: clamp(1rem, min(4.4vw, 2.6vh), 1.6rem);
+  text-wrap: balance;
+}
+
+.actions {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  margin-top: clamp(20px, 4vh, 44px);
+}
+
+.actions a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0.85em 1.4em;
+  border-radius: 16px;
+  background: var(--primary);
+  font-size: clamp(1.05rem, 2.55vh, 1.5rem);
+  font-weight: 600;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: filter 0.2s;
+}
+
+.actions .quizzes {
+  background: #3fb950;
+}
+
+.actions a:hover {
+  filter: brightness(1.1);
+}
+
+.page :focus-visible {
+  outline: 3px solid white;
+  outline-offset: 4px;
+}
+
+@media (max-width: 580px) and (orientation: portrait) {
+  .actions {
+    flex-direction: column;
+    max-width: 300px;
+    margin-inline: auto;
+    gap: 12px;
+  }
+}
+
+@media (max-height: 500px) {
+  .content { padding: 8px 0; }
+  .scene { width: 85vh; margin-bottom: 8px; }
+  .page p { margin-top: 4px; }
+  .actions { margin-top: 14px; }
+  .actions a { padding: 12px 16px; font-size: 1rem; }
+}

@@ -5,7 +5,7 @@ import fr from '../public/locales/fr/common.json';
 import de from '../public/locales/de/common.json';
 import ru from '../public/locales/ru/common.json';
 import { useRouter } from 'next/router';
-import { stripBase } from '@/lib/basePath';
+import { getCurrentLocale, stripBase } from '@/lib/basePath';
 import gameStorage from './utils/localStorage';
 
 const langs = ["en", "es", "fr", "de", "ru"];
@@ -26,7 +26,10 @@ export function getLangFromPath(path) {
 export function useTranslation() {
   const router = useRouter();
 
-  const pathLang = process.env.NEXT_PUBLIC_6X === 'true' ? null : getLangFromPath(stripBase(router.asPath));
+  // Every missing URL shares one English 404.html. Read its exact locale
+  // prefix after hydration so arbitrary paths like /deep-link stay neutral.
+  const missingPage = router.pathname === '/404';
+  const pathLang = process.env.NEXT_PUBLIC_6X === 'true' || missingPage ? null : getLangFromPath(stripBase(router.asPath));
 
   const [storedLang, setStoredLang] = useState(null);
 
@@ -37,7 +40,7 @@ export function useTranslation() {
       try {
         const stored = process.env.NEXT_PUBLIC_6X === 'true'
           ? window.language || gameStorage.getItem("lang")
-          : window.localStorage.getItem("lang");
+          : (missingPage && getCurrentLocale()) || window.localStorage.getItem("lang");
         if(stored && langs.includes(stored)) setStoredLang(stored);
       } catch(e) {}
     };
@@ -51,7 +54,7 @@ export function useTranslation() {
     };
     window.addEventListener('langChange', handler);
     return () => window.removeEventListener('langChange', handler);
-  }, [pathLang]);
+  }, [pathLang, missingPage]);
 
   // URL path takes priority, then localStorage, then "en"
   const language = pathLang || storedLang || "en";
