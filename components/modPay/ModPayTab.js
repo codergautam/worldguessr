@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import dash from '../../styles/modDashboard.module.css';
 import s from '../../styles/modPay.module.css';
 import { REASONS } from '../../serverUtils/modPay/score.js';
@@ -187,14 +187,13 @@ function MyEarnings({ secret, asUserId }) {
 // -------------------------------------------------------------- admin view
 
 function Settings({ secret, data, onSaved }) {
-  const [dashboard, setDashboard] = useState((data.settings.next.dashboardCents / 100).toFixed(2));
-  const [appeals, setAppeals] = useState((data.settings.next.appealsCents / 100).toFixed(2));
+  const cur = data.settings.current;
+  const editable = data.settings.appliesThisWeek ? cur : data.settings.next;
+  const [dashboard, setDashboard] = useState((editable.dashboardCents / 100).toFixed(2));
+  const [appeals, setAppeals] = useState((editable.appealsCents / 100).toFixed(2));
   const [campaign, setCampaign] = useState(data.settings.campaignId);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  const cur = data.settings.current;
-  const typed = [toCents(dashboard), toCents(appeals)];
-  const changesNext = typed.every(c => c != null) && (typed[0] !== cur.dashboardCents || typed[1] !== cur.appealsCents);
 
   const save = async () => {
     const dashboardCents = toCents(dashboard);
@@ -202,26 +201,23 @@ function Settings({ secret, data, onSaved }) {
     if (dashboardCents == null || appealsCents == null) { setError('Enter amounts like 25 or 25.50.'); return; }
     setSaving(true); setError(null);
     try {
-      await api('/api/mod/payouts', { secret, action: 'settings', dashboardCents, appealsCents, campaignId: campaign.trim() });
+      await api('/api/mod/payouts', { secret, action: 'settings', previous: data.settings, dashboardCents, appealsCents, campaignId: campaign.trim() });
       await onSaved();
     } catch (e) { setError(e.message); } finally { setSaving(false); }
   };
 
   return (
-    <details className={s.settings}>
-      <summary>Settings</summary>
-      <div className={s.form}>
-        <label className={s.field}>Reports per week<input className={dash.usernameInput} value={dashboard} onChange={e => setDashboard(e.target.value)} inputMode="decimal" /></label>
-        <label className={s.field}>Appeals per week<input className={dash.usernameInput} value={appeals} onChange={e => setAppeals(e.target.value)} inputMode="decimal" /></label>
-        <label className={s.field}>Tremendous campaign<input className={dash.usernameInput} value={campaign} onChange={e => setCampaign(e.target.value)} placeholder="Campaign ID" /></label>
-        <button className={dash.searchBtn} onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
-        {error && <p className={s.error}>{error}</p>}
-        <p className={s.muted}>
-          This week: {money(cur.dashboardCents)} reports, {money(cur.appealsCents)} appeals.
-          {changesNext && ` New amounts start the week of ${day(data.settings.nextFrom)}.`}
-        </p>
-      </div>
-    </details>
+    <div className={s.form}>
+      <label className={s.field}>Reports per week<input className={dash.usernameInput} value={dashboard} onChange={e => setDashboard(e.target.value)} inputMode="decimal" /></label>
+      <label className={s.field}>Appeals per week<input className={dash.usernameInput} value={appeals} onChange={e => setAppeals(e.target.value)} inputMode="decimal" /></label>
+      <label className={s.field}>Tremendous campaign<input className={dash.usernameInput} value={campaign} onChange={e => setCampaign(e.target.value)} placeholder="Campaign ID" /></label>
+      <button className={dash.searchBtn} onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
+      {error && <p className={s.error}>{error}</p>}
+      <p className={s.muted}>
+        This week: {money(cur.dashboardCents)} reports, {money(cur.appealsCents)} appeals.{' '}
+        {data.settings.appliesThisWeek ? 'Changes apply immediately.' : `New amounts start the week of ${day(data.settings.nextFrom)}.`}
+      </p>
+    </div>
   );
 }
 
@@ -256,20 +252,48 @@ function PayoutAction({ payout, live, act }) {
   return send(payout.status === 'pending' ? `Approve ${money(payout.cents)}` : 'Retry');
 }
 
-function WeekDetail({ secret, weekKey }) {
-  const [w, setW] = useState(null);
-  const [error, setError] = useState(null);
+function WeekRow({ secret, week, open, onToggle }) {
+  const [result, setResult] = useState(null);
   useEffect(() => {
-    api('/api/mod/payouts', { secret, action: 'week', weekKey }).then(setW).catch(e => setError(e.message));
-  }, [secret, weekKey]);
-  if (error) return <p className={s.error}>{error}</p>;
-  if (!w) return <p className={s.muted}>Loading...</p>;
+    if (!open) return;
+    let stale = false;
+    api('/api/mod/payouts', { secret, action: 'week', weekKey: week.weekKey })
+      .then(detail => {
+        if (stale) return;
+        setResult(detail.enabled === false ? { week, error: 'Mod pay is off.' } : { week, detail });
+      })
+      .catch(e => { if (!stale) setResult({ week, error: e.message }); });
+    return () => { stale = true; };
+  }, [secret, week, open]);
 
+  // Details can arrive after new credits. Keep both totals on the same snapshot.
+  const { detail, error } = result?.week === week ? result : {};
+  const totals = detail && week.dashboardCents != null ? {
+    start: week.start,
+    dashboardCents: detail.rows.reduce((sum, row) => sum + row.dashboardCents, 0),
+    appealsCents: detail.rows.reduce((sum, row) => sum + row.appealsCents, 0),
+  } : week;
+  return (
+    <>
+      <tr>
+        <WeekCells week={totals} estimated={!(detail?.frozen ?? week.frozen)} inProgress={week.inProgress} />
+        <td className={s.actions}>
+          <button className={s.link} onClick={onToggle}>{open ? 'Hide' : 'Details'}</button>
+        </td>
+      </tr>
+      {open && <tr><td colSpan={5}>
+        {error ? <p className={s.error}>{error}</p> : detail ? <WeekDetail w={detail} estimated={week.dashboardCents != null} /> : <p className={s.muted}>Loading...</p>}
+      </td></tr>}
+    </>
+  );
+}
+
+function WeekDetail({ w, estimated }) {
   const names = new Map(w.rows.map(r => [r.userId, r.username]));
   const skipped = w.detail.dashboard.filter(d => !d.counted);
   return (
     <div className={s.detail}>
-      <h3 className={s.title}>{w.frozen ? 'Final earnings' : 'Estimated earnings'}</h3>
+      <h3 className={s.title}>{w.frozen ? 'Final earnings' : estimated ? 'Estimated earnings' : 'Current shares'}</h3>
       <table className={`${dash.activityTable} ${s.table}`}>
         <thead><tr><th>Mod</th><th>Reports</th><th>Appeals</th><th>Total</th></tr></thead>
         <tbody>
@@ -317,14 +341,19 @@ function WeekDetail({ secret, weekKey }) {
 // `picker` is the admin's "view as" select, shown at the end of the one bar.
 function Payouts({ secret, picker }) {
   const [data, setData] = useState(null);
-  const [month, setMonth] = useState(null);
+  const month = useRef();
+  const request = useRef(0);
   const [open, setOpen] = useState(null);
   const [error, setError] = useState(null);
 
-  const load = useCallback(async (m) => {
-    try { setData(await api('/api/mod/payouts', { secret, action: 'overview', month: m || undefined })); } catch (e) { setError(e.message); }
+  const load = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const overview = await api('/api/mod/payouts', { secret, action: 'overview', month: month.current });
+      if (id === request.current) setData(overview);
+    } catch (e) { if (id === request.current) setError(e.message); }
   }, [secret]);
-  useEffect(() => { load(month); }, [load, month]);
+  useEffect(() => { load(); }, [load]);
 
   const act = async (action, id, extra = {}) => {
     setError(null);
@@ -332,7 +361,7 @@ function Payouts({ secret, picker }) {
       const r = await api('/api/mod/payouts', { secret, action, ...(action === 'confirmLink' || action === 'unlink' ? { userId: id } : { payoutId: id }), ...extra });
       if (r.error) setError(r.error);
     } catch (e) { setError(e.message); }
-    await load(month);
+    await load();
   };
 
   if (!data) return error ? <p className={s.error}>{error}</p> : <div className={dash.loadingText}>Loading...</div>;
@@ -343,7 +372,7 @@ function Payouts({ secret, picker }) {
     <>
       <div className={`${dash.filterBar} ${s.viewBar}`}>
         <b>Admin view</b>
-        <select className={dash.filterSelect} value={data.month || ''} onChange={e => { setMonth(e.target.value); setOpen(null); }} aria-label="Month">
+        <select className={dash.filterSelect} value={data.month || ''} onChange={e => { month.current = e.target.value; setOpen(null); load(); }} aria-label="Month">
           {data.months.map(m => <option key={m} value={m}>{monthName(m)}</option>)}
         </select>
         {data.mode === 'sandbox' && <span className={s.muted}>Sandbox</span>}
@@ -385,17 +414,10 @@ function Payouts({ secret, picker }) {
       <table className={`${dash.activityTable} ${s.table} ${s.grid}`}>
         <thead><tr><th>Week</th><th>Reports</th><th>Appeals</th><th>Total</th><th></th></tr></thead>
         <tbody>
-          {data.weeks.map(w => [
-            <tr key={w.weekKey}>
-              <WeekCells week={w} estimated={!w.frozen} inProgress={w.inProgress} />
-              <td className={s.actions}>
-                <button className={s.link} onClick={() => setOpen(open === w.weekKey ? null : w.weekKey)}>{open === w.weekKey ? 'Hide' : 'Details'}</button>
-              </td>
-            </tr>,
-            open === w.weekKey && (
-              <tr key={`${w.weekKey}-d`}><td colSpan={5}><WeekDetail secret={secret} weekKey={w.weekKey} /></td></tr>
-            ),
-          ])}
+          {data.weeks.map(w => (
+            <WeekRow key={w.weekKey} secret={secret} week={w} open={open === w.weekKey}
+              onToggle={() => setOpen(open === w.weekKey ? null : w.weekKey)} />
+          ))}
         </tbody>
       </table>
 
@@ -419,7 +441,10 @@ function Payouts({ secret, picker }) {
         </table>
       )}
 
-      <Settings key={JSON.stringify(data.settings)} secret={secret} data={data} onSaved={() => load(month)} />
+      <details className={s.settings}>
+        <summary>Settings</summary>
+        <Settings key={JSON.stringify(data.settings)} secret={secret} data={data} onSaved={load} />
+      </details>
     </>
   );
 }

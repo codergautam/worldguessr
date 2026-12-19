@@ -85,7 +85,7 @@ describe('computeWeek', () => {
 });
 
 describe('estimateWeek', () => {
-  it('limits the first credits in each pool without changing actual earnings', async () => {
+  it('caps credited decisions and fractional tickets without changing actual earnings', async () => {
     m.profileFind.mockReturnValue([{ userId: A, discordConfirmed: true, discordId: '111111' }]);
     m.ticketFind.mockReturnValue([{ receivedAt: new Date(START + DAY), credits: [
       { discordId: '111111', sixths: 3 }, { discordId: '222222', sixths: 3 },
@@ -97,12 +97,29 @@ describe('estimateWeek', () => {
     expect(m.payoutUpdate).not.toHaveBeenCalled();
   });
 
-  it('caps a busy week by elapsed time, keeps a buffer through review and rounds down', async () => {
+  it('keeps the same cap at any pace and only the review buffer once intake closes', async () => {
     m.logFind.mockReturnValue(Array.from({ length: 251 }, (_, i) => log(A, i / 10)));
     const at = async ms => (await weeks.estimateWeek(START, m.settings, START + ms)).rows[0];
-    expect((await at(WEEK / 3)).dashboardCents).toBe(666);
-    expect((await at(WEEK + DAY)).dashboardCents).toBe(2000);
+    expect((await at(WEEK / 3)).dashboardCents).toBe(1673);
+    expect((await at(WEEK - 1)).dashboardCents).toBe(1673);
+    expect((await at(WEEK)).dashboardCents).toBe(2000);
     expect((await at(WEEK + DAY)).appealsCents).toBe(0);
+  });
+
+  it('never exceeds the buffered current share when credits exceed the cap threshold', async () => {
+    m.logFind.mockReturnValue(Array.from({ length: 400 }, (_, i) => log(A, i / 10)));
+    const week = await weeks.estimateWeek(START, m.settings, START + 2 * DAY);
+    expect(week.rows[0].dashboardCents).toBe(2000);
+  });
+
+  it('orders mods by displayed earnings after the different per-credit caps apply', async () => {
+    m.userFind.mockReturnValue([{ _id: A }, { _id: B }]);
+    m.logFind.mockReturnValue(Array.from({ length: 40 }, (_, i) => log(i ? B : A, i)));
+    m.profileFind.mockReturnValue([{ userId: A, discordConfirmed: true, discordId: '111111' }]);
+    m.ticketFind.mockReturnValue([{ receivedAt: new Date(START + DAY), credits: [{ discordId: '111111', sixths: 6 }] }]);
+    const week = await weeks.estimateWeek(START, m.settings, START + 2 * DAY);
+    expect(week.rows.map(r => [r.userId, r.dashboardCents + r.appealsCents])).toEqual([[B, 260], [A, 206]]);
+    expect((await weeks.computeWeek(START, m.settings)).rows.map(r => r.userId)).toEqual([A, B]);
   });
 });
 

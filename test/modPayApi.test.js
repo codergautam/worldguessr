@@ -32,7 +32,9 @@ vi.mock('../models/ModPaySettings.js', () => ({
   default: {
     updateOne: async (f, u) => {
       if (u.$setOnInsert) { if (!db.settings) db.settings = structuredClone(u.$setOnInsert); return {}; }
-      applyUpdate(db.settings, u); return {};
+      if (f.pots && JSON.stringify(f.pots) !== JSON.stringify(db.settings.pots)) return { matchedCount: 0 };
+      if (f.campaignId !== undefined && f.campaignId !== db.settings.campaignId) return { matchedCount: 0 };
+      applyUpdate(db.settings, u); return { matchedCount: 1 };
     },
     findOne: () => lean(db.settings),
   },
@@ -56,7 +58,7 @@ vi.mock('../models/ModPayProfile.js', () => ({
   },
 }));
 vi.mock('../models/ModerationLog.js', () => ({
-  default: { find: () => lean(db.logs) },
+  default: { find: ({ createdAt }) => lean(db.logs.filter(l => l.createdAt >= createdAt.$gte && l.createdAt < createdAt.$lt)) },
 }));
 vi.mock('../models/AppealTicket.js', () => ({
   default: {
@@ -230,7 +232,22 @@ describe('earnings (mod self view + Discord link)', () => {
     expect(overview.weeks[0]).toMatchObject({ inProgress: true, frozen: false, spentCents: 0 });
   });
 
-  it('shows the same conservative estimates in all views and keeps them out of payouts', async () => {
+  it('excludes future decisions and appeal receipts until they happen', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-02T12:00Z'));
+    const later = new Date('2026-11-02T13:00Z');
+    db.logs = [{ _id: 'log', actionType: 'ban_temporary', moderator: { accountId: MOD_ID }, createdAt: later }];
+    db.profiles = [{ userId: MOD_ID, discordConfirmed: true, discordId: '111111' }];
+    db.tickets = [{ receivedAt: later, credits: [{ discordId: '111111', sixths: 6 }] }];
+    const estimate = async () => (await post({ secret: 's-mod' })).body.estimates[0];
+    expect(await estimate()).toMatchObject({ dashboardCents: 0, appealsCents: 0 });
+    now.mockReturnValue(later.getTime());
+    const credited = await estimate();
+    expect(credited).toMatchObject({ dashboardCents: 6, appealsCents: 200 });
+    now.mockReturnValue(Date.parse('2026-11-08T23:59Z'));
+    expect(await estimate()).toEqual(credited);
+  });
+
+  it('shows the same estimates in all views and keeps them out of payouts', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-09T12:00Z'));
     db.logs = [{ _id: 'log', actionType: 'ban_temporary', moderator: { accountId: MOD_ID }, createdAt: new Date('2026-11-09T01:00Z') }];
     db.profiles = [{ userId: MOD_ID, discordConfirmed: true, discordId: '111111' }];
@@ -661,20 +678,55 @@ describe('payouts approve', () => {
 describe('settings and Discord links (admin)', () => {
   const post = async (body, secret = 's-admin') => call((await import('../api/mod/payouts.js')).default, { secret, ...body });
 
-  it('new pot amounts start next Monday; this week keeps its amounts', async () => {
-    const r = await post({ action: 'settings', dashboardCents: 4000, appealsCents: 1000, campaignId: 'CAMP9' });
+  it('applies saved amounts this week even when they match a scheduled change', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-09T12:00Z'));
+    const previous = structuredClone(db.settings.pots[0]);
+    const amounts = { dashboardCents: 2000, appealsCents: 2000 };
+    db.settings.pots.push({ from: new Date('2026-11-16'), ...amounts });
+    db.logs = [{ _id: 'log', actionType: 'ban_temporary', moderator: { accountId: MOD_ID }, createdAt: new Date('2026-11-09T01:00Z') }];
+    const snapshot = (await post({ action: 'overview' })).body.settings;
+    const r = await post({ action: 'settings', previous: snapshot, ...amounts, campaignId: 'CAMP9' });
     expect(r.status).toBe(200);
     expect(db.settings.campaignId).toBe('CAMP9');
-    const last = db.settings.pots.at(-1);
-    expect(last).toMatchObject({ dashboardCents: 4000, appealsCents: 1000 });
-    const from = new Date(last.from);
-    expect(from.getUTCDay()).toBe(1);
-    expect(from.getTime()).toBeGreaterThan(Date.now());
-    expect(from.getTime() - Date.now()).toBeLessThanOrEqual(7 * 864e5);
+    const from = new Date('2026-11-09');
+    expect(db.settings.pots).toEqual([previous, { from, ...amounts }]);
+    const overview = (await post({ action: 'overview' })).body;
+    expect(overview.settings).toMatchObject({ appliesThisWeek: true, current: amounts, next: amounts });
+    expect(overview.weeks.map(w => w.potCents)).toEqual([5000, 4000]);
+    const current = (await post({ action: 'week', weekKey: '2026-W46' })).body;
+    expect(current.pots).toEqual(amounts);
+    expect(current.rows[0].dashboardCents).toBe(5);
 
-    await post({ action: 'settings', dashboardCents: 3000, appealsCents: 1000, campaignId: 'CAMP9' });
-    expect(db.settings.pots.filter(p => new Date(p.from) >= from).length).toBe(1); // replaced, not stacked
-    expect(db.settings.pots.at(-1).dashboardCents).toBe(3000);
+    await post({ action: 'settings', previous: overview.settings, dashboardCents: 3000, appealsCents: 1000, campaignId: 'CAMP9' });
+    expect(db.settings.pots).toEqual([previous, { from, dashboardCents: 3000, appealsCents: 1000 }]);
+    expect(db.weeks).toEqual([]);
+    expect(db.payouts).toEqual([]);
+  });
+
+  it('rejects saves from old dashboards that promise changes start next Monday', async () => {
+    const before = structuredClone(db.settings);
+    const r = await post({ action: 'settings', dashboardCents: 2000, appealsCents: 2000, campaignId: 'CAMP9' });
+    expect(r.status).toBe(409);
+    expect(r.body.message).toMatch(/reload/i);
+    expect(db.settings).toEqual(before);
+  });
+
+  it('does not let a stale campaign edit revert a newer change to the current pools', async () => {
+    const previous = (await post({ action: 'overview' })).body.settings;
+    const amounts = { dashboardCents: 2000, appealsCents: 2000 };
+    expect((await post({ action: 'settings', previous, ...amounts, campaignId: 'CAMP1' })).status).toBe(200);
+    const stale = await post({ action: 'settings', previous, ...previous.current, campaignId: 'CAMP2' });
+    expect(stale.status).toBe(409);
+    expect((await post({ action: 'overview' })).body.settings).toMatchObject({ current: amounts, campaignId: 'CAMP1' });
+  });
+
+  it('rejects a form left open across the UTC Monday rollover', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-08T23:59:59Z'));
+    const previous = (await post({ action: 'overview' })).body.settings;
+    now.mockReturnValue(Date.parse('2026-11-09T00:00:00Z'));
+    const stale = await post({ action: 'settings', previous, dashboardCents: 2000, appealsCents: 2000, campaignId: 'CAMP1' });
+    expect(stale.status).toBe(409);
+    expect(db.settings.pots).toHaveLength(1);
   });
 
   it('rejects bad amounts and campaign ids, and mods cannot change settings', async () => {

@@ -18,10 +18,10 @@ const isDup = e => e?.code === 11000;
 const validId = id => mongoose.Types.ObjectId.isValid(id) && String(id).length === 24;
 
 /** Score one week from the live data. Does not save anything. */
-export async function computeWeek(start, settings) {
+export async function computeWeek(start, settings, until = Infinity) {
   const end = start + WEEK_MS;
   const logs = await ModerationLog.find({
-    createdAt: { $gte: new Date(start), $lt: new Date(end + GRACE_MS) },
+    createdAt: { $gte: new Date(start), $lt: new Date(Math.min(end + GRACE_MS, until)) },
     actionType: { $in: [...COUNTED_ACTIONS, ...UNDO_ACTIONS] },
   }, { actionType: 1, moderator: 1, targetUser: 1, relatedReports: 1, createdAt: 1 }).lean();
 
@@ -31,7 +31,7 @@ export async function computeWeek(start, settings) {
     : [];
   const reportFiledBy = new Map(reports.map(r => [String(r._id), String(r.reportedBy?.accountId || '')]));
 
-  const tickets = await AppealTicket.find({ receivedAt: { $gte: new Date(start), $lt: new Date(end) } }).lean();
+  const tickets = await AppealTicket.find({ receivedAt: { $gte: new Date(start), $lt: new Date(Math.min(end, until)) } }).lean();
   const profiles = await ModPayProfile.find({}).lean();
 
   const candidateIds = [...new Set([
@@ -53,18 +53,17 @@ export async function computeWeek(start, settings) {
 
 /** Display only. Cron always freezes the full computeWeek result. */
 export async function estimateWeek(start, settings, now = Date.now()) {
-  const week = await computeWeek(start, settings);
-  const elapsed = Math.max(0, (now - start) / WEEK_MS);
-  // Allow for more work at the current pace, with at least 300 decisions and
-  // 10 whole tickets per week so early credits can't claim an entire pool.
-  // Once intake closes only the 20% review buffer remains until finalization.
-  const estimate = (share, pool, units, minimum) => Math.floor(0.8 * (
-    elapsed >= 1 ? share : Math.min(share * elapsed, pool * units / minimum)
-  ));
+  // The queries use an exclusive upper bound. Include this millisecond.
+  const week = await computeWeek(start, settings, now + 1);
+  // Cap each credited decision at 1/300 of its pool and each whole ticket
+  // at 1/10 while intake is open. Keep the 20% buffer through review.
+  const inProgress = now < start + WEEK_MS;
+  const estimate = (share, cap) => Math.floor(0.8 * (inProgress ? Math.min(share, cap) : share));
   for (const row of week.rows) {
-    row.dashboardCents = estimate(row.dashboardCents, week.pots.dashboardCents, row.dashboardPoints, 300);
-    row.appealsCents = estimate(row.appealsCents, week.pots.appealsCents, row.appealSixths, 10 * 6);
+    row.dashboardCents = estimate(row.dashboardCents, week.pots.dashboardCents * row.dashboardPoints / 300);
+    row.appealsCents = estimate(row.appealsCents, week.pots.appealsCents * row.appealSixths / (10 * 6));
   }
+  week.rows.sort((a, b) => (b.dashboardCents + b.appealsCents) - (a.dashboardCents + a.appealsCents));
   return week;
 }
 

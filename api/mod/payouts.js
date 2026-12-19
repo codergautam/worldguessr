@@ -2,13 +2,12 @@ import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import User from '../../models/User.js';
 import ModPayProfile from '../../models/ModPayProfile.js';
-import ModPaySettings from '../../models/ModPaySettings.js';
 import ModPayWeek from '../../models/ModPayWeek.js';
 import ModPayout from '../../models/ModPayout.js';
 import {
-  payMode, isPayAdmin, weekStartMs, weekKeyUTC, monthKeyUTC, weekStartsInMonth, potsForWeek, WEEK_MS, MIN_PAYOUT_CENTS,
+  payMode, isPayAdmin, weekStartMs, weekKeyUTC, monthKeyUTC, weekStartsInMonth, WEEK_MS, MIN_PAYOUT_CENTS,
 } from '../../serverUtils/modPay/config.js';
-import { getSettings, parsePotCents, setNextPots } from '../../serverUtils/modPay/settings.js';
+import { adminSettings, getSettings, parsePotCents, savePaySettings } from '../../serverUtils/modPay/settings.js';
 import { estimateWeek, completeMonths, planPayouts } from '../../serverUtils/modPay/weeks.js';
 import { tremendousConfig, sendReward, getOrderStatus } from '../../serverUtils/modPay/tremendous.js';
 
@@ -17,7 +16,7 @@ import { tremendousConfig, sendReward, getOrderStatus } from '../../serverUtils/
  *
  * action 'overview' {month?}     -> settings, months, that month's payouts and weeks, links, carried balances
  * action 'week' {weekKey}        -> full calculation of one week (live if not frozen yet)
- * action 'settings' {dashboardCents, appealsCents, campaignId} -> pots from next week, campaign now
+ * action 'settings' {previous, dashboardCents, appealsCents, campaignId} -> current and future weeks
  * action 'approve' {payoutId, confirmation} -> send the payout shown in the overview
  * action 'refresh' {payoutId}    -> re-read a sent order's status from Tremendous
  * action 'markFailed' {payoutId, confirmation} -> verify an unclear order before allowing corrections
@@ -74,17 +73,11 @@ async function overview(month, mode) {
   const users = await usersById([...payouts.map(p => p.userId), ...profiles.map(p => p.userId), ...carried.keys()]);
   const byUser = new Map(profiles.map(p => [p.userId, p]));
   const frozen = new Map(weeks.map(w => [w.weekKey, w]));
-  const nextWeek = thisWeek + WEEK_MS;
 
   return {
     enabled: true,
     mode,
-    settings: {
-      current: potsForWeek(settings.pots, thisWeek),
-      next: potsForWeek(settings.pots, nextWeek),
-      nextFrom: new Date(nextWeek).toISOString(),
-      campaignId: settings.campaignId || '',
-    },
+    settings: adminSettings(settings, thisWeek),
     minPayoutCents: MIN_PAYOUT_CENTS,
     months: monthList,
     month: selected,
@@ -139,10 +132,8 @@ async function saveSettings(body) {
   if (dashboardCents == null || appealsCents == null) return [400, { message: 'Enter amounts between $0 and $1,000.' }];
   const campaignId = String(body.campaignId || '').trim();
   if (campaignId && !/^[A-Z0-9]{4,20}$/.test(campaignId)) return [400, { message: 'That does not look like a Tremendous campaign ID.' }];
-  const settings = await getSettings();
-  const next = potsForWeek(settings.pots, weekStartMs(Date.now()) + WEEK_MS);
-  if (next.dashboardCents !== dashboardCents || next.appealsCents !== appealsCents) await setNextPots({ dashboardCents, appealsCents });
-  await ModPaySettings.updateOne({ key: 'modpay' }, { $set: { campaignId } });
+  const saved = await savePaySettings({ dashboardCents, appealsCents, campaignId, previous: body.previous });
+  if (!saved) return [409, { message: 'Reload the dashboard before saving. Changes apply to the current week.' }];
   return [200, { ok: true }];
 }
 
