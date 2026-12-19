@@ -401,7 +401,7 @@ export default function ModDashboard({ session }) {
     if (!session?.token?.secret) return;
     fetch(window.cConfig.apiUrl + '/api/mod/earnings', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: session.token.secret, action: 'me' }),
+      body: JSON.stringify({ secret: session.token.secret, action: 'me', statusOnly: true }),
     }).then(r => (r.ok ? r.json() : null)).then(setModPay).catch(() => {});
   }, [session?.token?.secret]);
 
@@ -2909,7 +2909,7 @@ export default function ModDashboard({ session }) {
             </div>
           )}
 
-          {activeTab === 'earnings' && modPay?.enabled && <ModPayTab session={session} me={modPay} setMe={setModPay} />}
+          {activeTab === 'earnings' && modPay?.enabled && <ModPayTab session={session} admin={modPay.admin} />}
 
           {/* Suspicious 5k Tab */}
           {activeTab === 'suspects' && (

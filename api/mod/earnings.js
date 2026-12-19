@@ -5,12 +5,12 @@ import ModPayWeek from '../../models/ModPayWeek.js';
 import ModPayout from '../../models/ModPayout.js';
 import { payMode, isPayAdmin, weekStartMs, monthKeyUTC, weekKeyUTC, WEEK_MS } from '../../serverUtils/modPay/config.js';
 import { getSettings } from '../../serverUtils/modPay/settings.js';
-import { completeMonths, planPayouts } from '../../serverUtils/modPay/weeks.js';
+import { completeMonths, estimateWeek, planPayouts } from '../../serverUtils/modPay/weeks.js';
 
 /**
  * Mod Earnings API (any staff member, about themselves only)
  *
- * action 'me'   -> weekly amounts (dashboard / appeals, in cents) and each
+ * action 'me'   -> weekly amounts and estimates (reports / appeals, in cents) and each
  *                  month's status. Amounts ONLY: work counts are never
  *                  returned, because a visible count is what people learn to game.
  * action 'link' -> save the mod's Discord username (an admin then confirms it).
@@ -80,6 +80,7 @@ export default async function handler(req, res) {
   }
 
   if (action !== 'me') return res.status(400).json({ message: 'Invalid action' });
+  if (req.body.statusOnly && req.body.asUserId === undefined) return res.status(200).json({ enabled: true, admin: isPayAdmin(user) });
 
   if (req.body.asUserId !== undefined) {
     if (!isPayAdmin(user)) return adminOnly();
@@ -112,7 +113,8 @@ async function modPage(user, mode) {
   };
   if (admin) return out;
 
-  const thisWeek = weekStartMs(Date.now());
+  const now = Date.now();
+  const thisWeek = weekStartMs(now);
   if (thisWeek >= payStart) out.currentWeekStart = new Date(thisWeek).toISOString();
 
   // 7 months can hold 31 weeks: fetch enough that the oldest month shown is whole.
@@ -130,6 +132,12 @@ async function modPage(user, mode) {
   for (let ws = Math.max(payStart, thisWeek - 4 * WEEK_MS); ws < thisWeek; ws += WEEK_MS) {
     if (!frozenKeys.has(weekKeyUTC(ws))) out.notFinalWeekStarts.push(new Date(ws).toISOString());
   }
+  const pending = [out.currentWeekStart, ...out.notFinalWeekStarts.slice().reverse()].filter(Boolean);
+  out.estimates = await Promise.all(pending.map(async start => {
+    const week = await estimateWeek(Date.parse(start), settings, now);
+    const row = week.rows.find(r => r.userId === userId);
+    return { start, dashboardCents: row?.dashboardCents || 0, appealsCents: row?.appealsCents || 0 };
+  }));
 
   // Month status: paid / waiting (payout exists) or carried (complete, under the minimum).
   const payouts = await ModPayout.find({ userId }, { month: 1, cents: 1, carriedCents: 1, status: 1, sandbox: 1 }).lean();

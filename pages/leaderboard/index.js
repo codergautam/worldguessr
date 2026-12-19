@@ -234,7 +234,11 @@ const Leaderboard = ({ }) => {
         const response = await fetch(configData.apiUrl + `/api/leaderboard?${queryParams}`, { signal: controller.signal });
         if (!response.ok) throw new Error(`leaderboard HTTP ${response.status}`);
         const data = await response.json();
-        responses.current.set(queryParams, { data, at: Date.now() });
+        const at = Date.now();
+        for (const [query, entry] of responses.current) {
+          if (at - entry.at >= RESPONSE_REUSE_MS) responses.current.delete(query);
+        }
+        responses.current.set(queryParams, { data, at });
         // Stamp the payload with the view it answers — the render reads these,
         // not the live toggles.
         setResult(stamped(data, view));

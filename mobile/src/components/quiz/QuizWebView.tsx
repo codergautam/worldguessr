@@ -78,6 +78,10 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
   const [attempt, setAttempt] = useState(0);
   const attemptRef = useRef(0);
   const readyRef = useRef(false);
+  // Process deaths since the run last stayed up for 10s. A page that dies on
+  // every load (READY comes before the globe is built) shows Retry instead
+  // of remounting forever.
+  const crashRevives = useRef(0);
   const solo = useRef<ReturnType<typeof soloQuizAnalytics> | null>(null);
   useEffect(() => {
     if (status === 'ready' && party && !('history' in party.gameData)) trackParty(party.gameData);
@@ -150,6 +154,18 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
     setSlowLoad(false);
     setStatus('loading');
   }, []);
+
+  useEffect(() => {
+    if (status !== 'ready') return undefined;
+    const t = setTimeout(() => { crashRevives.current = 0; }, 10000);
+    return () => clearTimeout(t);
+  }, [status, attempt]);
+
+  const onProcessGone = useCallback(() => {
+    crashRevives.current += 1;
+    if (crashRevives.current > 2) fail();
+    else revive();
+  }, [fail, revive]);
 
   // Standby lets the kit prepare its map with the clock and inputs stopped.
   const standby = !props.party && props.standby;
@@ -236,7 +252,7 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.failText}>{t('error')}</Text>
         <Pressable
           style={styles.retry}
-          onPress={revive}
+          onPress={() => { crashRevives.current = 0; revive(); }}
         >
           <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.retryText}>{t('retry')}</Text>
         </Pressable>
@@ -256,8 +272,8 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         onError={() => { if (attempt === attemptRef.current) fail(); }}
         // The OS killed the page's process (WebGL in the background, low
         // memory): load it again; the new page gets INIT and starts a new run.
-        onContentProcessDidTerminate={() => { if (attempt === attemptRef.current) revive(); }}
-        onRenderProcessGone={() => { if (attempt === attemptRef.current) revive(); }}
+        onContentProcessDidTerminate={() => { if (attempt === attemptRef.current) onProcessGone(); }}
+        onRenderProcessGone={() => { if (attempt === attemptRef.current) onProcessGone(); }}
         style={styles.web}
         // Keep a held pan from invoking the iOS text selection loupe.
         textInteractionEnabled={false}

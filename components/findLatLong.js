@@ -132,9 +132,10 @@ export default async function findLatLongRandom(gameOptions) {
       throw data.__fatal;
     }
     console.log(`[PERF] Attempt ${attempts} failed, retrying...`);
-    // Yield to the event loop between attempts. An attempt that fails
+    // Always yield to the event loop between attempts: an attempt that fails
     // without a network round trip resolves as a microtask, and retrying
-    // straight away froze the tab and grew its memory without bound.
-    await new Promise((r) => setTimeout(r, Math.min(1000, 20 * attempts)));
+    // straight away freezes the tab and grows its memory without bound.
+    // Misses are normal, so the wait only grows past 50 in a row.
+    await new Promise((r) => setTimeout(r, attempts > 50 ? Math.min(1000, 20 * (attempts - 50)) : 0));
   }
 }

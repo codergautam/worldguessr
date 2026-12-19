@@ -2,7 +2,8 @@ const slots = '.home_ad, #adBanner, .playwire-ad-slot, [id^="pw-home-ad-"], [id^
 
 export function installCloseAdGuard() {
   function scan() {
-    for (const label of document.body.querySelectorAll('*')) {
+    if (document.hidden) return;
+    for (const label of document.body.querySelectorAll(':not(script, style, noscript, :empty)')) {
       if (!label.isConnected || label.children.length || !/^[×x✕ ]*close\s+ad$/i.test(label.textContent.trim())) continue;
       // The .ttx-lb wrapper can be below the viewport with its child translated back up.
       const b = label.getBoundingClientRect();

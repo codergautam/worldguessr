@@ -9,7 +9,7 @@ import {
   payMode, isPayAdmin, weekStartMs, weekKeyUTC, monthKeyUTC, weekStartsInMonth, potsForWeek, WEEK_MS, MIN_PAYOUT_CENTS,
 } from '../../serverUtils/modPay/config.js';
 import { getSettings, parsePotCents, setNextPots } from '../../serverUtils/modPay/settings.js';
-import { computeWeek, completeMonths, planPayouts } from '../../serverUtils/modPay/weeks.js';
+import { estimateWeek, completeMonths, planPayouts } from '../../serverUtils/modPay/weeks.js';
 import { tremendousConfig, sendReward, getOrderStatus } from '../../serverUtils/modPay/tremendous.js';
 
 /**
@@ -58,13 +58,13 @@ async function overview(month, mode) {
   const settings = await getSettings();
   const payStart = new Date(settings.startWeek).getTime();
   const weeks = await ModPayWeek.find({}, { weekKey: 1, start: 1, pots: 1, rows: 1 }).sort({ start: -1 }).lean();
-  const thisWeek = weekStartMs(Date.now());
+  const now = Date.now();
+  const thisWeek = weekStartMs(now);
   const months = new Set(weeks.map(w => monthKeyUTC(w.start)));
-  if (thisWeek >= payStart) months.add(monthKeyUTC(thisWeek));
+  for (let ws = Math.max(payStart, thisWeek - 4 * WEEK_MS); ws <= thisWeek; ws += WEEK_MS) months.add(monthKeyUTC(ws));
   const monthList = [...months].sort().reverse();
-  const open = await ModPayout.findOne({ status: { $ne: 'sent' } }, { month: 1 }).sort({ month: -1 }).lean()
-    || await ModPayout.findOne({}, { month: 1 }).sort({ month: -1 }).lean();
-  // Default to where the work is: the newest month with an unsent payout.
+  const open = await ModPayout.findOne({ status: { $ne: 'sent' } }, { month: 1 }).sort({ month: -1 }).lean();
+  // Prioritize unsent payouts. Otherwise open on the current estimates.
   const selected = month && months.has(month) ? month : (open && months.has(open.month) ? open.month : monthList[0] || null);
 
   const profiles = await ModPayProfile.find({ discordUsername: { $exists: true } }).lean();
@@ -104,17 +104,17 @@ async function overview(month, mode) {
         stillStaff: !!u?.staff,
       };
     }),
-    weeks: selected ? weekStartsInMonth(selected, payStart).filter(ws => ws <= thisWeek).map(ws => {
+    weeks: selected ? await Promise.all(weekStartsInMonth(selected, payStart).filter(ws => ws <= thisWeek).map(async ws => {
       const key = weekKeyUTC(ws);
-      const w = frozen.get(key);
+      const w = frozen.get(key) || await estimateWeek(ws, settings, now);
+      const dashboardCents = w.rows.reduce((a, r) => a + r.dashboardCents, 0);
+      const appealsCents = w.rows.reduce((a, r) => a + r.appealsCents, 0);
       return {
-        weekKey: key, start: new Date(ws).toISOString(), frozen: !!w, inProgress: ws === thisWeek,
-        dashboardCents: w ? w.rows.reduce((a, r) => a + r.dashboardCents, 0) : null,
-        appealsCents: w ? w.rows.reduce((a, r) => a + r.appealsCents, 0) : null,
-        spentCents: w ? w.rows.reduce((a, r) => a + r.dashboardCents + r.appealsCents, 0) : null,
-        potCents: w ? w.pots.dashboardCents + w.pots.appealsCents : null,
+        weekKey: key, start: new Date(ws).toISOString(), frozen: frozen.has(key), inProgress: ws === thisWeek,
+        dashboardCents, appealsCents, spentCents: dashboardCents + appealsCents,
+        potCents: w.pots.dashboardCents + w.pots.appealsCents,
       };
-    }) : [],
+    })) : [],
     links: profiles
       .map(p => ({ userId: p.userId, username: users.get(p.userId)?.staff ? users.get(p.userId).username : null, discordUsername: p.discordUsername, confirmed: !!p.discordConfirmed }))
       .sort((a, b) => Number(a.confirmed) - Number(b.confirmed)),
@@ -128,7 +128,7 @@ async function week(weekKey) {
   if (frozen) return { frozen: true, ...frozen, _id: undefined };
   // Not frozen yet: compute live for a started paid week (provisional numbers).
   for (let ws = new Date(settings.startWeek).getTime(); ws <= Date.now(); ws += WEEK_MS) {
-    if (weekKeyUTC(ws) === weekKey) return { frozen: false, ...(await computeWeek(ws, settings)) };
+    if (weekKeyUTC(ws) === weekKey) return { frozen: false, ...(await estimateWeek(ws, settings)) };
   }
   return null;
 }

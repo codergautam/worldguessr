@@ -468,6 +468,8 @@ function rebirthTiles(map) {
         const finish = () => {
           if (done) return;
           done = true;
+          layer.off('load', finish);
+          clearTimeout(timeout);
           try {
             const now = +new Date();
             for (const key in layer._tiles) {
@@ -481,7 +483,7 @@ function rebirthTiles(map) {
           for (const el of orphans) { try { el.remove(); } catch {} }
         };
         layer.once('load', finish);
-        setTimeout(finish, 600); // straggler cap: stale pixels never outlive this
+        const timeout = setTimeout(finish, 600); // straggler cap: stale pixels never outlive this
         layer._resetView();
       } catch {
         try { layer.redraw(); } catch {}
@@ -2299,8 +2301,11 @@ const MapComponent = ({
   const canvasRenderer = useMemo(() => {
     if (typeof window === 'undefined' || !window.L) return null;
     installCanvasTeardownGuard(window.L);
-    return L.canvas({ padding: 0.5 });
-  }, []);
+    return answerShown ? L.canvas({ padding: 0.5 }) : null;
+  }, [answerShown]);
+  // Leaflet removes the paths but keeps their renderer resizing and clearing
+  // a padded Retina canvas on every minimap expansion, even with no lines.
+  useEffect(() => () => canvasRenderer?.remove(), [canvasRenderer]);
 
   // Icons are cached globally; just pluck the references we need. Memoizing
   // prevents Marker children from seeing a "new icon" on every render.

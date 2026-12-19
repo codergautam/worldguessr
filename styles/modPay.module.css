@@ -132,6 +132,14 @@
   font-weight: 500;
 }
 
+.estimate {
+  display: block;
+  margin-top: 3px;
+  color: #e3b341;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
 .actions {
   text-align: right !important;
   white-space: nowrap;

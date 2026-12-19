@@ -1267,7 +1267,7 @@
   "quizParty": "Party",
   "quizBest": "Best {{score}}",
   "quizTopWindow": "Last 24 hours",
-  "quizPlacement": "#{{rank}} worldwide in the last 24 hours!",
+  "quizPlacement": "#{{rank}} worldwide today!",
   "quizTopEmpty": "Be the first to finish!",
   "quizTopLogin": "Log in to join the leaderboard",
   "quizTopEmptyHint": "Finish a run and claim first place.",

@@ -19,7 +19,7 @@ const isMainSite = process.env.NEXT_PUBLIC_COOLMATH !== 'true' && process.env.NE
   && process.env.NEXT_PUBLIC_GAMEDISTRIBUTION !== 'true' && process.env.NEXT_PUBLIC_6X !== 'true'
   && process.env.NEXT_PUBLIC_SCHOOLGUESSR !== 'true';
 
-function MapBanner({ data }) {
+function MapBanner({ data, active }) {
   const [locations] = useState(() => {
     const points = [...new Set(data.map(({ lat, lng }) => `${lat},${lng}`))];
     for (let i = points.length - 1; i > 0; i--) {
@@ -30,10 +30,14 @@ function MapBanner({ data }) {
   });
   const [current, setCurrent] = useState(0);
   const [loaded, setLoaded] = useState(-1);
+  useEffect(() => {
+    // An incoming frame discarded offscreen has to load again before fading.
+    if (!active) setLoaded(last => Math.min(last, current));
+  }, [active, current]);
 
   // Keep the incoming iframe mounted when it becomes the visible one.
   // Google fires load before the panorama tiles finish painting.
-  const frames = locations.length > 1 && loaded >= current ? [current, current + 1] : [current];
+  const frames = active && locations.length > 1 && loaded >= current ? [current, current + 1] : [current];
   return frames.map(index => (
     <iframe
       key={index}
@@ -53,6 +57,7 @@ export default function MapPage({ }) {
   const { t: text } = useTranslation('common');
   const [mapData, setMapData] = useState({});
   const [launching, setLaunching] = useState(false);
+  const [bannerVisible, setBannerVisible] = useState(false);
   const foldRef = useRef(null);
 
   // The edge Worker (workers/seo-edge) appends a crawlable #map-seo block
@@ -118,18 +123,35 @@ export default function MapPage({ }) {
     const banner = fold.querySelector(`.${styles.banner}`);
     const play = fold.querySelector(`.${styles.play}`);
     const others = [...fold.children].filter((el) => el !== banner);
+    let fits = false;
+    let inView = false;
+    const sync = () => setBannerVisible(fits && inView && !document.hidden);
     const measure = () => {
       // Everything from the top of the page to the bottom of Play, except
       // the banner itself, plus a little air under the button.
       const used = play.getBoundingClientRect().bottom - fold.getBoundingClientRect().top - banner.offsetHeight + 16;
       const room = scroller.clientHeight - used;
-      fold.style.setProperty('--fold-room', `${room < 120 ? 0 : room}px`);
+      fits = room >= 120;
+      fold.style.setProperty('--fold-room', `${fits ? room : 0}px`);
+      sync();
     };
     const ro = new ResizeObserver(measure);
     ro.observe(scroller);
     others.forEach((el) => ro.observe(el));
     measure();
-    return () => ro.disconnect();
+    // Don't spin up another Google renderer every five seconds while the
+    // banner is collapsed, scrolled away or in a background tab.
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = entry.intersectionRatio > 0;
+      sync();
+    }, { threshold: 0.001 });
+    observer.observe(banner);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      ro.disconnect();
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', sync);
+    };
   }, [mapData.name]);
 
   useEffect(() => {
@@ -201,7 +223,7 @@ export default function MapPage({ }) {
               {/* Full-bleed. Nothing is laid over the pano: Google's logo and
                   attribution along its bottom edge must stay legible. */}
               <div className={mapData.countryCode ? `${styles.banner} ${styles.bannerFlag}` : styles.banner}>
-                {mapData.data?.length > 0 && <MapBanner key={mapData.slug} data={mapData.data} />}
+                {mapData.data?.length > 0 && <MapBanner key={mapData.slug} data={mapData.data} active={bannerVisible} />}
                 {/* Country maps have no locations to show. A flag cropped to a
                     wide banner loses its stars, so the whole flag sits straight on
                     the page's dimmed photo (.bannerFlag). */}

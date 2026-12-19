@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // pay twice, and a retry must reuse the original order when the first result
 // was unclear.
 
-const db = vi.hoisted(() => ({ users: [], profiles: [], payouts: [], tickets: [], weeks: [], settings: null }));
+const db = vi.hoisted(() => ({ users: [], profiles: [], payouts: [], tickets: [], weeks: [], logs: [], settings: null }));
 
 const lean = v => ({ lean: async () => (v ? structuredClone(v) : v) });
 const matches = (doc, filter) => Object.entries(filter).every(([k, v]) => {
@@ -55,8 +55,12 @@ vi.mock('../models/ModPayProfile.js', () => ({
     },
   },
 }));
+vi.mock('../models/ModerationLog.js', () => ({
+  default: { find: () => lean(db.logs) },
+}));
 vi.mock('../models/AppealTicket.js', () => ({
   default: {
+    find: ({ receivedAt }) => lean(db.tickets.filter(t => t.receivedAt >= receivedAt.$gte && t.receivedAt < receivedAt.$lt)),
     create: async (doc) => {
       if (db.tickets.some(t => t.ticketId === doc.ticketId)) throw Object.assign(new Error('E11000'), { code: 11000 });
       db.tickets.push(structuredClone(doc));
@@ -111,7 +115,7 @@ beforeEach(() => {
     { _id: MOD2_ID, username: 'modC', staff: true, secret: 's-mod2' },
     { _id: 'e'.repeat(24), username: 'player', staff: false, secret: 's-player' },
   ];
-  db.profiles = []; db.payouts = []; db.tickets = []; db.weeks = [];
+  db.profiles = []; db.payouts = []; db.tickets = []; db.weeks = []; db.logs = [];
   db.settings = { key: 'modpay', startWeek: new Date('2026-11-02'), pots: [{ from: new Date('2026-11-02'), dashboardCents: 2500, appealsCents: 2500 }], campaignId: 'CAMP1', botKey: 'bot-key' };
   vi.stubEnv('TREMENDOUS_API_KEY', 'sandbox');
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -208,6 +212,47 @@ describe('earnings (mod self view + Discord link)', () => {
   it('tells the client who is an admin', async () => {
     expect((await post({ secret: 's-admin' })).body.admin).toBe(true);
     expect((await post({ secret: 's-mod' })).body.admin).toBe(false);
+    expect((await post({ secret: 's-mod', statusOnly: true })).body).toEqual({ enabled: true, admin: false });
+  });
+
+  it('keeps finalized weeks out of the estimate when a month rolls over', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-10T15:00Z'));
+    db.weeks = [2, 9, 16, 23, 30].map((day, i) => ({
+      weekKey: `2026-W${45 + i}`, start: new Date(Date.UTC(2026, 10, day)), rows: [], pots: db.settings.pots[0],
+    }));
+    db.payouts = [{ userId: MOD_ID, month: '2026-11', status: 'sent', cents: 700 }];
+    const own = (await post({ secret: 's-mod' })).body;
+    expect(own.estimates).toEqual([{ start: '2026-12-07T00:00:00.000Z', dashboardCents: 0, appealsCents: 0 }]);
+    expect(own.months[1]).toMatchObject({ status: 'paid', cents: 700 });
+    const payouts = (await import('../api/mod/payouts.js')).default;
+    const overview = (await call(payouts, { secret: 's-admin', action: 'overview' })).body;
+    expect(overview.month).toBe('2026-12');
+    expect(overview.weeks[0]).toMatchObject({ inProgress: true, frozen: false, spentCents: 0 });
+  });
+
+  it('shows the same conservative estimates in all views and keeps them out of payouts', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-09T12:00Z'));
+    db.logs = [{ _id: 'log', actionType: 'ban_temporary', moderator: { accountId: MOD_ID }, createdAt: new Date('2026-11-09T01:00Z') }];
+    db.profiles = [{ userId: MOD_ID, discordConfirmed: true, discordId: '111111' }];
+    db.tickets = [{ receivedAt: new Date('2026-11-05'), credits: [{ discordId: '111111', sixths: 6 }] }];
+    const own = (await post({ secret: 's-mod' })).body;
+    expect(own.estimates).toEqual([
+      { start: '2026-11-09T00:00:00.000Z', dashboardCents: 6, appealsCents: 0 },
+      { start: '2026-11-02T00:00:00.000Z', dashboardCents: 0, appealsCents: 2000 },
+    ]);
+    expect(own.weeks).toEqual([]);
+    expect(own.carriedCents).toBe(0);
+    expect(own.months[0]).toMatchObject({ status: 'open', cents: null });
+    expect((await post({ secret: 's-admin', asUserId: MOD_ID })).body.estimates).toEqual(own.estimates);
+    expect((await post({ secret: 's-mod2' })).body.estimates.every(w => !w.dashboardCents && !w.appealsCents)).toBe(true);
+    const payouts = (await import('../api/mod/payouts.js')).default;
+    const overview = (await call(payouts, { secret: 's-admin', action: 'overview' })).body;
+    expect(overview.weeks.map(w => w.spentCents)).toEqual([2000, 6]);
+    expect(overview.payouts).toEqual([]);
+    const detail = (await call(payouts, { secret: 's-admin', action: 'week', weekKey: '2026-W46' })).body;
+    expect(detail.rows[0]).toMatchObject({ dashboardCents: 6, dashboardPoints: 1 });
+    expect(db.weeks).toEqual([]);
+    expect(db.payouts).toEqual([]);
   });
 
   it('links Discord, normalized, unconfirmed', async () => {

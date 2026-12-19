@@ -99,6 +99,9 @@ function CustomStreetViewWebView(
   const onUnavailableRef = useRef(onUnavailable);
   onLoadRef.current = onLoad;
   onUnavailableRef.current = onUnavailable;
+  // Process deaths since the page last painted a pano (SV_LOADED); READY
+  // comes before the pano renders, so it proves nothing.
+  const deathsRef = useRef(0);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   // Remount generation — the only way to revive a WebView whose content/render
   // process the OS reclaimed. The fresh page re-handshakes via READY.
@@ -254,6 +257,7 @@ function CustomStreetViewWebView(
         onUnavailableRef.current?.();
         return;
       }
+      deathsRef.current = 0;
       setHasLoadedOnce(true);
       onLoadRef.current?.();
     }
@@ -264,6 +268,14 @@ function CustomStreetViewWebView(
     prefetchReadyRef.current = false; // the fresh page's GPU is empty
     setGen((g) => g + 1);
   }, []);
+
+  // A page that keeps dying hands the round to the fallback instead of
+  // remounting forever.
+  const onProcessGone = useCallback(() => {
+    deathsRef.current += 1;
+    if (deathsRef.current > 2) onUnavailableRef.current?.();
+    else revive();
+  }, [revive]);
 
   return (
     <View style={styles.container}>
@@ -278,8 +290,8 @@ function CustomStreetViewWebView(
         source={{ html: SV_EMBED_HTML, baseUrl: WRAPPER_BASE_URL }}
         style={styles.webview}
         onMessage={handleMessage}
-        onContentProcessDidTerminate={revive}
-        onRenderProcessGone={revive}
+        onContentProcessDidTerminate={onProcessGone}
+        onRenderProcessGone={onProcessGone}
         javaScriptEnabled
         domStorageEnabled
         androidLayerType="hardware"

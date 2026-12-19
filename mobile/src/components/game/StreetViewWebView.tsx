@@ -275,6 +275,13 @@ function StreetViewWebView({
   const reviveSlot = useCallback((slot: SlotKey) => {
     setSlotGen((g) => ({ ...g, [slot]: g[slot] + 1 }));
   }, []);
+  // Process deaths per slot since its current source last loaded. A page that
+  // dies on every load stops remounting after a few tries (see onSlotGone);
+  // `dead` marks a slot left unrevived, to be remounted for its next source.
+  const slotDeathsRef = useRef<Record<SlotKey, { key: string | null; n: number; dead: boolean }>>({
+    primary: { key: null, n: 0, dead: false },
+    secondary: { key: null, n: 0, dead: false },
+  });
   const pendingSlotRef = useRef<SlotKey | null>(null);
   // Warm-preload bookkeeping. `preloadSlotRef` holds whichever slot is loading
   // the NEXT pano at opacity 0; `preloadReadyRef` flips once imagery arrives.
@@ -360,7 +367,19 @@ function StreetViewWebView({
 
   useEffect(() => {
     sourcesRef.current = sources;
-  }, [sources]);
+    // A WebView whose process died cannot load again (Android): give a
+    // given-up slot a fresh one as soon as it is handed a new source.
+    for (const slot of ['primary', 'secondary'] as SlotKey[]) {
+      const deaths = slotDeathsRef.current[slot];
+      const key = sources[slot]?.key ?? null;
+      if (deaths.dead && key !== deaths.key) {
+        deaths.dead = false;
+        deaths.key = key;
+        deaths.n = 0;
+        reviveSlot(slot);
+      }
+    }
+  }, [sources, reviveSlot]);
 
   const isValidCoordinate = Number.isFinite(lat) && Number.isFinite(long);
 
@@ -460,6 +479,20 @@ function StreetViewWebView({
     }));
   }, [preloadLat, preloadLong, preloadHeading, preloadPitch, language, fov, cropRightPx, frozen, reloadNonce, primaryOpacity, secondaryOpacity]);
 
+  // After three deaths on the same source without a load, settle the slot
+  // through the same path as a load error so the round moves on instead of
+  // remounting forever. The slot gets a fresh WebView with its next source.
+  const onSlotGone = (slot: SlotKey) => {
+    const key = sourcesRef.current[slot]?.key ?? null;
+    const deaths = slotDeathsRef.current[slot];
+    if (deaths.key !== key) { deaths.key = key; deaths.n = 0; deaths.dead = false; }
+    deaths.n += 1;
+    if (deaths.n > 3) {
+      deaths.dead = true;
+      handleReady(slot);
+    } else reviveSlot(slot);
+  };
+
   const handleReady = useCallback((slot: SlotKey) => {
     // A warm-preload slot finished loading while still warm (not yet committed).
     // Mark it ready and keep it HIDDEN — do not fire onLoad or make it visible.
@@ -529,11 +562,14 @@ function StreetViewWebView({
               source={{ html: source.html, baseUrl: WRAPPER_BASE_URL }}
               style={styles.webview}
               onMessage={({ nativeEvent }) => {
-                if (nativeEvent.data === encodeURIComponent(source.key)) handleReady(slot);
+                if (nativeEvent.data === encodeURIComponent(source.key)) {
+                  slotDeathsRef.current[slot].n = 0;
+                  handleReady(slot);
+                }
               }}
               onError={() => handleReady(slot)}
-              onContentProcessDidTerminate={() => reviveSlot(slot)}
-              onRenderProcessGone={() => reviveSlot(slot)}
+              onContentProcessDidTerminate={() => onSlotGone(slot)}
+              onRenderProcessGone={() => onSlotGone(slot)}
               javaScriptEnabled
               domStorageEnabled
               allowsInlineMediaPlayback

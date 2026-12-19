@@ -90,7 +90,42 @@ const MONTH_STATUS = {
   carried: 'Under $5, carried to next month',
 };
 
-function MyEarnings({ secret, me, setMe, readOnly }) {
+function WeekCells({ week, estimated, inProgress }) {
+  const { start, dashboardCents, appealsCents } = week;
+  return (
+    <>
+      <td>
+        Week of {day(start)}
+        {estimated && dashboardCents != null && (
+          <small className={s.estimate} title="Based on credited work so far. Final amounts can change.">
+            {inProgress ? 'In progress estimate' : 'Estimate under review'}
+          </small>
+        )}
+      </td>
+      {dashboardCents == null
+        ? <td colSpan={3} className={s.muted}>{inProgress ? 'In progress' : 'Not final yet'}</td>
+        : <><td>{money(dashboardCents)}</td><td>{money(appealsCents)}</td><td>{money(dashboardCents + appealsCents)}</td></>}
+    </>
+  );
+}
+
+// Fetch on opening Earnings so decisions made since opening the dashboard count.
+function MyEarnings({ secret, asUserId }) {
+  const [me, setMe] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let stale = false;
+    api('/api/mod/earnings', { secret, action: 'me', asUserId })
+      .then(r => { if (!stale) setMe(r); })
+      .catch(e => { if (!stale) setError(e.message); });
+    return () => { stale = true; };
+  }, [secret, asUserId]);
+  if (error) return <p className={s.error}>{error}</p>;
+  if (!me) return <div className={dash.loadingText}>Loading...</div>;
+  if (!me.enabled) return <div className={dash.noReports}><p>Mod pay is off.</p></div>;
+
+  const pending = me.estimates || [me.currentWeekStart, ...me.notFinalWeekStarts.slice().reverse()]
+    .filter(Boolean).map(start => ({ start }));
   const weeksByMonth = new Map();
   for (const w of me.weeks) {
     const key = monthOf(w.start);
@@ -103,7 +138,9 @@ function MyEarnings({ secret, me, setMe, readOnly }) {
       {!me.hasEmail && (
         <p className={s.warning}>{"Your account has no email address, so we can't send your payouts. Ask an admin to add one."}</p>
       )}
-      <DiscordLink secret={secret} profile={me.profile} onSaved={profile => setMe({ ...me, profile })} readOnly={readOnly} />
+      <DiscordLink secret={secret} profile={me.profile} readOnly={!!asUserId} onSaved={profile => setMe({
+        ...me, profile, estimates: profile.discordConfirmed ? me.estimates : me.estimates?.map(w => ({ ...w, appealsCents: 0 })),
+      })} />
       <h3 className={s.title}>Earnings</h3>
       {me.carriedCents > 0 && (
         <p className={`${s.muted} ${s.note}`}>{money(me.carriedCents)} carried over. Paid once your total reaches $5.</p>
@@ -111,34 +148,32 @@ function MyEarnings({ secret, me, setMe, readOnly }) {
       {me.months.length === 0 ? (
         <div className={dash.noReports}><p>No earnings yet.</p></div>
       ) : (
-        <table className={`${dash.activityTable} ${s.table}`}>
+        <table className={`${dash.activityTable} ${s.table} ${s.grid}`}>
           <thead><tr><th>Week</th><th>Reports</th><th>Appeals</th><th>Total</th></tr></thead>
           <tbody>
             {me.months.map(m => {
               const weeks = weeksByMonth.get(m.month) || [];
-              const earned = weeks.reduce((a, w) => a + w.dashboardCents + w.appealsCents, 0);
+              const estimates = pending.filter(w => monthOf(w.start) === m.month);
+              const isEstimate = m.status === 'open' && estimates.length > 0 && !!me.estimates;
+              const rows = [...weeks, ...estimates];
+              const reports = rows.reduce((a, w) => a + (w.dashboardCents || 0), 0);
+              const appeals = rows.reduce((a, w) => a + (w.appealsCents || 0), 0);
               return [
                 <tr key={m.month} className={s.monthRow}>
-                  <td>{monthName(m.month)}</td>
-                  <td colSpan={2} className={s.status}>
-                    {MONTH_STATUS[m.status] || ''}
-                    {m.carriedInCents > 0 && <span className={s.muted}> (includes {money(m.carriedInCents)} carried)</span>}
-                  </td>
-                  <td>{money(m.cents ?? earned)}</td>
+                  <td>{monthName(m.month)}{isEstimate && <small className={s.estimate}>Estimated total</small>}</td>
+                  {isEstimate ? <><td>{money(reports)}</td><td>{money(appeals)}</td></> : (
+                    <td colSpan={2} className={s.status}>
+                      {MONTH_STATUS[m.status] || ''}
+                      {m.carriedInCents > 0 && <span className={s.muted}> (includes {money(m.carriedInCents)} carried)</span>}
+                    </td>
+                  )}
+                  <td>{money(m.cents ?? (reports + appeals))}</td>
                 </tr>,
-                me.currentWeekStart && monthOf(me.currentWeekStart) === m.month && (
-                  <tr key={`${m.month}-now`}><td>Week of {day(me.currentWeekStart)}</td><td colSpan={3} className={s.muted}>In progress</td></tr>
-                ),
-                ...me.notFinalWeekStarts.filter(ws => monthOf(ws) === m.month).reverse().map(ws => (
-                  <tr key={ws}><td>Week of {day(ws)}</td><td colSpan={3} className={s.muted}>Not final yet</td></tr>
+                ...estimates.map(w => (
+                  <tr key={w.start}><WeekCells week={w} estimated inProgress={w.start === me.currentWeekStart} /></tr>
                 )),
                 ...weeks.map(w => (
-                  <tr key={w.weekKey}>
-                    <td>Week of {day(w.start)}</td>
-                    <td>{money(w.dashboardCents)}</td>
-                    <td>{money(w.appealsCents)}</td>
-                    <td>{money(w.dashboardCents + w.appealsCents)}</td>
-                  </tr>
+                  <tr key={w.weekKey}><WeekCells week={w} /></tr>
                 )),
               ];
             })}
@@ -234,7 +269,7 @@ function WeekDetail({ secret, weekKey }) {
   const skipped = w.detail.dashboard.filter(d => !d.counted);
   return (
     <div className={s.detail}>
-      {!w.frozen && <p className={s.muted}>Not final yet.</p>}
+      <h3 className={s.title}>{w.frozen ? 'Final earnings' : 'Estimated earnings'}</h3>
       <table className={`${dash.activityTable} ${s.table}`}>
         <thead><tr><th>Mod</th><th>Reports</th><th>Appeals</th><th>Total</th></tr></thead>
         <tbody>
@@ -352,10 +387,7 @@ function Payouts({ secret, picker }) {
         <tbody>
           {data.weeks.map(w => [
             <tr key={w.weekKey}>
-              <td>Week of {day(w.start)}</td>
-              {w.frozen
-                ? <><td>{money(w.dashboardCents)}</td><td>{money(w.appealsCents)}</td><td>{money(w.spentCents)}</td></>
-                : <td colSpan={3} className={s.muted}>{w.inProgress ? 'In progress' : 'Not final yet'}</td>}
+              <WeekCells week={w} estimated={!w.frozen} inProgress={w.inProgress} />
               <td className={s.actions}>
                 <button className={s.link} onClick={() => setOpen(open === w.weekKey ? null : w.weekKey)}>{open === w.weekKey ? 'Hide' : 'Details'}</button>
               </td>
@@ -397,22 +429,11 @@ function Payouts({ secret, picker }) {
 function AdminView({ secret }) {
   const [mods, setMods] = useState([]);
   const [asId, setAsId] = useState('');
-  const [page, setPage] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     api('/api/mod/earnings', { secret, action: 'mods' }).then(r => setMods(r.mods)).catch(e => setError(e.message));
   }, [secret]);
-
-  useEffect(() => {
-    setPage(null); setError(null);
-    if (!asId) return;
-    let stale = false;
-    api('/api/mod/earnings', { secret, action: 'me', asUserId: asId })
-      .then(r => { if (!stale) setPage(r); })
-      .catch(e => { if (!stale) setError(e.message); });
-    return () => { stale = true; };
-  }, [secret, asId]);
 
   const picker = (
     <select className={`${dash.filterSelect} ${s.picker}`} value={asId} onChange={e => setAsId(e.target.value)} aria-label="View as">
@@ -436,17 +457,16 @@ function AdminView({ secret }) {
         {picker}
       </div>
       {error && <p className={s.error}>{error}</p>}
-      {!page && !error && <div className={dash.loadingText}>Loading...</div>}
-      {page && <MyEarnings key={asId} me={page} readOnly />}
+      <MyEarnings key={asId} secret={secret} asUserId={asId} />
     </>
   );
 }
 
-export default function ModPayTab({ session, me, setMe }) {
+export default function ModPayTab({ session, admin }) {
   const secret = session?.token?.secret;
   return (
     <div className={dash.reportsSection}>
-      {me.admin ? <AdminView secret={secret} /> : <MyEarnings secret={secret} me={me} setMe={setMe} />}
+      {admin ? <AdminView secret={secret} /> : <MyEarnings secret={secret} />}
     </div>
   );
 }

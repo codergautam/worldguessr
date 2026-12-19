@@ -51,6 +51,23 @@ export async function computeWeek(start, settings) {
   };
 }
 
+/** Display only. Cron always freezes the full computeWeek result. */
+export async function estimateWeek(start, settings, now = Date.now()) {
+  const week = await computeWeek(start, settings);
+  const elapsed = Math.max(0, (now - start) / WEEK_MS);
+  // Allow for more work at the current pace, with at least 300 decisions and
+  // 10 whole tickets per week so early credits can't claim an entire pool.
+  // Once intake closes only the 20% review buffer remains until finalization.
+  const estimate = (share, pool, units, minimum) => Math.floor(0.8 * (
+    elapsed >= 1 ? share : Math.min(share * elapsed, pool * units / minimum)
+  ));
+  for (const row of week.rows) {
+    row.dashboardCents = estimate(row.dashboardCents, week.pots.dashboardCents, row.dashboardPoints, 300);
+    row.appealsCents = estimate(row.appealsCents, week.pots.appealsCents, row.appealSixths, 10 * 6);
+  }
+  return week;
+}
+
 /** Freeze every finished week since the start week, then create due payouts. */
 export async function runModPay(now = Date.now()) {
   if (payMode() === 'off') return { enabled: false };

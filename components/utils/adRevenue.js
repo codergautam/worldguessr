@@ -128,6 +128,8 @@ export function createRevenueTracker({ send, now = () => Date.now(), scale = REV
           return;
         }
       }
+      // GPT can be blocked even while Prebid keeps reporting wins.
+      earlyWins = earlyWins.filter((w) => t - w.at <= MATCH_MS);
       earlyWins.push({ unit, cpm, at: t });
     },
     // Settle every render older than MATCH_MS (all of them when `all`) and
@@ -261,6 +263,11 @@ export function startAdRevenueTracking() {
         try { path = event.slot.getAdUnitPath(); } catch (e) { /* id only */ }
         const codes = path && path !== id ? [id, path] : [id];
         const t = Date.now();
+        // Every declaration has a fresh id. Older renders can no longer
+        // exclude any bid that latestAuctionCpm would accept.
+        for (const [code, at] of lastRenderAt) {
+          if (t - at > AUCTION_MAX_AGE_MS) lastRenderAt.delete(code);
+        }
         let floorCpm = 0;
         for (const code of codes) {
           const since = lastRenderAt.get(code) || 0;

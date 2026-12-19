@@ -1938,7 +1938,7 @@ export default class Game {
         loc = data.locations[Math.floor(Math.random() * data.locations.length)];
         data.locations = data.locations.filter((l) => l !== loc);
       } else {
-  loc = await findLatLongRandom({ location: this.location }, getRandomPointInCountry, lookup);
+  loc = await findLatLongRandom({ location: this.location }, getRandomPointInCountry, lookup, () => gen !== this.locGenToken);
   if (gen !== this.locGenToken) return;
 
       }
@@ -2729,6 +2729,8 @@ export default class Game {
   shutdown(matchedIds = []) {
     clearTimeout(this.raceTimer);
     this.raceTimer = null;
+    // Abandons any location generation still running for this room.
+    this.locGenToken++;
     // The whole duo is moving together. Removing the host as a leaver would
     // promote the partner and send them a one-player lobby just before VS.
     for (const id of matchedIds) {

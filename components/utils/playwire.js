@@ -24,6 +24,14 @@ export function rampQue(fn) {
   if (typeof window === "undefined") return;
   ensureRampStub();
   window.ramp.que.push(fn);
+  // A blocked script leaves our plain startup array undrained for the tab's
+  // lifetime. Only cancel our own pending work, never edit a live RAMP queue.
+  return () => {
+    const queue = window.ramp?.que;
+    if (!Array.isArray(queue) || queue.push !== Array.prototype.push || window.ramp?.spaAds) return;
+    const index = queue.indexOf(fn);
+    if (index !== -1) queue.splice(index, 1);
+  };
 }
 
 // Warm the ramp.js BYTES without executing anything: a preload hint is pure
@@ -109,7 +117,7 @@ export function activeUnitIds(match) {
 // Verify at go-live via ramp.settings.slots.<unit>.refreshes. Either
 // idle outcome (≤100 refreshes or none) beats Nitro's uncapped 30s timer.
 export function sweepVideoUnits() {
-  rampQue(() => {
+  return rampQue(() => {
     try {
       const videoUnits = activeUnitIds(/video|trendi|bolt/i);
       if (videoUnits.length) window.ramp.destroyUnits(videoUnits);

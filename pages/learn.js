@@ -22,12 +22,15 @@ React.useEffect(() => {
 function lerp(start, end, t) {
   return start * (1 - t) + end * t;
 }
+// Eases toward the count and stops once it lands.
 React.useEffect(() => {
-  const interval = setInterval(() => {
-    setDisplayCount(lerp(displayCount, clueCnt, 0.15));
-  }, 1000 / 50);
-  return () => clearInterval(interval);
-});
+  if (Math.abs(clueCnt - displayCount) < 0.5) {
+    if (displayCount !== clueCnt) setDisplayCount(clueCnt);
+    return;
+  }
+  const t = setTimeout(() => setDisplayCount(lerp(displayCount, clueCnt, 0.15)), 1000 / 50);
+  return () => clearTimeout(t);
+}, [displayCount, clueCnt]);
 
   return (
     <>

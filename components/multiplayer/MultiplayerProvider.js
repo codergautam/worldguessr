@@ -140,6 +140,9 @@ export function MultiplayerProvider({ children }) {
   // Stable refs so handlers attached on the WS object can read the latest values
   // without re-binding on every render.
   const wsRef = useRef(null);
+  // Delay before reconnecting after the server rejected verify (verifyError,
+  // a database blip). Doubles each time up to 30s, cleared by a good verify.
+  const verifyBackoffRef = useRef(0);
   const messageHandlersRef = useRef(new Set());
   useEffect(() => {
     wsRef.current = ws;
@@ -331,6 +334,11 @@ export function MultiplayerProvider({ children }) {
           currentRetry: 1,
         }));
 
+        if (verifyBackoffRef.current) {
+          await new Promise((resolve) => setTimeout(resolve, verifyBackoffRef.current));
+          if (cancelled) return;
+        }
+
         let newWs = null;
         let currentAttempt = 1;
         const maxAttempts = 50;
@@ -467,6 +475,7 @@ export function MultiplayerProvider({ children }) {
         setPartyLoginSupported(data.partyLoginSupported === true);
         setPartyQuizVersion(data.partyQuizVersion ?? 0);
         skipRejoinRef.current = false;
+        verifyBackoffRef.current = 0;
         setMultiplayerState((prev) => ({
           ...prev,
           connected: true,
@@ -506,6 +515,9 @@ export function MultiplayerProvider({ children }) {
         }));
         if (data.message === "uac") {
           window.dontReconnect = true;
+        }
+        if (data.message === "verifyError") {
+          verifyBackoffRef.current = Math.min(30000, (verifyBackoffRef.current || 1000) * 2);
         }
         if (data.failedToLogin) {
           window.dontReconnect = true;

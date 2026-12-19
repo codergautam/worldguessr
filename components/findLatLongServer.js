@@ -97,17 +97,17 @@ export async function hasStreetViewImage(lat, long, radius) {
   return out;
 }
 
-export default async function findLatLongRandom(gameOptions, getRandomPointInCountry, findCountry) {
-  let found = false;
-  let output = null;
-
-  while (!found) {
+// Retries until a location is found. shouldStop lets the caller abandon the
+// search (room closed, options changed); it then resolves null. Misses are
+// normal (most random points have no coverage), so every attempt only yields
+// to the event loop; past 50 misses in a row the wait grows to 1s so a lookup
+// that keeps failing (Google rejecting requests) is not hammered.
+export default async function findLatLongRandom(gameOptions, getRandomPointInCountry, findCountry, shouldStop) {
+  for (let attempts = 1; ; attempts++) {
+    if (shouldStop?.()) return null;
     const data = await generateLatLong(gameOptions.location, getRandomPointInCountry, findCountry);
-    if(data) {
-      output = data;
-      found = true;
-  return output;
-    }
+    if (data) return data;
+    await new Promise((r) => setTimeout(r, attempts > 50 ? Math.min(1000, 20 * (attempts - 50)) : 0));
   }
 }
 

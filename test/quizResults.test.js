@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import QuizResults, { resultLink } from '../components/quiz/QuizResults.jsx';
 import { quizUrl } from '../components/modes/quizClient.js';
 import en from '../public/locales/en/common.json';
@@ -10,11 +10,31 @@ const host = {
   t: (key, args) => en[key].replace(/{{(\w+)}}/g, (_, name) => args[name]),
   countryName: () => 'United States',
 };
-const render = (mode, result) => renderToStaticMarkup(createElement(QuizResults, {
-  host, mode, region: 'all', result,
+const render = (mode, result, rank) => renderToStaticMarkup(createElement(QuizResults, {
+  host, mode, region: 'all', result, rank,
 }));
 
 describe('solo quiz results', () => {
+  it('dates share images and includes only earned top-ten placements', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 19, 12));
+      const image = html => html.match(/<canvas[^>]*>/)[0];
+      const run = { score: 50000, history: Array(10).fill({ points: 5000 }) };
+      const first = render('shapes', run, 1);
+      expect(first).toContain('<strong role="status">#1 worldwide today!</strong>');
+      expect(image(first)).toContain('#1 worldwide today! Dec 19, 2026');
+      expect(image(render('countries', { time: '1:06.5' }, 10))).toContain('#10 worldwide today! Dec 19, 2026');
+      for (const rank of [undefined, 11]) {
+        const unranked = image(render('shapes', run, rank));
+        expect(unranked).toContain('Dec 19, 2026');
+        expect(unranked).not.toContain('worldwide');
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the World board choice on reload without leaking it into other URLs', () => {
     const path = '/quizzes/countries';
     const selected = quizUrl(path, '?crazygames=true&foo=1', true);

@@ -98,7 +98,7 @@ function PlaywireAd({
     // to a different unit in the meantime must not declare a stale layout.
     let alive = true;
 
-    rampQue(() => {
+    const cancelDeclare = rampQue(() => {
       if (!alive || !adDivRef.current) return;
       try {
         // Fresh id per declare, stamped on the live div first (header
@@ -117,11 +117,12 @@ function PlaywireAd({
     // Queued AFTER the declare (own que entry, so it runs post-spaAds
     // whether RAMP is booted or not): a re-declare is when config-side
     // auto units (corner_ad_video) could resurface — evict them again.
-    sweepVideoUnits();
+    const cancelSweep = sweepVideoUnits();
 
     return () => {
-      // The flag and NOTHING else — see the header rules.
       alive = false;
+      cancelDeclare();
+      cancelSweep();
     };
   }, [unitType, isClient, selectorId]);
 

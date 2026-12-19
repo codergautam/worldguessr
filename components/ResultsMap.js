@@ -31,15 +31,14 @@ const MapEvents = ({ mapRef, onMapReady, onUserInteraction }) => {
   const map = useMap();
 
   useEffect(() => {
-    if (map && !mapRef.current) {
-      mapRef.current = map;
-      onMapReady(true);
-
-      // Force resize after creation
-      setTimeout(() => {
-        map.invalidateSize();
-      }, 100);
-    }
+    if (!map) return;
+    mapRef.current = map;
+    onMapReady(true);
+    const resizeTimer = setTimeout(() => map.invalidateSize(), 100);
+    return () => {
+      clearTimeout(resizeTimer);
+      if (mapRef.current === map) mapRef.current = null;
+    };
   }, [map, mapRef, onMapReady]);
 
   // Listen for user-initiated map interactions
