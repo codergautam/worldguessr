@@ -78,14 +78,33 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
     await User.collection.insertMany(users);
     await Game.collection.insertMany(users.map((user, i) => ({
       gameId: 'earlier-' + i, gameType: 'singleplayer', quizBoard: board, endedAt: new Date(Date.now() - 5000),
-      players: [{ accountId: String(user._id), totalPoints: 48000 }],
+      players: [{ accountId: String(user._id), totalPoints: 49000 }],
     })));
     const body = { ...scored('shapes', 'Europe'), secret: 'test' };
     body.rounds[0].points = 3000;
     expect(await request(storeGame, body)).toEqual({ success: true, rank: 10 });
+    body.rounds[0].points = 0;
     expect(await request(storeGame, body)).toEqual({ success: true });
     body.rounds[0].points = 5000;
     expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
+  });
+
+  it('puts the newest perfect score first on a cached full board, even on a repeat', async () => {
+    const query = { mode: 'shapes', region: 'Asia', islands: false };
+    const board = quizBoard('shapes', 'Asia', false);
+    const users = Array.from({ length: 10 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'Perfect' + i }));
+    await User.collection.insertMany(users);
+    const now = Date.now();
+    await Game.collection.insertMany(users.map((user, i) => ({
+      gameId: 'perfect-' + i, gameType: 'singleplayer', quizBoard: board, endedAt: new Date(now - 10000 + i),
+      players: [{ accountId: String(user._id), totalPoints: 50000 }],
+    })));
+    expect((await request(leaderboard, query)).rows).toHaveLength(10);
+    const body = { ...scored('shapes', 'Asia'), secret: 'test' };
+    expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
+    expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
+    const { rows } = await request(leaderboard, query);
+    expect(rows.map(r => r.username)).toEqual(['Alex', ...users.slice(1).reverse().map(u => u.username)]);
   });
 
   it('drops a run at 24 hours even if the cache is still warm', async () => {
@@ -124,6 +143,8 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
       finds: codes.map(code => ({ code, tier: 'first', took: 1000 })) };
     const body = { mode, region, official: true, secret: 'test', rounds: [], race };
     expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
+    // An exact repeat replaces the previous run, but a slower one does not.
+    expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
     race.elapsedMs *= 2;
     race.finds.forEach(find => { find.took *= 2; });
     expect(await request(storeGame, body)).toEqual({ success: true });
@@ -133,7 +154,7 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
     expect(rows).toEqual([{ username: 'Alex', value: codes.length * 1000, me: true }]);
   });
 
-  it('expires at 24 hours, breaks ties by first finish and limits eligible accounts to ten', async () => {
+  it('expires at 24 hours, breaks ties by latest finish and limits eligible accounts to ten', async () => {
     const board = quizBoard('capitals', 'all', false);
     const now = new Date();
     const users = Array.from({ length: 13 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'P' + i, banned: i === 0 }));
@@ -148,7 +169,7 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
       entry(3, 48000, 86399999), entry(3, 45000, 600),
     ]);
     const top = await quizTopTen(board, 'capitals', now);
-    expect(top.map(r => r.username)).toEqual(['P3', 'P12', 'P11', 'P10', 'P9', 'P8', 'P7', 'P6', 'P5', 'P4']);
+    expect(top.map(r => r.username)).toEqual(['P3', 'P1', 'P2', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P10']);
     expect((await quizTopTen(board, 'capitals', new Date(+now + 1)))[0].value).toBe(45000);
     const body = { ...scored('capitals', 'all'), secret: 'test' };
     body.rounds.forEach(r => {

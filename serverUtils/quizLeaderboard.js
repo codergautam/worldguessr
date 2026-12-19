@@ -41,7 +41,7 @@ export function rankedBoard({ mode, region, official, race, rounds }, replay) {
 const BOARD_WINDOW_MS = 86400000;
 export function quizTopTen(board, mode, now = new Date()) {
   const race = quizOf(mode).race;
-  const order = { value: race ? 1 : -1, endedAt: 1, _id: 1 };
+  const order = { value: race ? 1 : -1, endedAt: -1, _id: -1 };
   return Game.aggregate([
     { $match: { gameType: 'singleplayer', quizBoard: board,
       endedAt: { $gt: new Date(now.getTime() - BOARD_WINDOW_MS), $lte: now } } },
@@ -81,9 +81,9 @@ export async function cachedTopTen(board, mode, submittedValue) {
   return rows;
 }
 
-// Whether a run's value could enter the cached top ten (ties go to the earlier run).
+// A new run tied with tenth can place because the latest submission wins ties.
 function couldPlace(top, mode, value) {
   if (top.length < 10) return true;
   const last = top[top.length - 1].value;
-  return quizOf(mode).race ? value < last : value > last;
+  return quizOf(mode).race ? value <= last : value >= last;
 }
