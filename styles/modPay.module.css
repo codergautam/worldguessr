@@ -1,0 +1,264 @@
+/* Mod dashboard Earnings tab. Builds on modDashboard.module.css (tables,
+   buttons, inputs); only layout and text tones live here. */
+
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.form input {
+  min-width: 200px;
+}
+
+.form p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* The mod's Discord link: one boxed row, the same look as a table row. */
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin-bottom: 24px;
+  padding: 10px 16px;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.details b {
+  color: #e6edf3;
+  font-weight: 600;
+}
+
+.details .link {
+  margin-left: auto;
+}
+
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #58a6ff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.link:disabled {
+  color: #8b949e;
+  cursor: default;
+  text-decoration: none;
+}
+
+/* Admins only: says which page is on screen. An amber stroke means a mod's
+   page. Two classes so it beats .filterBar whichever stylesheet loads last. */
+.viewBar {
+  flex-wrap: wrap;
+}
+
+.viewBar b {
+  color: #e6edf3;
+  font-weight: 600;
+}
+
+/* The "view as" select sits at the far end of the bar. */
+.picker {
+  margin-left: auto;
+}
+
+/* Payouts and Weeks share one set of column widths, so Reports, Appeals and
+   Total line up down the page. Phones size the columns to their content. */
+@media (min-width: 769px) {
+  .grid {
+    table-layout: fixed;
+  }
+
+  .grid thead th:first-child {
+    width: 34%;
+  }
+
+  .grid thead th:nth-child(n+2):nth-child(-n+4) {
+    width: 14%;
+  }
+}
+
+/* One short title above each table. */
+.title {
+  margin: 0 0 8px;
+  color: #e6edf3;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.viewBar.viewBarMod {
+  border-color: #d29922;
+}
+
+.viewBarMod b {
+  color: #e3b341;
+}
+
+.table {
+  margin-bottom: 24px;
+}
+
+/* thead/tbody add one element of specificity so these beat .activityTable
+   whatever order the two stylesheets load in */
+.table thead th,
+.table tbody td {
+  text-align: left;
+}
+
+.table tbody td:first-child {
+  color: #e6edf3;
+}
+
+.table tbody .monthRow td {
+  background: #161b22;
+  font-weight: 700;
+}
+
+.status {
+  color: #b1bac4;
+  font-weight: 500;
+}
+
+.actions {
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+.actions > * + * {
+  margin-left: 12px;
+}
+
+.muted {
+  color: #8b949e;
+  font-weight: 400;
+}
+
+.ok {
+  color: #3fb950;
+  font-weight: 600;
+}
+
+/* One line between a title and its table. */
+.note {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+}
+
+/* Something is waiting on a person. */
+.wait {
+  color: #e3b341;
+  font-weight: 600;
+}
+
+.error {
+  color: #f85149;
+  margin: 0 0 12px;
+}
+
+.warning {
+  margin: 0 0 24px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #3d1f1f;
+  color: #ffa198;
+  font-weight: 600;
+}
+
+.settings {
+  margin-top: 8px;
+}
+
+.settings summary {
+  cursor: pointer;
+  color: #e6edf3;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #b1bac4;
+  font-size: 0.85rem;
+}
+
+.settings .form {
+  align-items: flex-end;
+}
+
+.detail {
+  padding: 8px 0;
+}
+
+.detail .muted {
+  margin: 0 0 12px;
+}
+
+.more {
+  margin-top: 12px;
+  color: #b1bac4;
+}
+
+.more summary {
+  cursor: pointer;
+  color: #e6edf3;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(120px, 1.5fr) 2fr;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 768px) {
+  .form input,
+  .field {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .line {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .actions {
+    white-space: normal;
+  }
+
+  /* .filterBar is a column here. */
+  .picker {
+    margin-left: 0;
+  }
+
+  /* Five columns on a phone: take back the wide first column and some padding. */
+  .grid thead th,
+  .grid tbody td {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+
+  .grid thead th:first-child,
+  .grid tbody td:first-child {
+    min-width: 0;
+    padding-left: 10px;
+  }
+}

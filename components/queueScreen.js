@@ -95,10 +95,8 @@ function ReservedValue({ value, dim }) {
 // local clock that no skew, offset or NTP step can reach. It stays a timestamp
 // difference and never a counter, so a throttled tab still cannot lose seconds.
 //
-// Module-scoped and KEYED on queuedAt rather than a ref: the exit ghost is a
-// separate mount (key="queue-exit") rendering the same frozen queuedAt, and a
-// per-mount ref would restart its clock at 0:00 mid-fade. Keying also makes a
-// stale anchor impossible, since a new queue brings a new queuedAt.
+// A remount during the same search keeps its clock. A new queue brings
+// a new queuedAt and starts from zero.
 let clockAnchor = { key: null, at: 0 };
 function anchorFor(queuedAt) {
   if (clockAnchor.key !== queuedAt) clockAnchor = { key: queuedAt, at: performance.now() };

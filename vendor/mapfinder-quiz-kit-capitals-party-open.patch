@@ -1,0 +1,22 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -4377,6 +4377,9 @@
+   const pin = party ? partyPin.pin : soloPin;
+   const round = party ? party.location : rounds[idx] || null;
+   const roundId = party ? party.key : `${runKey}:${idx}`;
++  // The globe opens toward the first location once round 1 starts. A party
++  // has no solo list; its first location stays the same for the whole run.
++  const opening = party ? party.starting ? null : party.gd.locations?.[0] ?? null : rounds[0] || null;
+   const result = party ? party.revealed && round && party.points != null ? {
+     id: roundId,
+     lat: pin?.lat,
+@@ -4767,7 +4770,8 @@
+         aim: true,
+         beacons: "gl",
+         homeFill: 0.48,
+-        openAt: rounds[0] ? { lat: rounds[0].lat, lng: rounds[0].long } : null,
++        openAt: opening ? { lat: opening.lat, lng: opening.long } : null,
++        openId: party?.gd.runId,
+         pin: phase === "done" ? recapReveal?.guess ? { ...recapReveal.guess, country: null } : null : ahead ? null : pin,
+         marks: party ? partyGuessMarks(mp, party, t) : phase !== "done" ? playMarks : focusRow ? void 0 : recapMarks,
+         marksOverview: !party && phase === "done",

@@ -18,7 +18,8 @@ const initMakeMap = {
     edit: false,
     mapId: "",
 };
-export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions, shown, onClose, onExitComplete, session, text, customChooseMapCallback, chosenMap, showAllCountriesOption, showOptions, showTimerOption, hideCountryGuessrModes }) {
+export default function MapsModal({ partyPicker, gameOptions, mapModalClosing, setGameOptions, shown, onClose, onExitComplete, session, text, customChooseMapCallback, chosenMap, showAllCountriesOption, showOptions, showTimerOption, allowBlink, hideCountryGuessrModes }) {
+    const duration = partyPicker ? (mapModalClosing ? 130 : 180) : MAP_MODAL_ANIM_MS;
     const [makeMap, setMakeMap] = useState(initMakeMap);
     const [searchTerm, setSearchTerm] = useState("");
     const [searchResults, setSearchResults] = useState([]);
@@ -28,13 +29,14 @@ export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions
     // selecting a country/continent guessr map flips `screen` mid-animation,
     // which collapses the .map-options row and shifts the modal layout while
     // it's still fading out.
-    const frozenOptionsRef = useRef({ showOptions, showTimerOption, showAllCountriesOption });
+    const frozenOptionsRef = useRef({ showOptions, showTimerOption, showAllCountriesOption, allowBlink });
     if (!mapModalClosing) {
-        frozenOptionsRef.current = { showOptions, showTimerOption, showAllCountriesOption };
+        frozenOptionsRef.current = { showOptions, showTimerOption, showAllCountriesOption, allowBlink };
     }
     const effectiveShowOptions = mapModalClosing ? frozenOptionsRef.current.showOptions : showOptions;
     const effectiveShowTimerOption = mapModalClosing ? frozenOptionsRef.current.showTimerOption : showTimerOption;
     const effectiveShowAllCountriesOption = mapModalClosing ? frozenOptionsRef.current.showAllCountriesOption : showAllCountriesOption;
+    const effectiveAllowBlink = mapModalClosing ? frozenOptionsRef.current.allowBlink : allowBlink;
 
     useEffect(() => {
         if (!mapModalClosing) {
@@ -46,9 +48,9 @@ export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions
             if (exitOnceRef.current) return;
             exitOnceRef.current = true;
             onExitComplete();
-        }, MAP_MODAL_ANIM_MS);
+        }, duration);
         return () => window.clearTimeout(id);
-    }, [mapModalClosing, onExitComplete]);
+    }, [mapModalClosing, onExitComplete, duration]);
 
     // REMOVED: const { handleSearch } = useMapSearch(session, setSearchResults);
     // REMOVED: useEffect for handleSearch - MapView now handles all search logic to avoid duplicate API calls
@@ -71,22 +73,23 @@ export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions
     return (
         <Modal
             classNames={{
+                root: partyPicker ? "party-map-picker" : undefined,
                 modal: "g2_modal map-modal-full",
                 modalContainer: "map-modal-full-container",
-                modalAnimationIn: "mapModalShellIn",
-                modalAnimationOut: "mapModalShellOut",
+                modalAnimationIn: partyPicker ? "mapModalOverlayIn" : "mapModalShellIn",
+                modalAnimationOut: partyPicker ? "mapModalOverlayOut" : "mapModalShellOut",
                 overlayAnimationIn: "mapModalOverlayIn",
                 overlayAnimationOut: "mapModalOverlayOut",
             }}
             styles={{
                 modal: styles.modalShell,
                 modalContainer: styles.modalContainer,
-                overlay: styles.overlayDisable // Disable library's overlay scroll behavior
+                overlay: partyPicker ? { background: "transparent" } : styles.overlayDisable
             }}
             open={shown && !mapModalClosing}
             onClose={onClose}
             showCloseIcon={false}
-            animationDuration={MAP_MODAL_ANIM_MS}
+            animationDuration={duration}
             blockScroll={false} // Critical: prevent library from blocking body scroll
             closeOnOverlayClick={true}
         >
@@ -96,6 +99,7 @@ export default function MapsModal({ gameOptions, mapModalClosing, setGameOptions
                     <MapView
                         showOptions={effectiveShowOptions}
                         showTimerOption={effectiveShowTimerOption}
+                        allowBlink={effectiveAllowBlink}
                         showAllCountriesOption={effectiveShowAllCountriesOption}
                         hideCountryGuessrModes={hideCountryGuessrModes}
                         chosenMap={chosenMap}

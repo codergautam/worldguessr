@@ -1,5 +1,34 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { maskPlaceholders, unmaskPlaceholders } from '../scripts/translationPlaceholders.cjs';
+import en from '../public/locales/en/common.json';
+import overrides from '../mobile/src/shared/localeOverrides.json';
+import webNews from '../components/changelog.json';
+import appNews from '../mobile/src/data/changelog.json';
+
+describe('shipping translations', () => {
+  const slots = value => (value.match(/{{\w+}}/g) || []).sort();
+
+  it.each(['de', 'es', 'fr', 'ru'])('%s has every key and preserves each placeholder', lang => {
+    const table = JSON.parse(readFileSync(new URL(`../public/locales/${lang}/common.json`, import.meta.url), 'utf8'));
+    for (const [source, localized] of [[en, table], [overrides.en, overrides[lang]]]) {
+      expect(Object.keys(localized).sort()).toEqual(Object.keys(source).sort());
+      for (const [key, value] of Object.entries(localized)) {
+        expect(value.trim(), key).not.toBe('');
+        expect(slots(value), key).toEqual(slots(source[key]));
+      }
+    }
+  });
+
+  it('resolves web and app release highlights through the shared dictionary', () => {
+    for (const entry of [...webNews, ...appNews]) {
+      for (const { titleKey, textKey } of entry.highlights || []) {
+        expect(en[titleKey], titleKey).toBeTruthy();
+        expect(en[textKey], textKey).toBeTruthy();
+      }
+    }
+  });
+});
 
 // The masking pair is what stands between Google Translate and every {{var}}
 // in every locale file. A false "ok" here ships a string that interpolates the

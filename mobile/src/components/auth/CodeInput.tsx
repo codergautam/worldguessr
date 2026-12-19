@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, TextInput } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import Reanimated, {
   Easing,
   useAnimatedStyle,
@@ -48,8 +49,6 @@ const BAD_SOFT = 'rgba(248, 113, 113, 0.12)';
 function Caret() {
   const opacity = useSharedValue(1);
   useEffect(() => {
-    // A looping idle animation: the raw withRepeat honours the OS Reduce
-    // Motion setting on purpose (see daily/anims.ts).
     opacity.value = withRepeat(rnWithTiming(0, { duration: 500 }), -1, true);
   }, [opacity]);
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
@@ -117,7 +116,7 @@ export default function CodeInput({
   length = 6,
   label,
 }: CodeInputProps) {
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const [focused, setFocused] = useState(false);
   const shakeX = useSharedValue(0);
 
@@ -182,7 +181,9 @@ export default function CodeInput({
         autoComplete={Platform.OS === 'ios' ? 'one-time-code' : 'sms-otp'}
         // No maxLength: it cuts a pasted "1 2 3 4 5 6" to "1 2 3 " before
         // handleChange can strip the spaces. handleChange caps the length.
-        caretHidden
+        // Preserve UIKit's caret rect for the edit menu, and hide the tint instead.
+        caretHidden={Platform.OS !== 'ios'}
+        selectionColor={Platform.OS === 'ios' ? 'transparent' : undefined}
         autoCorrect={false}
         spellCheck={false}
         contextMenuHidden={false}
@@ -200,6 +201,7 @@ const styles = StyleSheet.create({
   },
   digit: {
     width: 50,
+    flexShrink: 1,
     height: 64,
     borderWidth: 2,
     borderColor: 'transparent',
@@ -225,8 +227,8 @@ const styles = StyleSheet.create({
     backgroundColor: INK,
   },
   hiddenInput: {
-    ...StyleSheet.absoluteFillObject,
-    opacity: 0,
+    ...StyleSheet.absoluteFill,
+    // iOS excludes zero-opacity views from hit testing.
     color: 'transparent',
     fontSize: 16,
   },

@@ -477,6 +477,8 @@
 }
 
 .reportCard {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 200px;
   background: #0d1117;
   border: 1px solid #30363d;
   border-radius: 8px;

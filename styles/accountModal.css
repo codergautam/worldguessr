@@ -89,7 +89,7 @@
     cursor: pointer;
     font-size: 20px;
     font-weight: bold;
-    transition: all 0.3s ease;
+    transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
     box-shadow: 0 4px 15px rgba(220, 53, 69, 0.4);
     position: relative;
     z-index: 1000;
@@ -158,7 +158,7 @@
     border-radius: 25px;
     color: white;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
     white-space: nowrap;
     font-size: 14px;
     font-weight: 500;
@@ -279,29 +279,55 @@
     filter: brightness(1.08);
 }
 
+/* Muted red so it reads as the exit without outshouting the account actions
+   above it: translucent fill, thin border, no glow. */
 .logout-button {
-    background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
-    border: none;
-    color: white;
-    padding: 15px 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-height: 42px;
+    padding: 8px 16px;
+    border: 1px solid rgba(220, 100, 110, 0.45);
     border-radius: 25px;
-    font-size: 16px;
-    font-weight: 600;
+    background: rgba(220, 53, 69, 0.12);
+    color: #fff;
     cursor: pointer;
-    transition: all 0.3s ease;
-    box-shadow: 0 4px 15px rgba(220, 53, 69, 0.3);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    transition: background-color 180ms ease, border-color 180ms ease;
 }
 
 .logout-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(220, 53, 69, 0.4);
-    background: linear-gradient(135deg, #c82333 0%, #bd2130 100%);
+    background: rgba(220, 53, 69, 0.24);
+    border-color: rgba(235, 120, 130, 0.7);
 }
 
 .logout-button:active {
-    transform: translateY(0);
+    background: rgba(220, 53, 69, 0.18);
+}
+
+/* Settings modal variant: sits on the bare photo, so it needs a solid fill. */
+.logout-button--solid {
+    background: rgba(185, 45, 58, 0.9);
+    border-color: rgba(235, 120, 130, 0.7);
+}
+
+.logout-button--solid:hover {
+    background: rgba(205, 55, 68, 0.95);
+    border-color: rgba(245, 140, 150, 0.85);
+}
+
+.logout-button--solid:active {
+    background: rgba(170, 40, 52, 0.95);
+}
+
+.logout-button:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.9);
+    outline-offset: 2px;
 }
 
 /* Responsive Design */
@@ -344,11 +370,6 @@
     .account-modal-body {
         padding: 20px;
         border-radius: 15px;
-    }
-
-    .logout-button {
-        padding: 12px 24px;
-        font-size: 14px;
     }
 }
 
@@ -492,11 +513,101 @@
     height: auto !important;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .account-profile-action,
-    .account-profile-action:hover,
-    .account-profile-action:active {
-        transition: none;
-        transform: none;
-    }
+/* The header stays in place when the active tab changes. */
+.account-modal-content {
+    padding: clamp(6px, 1.4vh, 16px) clamp(10px, 2.5vw, 20px);
+    gap: clamp(8px, 1.6vh, 16px);
+}
+.account-modal-container { background-color: rgba(3, 18, 16, .45); }
+.account-modal-content[data-dashboard="true"] .account-modal-body {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+    background: transparent;
+}
+.account-modal-content .account-modal-header {
+    flex: none;
+    margin: 0;
+    padding: 0;
+    gap: 8px;
+    border: 0;
+}
+.account-modal-content .account-modal-title { font-size: clamp(17px, 3.3vw, 36px); }
+.account-modal-title button { justify-content: center; min-width: 34px; height: 34px; }
+.account-modal-content .shop-header-actions { gap: clamp(6px, 2vw, 16px); }
+/* The Stamps chip wears the tabs' dark green and muted edge. The 1px border
+   gives back a pixel of padding so the chip keeps its height. */
+.account-modal-content .wallet__chip {
+    padding: 5px 11px;
+    gap: 6px;
+    background: rgba(48, 85, 75, .6);
+    border: 1px solid rgba(255, 255, 255, .2);
+    box-shadow: none;
+    transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+.account-modal-content .wallet__chip:hover {
+    background-color: rgba(72, 112, 100, .75);
+    border-color: rgba(255, 255, 255, .32);
+}
+.account-modal-content .wallet .stampMark { width: 30px; height: 30px; }
+.account-modal-content .wallet__value { font-size: 20px; }
+.account-modal-content .account-modal-close {
+    --close-size: clamp(40px, 4vw, 46px);
+    min-width: var(--close-size);
+    width: var(--close-size);
+    height: var(--close-size);
+}
+.account-modal-content .account-modal-nav-container { flex: none; margin: 0; padding: 0; }
+.account-modal-content .account-modal-nav { padding: 0; overflow: visible; }
+.account-modal-content .account-nav-item {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    padding: 0 2px;
+    height: clamp(40px, 5.25vw, 52px);
+    font-size: clamp(12px, 1.85vw, 18px);
+    border-radius: 15px;
+    background-color: rgba(48, 85, 75, .6);
+}
+.account-modal-content .account-nav-item:hover { background-color: rgba(72, 112, 100, .75); }
+.account-modal-content .account-nav-item.active {
+    border-color: #68ce68;
+    background-color: #248d36;
+    box-shadow: inset 0 0 12px #8aff8233, 0 3px 12px #0003;
+}
+/* The active tab's gradient sits on a layer that fades, so the highlight
+   moves between tabs smoothly instead of snapping. */
+.account-modal-content .account-nav-item { position: relative; isolation: isolate; }
+.account-modal-content .account-nav-item.active { background-image: none; }
+.account-modal-content .account-nav-item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--gradGreenBtn);
+    opacity: 0;
+    transition: opacity 180ms ease;
+    pointer-events: none;
+}
+.account-modal-content .account-nav-item.active::before { opacity: 1; }
+.account-modal-content .profile-actions { margin: 0; padding: 10px 0; }
+@media (max-width: 679px) {
+    .account-modal-content .account-nav-item { flex-direction: column; height: 50px; gap: 3px; position: relative; }
+    .account-modal-content .nav-label { display: block; font-size: clamp(9px, 2.45vw, 12px); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .account-modal-content .nav-badge { position: absolute; top: -3px; right: -2px; }
+    .account-modal-content .wallet__chip { padding: 5px 7px; gap: 3px; }
+    .account-modal-content .wallet .stampMark { width: 22px; height: 22px; }
+    .account-modal-content .wallet__value { font-size: 16px; }
+}
+@media (max-height: 540px) {
+    .account-modal-content .account-modal-title { font-size: 23px; }
+    .account-modal-content .account-nav-item { height: 40px; }
+    .account-modal-content .account-modal-close { width: 40px; height: 40px; min-width: 40px; }
+}
+@media (max-width: 355px) {
+    .account-modal-content .nav-label { display: none; }
+    .account-modal-content .nav-icon { font-size: 17px; }
+    .account-modal-content .account-nav-item { height: 44px; }
 }

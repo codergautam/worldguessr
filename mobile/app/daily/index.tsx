@@ -15,6 +15,7 @@ import SubmittingOverlay from '../../src/components/daily/SubmittingOverlay';
 import DailyBackground from '../../src/components/daily/DailyBackground';
 import ReviewPromptModal from '../../src/components/ReviewPromptModal';
 import { useReviewPrompt } from '../../src/hooks/useReviewPrompt';
+import { useSoloPresence } from '../../src/hooks/useWebSocket';
 import GameSurface, { type GameSurfaceHandle } from '../../src/components/game/GameSurface';
 import GameTimer from '../../src/components/game/GameTimer';
 import ConfettiBurst from '../../src/components/onboarding/ConfettiBurst';
@@ -97,6 +98,7 @@ export default function DailyScreen() {
   } = useDailyChallenge({ secret });
 
   const [phase, setPhase] = useState<Phase>('landing');
+  useSoloPresence(phase === 'game');
   const [currentRound, setCurrentRound] = useState(1);
   const [pinPoint, setPinPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
@@ -242,18 +244,6 @@ export default function DailyScreen() {
   const totalRounds = locationData?.locations?.length ?? 3;
   const currentLocation = locationData?.locations?.[Math.min(currentRound - 1, totalRounds - 1)] ?? null;
 
-  const handleStart = useCallback(() => {
-    if (results?.user?.disqualifiedToday) {
-      setShowDqModal(true);
-      return;
-    }
-    if (results?.user?.playedToday) {
-      setPhase('results');
-      return;
-    }
-    setPhase('confirming');
-  }, [results]);
-
   const handleConfirm = useCallback(() => {
     // Defensive reset — a stale prefetch must never short-circuit a fresh run.
     prefetchRef.current = null;
@@ -275,6 +265,23 @@ export default function DailyScreen() {
       setPhase('loading');
     }
   }, [locationData, fetchLocations]);
+
+  const dailyUser = results?.user;
+  const handleStart = useCallback(() => {
+    if (dailyUser?.disqualifiedToday) {
+      setShowDqModal(true);
+      return;
+    }
+    if (dailyUser?.playedToday) {
+      setPhase('results');
+      return;
+    }
+    if (dailyUser?.daysPlayed || dailyUser?.history?.length) {
+      handleConfirm();
+      return;
+    }
+    setPhase('confirming');
+  }, [dailyUser, handleConfirm]);
 
   const finishRound = useCallback(
     (guess: { lat: number; lng: number } | null) => {
@@ -457,7 +464,7 @@ export default function DailyScreen() {
         <DailyLanding
           today={date}
           distribution={results?.distribution ?? null}
-          userData={results?.user}
+          userData={dailyUser}
           isLoggedIn={isLoggedIn}
           onStartChallenge={handleStart}
           onClose={() => router.back()}
@@ -728,7 +735,7 @@ const styles = StyleSheet.create({
   // it, the meta tip sheet is absolutely positioned over it (DailyMetaSheet).
   bannerSlot: { width: '100%' },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 3000,
     elevation: 80,
   },

@@ -1,0 +1,112 @@
+--- a/package/dist/chunk-F5NYO3ED.js
++++ b/package/dist/chunk-F5NYO3ED.js
+@@ -83,4 +83,5 @@
+   shapes: spec({
+     id: "shapes",
++    partyRace: true,
+     stimulus: "outline",
+     input: "map",
+@@ -2900,5 +2901,5 @@
+ } = {}) {
+   const spec2 = getMode(mode);
+-  if (!spec2?.race) throw new Error(`raceRounds: not a race mode: ${mode}`);
++  if (!spec2?.race && !spec2?.partyRace) throw new Error(`raceRounds: not a race mode: ${mode}`);
+   if (spec2.pool === "board") throw new Error(`raceRounds: ${mode} plays a host's board (boardRounds)`);
+   const r = spec2.supportsRegion ? region : "all";
+--- a/package/dist/core/index.d.ts
++++ b/package/dist/core/index.d.ts
+@@ -36,4 +36,6 @@
+      */
+     race?: boolean;
++    /** Race in parties while keeping solo attempt scoring. */
++    partyRace?: boolean;
+     group?: string;
+     enabled: boolean;
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -2899,5 +2899,5 @@
+   }, [enabled, code, roundKey, loaded, src]);
+ }
+-function useShapes(url, want) {
++function useShapes(url, want, attempt = 0, onError) {
+   const [shapes, setShapes] = useState5(() => url ? shapeDone.get(url)?.shapes ?? null : null);
+   useEffect5(() => {
+@@ -2907,9 +2907,10 @@
+       if (on) setShapes(f.shapes);
+     }).catch(() => {
++      if (on) onError?.(true);
+     });
+     return () => {
+       on = false;
+     };
+-  }, [url, want]);
++  }, [url, want, attempt, onError]);
+   return shapes;
+ }
+@@ -3323,4 +3324,10 @@
+ function openTier(d) {
+   return d.groups.missed.length ? "missed" : d.groups.few.length ? "few" : "first";
++}
++function FindStimulus({ spec, shown, runKey, shapes, t, flagUrl, found }) {
++  return /* @__PURE__ */ jsxs6(Fragment6, { children: [
++    /* @__PURE__ */ jsx6("div", { className: "mf-find__stim", children: /* @__PURE__ */ jsx6(Swap, { id: shown ? `${runKey}:${shown.country}` : "none", ms: 300, children: shown && (spec.stimulus === "flag" ? /* @__PURE__ */ jsx6(ClothFlag, { className: "mf-find__flag", src: flagUrl(shown.country, 640), alt: t("quizFlagAlt"), waveKey: found ? 1 : 0, delay: found ? 60 : 420 }, shown.country) : /* @__PURE__ */ jsx6(Outline, { className: "mf-find__outline", shape: shapes?.[shown.country], alt: t("quizShapeAlt") }, shown.country)) }) }),
++    /* @__PURE__ */ jsx6("h2", { className: "mf-find__ask", children: t(`quiz${spec.id[0].toUpperCase()}${spec.id.slice(1)}Prompt`) })
++  ] });
+ }
+ function QuizRace(props) {
+@@ -3358,4 +3365,7 @@
+   const [loadError, setLoadError] = useState6(false);
+   const countries = useCountries(shapesSrc, loadAttempt, party ? setLoadError : void 0);
++  const outline = spec?.pool === "shapes";
++  const shapes = useShapes(props.shapesUrl, outline, loadAttempt, setLoadError);
++  const loaded = !!countries && (!outline || !!shapes);
+   const boardData = isBoard && countries?.data.board === region ? countries.data : null;
+   const name = (code2) => {
+@@ -3402,5 +3412,5 @@
+   }, [mode, isBoard, boardData]);
+   const partyOrder = useMemo3(() => party?.order.map((target) => pool.get(target)), [party?.order, pool]);
+-  const partyReady = !!countries && !!partyOrder?.length && partyOrder.every(Boolean);
++  const partyReady = loaded && !!partyOrder?.length && partyOrder.every((r) => r && (!outline || shapes[r.country]));
+   const mutedCodes = useMemo3(() => {
+     if (!isBoard || !partyReady || partyOrder.length >= pool.size) return void 0;
+@@ -3442,5 +3452,5 @@
+   // Facts in the host's language (countryFacts), else in English only; never
+   // on a board.
+-  const factsOn = (en || !!props.countryFacts) && !isBoard;
++  const factsOn = (en || !!props.countryFacts) && !isBoard && !outline;
+   const fact = useCountryFact(code, `${runKey}:${idx}`, factsOn, en ? null : props.countryFacts);
+   useEffect6(() => {
+@@ -3486,5 +3496,4 @@
+     startRef.current(wholeBoard());
+   }, [mode, region, islands, level, standby, isBoard, pool.size, !!party]);
+-  const loaded = !!countries;
+   useEffect6(() => {
+     if (!loaded || party) return;
+@@ -3671,6 +3680,6 @@
+     /* @__PURE__ */ jsx6("canvas", { ref: canvasRef, className: "mf-confetti", "aria-hidden": true }),
+     party?.renderStatus(idx, party.order.length),
+-    party?.playing && !countries && !loadError && /* @__PURE__ */ jsx6("div", { className: "mf-banner mf-display", role: "status", children: t("loading") }),
+-    party?.playing && (loadError || countries && !partyReady) && /* @__PURE__ */ jsxs6("section", { "data-blocks-map": "", className: "mf-plate mf-card mf-find mf-find--named", children: [t("error"), " ", /* @__PURE__ */ jsx6("button", { type: "button", className: "mf-btn mf-btn--secondary", onClick: () => {
++    party?.playing && !loaded && !loadError && /* @__PURE__ */ jsx6("div", { className: "mf-banner mf-display", role: "status", children: t("loading") }),
++    party?.playing && (loadError || loaded && !partyReady) && /* @__PURE__ */ jsxs6("section", { "data-blocks-map": "", className: "mf-plate mf-card mf-find mf-find--named", children: [t("error"), " ", /* @__PURE__ */ jsx6("button", { type: "button", className: "mf-btn mf-btn--secondary", onClick: () => {
+       countryCache.delete(shapesSrc);
+       setLoadError(false);
+@@ -3685,6 +3694,7 @@
+       /* @__PURE__ */ jsx6("span", { className: "mf-quiz-chip__row mf-num", children: loaded ? /* @__PURE__ */ jsx6(Stopwatch, { startedAt }) : "0:00" })
+     ] }) }),
+-    phase === "run" && code && /* @__PURE__ */ jsxs6("section", { "data-blocks-map": "", className: "mf-plate mf-card mf-find mf-find--named", "aria-live": "polite", children: [
++    phase === "run" && code && /* @__PURE__ */ jsxs6("section", { "data-blocks-map": "", className: `mf-plate mf-card mf-find${outline ? "" : " mf-find--named"}`, "aria-live": "polite", children: [
+       /* @__PURE__ */ jsxs6("button", { type: "button", className: "mf-tag mf-tag--hint", disabled: hinted || !!hint || !!party?.blocked, onClick: askHint, children: [HINT_BULB, en ? "Hint" : t("hint")] }),
++      outline ? /* @__PURE__ */ jsx6(FindStimulus, { spec, shown: order[idx], runKey, shapes, t }) :
+       /* @__PURE__ */ jsx6(Swap, { id: `${runKey}:${idx}`, className: "mf-race-prompt", animateHeight: true, ms: 340, children: /* @__PURE__ */ jsxs6(Fragment6, { children: [
+       /* @__PURE__ */ jsxs6("p", { className: "mf-find__heading", children: [
+@@ -4151,8 +4161,5 @@
+           )
+         ] })
+-      ] }) : /* @__PURE__ */ jsxs7(Fragment7, { children: [
+-        /* @__PURE__ */ jsx7("div", { className: "mf-find__stim", children: /* @__PURE__ */ jsx7(Swap, { id: shown ? `${runKey}:${shown.country}` : "none", ms: 300, children: shown && (spec.stimulus === "flag" ? /* @__PURE__ */ jsx7(ClothFlag, { className: "mf-find__flag", src: flagUrl(shown.country, 640), alt: t("quizFlagAlt"), waveKey: found ? 1 : 0, delay: found ? 60 : 420 }, shown.country) : /* @__PURE__ */ jsx7(Outline, { className: "mf-find__outline", shape: shapes?.[shown.country], alt: t("quizShapeAlt") }, shown.country)) }) }),
+-        /* @__PURE__ */ jsx7("h2", { className: "mf-find__ask", children: t(`quiz${spec.id[0].toUpperCase()}${spec.id.slice(1)}Prompt`) })
+-      ] }),
++      ] }) : /* @__PURE__ */ jsx7(FindStimulus, { spec, shown, runKey, shapes, t, flagUrl, found }),
+       fact && /* @__PURE__ */ jsxs7("p", { className: "mf-find__fact", children: [
+         /* @__PURE__ */ jsx7("b", { className: "mf-find__factlead", children: say(t, "quizDidYouKnow", "Did you know?") }),

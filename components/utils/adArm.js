@@ -1,7 +1,6 @@
 import { loadRampScript, preloadRampScript } from "./playwire";
 
-// Wait for both the interaction gate and the first slot so a new player's
-// tutorial stays ad-free until the first guess.
+// Wait for both the interaction gate and a current or imminent slot.
 let gateOpen = false;
 let slotSeen = false;
 

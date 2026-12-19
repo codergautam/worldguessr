@@ -1,0 +1,55 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -649,7 +649,7 @@
+       { id: "quiz-ocean", type: "background", paint: { "background-color": p.ocean } },
+       ...sat ? [{ id: "quiz-satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 100 } }] : [],
+       { id: LAND, type: "fill", source: "countries", paint: { "fill-color": landExpr(p) } },
+-      { id: "quiz-micro", type: "fill", source: "micro", paint: { "fill-color": ["coalesce", ["get", "color"], "rgba(255, 255, 255, 0.45)"] } },
++      { id: "quiz-micro", type: "circle", source: "micro", paint: { "circle-color": ["coalesce", ["get", "color"], "rgba(255, 255, 255, 0.45)"], "circle-radius": discRadiusExpr(35) } },
+       { id: "quiz-answer", type: "fill", source: "answer", paint: { "fill-color": p.answer, "fill-opacity": 0, "fill-opacity-transition": fade(700) } },
+       { id: "quiz-flare", type: "fill", source: "countries", paint: { "fill-layer-opacity": 0, "fill-layer-opacity-transition": fade(0), "fill-color": ["to-color", ["coalesce", ["feature-state", "flareColor"], "rgba(0,0,0,0)"]], "fill-opacity": ["coalesce", ["feature-state", "flare"], 0] } },
+       // The board's own country is left out: its outline is its states' edges.
+@@ -734,6 +734,15 @@
+ }
+ var BEACON_RADIUS_KM = 60;
+ var BEACON_DISC_SCALE = 1.9;
++// A small target's disc: its own size on the ground (discKm) once zoomed in
++// that far, never smaller on screen than DISC_MIN_PX, so it stays visible
++// and easy to hit. A tap counts within DISC_HIT_PX of its centre, or a few
++// pixels past its edge when it is drawn larger.
++var DISC_MIN_PX = 8;
++var DISC_HIT_PX = 22;
++var DISC_PX_PER_KM = 512 / 40075;
++var discRadiusExpr = (km) => ["max", DISC_MIN_PX, ["*", km * DISC_PX_PER_KM, ["^", 2, ["zoom"]]]];
++var discRadiusPx = (km, zoom) => Math.max(DISC_MIN_PX, km * DISC_PX_PER_KM * Math.pow(2, zoom));
+ var BEACON_BASE_M = 18e3;
+ var BEACON_HEIGHT_M = 7e5;
+ var BEACON_RISE_MS = 420;
+@@ -1824,12 +1833,13 @@
+     }
+     if (best) return best.code;
+     let px = Infinity;
++    const hit = Math.max(DISC_HIT_PX, discRadiusPx(live.current.discKm ?? 35, map.getZoom()) + 6);
+     for (const d of live.current.discs ?? []) {
+       const at = new LngLat(d.lng, d.lat);
+       if (map._camera.transform.isLocationOccluded(at)) continue;
+       const p = map.project(at);
+       const dist = Math.hypot(p.x - point.x, p.y - point.y);
+-      if (dist <= (d.assist ? 24 : 14) && dist < px) {
++      if (dist <= (d.assist ? hit + 10 : hit) && dist < px) {
+         best = d;
+         px = dist;
+       }
+@@ -1840,10 +1850,11 @@
+   useEffect2(() => {
+     const map = s.map;
+     if (!map || !ready) return;
++    map.setPaintProperty("quiz-micro", "circle-radius", discRadiusExpr(props.discKm ?? 35));
+     setOverlay(map, "micro", fc((props.discs ?? []).map((d) => ({
+       type: "Feature",
+       properties: { code: d.code, color: d.color ?? null },
+-      geometry: { type: "Polygon", coordinates: [discRing(d.lng, d.lat, props.discKm ?? 35)] }
++      geometry: { type: "Point", coordinates: [d.lng, d.lat] }
+     }))));
+   }, [discKey, ready, props.discKm]);
+   useEffect2(() => {

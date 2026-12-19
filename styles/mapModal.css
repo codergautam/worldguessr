@@ -37,6 +37,11 @@
   --map-bg-overlay: rgba(var(--surfChannels), 0.05);
 }
 
+.party-map-picker.react-responsive-modal-root { z-index: 2011; }
+.party-map-picker .g2_modal.map-modal-full.react-responsive-modal-modal {
+  animation-timing-function: ease-in-out !important;
+}
+
 /* Fullscreen map modal — open/close on the actual react-responsive-modal dialog node */
 @keyframes mapModalShellIn {
   from {
@@ -253,10 +258,6 @@
   margin: 0 auto;
 }
 
-/* The compound `.map-search-section .map-search-input` selector outranks the
-   unscoped `input[type="text"]` rule in styles/multiPlayerModal.css (specificity
-   0,1,1) which otherwise wins and forces padding:10px / margin:10px onto this
-   input — that's what was causing the search icon to overlap the placeholder. */
 .map-search-section .map-search-input {
   width: 100%;
   padding: 12px 24px 12px 56px;
@@ -366,7 +367,16 @@
 /* Timer checkbox — same family as .sv-mode-select: dark field, map-primary
    border, real size. The 18px accent-color native box read as a stray dot
    next to the styled dropdown. */
-.map-option-timer input[type="checkbox"] {
+.map-option-roads {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: white;
+  font-size: 1rem;
+}
+
+.map-option-timer input[type="checkbox"],
+.map-option-roads input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
   width: 24px;
@@ -379,11 +389,13 @@
   flex-shrink: 0;
 }
 
-.map-option-timer input[type="checkbox"]:hover {
+.map-option-timer input[type="checkbox"]:hover,
+.map-option-roads input[type="checkbox"]:hover {
   border-color: white;
 }
 
-.map-option-timer input[type="checkbox"]:checked {
+.map-option-timer input[type="checkbox"]:checked,
+.map-option-roads input[type="checkbox"]:checked {
   background-color: var(--map-primary);
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='13' height='11' viewBox='0 0 13 11'><path d='M1.5 5.5l3.5 3.5L11.5 1.5' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
   background-repeat: no-repeat;
@@ -407,6 +419,21 @@
   text-align: center;
   font-weight: 600;
   color: white;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hidden widest label and the real one share one grid cell (mapView.js). */
+.timer-slider-num {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.timer-slider-num > * {
+  grid-area: 1 / 1;
+}
+
+.timer-slider-num > [aria-hidden="true"] {
+  visibility: hidden;
 }
 
 /* Category Pills Navigation */
@@ -649,10 +676,8 @@
   color: white;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .map-tile {
-    animation: tileFadeIn var(--map-animation-duration) cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
+.map-tile {
+  animation: tileFadeIn var(--map-animation-duration) cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 @keyframes tileFadeIn {
@@ -802,20 +827,29 @@
 }
 
 .map-tile__heart {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px 6px;
+  gap: 4px;
+  padding: 4px 8px;
   background: rgba(110, 20, 30, 0.65);
   border: 1px solid rgba(220, 53, 69, 0.55);
   border-radius: 8px;
   color: #ff6b7a;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
   transition: var(--map-transition);
   white-space: nowrap;
   justify-content: center;
+}
+
+/* A finger-sized tap area around the pill, so a near miss doesn't open the
+   map. Not on a disabled pill, which would swallow taps meant for the card. */
+.map-tile__heart:not(.disabled)::after {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
 }
 
 .map-tile__heart:hover:not(.disabled) {
@@ -1095,11 +1129,6 @@
 
   .map-tile__actions {
     gap: 4px;
-  }
-
-  .map-tile__heart {
-    padding: 2px 5px;
-    font-size: 0.7rem;
   }
 
   .map-back-btn,
@@ -1448,15 +1477,6 @@
   box-shadow: 0 6px 20px rgba(220, 53, 69, 0.3);
 }
 
-/* Upload Success State */
-.make-map-form > div:has(button:contains("Clear Upload")) {
-  padding: 20px;
-  background: rgba(40, 167, 69, 0.15);
-  border: 1px solid rgba(40, 167, 69, 0.3);
-  border-radius: 12px;
-  margin-top: 16px;
-}
-
 /* Links */
 .make-map-form a {
   color: #5bc0de;
@@ -1506,18 +1526,6 @@
   }
 }
 
-/* Respect reduced-motion: kill the image fade and the hover lift. */
-@media (prefers-reduced-motion: reduce) {
-  .map-tile-image img {
-    transition: none;
-    opacity: 1;
-  }
-  .map-tile,
-  .map-tile:hover {
-    transition: none;
-    transform: none;
-  }
-}
 
 /* Hide map modal sidebar on short screens */
 @media (max-height: 600px) {

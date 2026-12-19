@@ -19,44 +19,78 @@ import {
   TextInput,
   StyleSheet,
   ActivityIndicator,
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   ScrollView,
   Platform,
   useWindowDimensions,
 } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import SiteBackground from '../../src/components/SiteBackground';
 import { Pressable } from '../../src/components/ui/SfxPressable';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { colors, t } from '../../src/shared';
 import { haptics } from '../../src/services/haptics';
+import { wsService } from '../../src/services/websocket';
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
+import { useAuthStore } from '../../src/store/authStore';
 import { useMultiplayerStore } from '../../src/store/multiplayerStore';
 import { dismissAllSafe } from '../../src/utils/navigation';
 
 export default function PartyJoinScreen() {
+  const router = useRouter();
+  const navigation = useNavigation();
+  const ownJoin = useRef<string | null>(null);
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('removed', () => {
+      if (ownJoin.current) useMultiplayerStore.getState().cancelPartyJoin(ownJoin.current);
+    });
+    // Effect cleanup runs before `removed` fires, so unsubscribe a microtask later.
+    return () => queueMicrotask(unsubscribe);
+  }, [navigation]);
+  const { fromQuiz } = useLocalSearchParams<{ fromQuiz?: string }>();
   // Landscape is height-bound: the auto-focused number pad covers most of a short
   // viewport, so the content is made scrollable and the input/button are compacted.
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isLandscape = width > height;
-  const inputRef = useRef<TextInput>(null);
-  const joinTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const [code, setCode] = useState('');
-  const [joining, setJoining] = useState(false);
+  const verified = useMultiplayerStore((s) => s.verified);
+  const connecting = useMultiplayerStore((s) => s.connecting);
+  const joined = useMultiplayerStore((s) => s.inGame);
+  const joining = useMultiplayerStore((s) => !!s.partyJoin || s.inGame);
+  const joinDisabled = connecting || (verified && (code.length !== 6 || joining));
 
   const joinPrivateGame = useMultiplayerStore((s) => s.joinPrivateGame);
   const joinError = useMultiplayerStore((s) => s.joinError);
-  // Set when a join bounced off the server's login gate: PartyLoginGate is
-  // raising the login sheet over this screen, so the attempt is resolved even
-  // though there is deliberately no error text to show.
-  const pendingLoginJoin = useMultiplayerStore((s) => s.pendingLoginJoin);
 
-  // Auto-focus input
+  // The join route stays underneath the lobby. Keep the spinner through the
+  // server reply and fade the controls over the shared photo during the push.
+  const formOpacity = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    const timer = setTimeout(() => inputRef.current?.focus(), 300);
+    if (!joined) {
+      formOpacity.setValue(1);
+      return;
+    }
+    inputRef.current?.blur();
+    const fade = Animated.timing(formOpacity, {
+      toValue: 0, duration: 160, easing: Easing.out(Easing.quad), useNativeDriver: true,
+    });
+    fade.start();
+    return () => fade.stop();
+  }, [joined, formOpacity]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (navigation.isFocused() && !useMultiplayerStore.getState().inGame) inputRef.current?.focus();
+    }, 300);
     return () => clearTimeout(timer);
-  }, []);
+  }, [navigation]);
 
   // Clear error when code changes
   useEffect(() => {
@@ -65,34 +99,30 @@ export default function PartyJoinScreen() {
     }
   }, [code]);
 
-  // The attempt resolved without a game: either a plain error, or the login
-  // gate (which shows a sheet instead of an error). Re-enable the button.
-  useEffect(() => {
-    if (joinError || pendingLoginJoin) {
-      setJoining(false);
-      if (joinTimeoutRef.current) clearTimeout(joinTimeoutRef.current);
-    }
-  }, [joinError, pendingLoginJoin]);
-
-  // Clear the safety timeout on unmount (success navigates away before it fires).
-  useEffect(() => () => {
-    if (joinTimeoutRef.current) clearTimeout(joinTimeoutRef.current);
-  }, []);
-
   const handleJoin = () => {
+    const { verified, connecting } = useMultiplayerStore.getState();
+    if (connecting) return;
+    if (!verified) {
+      useMultiplayerStore.setState({ connecting: true });
+      void wsService.connect(useAuthStore.getState().secret, true);
+      return;
+    }
     if (code.length !== 6) return;
     haptics.medium(); // committing to join a party
-    setJoining(true);
-    joinPrivateGame(code);
-    // Safety net: if the server never answers (dropped packet / silent drop),
-    // re-enable the button instead of spinning forever.
-    if (joinTimeoutRef.current) clearTimeout(joinTimeoutRef.current);
-    joinTimeoutRef.current = setTimeout(() => setJoining(false), 5000);
+    if (joinPrivateGame(code)) ownJoin.current = useMultiplayerStore.getState().partyJoin?.requestId ?? null;
+    else useMultiplayerStore.setState({ joinError: t('errorOccurredTryAgain') });
+  };
+
+  const status = verified ? joinError : connecting ? null : t('multiplayerNotConnected');
+
+  const close = () => {
+    if (fromQuiz === '1' && router.canGoBack()) router.back();
+    else dismissAllSafe();
   };
 
   return (
     <View style={styles.container}>
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       <View style={styles.darkOverlay} />
       <LinearGradient
         colors={[
@@ -100,11 +130,17 @@ export default function PartyJoinScreen() {
           'rgba(20, 65, 25, 0.6)',
           'rgba(0, 0, 0, 0.7)',
         ]}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
-      <SafeAreaView style={styles.flex} edges={['top', 'bottom', 'left', 'right']}>
+      <Animated.View
+        pointerEvents={joined ? 'none' : 'auto'}
+        style={[styles.flex, {
+          opacity: formOpacity, paddingTop: insets.top, paddingBottom: insets.bottom,
+          paddingLeft: insets.left, paddingRight: insets.right,
+        }]}
+      >
         <View style={styles.header}>
-          <Pressable onPress={() => dismissAllSafe()} style={styles.backBtn}>
+          <Pressable onPress={close} style={styles.backBtn}>
             <Ionicons name="close" size={24} color={colors.white} />
           </Pressable>
           <Text style={styles.headerTitle}>{t('joinGame')}</Text>
@@ -127,42 +163,41 @@ export default function PartyJoinScreen() {
               ref={inputRef}
               style={[styles.codeInput, isLandscape && styles.codeInputLandscape]}
               value={code}
-              onChangeText={(text) => setCode(text.replace(/\D/g, '').slice(0, 6))}
+              // a pasted invite link gives its code; anything else, its digits
+              onChangeText={(text) => setCode((/party=(\d{6})/.exec(text)?.[1] ?? text.replace(/\D/g, '')).slice(0, 6))}
               keyboardType="number-pad"
-              maxLength={6}
               placeholder="000000"
               placeholderTextColor="rgba(255, 255, 255, 0.2)"
               autoFocus
             />
 
-            {joinError && <Text style={styles.errorText}>{joinError}</Text>}
+            {status && <Text style={styles.errorText} accessibilityLiveRegion="polite">{status}</Text>}
 
             <Pressable
               style={({ pressed }) => [
                 styles.joinBtn,
                 isLandscape && styles.joinBtnLandscape,
-                code.length !== 6 && styles.joinBtnDisabled,
-                pressed && code.length === 6 && { opacity: 0.85 },
+                joinDisabled && styles.joinBtnDisabled,
+                pressed && { opacity: 0.85 },
               ]}
               onPress={handleJoin}
-              disabled={code.length !== 6 || joining}
+              disabled={joinDisabled}
             >
-              {joining ? (
-                <ActivityIndicator color={colors.white} />
-              ) : (
-                <Text style={styles.joinBtnText}>{t('join')}</Text>
-              )}
+              <Text style={[styles.joinBtnText, verified && joining && styles.hiddenLabel]}>
+                {t(connecting ? 'connecting' : verified ? 'join' : 'retry')}
+              </Text>
+              {verified && joining && <ActivityIndicator style={StyleSheet.absoluteFill} color={colors.white} />}
             </Pressable>
           </ScrollView>
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </Animated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a1a0c' },
-  darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  container: { flex: 1, backgroundColor: 'transparent' },
+  darkOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',
@@ -222,5 +257,6 @@ const styles = StyleSheet.create({
   },
   joinBtnLandscape: { marginTop: spacing.lg },
   joinBtnDisabled: { opacity: 0.5 },
+  hiddenLabel: { opacity: 0 },
   joinBtnText: { color: colors.white, fontSize: fontSizes.md, fontFamily: 'Lexend-Bold' },
 });

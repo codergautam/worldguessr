@@ -69,7 +69,7 @@ export function useDailyChallenge({ secret, dateOverride, autoFetchResults = fal
     setLoadingLocations(true);
     setLocationError(null); // clear any stale error so a retry can succeed cleanly
     try {
-      const data = await api.dailyChallenge.locations(date, secret ?? undefined);
+      const data = await api.dailyChallenge.locations(date);
       // No usable locations is as unplayable as a network failure — surface it as
       // an error so the UI blocks the run rather than entering a broken game.
       if (!data?.locations?.length) {

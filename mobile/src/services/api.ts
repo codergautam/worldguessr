@@ -1,4 +1,6 @@
 import { GameSettings, t } from '../shared';
+import type { RaceResult } from '@shared/modes/history';
+import type { SoloRace } from '@shared/modes/run';
 import { API_URL, AUTH_URL, HTTP_TIMEOUT_MS } from '../constants/config';
 import { fetchWithTimeout, TimeoutError } from './fetchWithTimeout';
 import type {
@@ -27,6 +29,22 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
   }
+}
+
+/** A player on the Duos board (api/leaderboard.js mode=duos). */
+export interface LeaderboardDuoPlayer {
+  username: string;
+  countryCode: string | null;
+  nameGlow: string | null;
+}
+
+/** One of the viewer's duos, with its rank on the board being viewed. */
+export interface LeaderboardDuo {
+  rank: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  partner: LeaderboardDuoPlayer;
 }
 
 export interface MapItem {
@@ -409,7 +427,7 @@ export const api = {
       body: JSON.stringify({ token: secret, username }),
     });
     const data = await response.json();
-    return data as { success?: boolean; message?: string; pendingReview?: boolean };
+    return data as { success?: boolean; message?: string; pendingReview?: boolean; firstUsername?: boolean };
   },
 
   // Restore session with stored secret (matches web auth.js flow)
@@ -540,9 +558,15 @@ export const api = {
       /** Rated-game count — drives the v2 K-factor schedule. */
       ratedGames?: number;
       duels_wins: number;
+      playTimeSeconds?: number | null;
+      winStreak?: { current: number; best: number } | null;
+      winStreak2v2?: { current: number; best: number } | null;
       duels_losses: number;
       duels_tied: number;
       win_rate: number;
+      // Ranked 2v2 rating; null until the account plays a rated 2v2.
+      elo2v2?: number | null;
+      rank2v2?: number | null;
       // 2v2 team stats — in the same payload (api/eloRank.js), no extra fetch.
       team2v2_wins?: number;
       team2v2_losses?: number;
@@ -553,6 +577,7 @@ export const api = {
 
   userProgression: async (identifier: { username: string } | { userId: string }) => {
     return fetchApi<{
+      ratingScaleV2?: boolean;
       progression: Array<{
         timestamp: string;
         totalXp: number;
@@ -562,6 +587,13 @@ export const api = {
         elo?: number;
         eloChange?: number;
         eloRank?: number;
+      }>;
+      /** Ranked 2v2 history, one point per rated 2v2. Absent on older servers. */
+      progression2v2?: Array<{
+        timestamp: string;
+        elo: number;
+        eloRank?: number;
+        eloChange?: number;
       }>;
     }>('/api/userProgression', {
       method: 'POST',
@@ -576,19 +608,23 @@ export const api = {
     });
   },
 
-  // Leaderboard
+  // Leaderboard. On the duos board each row is a LeaderboardDuo.
   leaderboard: async (options: {
-    mode?: 'xp' | 'elo';
+    /** 'duos' is the ranked 2v2 board of pairs by wins together. */
+    mode?: 'xp' | 'elo' | 'elo2v2' | 'duos';
     pastDay?: boolean;
     username?: string;
     /** Viewer opt-in to see the rows the ranked activity window hides. */
     includeInactive?: boolean;
+    /** Only players with this flag (for duos, both players). */
+    country?: string | null;
   } = {}) => {
     const params = new URLSearchParams();
     if (options.mode) params.set('mode', options.mode);
     if (options.pastDay) params.set('pastDay', 'true');
     if (options.username) params.set('username', options.username);
     if (options.includeInactive) params.set('includeInactive', 'true');
+    if (options.country) params.set('country', options.country);
 
     return fetchApi<{
       leaderboard: Array<{
@@ -599,6 +635,10 @@ export const api = {
         countryCode?: string;
         /** Equipped name-glow sku (api/leaderboard.js sendableUser). */
         nameGlow?: string | null;
+        /** Duos board rows carry the pair and their record instead of a score. */
+        players?: LeaderboardDuoPlayer[];
+        wins?: number;
+        losses?: number;
       }>;
       myRank?: number;
       myElo?: number;
@@ -615,8 +655,17 @@ export const api = {
       /** Rows currently include the players the window would hide. */
       inactiveShown?: boolean;
       myRankHidden?: boolean;
+      /** Duos board: the viewer's best duos with their ranks, and how many they have. */
+      myDuos?: LeaderboardDuo[];
+      myDuoCount?: number;
     }>(`/api/leaderboard?${params.toString()}`);
   },
+
+  quizLeaderboard: (secret: string, mode: string, board: { region: string; islands: boolean }) =>
+    fetchApi<{ rows: { username: string; value: number; me: boolean; countryCode?: string }[] }>('/api/quizLeaderboard', {
+      method: 'POST',
+      body: JSON.stringify({ secret, mode, ...board }),
+    }),
 
   // Games
   storeGame: async (
@@ -626,13 +675,25 @@ export const api = {
       location: string;
       countryGuesser?: boolean;
       countryGuessrSubMode?: 'country' | 'continent';
+      /** A quiz run (shared/modes/run.js runBody): the mode id and its region. */
+      mode?: string;
+      region?: string;
+      race?: SoloRace;
       rounds: Array<{
         lat: number;
         long: number;
         actualLat: number;
         actualLong: number;
-        panoId?: string;
+        panoId?: string | null;
         country?: string;
+        // What a quiz round showed and what the player answered.
+        mode?: string;
+        lang?: string;
+        text?: string;
+        choices?: string[];
+        label?: string;
+        image?: unknown;
+        choice?: string;
         usedHint: boolean;
         maxDist: number;
         roundTime: number;
@@ -641,20 +702,22 @@ export const api = {
       }>;
     }
   ) => {
-    return fetchApi<{ success: boolean; gameId?: string }>('/api/storeGame', {
+    return fetchApi<{ success: boolean; gameId?: string; rank?: number }>('/api/storeGame', {
       method: 'POST',
       body: JSON.stringify({ secret, ...gameData }),
     });
   },
 
-  gameHistory: async (secret: string, page = 1, limit = 10) => {
+  gameHistory: async (secret: string, page = 1, limit = 10, player = '', gameType = '') => {
     return fetchApi<{
+      typeCounts: Record<string, number>;
       games: Array<{
         gameId: string;
         gameType: string;
-        settings: GameSettings;
+        settings: GameSettings & { mode?: string; region?: string | null };
         endedAt: string;
         userStats: {
+          race?: RaceResult;
           totalPoints: number;
           totalXp: number;
           finalRank?: number;
@@ -684,7 +747,7 @@ export const api = {
       };
     }>('/api/gameHistory', {
       method: 'POST',
-      body: JSON.stringify({ secret, page, limit }),
+      body: JSON.stringify({ secret, page, limit, player, gameType }),
     });
   },
 
@@ -871,9 +934,8 @@ export const api = {
 
   // Daily Challenge
   dailyChallenge: {
-    locations: async (date: string, secret?: string) => {
+    locations: async (date: string) => {
       const q = new URLSearchParams({ date });
-      if (secret) q.set('secret', secret);
       return fetchApi<DailyLocationsResponse>(`/api/dailyChallenge/locations?${q.toString()}`);
     },
 
@@ -881,10 +943,10 @@ export const api = {
     // that reads nothing but `user` (the home menu status) should pass it.
     results: async (date: string, secret?: string, guestId?: string, options?: { lite?: boolean }) => {
       const q = new URLSearchParams({ date });
-      if (secret) q.set('secret', secret);
-      else if (guestId) q.set('guestId', guestId);
+      // The secret goes in a header, never the URL (URLs land in proxy logs).
+      if (!secret && guestId) q.set('guestId', guestId);
       if (options?.lite) q.set('lite', '1');
-      return fetchApi<DailyResultsResponse>(`/api/dailyChallenge/results?${q.toString()}`);
+      return fetchApi<DailyResultsResponse>(`/api/dailyChallenge/results?${q.toString()}`, secret ? { headers: { 'x-wg-secret': secret } } : {});
     },
 
     leaderboard: async (date: string) => {

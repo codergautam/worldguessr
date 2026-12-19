@@ -1,0 +1,56 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -4461,7 +4461,7 @@
+     if (party?.gd.state === "getready") preloadRound(party.gd.locations?.[party.gd.curRound - 1], flagUrl);
+   }, [party?.gd.state, party?.gd.curRound]);
+   useEffect8(() => {
+-    if (!round) return void 0;
++    if (party || !round) return void 0;
+     let live = true;
+     const key = roundId;
+     // (the English name: the host may look the city up by it)
+@@ -4484,10 +4484,8 @@
+       live = false;
+     };
+   }, [roundId]);
+-  // The room the bottom sheet takes on a phone. Its photo is hidden on a
+-  // short one (quiz-kit.css: 639px wide or less and 700px tall or less), so
+-  // the card is shorter there and the camera keeps less room for it.
+-  const sheetRoom = (H) => Math.min(H > 700 ? 440 : 360, Math.max(0, H - 96 - 120));
++  // Party answers omit the photo, fact and footer. Solo hides only the photo on short phones.
++  const sheetRoom = (H) => Math.min(party ? 180 : H > 700 ? 440 : 360, Math.max(0, H - 96 - 120));
+   const framePadding = (side = "east") => {
+     const W = typeof window === "undefined" ? 1280 : window.innerWidth;
+     const H = typeof window === "undefined" ? 800 : window.innerHeight;
+@@ -4742,14 +4740,17 @@
+         ] }),
+         /* @__PURE__ */ jsxs8("div", { className: "mf-facts__score", children: [
+           /* @__PURE__ */ jsxs8("div", { className: "mf-facts__scoreRow", children: [
+-            /* @__PURE__ */ jsx8("p", { className: `mf-facts__points${result.points >= 5e3 ? " mf-facts__points--perfect" : ""}`, children: /* @__PURE__ */ jsx8("span", { className: "mf-facts__num", children: /* @__PURE__ */ jsx8(CountUp, { value: result.points, ms: 1100 }) }) }),
++            /* @__PURE__ */ jsx8("p", { className: `mf-facts__points${result.points >= 5e3 ? " mf-facts__points--perfect" : ""}`, children: /* @__PURE__ */ jsx8("span", { className: "mf-facts__num", children: party ? say(
++              t, result.points === 1 ? "quizPartyPoint" : "quizPartyPoints", result.points === 1 ? "{{points}} point" : "{{points}} points",
++              { points: result.points.toLocaleString(lang, { signDisplay: "exceptZero" }) }
++            ) : /* @__PURE__ */ jsx8(CountUp, { value: result.points, ms: 1100 }) }) }),
+             result.km !== null && /* @__PURE__ */ jsx8("p", { className: "mf-facts__km mf-num", children: (() => {
+               const d = miles ? result.km * 0.621371 : result.km;
+               const n = d < 1 ? "<1" : Math.round(d).toLocaleString();
+               return miles ? say(t, "quizMiOff", "{{d}} mi off", { d: n }) : say(t, "quizKmOff", "{{d}} km off", { d: n });
+             })() })
+           ] }),
+-          /* @__PURE__ */ jsx8("div", { className: "mf-statbar", "aria-hidden": true, children: /* @__PURE__ */ jsx8("div", { className: "mf-statbar__fill mf-facts__bar", style: { transform: `scaleX(${result.points / 5e3})`, background: result.points >= 5e3 ? "var(--mf-gold)" : void 0 } }) })
++          !party && /* @__PURE__ */ jsx8("div", { className: "mf-statbar", "aria-hidden": true, children: /* @__PURE__ */ jsx8("div", { className: "mf-statbar__fill mf-facts__bar", style: { transform: `scaleX(${result.points / 5e3})`, background: result.points >= 5e3 ? "var(--mf-gold)" : void 0 } }) })
+         ] })
+       ] })
+   ];
+@@ -4874,9 +4875,9 @@
+     ),
+     result && landed && round && phase === "reveal" && !partyEnded && /* @__PURE__ */ jsx8("div", { ref: floatRef, className: `mf-facts mf-facts--${dock}${closing ? " mf-facts--out" : ""}`, style: dock === "float" ? { opacity: 0 } : void 0, children: /* @__PURE__ */ jsxs8("div", { ref: cardRef, "data-blocks-map": "", className: "mf-plate mf-facts__card", children: [
+       ...factsParts(round, result, facts, capital),
+-      /* @__PURE__ */ jsxs8("div", { className: "mf-facts__foot", children: [
++      !party && /* @__PURE__ */ jsxs8("div", { className: "mf-facts__foot", children: [
+         /* @__PURE__ */ jsx8("span", { className: "mf-facts__run mf-num", children: roundLabel(idx + 1, total) }),
+-        !party && /* @__PURE__ */ jsx8("button", { type: "button", className: "mf-button mf-facts__next", "data-no-click-sfx": "", onClick: goNext, autoFocus: true, children: en ? last ? "See results" : "Next round" : last ? t("viewResults") : t("nextRound") })
++        /* @__PURE__ */ jsx8("button", { type: "button", className: "mf-button mf-facts__next", "data-no-click-sfx": "", onClick: goNext, autoFocus: true, children: en ? last ? "See results" : "Next round" : last ? t("viewResults") : t("nextRound") })
+       ] })
+     ] }) }),
+     party?.starting && partyCountdown(mp, party, t),

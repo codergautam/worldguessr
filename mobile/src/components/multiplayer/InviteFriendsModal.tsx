@@ -7,23 +7,82 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Animated,
   Modal,
   View,
   Text,
-  ScrollView,
   StyleSheet,
   Platform,
   Share,
 } from 'react-native';
+import ReAnimated, {
+  FadeIn,
+  FadeOut,
+  LayoutAnimationConfig,
+  LinearTransition,
+  ReduceMotion,
+  ZoomIn,
+  interpolateColor,
+  runOnJS,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { Pressable } from '../ui/SfxPressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMultiplayerStore } from '../../store/multiplayerStore';
 import { colors, t } from '../../shared';
 import { spacing, fontSizes, borderRadius } from '../../styles/theme';
 import { getPartyLink } from '../../shared/utils/partyLink';
+import useSheetTransition from '../../hooks/useSheetTransition';
 
 const POLL_INTERVAL_MS = 5000;
+const NO_RM = ReduceMotion.Never;
+const INVITE_BG = '#60a5fa';
+const SENT_BG = '#22c55e';
+// Android crashes in addViewAt when a view with an exiting animation leaves,
+// so only iOS fades rows out.
+const ROW_EXIT = Platform.OS === 'ios' ? FadeOut.duration(160).reduceMotion(NO_RM) : undefined;
+
+function InviteButton({ sent, disabled, onPress }: { sent: boolean; disabled: boolean; onPress: () => void }) {
+  const progress = useSharedValue(sent ? 1 : 0);
+  useEffect(() => {
+    progress.value = withTiming(sent ? 1 : 0, { duration: 220, reduceMotion: NO_RM });
+  }, [sent, progress]);
+  const bgStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(progress.value, [0, 1], [INVITE_BG, SENT_BG]),
+  }));
+
+  return (
+    <Pressable onPress={onPress} disabled={sent || disabled}>
+      {({ pressed }) => (
+        <ReAnimated.View
+          style={[
+            styles.inviteBtn,
+            bgStyle,
+            disabled && !sent && { opacity: 0.5 },
+            pressed && { opacity: 0.85 },
+          ]}
+        >
+          {sent ? (
+            <ReAnimated.View key="sent" entering={ZoomIn.springify().damping(14).stiffness(260).reduceMotion(NO_RM)}>
+              <Ionicons name="checkmark" size={16} color="#0b1410" />
+            </ReAnimated.View>
+          ) : (
+            <ReAnimated.View key="invite" style={styles.inviteLabel} entering={FadeIn.duration(160).reduceMotion(NO_RM)}>
+              <Ionicons name="paper-plane" size={14} color="#0b1410" />
+              <Text style={styles.inviteText}>{t('invite')}</Text>
+            </ReAnimated.View>
+          )}
+        </ReAnimated.View>
+      )}
+    </Pressable>
+  );
+}
 
 interface InviteFriendsModalProps {
   visible: boolean;
@@ -101,10 +160,47 @@ export default function InviteFriendsModal({ visible, onClose }: InviteFriendsMo
     [friends],
   );
 
+  const { mounted, backdropOpacity, sheetTranslateY, onSheetLayout } = useSheetTransition(visible);
+
+  // Drag down anywhere on the sheet to close it (AccountSelectSheet's recipe).
+  // Once the list is scrolled, a drag that starts on it scrolls instead.
+  const dragY = useSharedValue(0);
+  const scrollY = useSharedValue(0);
+  const listTop = useSharedValue(0);
+  useEffect(() => {
+    if (!visible) return;
+    dragY.value = 0;
+    scrollY.value = 0;
+  }, [visible, dragY, scrollY]);
+  const onListScroll = useAnimatedScrollHandler((event) => {
+    scrollY.value = event.contentOffset.y;
+  });
+  const listGesture = Gesture.Native();
+  const dragGesture = Gesture.Pan()
+    .enabled(visible)
+    .blocksExternalGesture(listGesture)
+    .activeOffsetY(8)
+    .failOffsetY(-8)
+    .failOffsetX([-16, 16])
+    .onTouchesDown((event, manager) => {
+      if (scrollY.value > 1 && event.allTouches[0].y > listTop.value) manager.fail();
+    })
+    .onUpdate((event) => {
+      dragY.value = Math.max(0, event.translationY);
+    })
+    .onEnd((event, success) => {
+      if (success && (event.translationY > 56 || (event.translationY > 20 && event.velocityY > 500))) {
+        runOnJS(onClose)();
+      } else {
+        dragY.value = withSpring(0, { damping: 32, stiffness: 260, reduceMotion: NO_RM });
+      }
+    });
+  const dragStyle = useAnimatedStyle(() => ({ transform: [{ translateY: dragY.value }] }));
+
   return (
     <Modal
-      visible={visible}
-      animationType="slide"
+      visible={mounted}
+      animationType="none"
       transparent
       onRequestClose={onClose}
       // iOS: a native <Modal> defaults to portrait-only and rotates the whole UI
@@ -112,8 +208,16 @@ export default function InviteFriendsModal({ visible, onClose }: InviteFriendsMo
       // is preserved when invites slide up.
       supportedOrientations={['portrait', 'landscape']}
     >
-      <View style={styles.backdrop}>
-        <Pressable sfx="none" style={StyleSheet.absoluteFillObject} onPress={onClose} />
+      <GestureHandlerRootView style={styles.root}>
+        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+          <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
+        <Animated.View
+          onLayout={onSheetLayout}
+          style={[styles.sheetSlot, { transform: [{ translateY: sheetTranslateY }] }]}
+        >
+        <GestureDetector gesture={dragGesture}>
+        <ReAnimated.View style={[styles.dragLayer, dragStyle]}>
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.header}>
@@ -136,62 +240,80 @@ export default function InviteFriendsModal({ visible, onClose }: InviteFriendsMo
             <Text style={styles.shareBtnText}>{t('shareInviteLink')}</Text>
           </Pressable>
 
-          <ScrollView style={styles.list} contentContainerStyle={{ paddingBottom: spacing.lg }}>
+          <GestureDetector gesture={listGesture}>
+          <ReAnimated.ScrollView
+            style={styles.list}
+            contentContainerStyle={{ paddingBottom: spacing.lg }}
+            bounces={false}
+            onScroll={onListScroll}
+            scrollEventThrottle={16}
+            onLayout={(e) => { listTop.value = e.nativeEvent.layout.y; }}
+          >
+            {/* Rows already there when the sheet opens ride in with it;
+                only later changes (a friend coming online, an invite
+                landing) animate. */}
+            <LayoutAnimationConfig skipEntering>
             {onlineFriends.length === 0 ? (
-              <View style={styles.empty}>
+              <ReAnimated.View key="empty" style={styles.empty} entering={FadeIn.duration(200).reduceMotion(NO_RM)}>
                 <Ionicons name="people-outline" size={36} color="rgba(255,255,255,0.3)" />
                 <Text style={styles.emptyText}>{t('noOnlineFriends')}</Text>
                 <Text style={styles.emptyHint}>{t('shareGameCodeHint')}</Text>
-              </View>
+              </ReAnimated.View>
             ) : (
               onlineFriends.map((friend) => (
-                <View key={friend.id} style={styles.row}>
+                <ReAnimated.View
+                  key={friend.id}
+                  style={styles.row}
+                  entering={FadeIn.duration(200).reduceMotion(NO_RM)}
+                  exiting={ROW_EXIT}
+                  layout={LinearTransition.duration(200).reduceMotion(NO_RM)}
+                >
                   <View style={styles.statusDot} />
                   <Text style={styles.name} numberOfLines={1}>
                     {friend.name}
                   </Text>
-                  <Pressable
+                  <InviteButton
+                    sent={isInvited(friend.id)}
+                    disabled={partyFull}
                     onPress={() => handleInvite(friend)}
-                    disabled={isInvited(friend.id) || partyFull}
-                    style={({ pressed }) => [
-                      styles.inviteBtn,
-                      isInvited(friend.id) && styles.inviteBtnSent,
-                      partyFull && !isInvited(friend.id) && { opacity: 0.5 },
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    {isInvited(friend.id) ? (
-                      <Ionicons name="checkmark" size={16} color="#0b1410" />
-                    ) : (
-                      <>
-                        <Ionicons name="paper-plane" size={14} color="#0b1410" />
-                        <Text style={styles.inviteText}>{t('invite')}</Text>
-                      </>
-                    )}
-                  </Pressable>
-                </View>
+                  />
+                </ReAnimated.View>
               ))
             )}
-          </ScrollView>
+            </LayoutAnimationConfig>
+          </ReAnimated.ScrollView>
+          </GestureDetector>
         </SafeAreaView>
-      </View>
+        </ReAnimated.View>
+        </GestureDetector>
+        </Animated.View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  root: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
   },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  sheetSlot: {
+    maxHeight: '70%',
+  },
+  dragLayer: {
+    flexShrink: 1,
+  },
   sheet: {
+    flexShrink: 1,
     backgroundColor: '#0c1a14',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
-    maxHeight: '70%',
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -269,16 +391,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#60a5fa',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: borderRadius.sm,
     // Lock the width so swapping to the check state doesn't resize the button.
     minWidth: 88,
   },
-  inviteBtnSent: {
-    backgroundColor: '#22c55e',
+  inviteLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   inviteText: {
     color: '#0b1410',

@@ -2,11 +2,13 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "types": ["expo/types"],
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/*"],
       "@shared/*": ["../shared/*"],
-      "@locales/*": ["../public/locales/*"]
+      "@locales/*": ["../public/locales/*"],
+      "@modes/*": ["../public/modes/*"]
     }
   },
   "include": [

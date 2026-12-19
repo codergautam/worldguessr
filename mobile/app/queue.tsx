@@ -13,6 +13,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -25,7 +26,7 @@ import SiteBackground from '../src/components/SiteBackground';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter, useNavigation } from 'expo-router';
+import { useRouter, useNavigation, usePreventRemove } from 'expo-router';
 import { colors, t } from '../src/shared';
 import { spacing, fontSizes, borderRadius } from '../src/styles/theme';
 import { wsService } from '../src/services/websocket';
@@ -244,6 +245,7 @@ export default function QueueScreen() {
   const insets = useSafeAreaInsets();
   const isLandscape = width > height;
   const gameQueued = useMultiplayerStore((s) => s.gameQueued);
+  const seatingTeam = useMultiplayerStore((s) => s.gameData?.state === 'waiting' && s.gameData.public && s.gameData.team2v2);
   const publicDuelRange = useMultiplayerStore((s) => s.publicDuelRange);
   // Reserves the ELO cell's layout for ranked (guests never receive a range,
   // so they never reserve — mirrors web's signedIn prop on QueueScreen).
@@ -280,7 +282,7 @@ export default function QueueScreen() {
   // 0:00 for that whole window: the "flash of a green spinner before the
   // get-ready intro" (Sep 5). The outgoing search keeps its own face.
   const presentationRef = useRef({
-    mode: gameQueued,
+    mode: gameQueued || (seatingTeam ? '2v2' as const : false),
     placement: placementPending,
     anchor: null as number | null,
   });
@@ -293,6 +295,15 @@ export default function QueueScreen() {
   }
   const { mode: queueMode, placement: queuePlacement, anchor } = presentationRef.current;
   const is2v2 = queueMode === '2v2';
+  // In-place 2v2 searches have no route fade. Let an instant assignment
+  // interrupt the radar's entrance, leaving Back and the photo visible.
+  const searchOpacity = useRef(new Animated.Value(is2v2 ? 0 : 1)).current;
+  useEffect(() => {
+    if (!is2v2) return;
+    const fade = Animated.timing(searchOpacity, { toValue: 1, duration: 300, useNativeDriver: true });
+    fade.start();
+    return () => fade.stop();
+  }, [is2v2, searchOpacity]);
 
   // How long this queue USUALLY takes in total, from the moment you joined —
   // not a countdown, and deliberately static (the server latches it for the
@@ -370,7 +381,7 @@ export default function QueueScreen() {
   };
 
   // Match found → home.tsx owns navigating into /game/multiplayer. Mark this
-  // screen exited so the beforeRemove cleanup below won't send leaveQueue when
+  // screen exited so the removal cleanup below won't send leaveQueue when
   // the queue screen is later torn down underneath the game.
   useEffect(() => {
     if (inGame && gameState) {
@@ -406,33 +417,44 @@ export default function QueueScreen() {
   // stays put (binding ruling: backing out restores the staging-lobby card,
   // never home). Letting the pop proceed here produced a home flash followed
   // by the restored lobby snapshot yanking the user straight back in.
+  //
+  // Removal prevention updates a render late, so the callback re-reads the
+  // store and repeats any removal the queued 2v2 must not block.
+  const queued2v2 = useMultiplayerStore((s) => s.gameQueued === '2v2' && !s.inGame && !s.gameData);
+  const [removalReleased, setRemovalReleased] = useState(false);
+  usePreventRemove(queued2v2 && !removalReleased, ({ repeat }) => {
+    const s = useMultiplayerStore.getState();
+    // A game/lobby snapshot already landed → this removal is nav-owner
+    // driven (match found / lobby restore / auto-demotion), not a user
+    // cancel. Let it pass FIRST: the demotion burst can flush both its
+    // messages in one commit, leaving gameQueued '2v2' AND inGame true —
+    // intercepting that replace would leaveQueue the auto stage-1 requeue
+    // the user never asked to leave.
+    if (s.inGame || s.gameData) exitedRef.current = true;
+    if (exitedRef.current || s.gameQueued !== '2v2') {
+      setRemovalReleased(true);
+      repeat();
+      return;
+    }
+    // 2v2: the gesture must behave exactly like the X — a cancel REQUEST
+    // that stays put (ruling: backing out restores the lobby, never home).
+    setCancelling(true);
+    wsService.send({ type: 'leaveQueue' });
+  });
   useEffect(() => {
-    const unsubscribe = navigation.addListener('beforeRemove', (e: any) => {
+    const unsubscribe = navigation.addListener('removed', () => {
       if (exitedRef.current) return;
       const s = useMultiplayerStore.getState();
-      // A game/lobby snapshot already landed → this removal is nav-owner
-      // driven (match found / lobby restore / auto-demotion), not a user
-      // cancel. Let it pass FIRST: the demotion burst can flush both its
-      // messages in one commit, leaving gameQueued '2v2' AND inGame true —
-      // intercepting that replace would leaveQueue the auto stage-1 requeue
-      // the user never asked to leave.
       if (s.inGame || s.gameData) {
         exitedRef.current = true;
-        return;
-      }
-      // 2v2: the gesture must behave exactly like the X — a cancel REQUEST
-      // that stays put (ruling: backing out restores the lobby, never home).
-      if (s.gameQueued === '2v2') {
-        e.preventDefault();
-        setCancelling(true);
-        wsService.send({ type: 'leaveQueue' });
         return;
       }
       exitedRef.current = true;
       wsService.send({ type: 'leaveQueue' });
       useMultiplayerStore.setState({ ...queueTeardownState });
     });
-    return unsubscribe;
+    // Effect cleanup runs before `removed` fires, so unsubscribe a microtask later.
+    return () => queueMicrotask(unsubscribe);
   }, [navigation]);
 
   const handleCancel = () => {
@@ -580,14 +602,14 @@ export default function QueueScreen() {
 
   return (
     <View style={styles.container}>
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
-      {/* Shared with GetReadyOverlay + GameLoadingOverlay's countdown mode:
-          identical backdrops are what make the queue→getready route fade
-          seamless. Never inline these colors again. */}
-      <LinearGradient
-        colors={MATCHMAKING_VEIL_COLORS}
-        style={StyleSheet.absoluteFillObject}
-      />
+      {/* Android exposes the root matchmaking photo. A second veil darkens
+          it while the image loads. iOS needs the photo inside its screen. */}
+      {(!is2v2 || Platform.OS !== 'android') && (
+        <>
+          <SiteBackground style={StyleSheet.absoluteFill}/>
+          <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFill} />
+        </>
+      )}
 
       <SafeAreaView style={styles.topBar} edges={['top']} pointerEvents="box-none">
         <BackButton onPress={handleCancel} style={cancelling ? styles.cancelPending : undefined} />
@@ -595,11 +617,11 @@ export default function QueueScreen() {
       </SafeAreaView>
 
       {isLandscape ? (
-        <View
+        <Animated.View
           style={[
             styles.center,
             styles.centerLandscape,
-            { paddingHorizontal: spacing.xl + Math.max(insets.left, insets.right) },
+            { opacity: searchOpacity, paddingHorizontal: spacing.xl + Math.max(insets.left, insets.right) },
           ]}
         >
           {radarEl}
@@ -609,9 +631,9 @@ export default function QueueScreen() {
             {dataEl}
             {timerEl}
           </View>
-        </View>
+        </Animated.View>
       ) : (
-        <View style={styles.center}>
+        <Animated.View style={[styles.center, { opacity: searchOpacity }]}>
           {pillEl}
           <View style={styles.radarSpacer}>{radarEl}</View>
           <View style={styles.infoPortrait}>
@@ -619,7 +641,7 @@ export default function QueueScreen() {
             {dataEl}
             {timerEl}
           </View>
-        </View>
+        </Animated.View>
       )}
 
       {/* 2v2 stage-2: chat-only (comms XOR ruling — the staging lobby is

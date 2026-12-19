@@ -1,6 +1,7 @@
 import { isPokiBuild } from "@/components/utils/poki";
+import "@/styles/roundChip.css";
+import "@/styles/animatedCounter.css";
 import "@/styles/globals.scss";
-import "@/styles/multiPlayerModal.css";
 import "@/styles/accountModal.css";
 import "@/styles/mapModal.css";
 import '@/styles/duel.css';
@@ -16,6 +17,18 @@ import '@/styles/queueScreen.css';
 import '@/styles/login.css';
 import '@/styles/about.css';
 import '@/styles/homeMenu.css';
+// Quiz modes: round thumbnails (modes.css), the Quizzes page and the globe
+// round screen (quiz.css).
+import '@/styles/modes.css';
+import '@/styles/quiz.css';
+// The kit round screens (and the placeholder before their chunk loads).
+// MapLibre's own sheet is not here: only the globe needs it, so it loads
+// with the round screens' chunk (components/quiz/KitRounds.js).
+import '@mapfinder/quiz-kit/quiz-kit.css';
+// The kit provides globe colours. The quiz stage overrides its card and type styles.
+import '@mapfinder/quiz-kit/themes/mapfinder.css';
+// Blink rounds (round timer <= 5s): the centered 3-2-1.
+import '@/styles/blink.css';
 
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
@@ -25,11 +38,13 @@ import { asset, stripBase } from '@/lib/basePath';
 import { DEFAULT_BACKGROUND_PATH, accentForSku, backgroundUrlForSku, paintSiteBackground } from '@/lib/siteBackground';
 import { useSession } from '@/components/auth/auth';
 import installErrorTracking from '@/lib/errorTracking';
+import { captureAttribution } from '@/components/utils/attribution';
 import installGdFetchShim from '@/lib/gdFetchShim';
 import getPlatform from '@/components/utils/getPlatform';
 import { attachUiClickSounds } from '@/components/utils/audio';
 import { installExternalLinkGuard } from '@/components/utils/externalLinks';
 import { MultiplayerProvider } from '@/components/multiplayer/MultiplayerProvider';
+import { MapLaunchProvider } from '@/components/MapLaunch';
 import PlaygamaBootstrap from '@/components/PlaygamaBootstrap';
 
 import '@smastrom/react-rating/style.css'
@@ -45,6 +60,11 @@ if (typeof window !== 'undefined') {
     installGdFetchShim();
   }
   __errorTrackingCleanup = installErrorTracking();
+  // Before hydration: page effects rewrite the URL (pages/map.js, the
+  // ?code= sign-in return) and child effects run before ours, so a later
+  // read could miss the campaign params. Tagged landings queue their event
+  // through the same gtag stub as the first-touch properties.
+  captureAttribution();
   // Fast Refresh / HMR: tear down so edits to errorTracking.js take effect
   // without a full page reload, and so we don't leak listeners across reloads.
   if (typeof module !== 'undefined' && module.hot) {
@@ -241,6 +261,7 @@ function App({ Component, pageProps }) {
 
   const game = (
     <MultiplayerProvider>
+      <MapLaunchProvider>
       { !isPokiBuild && process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ? (
       <GoogleOAuthProvider clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID}>
       <Component {...pageProps} />
@@ -248,6 +269,7 @@ function App({ Component, pageProps }) {
       ) : (
         <Component {...pageProps} />
       )}
+      </MapLaunchProvider>
     </MultiplayerProvider>
   );
   return process.env.NEXT_PUBLIC_6X === 'true'

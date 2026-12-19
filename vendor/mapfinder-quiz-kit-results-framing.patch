@@ -1,0 +1,97 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1234,7 +1234,8 @@
+     // Once the run has turned, a host that keeps the planet's size only moves
+     // the planet into the new room: going home would resize it.
+     if (live.current.insetsKeepZoom && openedFor.current !== null) {
+-      map.easeTo({ padding: ins(), duration: reducedMotion() ? 0 : 300, essential: true });
++      // The overview frames the results itself.
++      if (live.current.overview == null) map.easeTo({ padding: ins(), duration: reducedMotion() ? 0 : 300, essential: true });
+       return;
+     }
+     setHome(map);
+@@ -1539,10 +1540,24 @@
+     const card = document.querySelector(".mf-recap, .mf-summary__card")?.getBoundingClientRect();
+     if (!card || card.width < c.width * 0.6 || card.top < c.top + c.height * 0.2) return null;
+     const i = ins();
+-    // Below the host's top bar (--mf-band, as the kit's CSS reads it).
+-    const band = parseFloat(getComputedStyle(map.getContainer()).getPropertyValue("--mf-band")) || 56;
+-    return { ...i, top: Math.max(i.top, band), bottom: Math.max(i.bottom, c.bottom - card.top + 12) };
++    // Below the host's top bar (--mf-band, as the kit's CSS reads it). A host
++    // that keeps the planet's size gives insets for its question card, which
++    // the results replace.
++    const band = parseFloat(getComputedStyle(map.getContainer()).getPropertyValue("--mf-band")) || 56;
++    const top = live.current.insetsKeepZoom ? band : Math.max(i.top, band);
++    return { ...i, top, bottom: Math.max(i.bottom, c.bottom - card.top + 12) };
+   };
++  // Where a run's places face the viewer: their middle on the sphere, kept
++  // within the latitudes where the planet still looks level.
++  const faceOf = (pts) => {
++    const c = sphericalCenter(pts);
++    return c && [c[0], Math.max(-50, Math.min(55, c[1]))];
++  };
++  // The run's places: the painted countries and the marks.
++  const runPlaces = () => [
++    ...(live.current.painted ?? []).map((p) => live.current.countries?.reach(p.code)).filter(Boolean).map((r) => [r.lng, r.lat]),
++    ...(live.current.marks ?? []).map((m) => [m.lng, m.lat])
++  ];
+   useEffect2(() => {
+     const map = s.map;
+     if (!map || !ready || props.overview == null) return void 0;
+@@ -1553,8 +1568,11 @@
+       map.stop();
+       setHome(map);
+       const docked = props.overviewFit ? dockedInsets(map) : null;
+-      // The board's own box or its region's view, else the globe turned where it is.
+-      const camera = docked ? { zoom: homeZoom(map, docked), ...s.homeCenter && { center: s.homeCenter } } : homeCamera();
++      // The board's own box or its region's view, else the globe turned to
++      // face the run's places (where it is when there are none).
++      const face = s.homeCenter ? null : faceOf(runPlaces());
++      const center = s.homeCenter ?? (face && LngLat.convert(face));
++      const camera = { ...docked ? { zoom: homeZoom(map, docked) } : homeCamera(), ...center && { center } };
+       map.easeTo({ ...camera, pitch: 0, bearing: 0, padding: docked ?? ins(), duration: reducedMotion() ? 0 : quick ? 700 : 1200, easing: easeInOutCubic, essential: true });
+     };
+     if (!props.overviewFit) {
+@@ -1667,21 +1685,10 @@
+     };
+     s.rafs.beacon = requestAnimationFrame(step);
+     const marks = props.marksOverview === false ? [] : props.marks ?? [];
+-    if (marks.length) {
+-      let x = 0;
+-      let y = 0;
+-      let z = 0;
+-      for (const m of marks) {
+-        const la = m.lat * Math.PI / 180;
+-        const lo = m.lng * Math.PI / 180;
+-        x += Math.cos(la) * Math.cos(lo);
+-        y += Math.cos(la) * Math.sin(lo);
+-        z += Math.sin(la);
+-      }
+-      const lng = Math.atan2(y, x) * 180 / Math.PI;
+-      const lat = Math.max(-50, Math.min(55, Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI));
++    const face = marks.length ? faceOf(marks.map((m) => [m.lng, m.lat])) : null;
++    if (face) {
+       map.stop();
+-      map.easeTo({ center: [lng, lat], zoom: s.home, pitch: 0, bearing: 0, padding: ins(), duration: reducedMotion() ? 0 : 1300, easing: easeInOutCubic, essential: true });
++      map.easeTo({ center: face, zoom: s.home, pitch: 0, bearing: 0, padding: ins(), duration: reducedMotion() ? 0 : 1300, easing: easeInOutCubic, essential: true });
+     }
+   }, [marksKey, ready]);
+   const tipMarksKey = (props.marks ?? []).filter((m) => m.tip).map((m) => m.key).join("|");
+@@ -3756,7 +3763,7 @@
+         overview: phase === "recap" || party?.ended || party && order.length > 0 && idx >= order.length ? `recap-${runKey}${reviewing ? ":review" : ""}` : null,
+         // A party card docked across the bottom (a phone) keeps the globe in
+         // the room above it, as a solo card's open Review does.
+-        overviewFit: party ? true : phase === "recap" ? reviewing : void 0,
++        overviewFit: party || phase === "recap" ? true : void 0,
+         focus: phase === "recap" && !party ? focus : null,
+         onPick,
+         onLanded
+@@ -4228,7 +4235,7 @@
+         homeFill: 0.48,
+         discs: props.renderResults && phase === "recap" ? undefined : discs,
+         overview: phase === "done" ? `review-${runKey}${reviewing ? ":open" : ""}` : null,
+-        overviewFit: phase === "done" ? reviewing : void 0,
++        overviewFit: phase === "done" ? true : void 0,
+         focus: phase === "done" ? focus : null,
+         openAt: rounds[0] ? { lat: rounds[0].lat, lng: rounds[0].long } : null,
+         reveal,

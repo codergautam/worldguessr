@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Linking,
   ScrollView,
   StyleSheet,
@@ -101,6 +102,20 @@ export default function SettingsScreen() {
   // authoritative state after every write attempt (accepted or rejected), so
   // an optimistic flip the server refused snaps back automatically.
   const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const confirmLogout = () => {
+    Alert.alert(t('logOut'), t('logoutConfirm'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('logOut'),
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          router.navigate('/(tabs)/home');
+        },
+      },
+    ]);
+  };
   const verified = useMultiplayerStore((s) => s.verified);
   const connected = useMultiplayerStore((s) => s.connected);
   const playerCount = useMultiplayerStore((s) => s.playerCount);
@@ -448,6 +463,12 @@ export default function SettingsScreen() {
               )}
               </>
               )}
+              <Pressable
+                onPress={confirmLogout}
+                style={({ pressed }) => [styles.logoutButton, pressed && styles.rowPressed]}
+              >
+                <Text style={styles.logoutText}>{t('logOut')}</Text>
+              </Pressable>
             </Section>
           )}
 
@@ -550,7 +571,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
   },
   headerTitle: {
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: fontSizes['3xl'],
     color: colors.white,
   },
@@ -643,6 +664,25 @@ const styles = StyleSheet.create({
   },
   rowPressed: {
     opacity: 0.7,
+  },
+  // The Profile tab's Log Out pill, with a near-solid fill (matches web's
+  // .logout-button--solid).
+  logoutButton: {
+    alignSelf: 'flex-start',
+    minHeight: 42,
+    justifyContent: 'center',
+    marginTop: spacing.md,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 25,
+    backgroundColor: 'rgba(185, 45, 58, 0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(235, 120, 130, 0.7)',
+  },
+  logoutText: {
+    fontFamily: 'Lexend-SemiBold',
+    fontSize: 15,
+    color: 'white',
   },
   // Account rows grey out while the socket is unverified / toggles unhydrated
   // (writes couldn't reach the server, so changes are blocked at the Switch).

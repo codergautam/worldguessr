@@ -15,6 +15,7 @@ export default async function handler(req, res) {
   const session = {};
   if(secret) {
     await User.findOne({ secret }).select("secret staff hearted_maps").then((user) => {
+      if (!user) return;
       session.token = { secret, staff: user.staff };
       session.hearted_maps = user?.hearted_maps;
     });
@@ -66,7 +67,7 @@ export default async function handler(req, res) {
   const authorSecret = authorUser?.secret;
   const staff = session?.token?.staff;
 
-  const isCreatorOrStaff = session && (authorSecret === session?.token?.secret || staff);
+  const isCreatorOrStaff = session.token && (authorSecret === session.token.secret || staff);
 
   if (!map.accepted && !isCreatorOrStaff) {
     return res.status(404).json({ message: 'Map not accepted or no permission to view' });

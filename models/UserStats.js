@@ -41,10 +41,15 @@ const userStatsSchema = new mongoose.Schema({
     min: 1
   },
   
+  // Ranked 2v2 rating and rank after the game. Only on rows written by a
+  // rated 2v2; absent everywhere else, so the 2v2 graph is exactly these rows.
+  elo2v2: { type: Number },
+  elo2v2Rank: { type: Number },
+
   // Additional context (optional)
   triggerEvent: {
     type: String,
-    enum: ['game_completed', 'weekly_update', 'account_created', 'elo_refund'],
+    enum: ['game_completed', 'weekly_update', 'account_created', 'elo_refund', 'elo2v2_refund'],
     default: 'game_completed'
   },
   
@@ -63,7 +68,7 @@ const userStatsSchema = new mongoose.Schema({
     type: Boolean
   },
   
-  // ELO refund details (only for triggerEvent: 'elo_refund')
+  // Refund details (only for triggerEvent 'elo_refund' or 'elo2v2_refund')
   eloRefundDetails: {
     amount: { type: Number, default: null },           // Amount of ELO refunded
     bannedUserId: { type: String, default: null },     // The user who was banned
@@ -101,6 +106,15 @@ userStatsSchema.index({ timestamp: -1, totalXp: -1 }); // Fast XP leaderboard by
 userStatsSchema.index({ timestamp: -1, elo: -1 }); // Fast ELO leaderboard by time
 userStatsSchema.index({ timestamp: -1, userId: 1, totalXp: -1 }); // Compound for XP daily queries  
 userStatsSchema.index({ timestamp: -1, userId: 1, elo: -1 }); // Compound for ELO daily queries
+
+// Only rated-2v2 rows, so the 2v2 graph read never walks a user's whole history.
+// elo2v2 is in the key so the pattern differs from the plain
+// { userId, timestamp } index above; MongoDB before 5.0 rejects two indexes
+// with one key pattern.
+userStatsSchema.index(
+  { userId: 1, timestamp: -1, elo2v2: 1 },
+  { partialFilterExpression: { elo2v2: { $type: 'number' } } }
+);
 
 // Static methods for common queries
 userStatsSchema.statics = {

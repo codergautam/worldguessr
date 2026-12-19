@@ -25,7 +25,6 @@ import { Platform, View, Text, StyleSheet } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
-  useReducedMotion,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -53,6 +52,8 @@ interface EloChangeDisplayProps {
    * player's first ranked-game outcome.
    */
   placement?: boolean;
+  /** Label in place of "ELO", e.g. the ranked 2v2 rating. */
+  label?: string;
 }
 
 /**
@@ -74,6 +75,7 @@ export default function EloChangeDisplay({
   draw,
   serverLeague,
   placement = false,
+  label,
 }: EloChangeDisplayProps) {
   const delta = newElo - oldElo;
   const league = useMemo(() => resolveLeague(newElo, serverLeague), [newElo, serverLeague]);
@@ -81,7 +83,6 @@ export default function EloChangeDisplay({
   // rating jump is the reveal. Otherwise sparkle only on an actual gain.
   const particleCount = !placement && delta > 0 ? getParticleCount(league) : 0;
   const starColor = league.light ?? league.color;
-  const reduceMotion = useReducedMotion();
 
   // Count the rating up/down from old → new (web parity: components/roundOverScreen.js).
   //
@@ -99,7 +100,7 @@ export default function EloChangeDisplay({
   // here without a new ruling.
   const [animatedElo, setAnimatedElo] = useState(oldElo);
   useEffect(() => {
-    if (reduceMotion || oldElo === newElo) {
+    if (oldElo === newElo) {
       setAnimatedElo(newElo);
       return;
     }
@@ -138,17 +139,12 @@ export default function EloChangeDisplay({
       clearTimeout(startTimer);
       if (interval) clearInterval(interval);
     };
-  }, [oldElo, newElo, delta, reduceMotion]);
+  }, [oldElo, newElo, delta]);
 
   // Subtle pop-in on the value row.
-  const slide = useSharedValue(reduceMotion ? 1 : 0);
-  const scale = useSharedValue(reduceMotion ? 1 : placement ? 0.94 : 0.6);
+  const slide = useSharedValue(0);
+  const scale = useSharedValue(placement ? 0.94 : 0.6);
   useEffect(() => {
-    if (reduceMotion) {
-      slide.value = 1;
-      scale.value = 1;
-      return;
-    }
     if (placement) {
       slide.value = 0;
       scale.value = 0.94;
@@ -168,7 +164,7 @@ export default function EloChangeDisplay({
       cancelAnimation(slide);
       cancelAnimation(scale);
     };
-  }, [placement, reduceMotion, scale, slide]);
+  }, [placement, scale, slide]);
 
   const displayStyle = useAnimatedStyle(() => ({
     opacity: slide.value,
@@ -215,7 +211,7 @@ export default function EloChangeDisplay({
           color={starColor}
         />
       ))}
-      <Text style={styles.label}>{t('elo')}:</Text>
+      <Text style={styles.label}>{label ?? t('elo')}:</Text>
       <Animated.View style={[styles.row, displayStyle]}>
         <Text style={styles.value}>{animatedElo}</Text>
         <Text style={[styles.delta, { color: deltaColor }]}>{deltaText}</Text>

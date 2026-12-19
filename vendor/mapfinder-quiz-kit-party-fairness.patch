@@ -1,0 +1,63 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -590,4 +590,11 @@
+ var REVEAL_MAX_ZOOM = 5.2;
+ var NEAR_MISS_KM = 1800;
++// Party clients draw the same view and hint regardless of local RNG calls.
++function partyRng(runId, key) {
++  if (!runId) return Math.random;
++  let seed = 0;
++  for (const ch of runId + ":" + key) seed = Math.imul(seed, 31) + ch.charCodeAt(0) | 0;
++  return seededRng(seed);
++}
+ var START_LNGS = [-60, 15, 80, 120];
+ var PALETTE = {
+@@ -1117,5 +1124,5 @@
+     map.getCanvas().style.cursor = id != null ? "pointer" : "";
+   };
+-  const [startLng] = useState(() => START_LNGS[Math.floor(Math.random() * START_LNGS.length)]);
++  const [startLng] = useState(() => START_LNGS[Math.floor(partyRng(props.partyRunId, "start")() * START_LNGS.length)]);
+   const [sat] = useState(() => (props.basemap ?? "satellite") === "satellite");
+   const [style] = useState(() => quizStyle(countriesUrl, sat ? SAT_PALETTE : PALETTE, sat, props.bordersUrl, props.showBorders ?? true, props.contextUrl, props.contextSkip));
+@@ -2059,6 +2066,7 @@
+     }
+     const o = props.openAt;
+-    const lat = Math.max(-40, Math.min(48, o.lat + (Math.random() - 0.5) * 16));
+-    const lng = o.lng + (Math.random() - 0.5) * 24;
++    const rng = partyRng(props.partyRunId, openKey);
++    const lat = Math.max(-40, Math.min(48, o.lat + (rng() - 0.5) * 16));
++    const lng = o.lng + (rng() - 0.5) * 24;
+     const target = s.homeCenter || new LngLat(lng, lat);
+     const c = map.getCenter();
+@@ -3482,5 +3490,5 @@
+     const at = pool.get(c);
+     if (!at) return null;
+-    return hintCircle(key, countries?.bounds(c), at.lat, at.long, Math.random, hintMin);
++    return hintCircle(key, countries?.bounds(c), at.lat, at.long, partyRng(party?.runId, c), hintMin);
+   };
+   const finish = (all, b, stoppedAt = performance.now()) => {
+@@ -3616,4 +3624,5 @@
+       QuizGlobe,
+       {
++        partyRunId: party?.runId,
+         countriesUrl: shapesSrc,
+         countries,
+@@ -4624,4 +4633,5 @@
+       QuizGlobe,
+       {
++        partyRunId: mp?.state?.runId,
+         countriesUrl,
+         countries,
+@@ -4981,5 +4991,5 @@
+   };
+   const hintRing = useMemo6(
+-    () => usedHint && location2 ? hintCircle(`hint:${roundKey}`, countries?.bounds(location2.country), location2.lat, location2.long) : null,
++    () => usedHint && location2 ? hintCircle(`hint:${roundKey}`, countries?.bounds(location2.country), location2.lat, location2.long, partyRng(gd?.runId, location2.country)) : null,
+     [usedHint, roundKey, location2, countries]
+   );
+@@ -5230,4 +5240,5 @@
+       QuizGlobe,
+       {
++        partyRunId: gd?.runId,
+         countriesUrl,
+         countries,

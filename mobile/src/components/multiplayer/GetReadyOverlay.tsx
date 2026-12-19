@@ -1,6 +1,6 @@
 /** Round-1 matchup: the web's name pills, cyan VS badge, and numeric countdown. */
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Reanimated, {
   Easing,
   FadeIn,
@@ -16,7 +16,6 @@ import Reanimated, {
   withTiming,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import SiteBackground from '../SiteBackground';
 import { MATCHMAKING_VEIL_COLORS } from '../../styles/matchmakingBackdrop';
 import { colors, resolveLeague, t } from '../../shared';
@@ -25,7 +24,6 @@ import { spacing, fontSizes, borderRadius } from '../../styles/theme';
 import { MPPlayer } from '../../store/multiplayerStore';
 import getMyTeam from '../../shared/game/getMyTeam';
 import { GLOW_CLIP_RELIEF } from '../../shared/glowKeyframes';
-import WgWordmark from '../ui/WgWordmark';
 import PlayerName from '../PlayerName';
 import { Pressable } from '../ui/SfxPressable';
 
@@ -70,7 +68,10 @@ export default function GetReadyOverlay({
 
   useEffect(() => {
     const update = () => {
-      setSeconds(Math.max(0, (nextEvtTime - Date.now() - timeOffset) / 1000));
+      const next = Math.max(0, (nextEvtTime - Date.now() - timeOffset) / 1000);
+      // Only the ceiling is shown: keep the previous value until it changes,
+      // so the 100ms poll re-renders once per number, not ten times a second.
+      setSeconds((prev) => (Math.ceil(prev) === Math.ceil(next) ? prev : next));
     };
     update();
     const interval = setInterval(update, 100);
@@ -93,19 +94,20 @@ export default function GetReadyOverlay({
 
   return (
     <View style={styles.overlay}>
-      {/* The parent hides Street View while it preloads. Until this image
-          paints, the shared root backdrop remains visible underneath. */}
-      <SiteBackground style={StyleSheet.absoluteFillObject} />
-      <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFillObject} />
-      <SafeAreaView style={styles.brandBar} edges={['top']} pointerEvents="none">
-        <WgWordmark size="sm" />
-      </SafeAreaView>
+      {/* Match the queue. Only Android exposes the root photo underneath
+          the in-place 2v2 intro while Street View preloads at opacity zero. */}
+      {(!team2v2 || Platform.OS !== 'android') && (
+        <>
+          <SiteBackground style={StyleSheet.absoluteFill} />
+          <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFill} />
+        </>
+      )}
 
       <View style={styles.body}>
         {showMatchup && (
           <View style={[styles.matchup, stacked && styles.matchupStacked]}>
             <PlayerColumn players={mySidePlayers} myId={myId} side="left" stacked={stacked} />
-            <Reanimated.View entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}>
+            <Reanimated.View entering={FadeIn.duration(200).reduceMotion(ReduceMotion.Never)}>
               <VsBadge />
             </Reanimated.View>
             <PlayerColumn players={enemySidePlayers} myId={myId} side="right" stacked={stacked} />
@@ -129,7 +131,7 @@ function VsBadge() {
     pulse.value = withRepeat(withTiming(1, {
       duration: 2000,
       easing: Easing.inOut(Easing.quad),
-      reduceMotion: ReduceMotion.System,
+      reduceMotion: ReduceMotion.Never,
     }), -1, true);
     return () => cancelAnimation(pulse);
   }, [pulse]);
@@ -162,7 +164,7 @@ function PlayerColumn({ players, myId, side, stacked }: {
   return (
     <Reanimated.View
       style={[styles.player, !stacked && styles.playerWide]}
-      entering={Entering.duration(600).delay(side === 'left' ? 200 : 400).reduceMotion(ReduceMotion.System)}
+      entering={Entering.duration(600).delay(side === 'left' ? 200 : 400).reduceMotion(ReduceMotion.Never)}
     >
       {players.map((p) => {
         const league = typeof p.elo === 'number' ? resolveLeague(p.elo, p.league) : null;
@@ -197,7 +199,7 @@ function PlayerColumn({ players, myId, side, stacked }: {
 
 function Countdown({ seconds }: { seconds: number }) {
   return (
-    <Reanimated.View style={styles.countdown} entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}>
+    <Reanimated.View style={styles.countdown} entering={FadeIn.duration(200).reduceMotion(ReduceMotion.Never)}>
       <Text style={styles.countdownText}>{Math.ceil(seconds)}</Text>
     </Reanimated.View>
   );
@@ -205,18 +207,10 @@ function Countdown({ seconds }: { seconds: number }) {
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 9999,
-  },
-  brandBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingLeft: spacing.xl,
-    paddingTop: spacing.sm,
   },
   body: {
     width: '100%',

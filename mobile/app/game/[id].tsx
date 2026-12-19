@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type RefObject } from 'react';
 import {
   View,
   Text,
@@ -10,8 +10,8 @@ import {
   Easing,
   Platform,
   Alert,
-  InteractionManager,
 } from 'react-native';
+import { runAfterInteractions } from '../../src/utils/afterInteractions';
 // MP buttons deliberately keep the default click — web opts the Guess button
 // out of click_2 only OUTSIDE multiplayer (the MP reveal lags the press).
 import { Pressable } from '../../src/components/ui/SfxPressable';
@@ -21,12 +21,12 @@ import Reanimated, {
   ReduceMotion,
 } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter, useNavigation, usePreventRemove } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, calcPoints, findDistance, getPlayerColor, pickBestTeamGuessIds } from '../../src/shared';
-import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
+import { spacing, fontSizes } from '../../src/styles/theme';
 import { GAME_HUD_MAX_FONT_MULT } from '../../src/styles/webType';
 import { gameUiScale, isTabletSize, useGameUiScale } from '../../src/styles/responsive';
 import { api } from '../../src/services/api';
@@ -41,20 +41,25 @@ import { findCountryLocal } from '../../src/shared/game/findCountry';
 import getMyTeam from '../../src/shared/game/getMyTeam';
 import deriveTeamEndFallback from '../../src/shared/game/teamDuelEndFallback';
 import { wsService } from '../../src/services/websocket';
+import { leaveWhenSettled, rejoinPending, sendPlace } from '../../src/services/rejoinHold';
 import { dismissAllSafe } from '../../src/utils/navigation';
 import { trackGameExit, trackGameRound } from '../../src/services/gameAnalytics';
 
 import StreetViewWebView, { StreetViewHandle } from '../../src/components/game/StreetViewWebView';
 import EmbeddedMap from '../../src/components/game/EmbeddedMap';
-import GameSurface, { GameSurfaceHandle, getExpandedMapHeight, useMapRowHudClearance } from '../../src/components/game/GameSurface';
+import GameSurface, { GameSurfaceHandle, getExpandedMapHeight, useMapClip, useMapRowHudClearance } from '../../src/components/game/GameSurface';
 import ConfettiBurst from '../../src/components/onboarding/ConfettiBurst';
 import { hintCircle } from '@shared/game/hint';
+import { isLiveDuel, leaveConfirmation } from '@shared/game/leaveConfirmation';
+import { usesPanorama } from '@shared/modes/catalog';
+import { isBlinkTimer } from '@shared/game/blink';
+import useBlinkPhase from '../../src/hooks/useBlinkPhase';
 import { isOfficialMapSlug, orderByFreshness } from '@shared/locations/repeatGuard';
 import { hydrateSeenLocs, markSeenLoc, seenLocs } from '../../src/services/seenLocations';
 import { clearPool, fillPool, takeRounds, type PoolMeta } from '../../src/services/locationPool';
 import { shuffle } from '../../src/shared/data/countryHelpers';
 import GameLoadingOverlay from '../../src/components/game/GameLoadingOverlay';
-import GameTimer from '../../src/components/game/GameTimer';
+import GameTimer, { HUD_PLATE } from '../../src/components/game/GameTimer';
 import MapSelectorModal, { SvMode } from '../../src/components/game/MapSelectorModal';
 import CountryEndBanner from '../../src/components/game/CountryEndBanner';
 import ClassicEndBanner, { type MpRoundVerdict } from '../../src/components/game/ClassicEndBanner';
@@ -65,12 +70,15 @@ import PlayerList from '../../src/components/multiplayer/PlayerList';
 import EmoteReactions, { EMOTE_TOGGLE_SIZE } from '../../src/components/multiplayer/EmoteReactions';
 import GameChat from '../../src/components/multiplayer/GameChat';
 import MultiplayerLobby from '../../src/components/multiplayer/MultiplayerLobby';
+import QueueScreen from '../queue';
+import QuizPartyGame from '../../src/components/quiz/QuizPartyGame';
 import PlayerCountBadge from '../../src/components/multiplayer/PlayerCountBadge';
 import TransitionCurtain from '../../src/components/TransitionCurtain';
 import SiteBackground from '../../src/components/SiteBackground';
 import { MATCHMAKING_VEIL_COLORS } from '../../src/styles/matchmakingBackdrop';
 import RevealView from '../../src/components/RevealView';
 import BackButton from '../../src/components/ui/BackButton';
+import WgWordmark from '../../src/components/ui/WgWordmark';
 import ReloadButton from '../../src/components/ui/ReloadButton';
 import { localeString, t } from '../../src/shared';
 import {
@@ -224,19 +232,16 @@ function buildCurrentPlayerGuesses(players: MPPlayer[], actualLocation: Location
     }));
 }
 
-function useGameStartingCountdown(nextEvtTime: number | undefined, timeOffset: number, enabled: boolean): number {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!enabled || nextEvtTime == null) return;
-    const interval = setInterval(() => setTick((tick) => tick + 1), 100);
-    return () => clearInterval(interval);
-  }, [nextEvtTime, timeOffset, enabled]);
-  // Read the deadline on the first render too; an effect-seeded zero made
-  // the ring invent a fresh "5" when joining an existing countdown.
+// The round-1 countdown as of this render. The loading cover ticks it from
+// `countdownEndsAt` itself, so the game screen never re-renders at 10 Hz;
+// reading the deadline here keeps the first frame exact (no invented "5"
+// when joining an existing countdown).
+function gameStartingCountdown(nextEvtTime: number | undefined, timeOffset: number, enabled: boolean): number {
   return enabled && nextEvtTime != null
     ? Math.max(0, Math.floor((nextEvtTime - Date.now() - timeOffset) / 100) / 10)
     : 0;
 }
+
 
 function BetweenRoundsLeaderboard({
   gameData,
@@ -409,7 +414,119 @@ function DuelWarningBanner({
   );
 }
 
-export default function GameScreen() {
+function useGameLeave(isMultiplayer: boolean, leftRef: RefObject<boolean>) {
+  const exitingLobby = useRef<GameData | null>(null);
+  // The visible Back button and Android hardware back share one prompt.
+  const handleLeave = useCallback(() => {
+    if (!isMultiplayer) {
+      dismissAllSafe();
+      return;
+    }
+    const gd = useMultiplayerStore.getState().gameData;
+    if (isLiveDuel(gd)) return;
+    // A game held through a drop (rejoinHold.ts) can still be left: the next
+    // verify tells the server to drop the seat. Two cases wait for the socket
+    // instead (web home.js backBtnPressed). A host in a live match: Back there
+    // ends the match and keeps the party, and leaving would disband it. And a
+    // socket whose verify is already out: the server's replay would bring the
+    // game back.
+    if (rejoinPending() && (wsService.isConnected || (gd?.host && gd.state !== 'waiting'))) return;
+    // A confirm can be answered after the socket came back, so the leave waits
+    // for the rejoin to settle (leaveWhenSettled).
+    const prompt = leaveConfirmation(gd);
+    const doLeave = () => leaveWhenSettled(() => {
+      const live = useMultiplayerStore.getState().gameData;
+      // The host can start or reset a match while a confirmation is open.
+      if (isLiveDuel(live) || live?.gameId !== gd?.gameId || live?.runId !== gd?.runId
+        || leaveConfirmation(live)?.messageKey !== prompt?.messageKey) return;
+      if (gd?.host && gd.state !== 'waiting' && gd.public === false) {
+        // Host backing out of an in-progress/finished private game: reset to the
+        // lobby instead of ending it. The server flips state→'waiting' and this
+        // screen re-renders <MultiplayerLobby/> (no navigation).
+        if (live?.host && live.state !== 'waiting') useMultiplayerStore.getState().resetGame();
+        return;
+      }
+      if (leftRef.current) return;
+      leftRef.current = true;
+      // Clear the real session immediately. Only the outgoing fade needs
+      // the lobby, otherwise it paints the disconnected-game cover first.
+      if (live?.state === 'waiting') exitingLobby.current = live;
+      useMultiplayerStore.getState().leaveGame();
+      dismissAllSafe();
+    });
+    if (!prompt) {
+      doLeave();
+      return;
+    }
+    Alert.alert(
+      t('areYouSure'),
+      t(prompt.messageKey),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        { text: t(prompt.confirmKey), style: 'destructive', onPress: doLeave },
+      ],
+    );
+  }, [isMultiplayer, leftRef]);
+
+  return { handleLeave, exitingLobby };
+}
+
+function QuizPartyRoute({ leftRef }: { leftRef: RefObject<boolean> }) {
+  const navigation = useNavigation();
+  const { handleLeave } = useGameLeave(true, leftRef);
+  const closeLayerRef = useRef<(() => boolean) | null>(null);
+  const handleBack = useCallback(() => {
+    if (leftRef.current) dismissAllSafe(); // the held exit frame is never a dead end
+    else if (!closeLayerRef.current?.()) handleLeave();
+  }, [handleLeave, leftRef]);
+  const [focused, setFocused] = useState(() => navigation.isFocused());
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+  // Every removal is held and re-checked here; removals that should pass are repeated.
+  const [guardRemoval, setGuardRemoval] = useState(true);
+  usePreventRemove(guardRemoval, ({ repeat }) => {
+    if (leftRef.current || !navigation.isFocused() || !useMultiplayerStore.getState().inGame) {
+      setGuardRemoval(false);
+      repeat();
+      return;
+    }
+    handleBack();
+  });
+  return <QuizPartyGame focused={focused} onLeave={handleBack} closeLayerRef={closeLayerRef} />;
+}
+
+export default function GameRoute() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const focused = useIsFocused();
+  const quizActive = useMultiplayerStore((s) => !!s.gameData && s.gameData.state !== 'waiting' && !usesPanorama(s.gameData.mode));
+  // Keep this route through lobby → search → VS (or cancel → lobby).
+  // The public seating snapshot can precede getready by a render.
+  const teamSearch = useMultiplayerStore((s) =>
+    (s.gameQueued === '2v2' && s.queueStage === 'opponents' && !s.inGame)
+    || (s.gameData?.state === 'waiting' && s.gameData.public && s.gameData.team2v2));
+  // A deliberate leave clears gameData before the stack fade runs; keep the
+  // quiz route (and its last frame) on screen so the fade shows it, not
+  // GameScreen's empty cover.
+  const quizLeftRef = useRef(false);
+  if (id === 'multiplayer' && teamSearch && focused) return <QueueScreen />;
+  const quizShown = id !== 'singleplayer' && (quizActive || quizLeftRef.current);
+  // Back to the lobby: the quiz's last frame fades out over the lobby as it
+  // comes in, instead of the two swapping in one frame.
+  return (
+    <View style={styles.routeFill}>
+      {!quizShown && <GameScreen />}
+      {quizShown && (
+        <Reanimated.View style={StyleSheet.absoluteFill} exiting={FadeOut.duration(320).reduceMotion(ReduceMotion.Never)}>
+          <QuizPartyRoute leftRef={quizLeftRef} />
+        </Reanimated.View>
+      )}
+    </View>
+  );
+}
+
+function GameScreen() {
   const { id, map, mapName, rounds, time, mode, svMode: svModeParam } = useLocalSearchParams<{
     id: string;
     map?: string;
@@ -513,7 +630,7 @@ export default function GameScreen() {
   // game down (useWebSocket.onDisconnect) → !inGame → this pops us home, where we
   // keep reconnecting (yellow WsIndicator).
   //
-  // Guard on focus (same as the beforeRemove listener below): when /game/results
+  // Guard on focus (same as the removal guard below): when /game/results
   // is pushed on top, THIS screen stays mounted but unfocused. A server gameShutdown
   // for a party/private game (the public&&end sticky guard in the store doesn't apply)
   // flips inGame false and would otherwise fire dismissAllSafe from underneath results,
@@ -528,13 +645,11 @@ export default function GameScreen() {
   // Loading after exiting a ranked match" bug. Keying on the focus event makes
   // every such reveal self-heal: ownerless + focused → home, whatever exposed it.
   //
-  // Guard on !gameQueued: the 2v2 stage-2 queue wipe sets inGame false WHILE
-  // gameQueued stays '2v2' — that transition belongs to the nav owner in
-  // home.tsx (replace to /queue), and this dismiss racing it would dump the
-  // user home instead.
+  // GameRoute owns the 2v2 queue handoff while inGame is false.
   const gameQueuedNow = useMultiplayerStore((s) => s.gameQueued);
+  const leftRef = useRef(false);
   useEffect(() => {
-    if (isMultiplayer && !inGame && !gameQueuedNow && isScreenFocused) {
+    if (isMultiplayer && !inGame && !gameQueuedNow && isScreenFocused && !leftRef.current) {
       dismissAllSafe();
     }
   }, [isMultiplayer, inGame, gameQueuedNow, isScreenFocused]);
@@ -550,7 +665,7 @@ export default function GameScreen() {
   // wipe leaves gameQueued set), poll the LIVE focus flag and go home the
   // moment it reads focused. Runs only while gameData is null, fires ONCE
   // per exposure, and is idempotent through dismissAllSafe. It does not
-  // touch leftRef: the beforeRemove guard already lets the removal through
+  // touch leftRef: the removal guard already lets the removal through
   // whenever inGame is false, and a stale leftRef would skip a later leave
   // confirm on a screen that went on to host a game. The root stack is
   // anchored on (tabs) (app/_layout.tsx unstable_settings), so there is
@@ -567,8 +682,12 @@ export default function GameScreen() {
       });
       dismissAllSafe();
     };
-    tick();
-    if (navigation.isFocused()) return;
+    // A deliberate exit already dispatched its own navigation. Keep the
+    // recovery poll if the pop fails, but never race it with another pop.
+    if (!leftRef.current) {
+      tick();
+      if (navigation.isFocused()) return;
+    }
     id = setInterval(tick, 500);
     return () => {
       if (id) clearInterval(id);
@@ -726,13 +845,17 @@ export default function GameScreen() {
   // 'noMove' allows pan/zoom, 'nmpz' freezes. See SvMode. Seeded from the
   // route param so Play Again (a full router.replace remount) keeps the mode
   // the player just finished with — same carry-through as map/mapName.
+  const solo = useSettingsStore((s) => isSingleplayer ? s.singleplayer : null);
+  const saveSolo = useSettingsStore((s) => s.setSingleplayer);
   const [svMode, setSvMode] = useState<SvMode>(
-    svModeParam === 'noMove' || svModeParam === 'nmpz' ? svModeParam : 'moving',
+    svModeParam === 'noMove' || svModeParam === 'nmpz' || svModeParam === 'moving'
+      ? svModeParam : solo?.svMode ?? 'moving',
   );
   const svNm = svMode !== 'moving';
   const svNpz = svMode === 'nmpz';
-  const [timerEnabled, setTimerEnabled] = useState(false);
-  const [timerDuration, setTimerDuration] = useState(30);
+  const [spPanoLoaded, setSpPanoLoaded] = useState(false);
+  const timerEnabled = solo?.timerEnabled ?? false;
+  const timerDuration = solo?.timerDuration ?? 30;
   const [mapModalVisible, setMapModalVisible] = useState(false);
   const isCountryGuesserMode = isSingleplayer && countryGuesserSubMode !== null;
   const singleplayerSurfaceRef = useRef<GameSurfaceHandle>(null);
@@ -754,6 +877,36 @@ export default function GameScreen() {
     timePerRound: time ? parseInt(time, 10) : DEFAULT_GAME_OPTIONS.timePerRound,
     maxDist: DEFAULT_GAME_OPTIONS.maxDist,
     extent: null,
+  });
+
+  // Blink round (singleplayer pin AND country/continent rounds, round timer
+  // <= 5s; web parity): 3-2-1 over the blurred pano, the pano shows for the
+  // timer's seconds, then blurred until the guess. The guess is untimed; the
+  // pill shows no clock (so a country pick can never be auto-missed).
+  const spBlink = isSingleplayer && timerEnabled && isBlinkTimer(timerDuration);
+  // Country guesser runs on its own round state (useCountryGuesserGame), not
+  // gameState — mirror the activeRound/activeShowingResult split used below.
+  // The key carries the location (web parity) so a restart at round 1 still
+  // replays the countdown instead of inheriting the last game's elapsed time.
+  // Classic mirrors currentLocation (declared further down — same index).
+  // The round number alone is not enough: picking a new map on round 1 resets
+  // the game to round 1, and an unchanged key would carry the old elapsed time
+  // over (no countdown, no reveal on the new pano).
+  const blinkLoc = isCountryGuesserMode
+    ? countryGame.currentLoc
+    : gameState.locations[Math.max(0, Math.min(gameState.currentRound, gameState.totalRounds) - 1)];
+  // Bumped by the reload (return to start) button (web parity): a new key
+  // restarts the blink round from its 3-2-1.
+  const [blinkRestartKey, setBlinkRestartKey] = useState(0);
+  const blink = useBlinkPhase({
+    enabled: spBlink,
+    revealMs: timerDuration * 1000,
+    ready: spPanoLoaded && !(isCountryGuesserMode ? countryGame.loading : isLoading),
+    roundKey: isCountryGuesserMode
+      ? `${countryGuesserSubMode}-${countryGame.round}:${blinkLoc?.lat}:${blinkLoc?.long}:${blinkRestartKey}`
+      : `${currentMapSlug}-${gameState.currentRound}:${blinkLoc?.lat}:${blinkLoc?.long}:${blinkRestartKey}`,
+    paused: mapModalVisible,
+    showAnswer: isCountryGuesserMode ? countryGame.showResult : gameState.isShowingResult,
   });
 
   // Analytics: game_start on round 1, round progress, and game_abandon if this
@@ -804,11 +957,10 @@ export default function GameScreen() {
   // so a new round can never start with the map hidden.
   const [mpPanoShown, setMpPanoShown] = useState(false);
 
-  // Let the cover mount before creating the WebView. Countdown animations
-  // must use isInteraction:false so they don't hold this preload until zero.
+  // Let the cover mount before creating the WebView.
   const [canMountStreetView, setCanMountStreetView] = useState(false);
   useEffect(() => {
-    const handle = InteractionManager.runAfterInteractions(() => {
+    const handle = runAfterInteractions(() => {
       setCanMountStreetView(true);
     });
     return () => handle.cancel();
@@ -863,11 +1015,6 @@ export default function GameScreen() {
   // map's `interactive` below so the embed ignores further pin taps.
   const mpGuessSubmitted = isMultiplayer && !!gameData?.players.find((p) => p.id === gameData?.myId)?.final;
   const timeOffset = wsService.getTimeOffset();
-  const gameStartingCountdown = useGameStartingCountdown(
-    gameData?.nextEvtTime,
-    timeOffset,
-    mpInitialGetReady,
-  );
 
   // Both round-1 covers sit outside the scene. Keep the warming panorama
   // hidden until the server starts guessing and its load has completed.
@@ -916,7 +1063,7 @@ export default function GameScreen() {
   const [revealExitTick, setRevealExitTick] = useState(0);
   const mapBtnsAnim = useRef(new Animated.Value(0)).current; // 0 = hidden, 1 = shown
   const bannerSlideAnim = useRef(new Animated.Value(300)).current;
-  const fabScaleAnim = useRef(new Animated.Value(1)).current;
+  const fabEnterAnim = useRef(new Animated.Value(1)).current;
   const singleplayerTopRightAnim = useRef(new Animated.Value(1)).current;
   const hasCompletedInitialReveal = useRef(!showLoadingBanner);
 
@@ -1034,7 +1181,7 @@ export default function GameScreen() {
   // A wedged pano load must never trap the player. Web can't get stuck like
   // this — its reload button stays reachable for the whole round — but
   // mobile's reload sits BEHIND this very cover, so a load that never fires
-  // onLoadEnd (hung Google request, anything the process-death remount in
+  // onLoad (hung Google request, anything the process-death remount in
   // StreetViewWebView can't see) left force-closing the app as the only way
   // out. If the cover has sat over an ACTIVE multiplayer round for 6s,
   // surface a Retry on it: reload() re-issues the current pano as a fresh
@@ -1049,10 +1196,8 @@ export default function GameScreen() {
     return () => clearTimeout(timer);
   }, [isMultiplayer, showLoadingBanner, gameData?.state]);
 
-  // The result map keeps its WebView full-screen and only resizes an in-page band
-  // on reveal. Hold the clip where it is until the embed signals — PRECISELY, not
-  // on a guessed timer — that the in-page resize is finished, then snap to full so
-  // the un-resized map is never shown. The timeout is only a safety net.
+  // Keep the clip still until Leaflet has anchored the guess in its full-size
+  // viewport. The timeout covers a missing WebView acknowledgement.
   const [mapRevealReady, setMapRevealReady] = useState(false);
   const handleRevealReady = useCallback(() => setMapRevealReady(true), []);
   useEffect(() => {
@@ -1064,10 +1209,6 @@ export default function GameScreen() {
     return () => clearTimeout(t);
   }, [showMapResult]);
 
-  // Animate map slide in/out. The map WebView's native frame is kept FULL-SCREEN
-  // at all times and only clipped to a bottom band while guessing; the in-page map
-  // resizes on reveal and we snap the clip to full only once it's done (above).
-  //
   // Leaving a between-rounds answer reveal is the exception: instead of sliding the
   // full-screen map's height back down (which uncovers the next pano top-down and
   // flashes white), we FADE the whole overlay out in place — held at full height —
@@ -1096,7 +1237,7 @@ export default function GameScreen() {
           toValue: 1,
           duration: 300,
           easing: Easing.out(Easing.cubic),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }).start();
       }
       return;
@@ -1112,7 +1253,7 @@ export default function GameScreen() {
         toValue: 0,
         duration: 400,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start(({ finished }) => {
         if (!finished) return; // superseded by a new reveal / the user opening the map
         mapFadingOutRef.current = false;
@@ -1145,14 +1286,14 @@ export default function GameScreen() {
         toValue: miniFraction,
         friction: 10,
         tension: 80,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     } else {
       Animated.timing(mapSlideAnim, {
         toValue: 0,
         duration: 150,
         easing: Easing.ease,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     }
   }, [miniMapShown, showMapResult, mapRevealReady, showBetweenRoundMap]);
@@ -1207,11 +1348,11 @@ export default function GameScreen() {
   useEffect(() => {
     if (!isLoading && !miniMapShown && !gameState.isShowingResult && !fabHasAnimated.current) {
       fabHasAnimated.current = true;
-      fabScaleAnim.setValue(0);
-      Animated.spring(fabScaleAnim, {
+      fabEnterAnim.setValue(0);
+      Animated.timing(fabEnterAnim, {
         toValue: 1,
-        friction: 5,
-        tension: 80,
+        duration: 260,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
     }
@@ -1222,24 +1363,16 @@ export default function GameScreen() {
   // bottom-anchored map covers the Android status-bar strip (edge-to-edge)
   // instead of stopping `insets.top` short. Mirrors GameSurface.
   const fullMapHeight = height + insets.top;
-  // mapSlideAnim value for the open mini-map (mapHeight uses a constant full-range
-  // so reveal animates mini→full smoothly instead of jumping).
   const miniFraction = fullMapHeight > 0 ? expandedMapHeight / fullMapHeight : 0.5;
 
-  // Keep the collapse arrow clear of the top-right round/score card on short
-  // screens (landscape phones) — shared with GameSurface, see the hook's doc
-  // comment there. Duels never mount the top-right card, so this stays 0 there.
+  // The full-width duel HUD drops the row below the timer on short screens.
+  const mapRowHeight = isTablet ? sc(48) : 48;
   const { onRootLayout, onHudLayout, rowClearRight, rowDrop } = useMapRowHudClearance(
     expandedMapHeight,
-    isTablet ? sc(48) : 48,
+    mapRowHeight,
   );
 
-  // Map height interpolation: 0 = hidden (0px), 1 = expanded map height (or 100% when answer shown)
-  const mapHeight = mapSlideAnim.interpolate({
-    inputRange: [0, 1],
-    // CONSTANT range so reveal animates mini→full smoothly instead of jumping.
-    outputRange: [0, fullMapHeight],
-  });
+  const [clipY, mapY] = useMapClip(mapSlideAnim, fullMapHeight);
 
   // Fetch locations from server based on currentMapSlug (singleplayer only)
   useEffect(() => {
@@ -1247,8 +1380,12 @@ export default function GameScreen() {
     const MAX_RETRIES = 3;
     const RETRY_DELAY = 2000;
 
+    let cancelled = false;
     // Shared tail for both paths below: the rounds this game will play.
     function applyRounds(locs: any[], meta: PoolMeta) {
+      if (cancelled) return;
+      saveSolo({ map: currentMapSlug, mapName: currentMapSlug === 'all' ? undefined : meta.name });
+      AsyncStorage.setItem(SINGLEPLAYER_DEFAULT_MODE_KEY, 'world').catch(() => {});
       setCurrentMapName(meta.name);
       setGameState((prev) => ({
         ...prev,
@@ -1265,6 +1402,7 @@ export default function GameScreen() {
     }
 
     async function fetchLocations(attempt = 1) {
+      if (cancelled) return;
       try {
         setIsLoading(true);
         setLoadError(null);
@@ -1276,6 +1414,7 @@ export default function GameScreen() {
         // The ring has to be in memory before the pool can be ordered against
         // it. Resolves instantly after the first game.
         await hydrateSeenLocs();
+        if (cancelled) return;
 
         // Walk what is left of the last fetch before going back to the network.
         // Those spots are already ordered and already unplayed, and inside the
@@ -1353,11 +1492,13 @@ export default function GameScreen() {
           extent,
           name: mapName,
         };
+        if (cancelled) return;
         fillPool(mapSlug, ordered, meta);
         // Everything the pool can serve is taken off the front; a map too small
         // for a full game (community maps can be) just plays what it has.
         applyRounds(takeRounds(mapSlug, totalRounds)?.locs ?? ordered.slice(0, totalRounds), meta);
       } catch (error) {
+        if (cancelled) return;
         if (attempt < MAX_RETRIES) {
           console.warn(`Failed to fetch locations (attempt ${attempt}/${MAX_RETRIES}), retrying...`);
           setTimeout(() => fetchLocations(attempt + 1), RETRY_DELAY);
@@ -1370,7 +1511,8 @@ export default function GameScreen() {
     }
 
     fetchLocations();
-  }, [currentMapSlug, isCountryGuesserMode, isMultiplayer, loadNonce]);
+    return () => { cancelled = true; };
+  }, [currentMapSlug, isCountryGuesserMode, isMultiplayer, loadNonce, saveSolo]);
 
   // `currentLocation` is the LIVE round — it drives the active Street View pano and the
   // singleplayer guess/result path. It must NOT be the source for the MP answer reveal:
@@ -1709,7 +1851,7 @@ export default function GameScreen() {
     if (isMultiplayer) {
       const gd = useMultiplayerStore.getState().gameData;
       if (gd?.state !== 'guess') return; // active round only
-      wsService.send({
+      sendPlace({
         type: 'place',
         latLong: [lat, lng],
         final: false,
@@ -1741,7 +1883,7 @@ export default function GameScreen() {
           },
         };
       });
-      wsService.send({
+      sendPlace({
         type: 'place',
         latLong: [guessPosition.lat, guessPosition.lng],
         final: true,
@@ -1852,7 +1994,7 @@ export default function GameScreen() {
             },
           };
         });
-        wsService.send({
+        sendPlace({
           type: 'place',
           latLong: [guessPosition.lat, guessPosition.lng],
           final: true,
@@ -1970,6 +2112,18 @@ export default function GameScreen() {
   // `${code}:${round}`, and a replayed party reuses BOTH (same lobby code,
   // rounds restart at 1), so a stale entry would serve game 1's verdict /
   // haptic-dedup for game 2's identical key.
+  // A member who missed 'waiting' (backgrounded on results while the host
+  // started the next game) arrives straight in a running game: results pops
+  // itself (results.tsx), and this game must still be able to open its own.
+  const prevMpStateRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const state = gameData?.state;
+    if (isMultiplayer && prevMpStateRef.current === 'end' && state && state !== 'end') {
+      mpResultsNavigated.current = false;
+    }
+    prevMpStateRef.current = state;
+  }, [isMultiplayer, gameData?.state]);
+
   useEffect(() => {
     if (isMultiplayer && gameData?.state === 'waiting') {
       mpResultsNavigated.current = false;
@@ -2109,10 +2263,6 @@ export default function GameScreen() {
     }
   }, [gameState, router, secret, isSingleplayer, currentMapSlug, currentMapName]);
 
-  // Tracks an intentional, user-initiated leave (visible back button) so the
-  // beforeRemove guard below lets it through instead of re-prompting / re-routing.
-  const leftRef = useRef(false);
-
   const handleQuit = () => {
     if (isMultiplayer) {
       useMultiplayerStore.getState().leaveGame();
@@ -2121,96 +2271,12 @@ export default function GameScreen() {
     dismissAllSafe();
   };
 
-  // Multiplayer leave — the single owner of EVERY leave/disband/forfeit
-  // confirm (web backBtnPressed, home.js:2453-2513 + the party-confirm
-  // matrix). The visible back button and the Android hardware-back listener
-  // both route through it, so no path can double-prompt. One modal shape,
-  // title `areYouSure` (never "Warning") for party confirms; ranked keeps its
-  // forfeit-specific title.
-  const handleLeave = useCallback(() => {
-    if (!isMultiplayer) {
-      dismissAllSafe();
-      return;
-    }
-    const gd = useMultiplayerStore.getState().gameData;
-    const doLeave = () => {
-      if (gd && gd.host && gd.state !== 'waiting' && !gd.public) {
-        // Host backing out of an in-progress/finished private game: reset to the
-        // lobby instead of ending it. The server flips state→'waiting' and this
-        // screen re-renders <MultiplayerLobby/> (no navigation).
-        wsService.send({ type: 'resetGame' });
-        return;
-      }
-      if (leftRef.current) return;
-      leftRef.current = true;
-      useMultiplayerStore.getState().leaveGame();
-      dismissAllSafe();
-    };
-    const confirm = (bodyKey: string, bodyFallback: string, actionKey: string, actionFallback: string, onConfirm: () => void) => {
-      Alert.alert(t('areYouSure'), t(bodyKey, undefined, bodyFallback), [
-        { text: t('cancel'), style: 'cancel' },
-        { text: t(actionKey, undefined, actionFallback), style: 'destructive', onPress: onConfirm },
-      ]);
-    };
-
-    // Matchmade duel (1v1 AND 2v2 — the wire stamps duel:true on both) mid-
-    // match → forfeit confirm. 2v2 gets team-aware copy: leaving costs the
-    // teammate the match too. [forfeit2v2Warning copy pending user sign-off —
-    // the inline fallback ships until the key lands ×5.]
-    const isMatchmadeDuel = !!gd?.duel && !!gd?.public && gd?.state !== 'end';
-    if (isMatchmadeDuel) {
-      Alert.alert(
-        t('forfeitGameTitle'),
-        gd?.team2v2
-          ? t('forfeit2v2Warning')
-          : t('forfeitGameMessage'),
-        [
-          { text: t('cancel'), style: 'cancel' },
-          { text: t('forfeit'), style: 'destructive', onPress: doLeave },
-        ],
-      );
-      return;
-    }
-
-    // Private-party confirm matrix. 2v2 staging lobbies are DISPOSABLE —
-    // exempt from every confirm (ruling).
-    if (gd && !gd.public && !gd.is2v2Lobby) {
-      if (gd.host) {
-        if (gd.state === 'waiting') {
-          // Disband confirm only when someone else is actually in the party.
-          if (gd.players.length > 1) {
-            confirm('disbandPartyWarning', 'Disband the party? Everyone will be removed from the party.', 'disbandParty', 'Disband party', doLeave);
-            return;
-          }
-        } else {
-          // Round-1 countdown = silent cancel-start (nothing played yet). The
-          // post-final GHOST getready (curRound = rounds+1) keeps the confirm
-          // — bound the exemption exactly (curRound <= 1, not "getready").
-          const round1Countdown = gd.state === 'getready' && gd.curRound <= 1;
-          if (!round1Countdown && gd.state !== 'end') {
-            confirm('endMatchWarning', 'End the match for everyone and return to the party lobby?', 'endMatch', 'End match', doLeave);
-            return;
-          }
-        }
-      } else {
-        // Member leave: confirm in ALL states (ruling) — team-aware copy for
-        // a live cumulative team round.
-        const liveTeamRound = !!gd.teamGame && !['waiting', 'end'].includes(gd.state);
-        if (liveTeamRound) {
-          confirm('leaveTeamGameWarning', 'Leave the team match? Your team will keep playing without you.', 'leaveMatch', 'Leave match', doLeave);
-        } else {
-          confirm('leavePartyWarning', "Leave the party? You'll need the code to rejoin.", 'leaveParty', 'Leave party', doLeave);
-        }
-        return;
-      }
-    }
-    doLeave();
-  }, [isMultiplayer, router]);
+  const { handleLeave, exitingLobby } = useGameLeave(isMultiplayer, leftRef);
 
   // 2v2 rescue link ("Have a game code? Join a party"): a DELIBERATE leave
   // that lands on the join screen instead of home. Owned here because BOTH
   // guards that can stomp it belong to this screen:
-  // 1. beforeRemove (below) intercepts the replace while inGame is still true
+  // 1. The removal guard (below) intercepts the replace while inGame is still true
   //    and hands it to handleLeave, whose doLeave dismisses to home. Mark
   //    leftRef FIRST, exactly like the visible back button does. (This is what
   //    sent the tap home: the lobby used to navigate on its own and could not
@@ -2227,63 +2293,50 @@ export default function GameScreen() {
   const handleJoinWithCode = useCallback(() => {
     leftRef.current = true;
     router.replace('/party/join');
-    InteractionManager.runAfterInteractions(() => {
-      useMultiplayerStore.getState().leaveGame();
+    runAfterInteractions(() => {
+      leaveWhenSettled(() => useMultiplayerStore.getState().leaveGame());
     });
   }, [router]);
 
   // Guard Android hardware-back / edge-swipe so an accidental gesture can't
   // silently discard a game. gestureEnabled:false only stops the iOS JS swipe;
-  // the Android system back still fires beforeRemove and would pop us to home.
-  // The visible back buttons set leftRef and keep their existing (web-port)
-  // behavior; only the gesture is gated behind a confirm.
-  useEffect(() => {
-    const confirmLeave = (onLeave: () => void) => {
-      Alert.alert(
-        t('leaveGameTitle'),
-        t('leaveGameMessage'),
-        [
-          { text: t('cancel'), style: 'cancel' },
-          { text: t('leaveGameConfirm'), style: 'destructive', onPress: onLeave },
-        ],
-      );
+  // the Android system back would still pop us to home. Every removal is held
+  // and re-checked here; removals that should pass are repeated.
+  const [guardRemoval, setGuardRemoval] = useState(true);
+  usePreventRemove(guardRemoval, ({ repeat }) => {
+    const letThrough = () => {
+      setGuardRemoval(false);
+      repeat();
     };
-    const sub = navigation.addListener('beforeRemove', (e: any) => {
-      if (leftRef.current) return; // a visible button already initiated the leave — allow it
-      // When a game ends we push /game/results ON TOP (this screen stays mounted
-      // but unfocused); a later dismissAll from results must pass straight
-      // through, so only intercept while this is the focused screen.
-      if (!navigation.isFocused()) return;
-      if (isMultiplayer) {
-        // If the server already tore the game down (gameShutdown → inGame false),
-        // let the removal proceed; only intercept while still in a game.
-        if (!useMultiplayerStore.getState().inGame) return;
-        e.preventDefault();
-        // Unranked public FFA mid-game: handleLeave leaves it silently (the
-        // visible button stays one-tap), so gate only the accidental gesture
-        // here. handleLeave then runs its silent path — no double prompt.
-        const gd = useMultiplayerStore.getState().gameData;
-        if (gd?.public && !gd.duel && gd.state !== 'waiting' && gd.state !== 'end') {
-          confirmLeave(handleLeave);
-          return;
-        }
-        // handleLeave owns every other multiplayer confirm (forfeit / disband /
-        // end-match / member-leave, with their exemptions) — delegate the
-        // gesture straight to it so no path double-prompts. Cases it lets
-        // through silently (2v2 staging, solo-host waiting lobby) are
-        // deliberately confirm-free (disposable / no cost).
-        handleLeave();
-        return;
-      }
-      // Singleplayer: confirm, then leave.
-      e.preventDefault();
-      confirmLeave(() => {
-        leftRef.current = true;
-        dismissAllSafe();
-      });
-    });
-    return sub;
-  }, [isMultiplayer, navigation, handleLeave]);
+    if (leftRef.current) return letThrough(); // a visible button already initiated the leave — allow it
+    // When a game ends we push /game/results ON TOP (this screen stays mounted
+    // but unfocused); a later dismissAll from results must pass straight
+    // through, so only intercept while this is the focused screen.
+    if (!navigation.isFocused()) return letThrough();
+    if (isMultiplayer) {
+      // If the server already tore the game down (gameShutdown → inGame false),
+      // let the removal proceed; only intercept while still in a game.
+      if (!useMultiplayerStore.getState().inGame) return letThrough();
+      handleLeave();
+      return;
+    }
+    // Singleplayer: confirm, then leave.
+    Alert.alert(
+      t('leaveGameTitle'),
+      t('leaveGameMessage'),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('leaveGameConfirm'),
+          style: 'destructive',
+          onPress: () => {
+            leftRef.current = true;
+            dismissAllSafe();
+          },
+        },
+      ],
+    );
+  });
 
   const handleMapSelect = useCallback((slug: string, name: string) => {
     const wasCountryGuesserMode = countryGuesserSubMode !== null;
@@ -2318,8 +2371,6 @@ export default function GameScreen() {
       setCountryGuesserSubMode(nextSubMode);
       return;
     }
-
-    AsyncStorage.setItem(SINGLEPLAYER_DEFAULT_MODE_KEY, 'world').catch(() => {});
 
     if (slug === currentMapSlug && !wasCountryGuesserMode) {
       setMapModalVisible(false);
@@ -2511,6 +2562,11 @@ export default function GameScreen() {
           round={gameState.currentRound}
           nm={svNm}
           npz={svNpz}
+          blink={blink}
+          onReload={() => {
+            if (blink && blink.phase !== 'answer' && blink.phase !== 'loading') setBlinkRestartKey((k) => k + 1);
+          }}
+          onPanoLoadedChange={setSpPanoLoaded}
           guessPosition={guessPosition}
           onGuessPositionChange={setGuessPosition}
           onSubmitPin={handleSubmitGuess}
@@ -2584,7 +2640,8 @@ export default function GameScreen() {
                 currentRound={activeRound}
                 totalRounds={activeTotalRounds}
                 totalScore={activeTotalScore}
-                showTimer={timerEnabled && !activeShowingResult}
+                // Blink round: the timer value was the reveal length, no clock.
+                showTimer={timerEnabled && !activeShowingResult && !spBlink}
                 hasGuess={!!guessPosition}
               />
             </Animated.View>
@@ -2598,11 +2655,13 @@ export default function GameScreen() {
           onSelectMap={handleMapSelect}
           currentMapSlug={currentMapSlug}
           svMode={svMode}
-          onSvModeChange={setSvMode}
+          onSvModeChange={(mode) => { setSvMode(mode); saveSolo({ svMode: mode }); }}
           timerEnabled={timerEnabled}
-          onTimerToggle={setTimerEnabled}
+          onTimerToggle={(enabled) => saveSolo({ timerEnabled: enabled })}
           timerDuration={timerDuration}
-          onTimerDurationChange={setTimerDuration}
+          onTimerDurationChange={(seconds) => saveSolo({ timerDuration: seconds })}
+          // Singleplayer: classic and country/continent all run blink rounds.
+          allowBlink
           showSingleplayerModes
           currentSingleplayerMode={
             countryGuesserSubMode === 'continent'
@@ -2624,13 +2683,13 @@ export default function GameScreen() {
   // lobby and the game live on ONE route. Lobby→game and game→lobby (host reset)
   // are pure re-renders, eliminating the router.replace leave/back races. When a
   // private game finishes, the server resets it to 'waiting' and this re-renders.
-  // The 2v2 queue handoff clears gameData before navigation runs. Keep only
-  // the shared backdrop during that gap; no panorama is loading here.
-  if (isMultiplayer && !gameData) {
+  // Keep the shared backdrop during teardown. No panorama is loading here.
+  const displayGame = gameData ?? exitingLobby.current;
+  if (isMultiplayer && !displayGame) {
     return (
       <View style={styles.container}>
-        <SiteBackground style={StyleSheet.absoluteFillObject} />
-        <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFillObject} />
+        <SiteBackground style={StyleSheet.absoluteFill} />
+        <LinearGradient colors={MATCHMAKING_VEIL_COLORS} style={StyleSheet.absoluteFill} />
         {/* Never a dead end. The watchdog above goes home on its own the
             moment this is the focused screen; the button is for the case
             nothing else fires. Same slot as every other cover's back button. */}
@@ -2641,15 +2700,8 @@ export default function GameScreen() {
     );
   }
 
-  const isLobby = isMultiplayer && gameData?.state === 'waiting';
+  const isLobby = isMultiplayer && displayGame?.state === 'waiting';
   const mpGetReady = isMultiplayer && gameData?.state === 'getready';
-  // Ranked duel (matchmade, ELO-affecting) = duel && public. Used to hide the
-  // back button so ranked feels committed (server auto-ends timed rounds). We
-  // keep it hidden for the WHOLE ranked duel — including the final 'end' answer
-  // hold before we crossfade to the results route, which owns its own
-  // back/Play-Again controls. (Previously this flipped false at 'end', surfacing
-  // the back button for the hold window before results.)
-  const isRankedInProgress = isMultiplayer && !!gameData?.duel && !!gameData?.public;
   // In-match player count (web navbar `#playerCnt`): person icon + number of
   // players in this game. Shown next to the back button for non-duel
   // ("unranked"/party) matches — duels show both players via the health bars.
@@ -2663,6 +2715,12 @@ export default function GameScreen() {
   const showFab = !showLoadingBanner && !miniMapShown && !gameState.isShowingResult
     && !mpGetReady && !mpFinalReveal;
   const scenePointerEvents = showLoadingBanner && !hasCompletedInitialReveal.current ? 'none' : 'box-none';
+  const duelControls = gameData?.team2v2 ? styles.duelControls2v2 : styles.duelControls;
+  const canLeave = !isLiveDuel(gameData);
+  const mapRowBottom = expandedMapHeight + 8 - rowDrop;
+  // On short phones the Guess row can still reach the 44px reload button.
+  const clearDuelButtons = gameData?.duel && height - mapRowBottom - mapRowHeight
+    < insets.top + duelControls.paddingTop + 44 + spacing.sm;
 
   // The duel round timer (single source) — placed either between the health bars
   // (when the middle gap is wide enough, see `duelTimerInMiddle`) or below them.
@@ -2695,7 +2753,7 @@ export default function GameScreen() {
   // and host "Play Again"/back → lobby): it fades through the brand colour
   // instead of flashing WebView-teardown artifacts. getready⇄guess stay 'game'.
   return (
-    <View style={styles.container} onLayout={onRootLayout}>
+    <View style={styles.container} onLayout={onRootLayout} pointerEvents={isLobby && !gameData ? 'none' : 'auto'}>
       {isLobby ? (
         // Web parity: emotes are live in EVERY waiting lobby (party, 2v2 staging,
         // stage-1 teammate search) — home.js renders them whenever inGame, and the
@@ -2703,7 +2761,8 @@ export default function GameScreen() {
         // mirrors the in-game mount below: a non-host parked on /game/results while
         // the host restarts the party would otherwise double-mount reactions.
         <MultiplayerLobby
-          onLeave={handleLeave}
+          game={displayGame}
+          onLeave={canLeave ? handleLeave : undefined}
           onJoinWithCode={handleJoinWithCode}
           emotesShown={emotesEnabled && isScreenFocused}
           chatShown={chatEnabled && isScreenFocused}
@@ -2711,13 +2770,13 @@ export default function GameScreen() {
       ) : (
       <View style={styles.container}>
       <Animated.View
-        style={[StyleSheet.absoluteFillObject, { opacity: sceneOpacity }]}
+        style={[StyleSheet.absoluteFill, { opacity: sceneOpacity }]}
         pointerEvents={scenePointerEvents}
       >
         {/* Street View - FULLSCREEN */}
         {/* Hide the initial loader; later rounds keep the outgoing pano visible
             while their replacement loads in the WebView's second slot. */}
-        <View style={[StyleSheet.absoluteFillObject, { opacity: hasLoadedPanorama.current && !mpInitialGetReady ? 1 : 0 }]}>
+        <View style={[StyleSheet.absoluteFill, { opacity: hasLoadedPanorama.current && !mpInitialGetReady ? 1 : 0 }]}>
           {currentLocation && canMountStreetView && (
             <StreetViewWebView
               ref={mpStreetViewRef}
@@ -2798,16 +2857,6 @@ export default function GameScreen() {
           </SafeAreaView>
         )}
 
-        {/* Back button - top left (matches web navbar red back button).
-            Hidden during a ranked duel so it feels committed — there is no easy
-            exit; the server auto-ends the timed rounds. (Android hardware-back
-            still routes through handleLeave's forfeit confirm.) */}
-        {!isRankedInProgress && (
-          <SafeAreaView style={[styles.backButtonContainer, { paddingLeft: Math.max(insets.left, spacing.lg) }]} edges={['top']} pointerEvents="box-none">
-            <BackButton onPress={handleLeave} />
-          </SafeAreaView>
-        )}
-
         {/* Non-duel ("unranked"/party) navbar row — sits to the RIGHT of the back
             button, mirroring web's `[back] [👤 playerCnt] … [reload]` order:
               • Player count badge (#playerCnt) — persistent for the whole match.
@@ -2832,20 +2881,13 @@ export default function GameScreen() {
           </SafeAreaView>
         )}
 
-        {/* Duel reload — the navbar row is taken by the health bars, so (like web,
-            home.js: top:90 / left:10) it drops below them and hugs the left edge,
-            clearing the centered round-timer pill on narrow widths. Shown only
-            while actively guessing this round's pano. */}
+        {/* Duel reload sits under the right health bar. */}
         {isMultiplayer && gameData?.duel && !!currentLocation && (
           <SafeAreaView
             style={[
               styles.mpReload,
-              styles.mpReloadDuel,
-              // 2v2 bars stack TWO name pills under each side (TeamNames) —
-              // ~26px taller than the 1v1 single pill, so drop further or the
-              // button overlaps the second teammate's name.
-              gameData.team2v2 && styles.mpReloadDuel2v2,
-              { paddingLeft: Math.max(insets.left, spacing.sm) },
+              duelControls,
+              { paddingRight: duelHudRightInset },
             ]}
             edges={['top']}
             pointerEvents="box-none"
@@ -2877,6 +2919,7 @@ export default function GameScreen() {
               styles.duelHudContainer,
               { paddingLeft: duelHudLeftInset, paddingRight: duelHudRightInset },
             ]}
+            onLayout={onHudLayout}
             edges={['top']}
             pointerEvents="box-none"
           >
@@ -2906,16 +2949,14 @@ export default function GameScreen() {
 
         {/* ═══ MAP OVERLAY - slides up from bottom (fades out between rounds) ═══ */}
         <Animated.View
-          style={[styles.mapOverlay, { height: mapHeight, opacity: mapOverlayOpacity }]}
+          style={[styles.mapOverlay, {
+            height: fullMapHeight,
+            opacity: mapOverlayOpacity,
+            transform: [{ translateY: clipY }],
+          }]}
           pointerEvents={miniMapShown || showMapResult ? 'auto' : 'none'}
         >
-          {/* The WebView's native frame is kept FULL-SCREEN and bottom-anchored at
-              all times; the outer clip reveals only its bottom band while guessing
-              and snaps to full on result. The native frame never resizes, so the
-              reveal can't produce the WebView's "content snaps to top:0" flicker.
-              The map draws into a bottom band INSIDE the page (mapBandFraction) so
-              the guessing fit matches the old mini-map. */}
-          <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: fullMapHeight }}>
+          <Animated.View style={{ flex: 1, transform: [{ translateY: mapY }] }}>
             {mapMounted && (
               <EmbeddedMap
                 route="map"
@@ -2971,7 +3012,7 @@ export default function GameScreen() {
                 }}
               />
             )}
-          </View>
+          </Animated.View>
         </Animated.View>
 
         {/* ═══ MP REVEAL PANO — "Show Street View" on the answer banner ═══
@@ -2985,7 +3026,7 @@ export default function GameScreen() {
             ends. No onLoad — the live pano's loading state machine must not
             hear about this instance. */}
         {mpPanoShown && showMapResult && mapActualLocation && (
-          <View style={[StyleSheet.absoluteFillObject, { zIndex: 500 }]}>
+          <View style={[StyleSheet.absoluteFill, { zIndex: 500 }]}>
             <StreetViewWebView
               lat={mapActualLocation.lat}
               long={mapActualLocation.long}
@@ -3012,8 +3053,12 @@ export default function GameScreen() {
           <Animated.View
             style={[
               styles.mapButtonsRow,
-              { bottom: expandedMapHeight + 8 - rowDrop, paddingHorizontal: Math.max(insets.right, spacing.md) },
+              { bottom: mapRowBottom, paddingHorizontal: Math.max(insets.right, spacing.md) },
               rowClearRight > 0 && { paddingRight: rowClearRight },
+              clearDuelButtons && {
+                paddingLeft: duelHudLeftInset + 44 + spacing.sm,
+                paddingRight: duelHudRightInset + 44 + spacing.sm,
+              },
               {
                 opacity: mapBtnsAnim,
                 transform: [{
@@ -3050,7 +3095,7 @@ export default function GameScreen() {
               const waitingLabel =
                 myTeam == null
                   ? waitingCount > 0
-                    ? `${t('waitingForPlayers', { p: waitingCount })}...`
+                    ? `${waitingCount === 1 ? t('waitingForPlayer') : t('waitingForPlayers', { p: waitingCount })}...`
                     : `${t('waiting')}...`
                   : matesWaiting > 0
                     ? `${matesWaiting === 1 ? t('waitingForTeammate') : t('waitingForTeammates', { p: matesWaiting })}...`
@@ -3123,9 +3168,6 @@ export default function GameScreen() {
         {/* ═══ FLOATING GUESS FAB - bottom right when map hidden ═══ */}
         {/* Matches web: .g2_mobile_guess button with map icon + "Guess" text */}
         {showFab && (() => {
-          const myPlayer = isMultiplayer && gameData
-            ? gameData.players.find((p) => p.id === gameData.myId)
-            : undefined;
           const locked = false;
 
           const fabText =  t('guess');
@@ -3134,7 +3176,8 @@ export default function GameScreen() {
               style={[
                 styles.guessFab,
                 {
-                  transform: [{ scale: fabScaleAnim }],
+                  opacity: fabEnterAnim,
+                  transform: [{ scale: fabEnterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
                   bottom: Math.max(insets.bottom, 20) + 20,
                   right: Math.max(insets.right, 60),
                 },
@@ -3299,7 +3342,7 @@ export default function GameScreen() {
           above it would swallow the warning in every ranked duel. */}
       {showDuelMatchupIntro && gameData && (
         <Animated.View
-          style={[StyleSheet.absoluteFillObject, { zIndex: ROUND1_COVER_Z_INDEX, opacity: showLoadingBanner ? 1 : loadingOpacity }]}
+          style={[StyleSheet.absoluteFill, { zIndex: ROUND1_COVER_Z_INDEX, opacity: showLoadingBanner ? 1 : loadingOpacity }]}
           pointerEvents={showLoadingBanner ? 'auto' : 'none'}
         >
           <GetReadyOverlay
@@ -3325,22 +3368,38 @@ export default function GameScreen() {
         // Keep the same countdown at zero while loading and fading into play.
         countdown={
           mpRound1Intro
-            ? Math.max(0, gameStartingCountdown)
+            ? gameStartingCountdown(gameData?.nextEvtTime, timeOffset, mpInitialGetReady)
+            : undefined
+        }
+        countdownEndsAt={
+          mpRound1Intro && mpInitialGetReady && gameData?.nextEvtTime != null
+            ? gameData.nextEvtTime - timeOffset
             : undefined
         }
         // Stuck-load escape hatch: after the 6s watchdog, a Retry under the
         // spinner re-loads the current pano (see mpLoadStuck above).
         onRetry={mpLoadStuck ? () => mpStreetViewRef.current?.reload() : undefined}
         retryLabel={t('retry')}
-        // The cover is an escape hatch, not a wall: any non-ranked multiplayer
-        // load (round-1 countdown AND a mid-round spinner) keeps a top-left
-        // back button that routes through handleLeave's confirm matrix — a
-        // hung load must never leave force-closing the app as the only exit.
-        // Ranked stays committed (no back), matching its hidden in-game back.
-        onBack={!isRankedInProgress && (showLoadingBanner || mpRound1Intro) ? handleLeave : undefined}
-        backDuringCountdown={mpRound1Intro}
       />
       )}
+
+      {/* Keep Back above the loader, matchup, and answer reveals. Its opacity
+          and touch handling must stay independent of the panorama fade. */}
+      <SafeAreaView
+        style={[
+          styles.backButtonContainer,
+          { paddingLeft: Math.max(insets.left, spacing.lg) },
+        ]}
+        edges={['top']}
+        pointerEvents="box-none"
+      >
+        {canLeave && <BackButton onPress={handleLeave} />}
+        {mpRound1Intro && (
+          <Animated.View style={{ opacity: showLoadingBanner ? 1 : loadingOpacity }}>
+            <WgWordmark size="sm" />
+          </Animated.View>
+        )}
+      </SafeAreaView>
 
       {confettiKey > 0 && <ConfettiBurst trigger={confettiKey} />}
       </View>
@@ -3351,6 +3410,7 @@ export default function GameScreen() {
 }
 
 const styles = StyleSheet.create({
+  routeFill: { flex: 1 },
   // No colour of its own: the route is transparent over the root backdrop
   // (app/_layout.tsx). The scene (pano) and every cover above it are opaque
   // once painted; the frames before the countdown cover's own SiteBackground
@@ -3420,25 +3480,13 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   mapSelectorBtn: {
+    ...HUD_PLATE,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Platform.OS === 'android' ? '#1a4423' : 'rgba(26, 68, 35, 0.9)',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.primary,
     maxWidth: 210,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 10,
-      },
-      android: { elevation: 6 },
-    }),
   },
   mapSelectorBtnDisabled: {
     opacity: 0.65,
@@ -3492,9 +3540,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    zIndex: 102,
-    paddingLeft: spacing.lg,
+    zIndex: 2001,
     paddingTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   // ── Non-duel navbar row (top left) — player count badge + reload, laid out in
   //    a row to the right of the back button; both share the 44px button height
@@ -3510,24 +3560,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  // ── Reload button (top left) — same row height as the back button; the
-  //    inline paddingLeft offsets it to the right of the 44px back button. ──
   mpReload: {
     position: 'absolute',
     top: 0,
-    left: 0,
+    right: 0,
     zIndex: 102,
-    paddingTop: spacing.sm,
   },
-  // Duel: drop below the health bars, left-aligned (web parity: home.js top:90 / left:10).
-  mpReloadDuel: {
-    paddingTop: spacing.sm + 72,
-  },
-  // 2v2: each side's bar stacks TWO name pills (TeamNames, ~23px each + 3 gap)
-  // where 1v1 has one — push the reload button below the second name.
-  mpReloadDuel2v2: {
-    paddingTop: spacing.sm + 100,
-  },
+  // 2v2 stacks a second name below each bar.
+  duelControls: { paddingTop: spacing.sm + 72 },
+  duelControls2v2: { paddingTop: spacing.sm + 100 },
   // Anti-cheat banner — web parity (.duel-warning-container / .duel-warning-content).
   // Sits BELOW the emote FAB layer (EmoteReactions container is zIndex 1300) so the
   // open emote list paints on top of the banner instead of being hidden behind it.

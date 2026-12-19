@@ -21,6 +21,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Pressable } from '../ui/SfxPressable';
 import { colors } from '../../shared';
 import { spacing } from '../../styles/theme';
@@ -118,9 +119,9 @@ export default function ProfileSheet({ visible, username, onClose }: ProfileShee
       // keeps its orientation while the sheet is up.
       supportedOrientations={['portrait', 'landscape']}
     >
-      <View style={styles.root}>
+      <GestureHandlerRootView style={styles.root}>
         <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
-          <Pressable sfx="none" style={StyleSheet.absoluteFillObject} onPress={animateClose} />
+          <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={animateClose} />
         </Animated.View>
         {/* Shadow and clip are split across two views: overflow:hidden (needed to
             round ProfileView's full-bleed background) would clip the iOS shadow
@@ -140,7 +141,7 @@ export default function ProfileSheet({ visible, username, onClose }: ProfileShee
             <View style={styles.handle} pointerEvents="none" />
           </View>
         </Animated.View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -151,7 +152,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)',
   },
   sheetShadow: {

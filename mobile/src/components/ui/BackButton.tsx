@@ -8,7 +8,7 @@ import { StyleSheet, ViewStyle, StyleProp } from 'react-native';
 import { Pressable } from './SfxPressable';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { colors } from '../../shared';
+import { colors, t } from '../../shared';
 import { haptics } from '../../services/haptics';
 
 // Canonical brand gradient for the back/leave button (matches web's red navbar btn).
@@ -29,6 +29,8 @@ interface BackButtonProps {
 export default function BackButton({ onPress, icon = 'close', style }: BackButtonProps) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('back')}
       onPress={() => {
         // Click sound rides SfxPressable; only the haptic pairs with it here.
         haptics.light();

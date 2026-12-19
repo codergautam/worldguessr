@@ -1,5 +1,4 @@
 import { Tabs } from 'expo-router';
-import { colors } from '../../src/shared';
 import { useSettingsStore } from '../../src/store/settingsStore';
 
 export default function TabLayout() {
@@ -13,19 +12,20 @@ export default function TabLayout() {
     <Tabs
       key={language}
       detachInactiveScreens={false}
-      lazy={false}
       screenOptions={{
         headerShown: false,
         tabBarStyle: { display: 'none' },
-        // 'shift' translates scenes horizontally instead of cross-fading,
-        // which avoids the opacity-dip flicker a fade has over a black bg.
-        animation: 'shift',
+        // Transparent scenes cross-fade over the root layout's photo and veil
+        // (app/_layout.tsx). Every tab paints the same photo, so it holds still
+        // and only the content fades. An opaque scene background would show
+        // through the fade as flat colour.
+        animation: 'fade',
         transitionSpec: {
           animation: 'timing',
           config: { duration: 200 },
         },
         freezeOnBlur: false,
-        sceneStyle: { backgroundColor: colors.background },
+        sceneStyle: { backgroundColor: 'transparent' },
       }}
     >
       <Tabs.Screen name="home" />

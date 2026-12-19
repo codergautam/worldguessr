@@ -31,21 +31,22 @@ import Player from './classes/Player.js';
 import { v4 as uuidv4 } from 'uuid';
 import User, { USERNAME_COLLATION } from '../models/User.js';
 import mongoose from 'mongoose';
-import Game from './classes/Game.js';
+import Game, { pendingResults } from './classes/Game.js';
 import setCorsHeaders from '../serverUtils/setCorsHeaders.js';
 import { getActivePlayerCount, getPlatformDistribution } from '../serverUtils/playerCounts.js';
 
 import lookup from "coordinate_to_country"
 import { players, games, disconnectedPlayers, playersInQueue } from '../serverUtils/states.js';
 import Memsave from '../models/Memsave.js';
-import { getLeague, getLeagueBelow, getStrictFloor, getMatchmakingFallbackFloor, getActiveLeagues } from '../components/utils/leagues.js';
+import { getLeague, getLeagueBelow, getStrictFloor, getActiveLeagues } from '../components/utils/leagues.js';
 import {
-  ENTRY_RATING, calculateTransfer
+  ENTRY_RATING, calculateTransfer, calculateTeamTransfer
 } from '../components/utils/eloSystem.js';
 import {
   windowFor, ratingRangeFor, chooseDuelPairs,
   recordDodge, dodgeRemaining, sweepDodges,
-  decayMultiplier, readPairWins, bumpPairWins
+  decayMultiplier, readPairWins, bumpPairWins,
+  chooseTeammates, chooseTeamPairs, pairWins2v2Id
 } from './matchmakingV2.js';
 import {
   createEtaStore, recordSample, sweepSamples, estimateWait, bootstrapEstimate,
@@ -55,6 +56,7 @@ import {
 // timer callback reaches the uncaughtException handler below, which exits the
 // process and ends the game for every connected player. See ws/safeTimers.js.
 import { safeInterval } from './safeTimers.js';
+import { recordVisibility, closePlayTime, drainPlayTime } from './playTime.js';
 import { createHeartbeat, HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
 import { canJoinUnrankedRound, UNRANKED_ROUND_TIME_MS } from './unrankedMatchmaking.js';
 import { startLeagueConfigRefresh } from '../serverUtils/loadLeagueConfig.js';
@@ -67,6 +69,8 @@ import { tmpdir } from 'os';
 
 import arbitraryWorld from '../data/world-arbitrary.json' with { type: "json" };
 import { SERVER_CAP, locKey, pushSeenLoc, sampleDistinct } from '../shared/locations/repeatGuard.js';
+import { DEFAULT_MODE, QUIZ_PARTIES, NO_TIMER_SECONDS, getMode, isQuizMode } from '../shared/modes/catalog.js';
+import { PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE, classicPreference, prepareClassicOptions, preparePartyComms, prepareQuizOptions } from './partyOptions.js';
 import {
   BOTS_ENABLED, BOTS_INSTANT,
   createBotPlayer, makeBotUsername, refreshBotEligibility, tickBots
@@ -180,6 +184,8 @@ fs.readFileSync('public/Crazygames_profanity_filter.txt', 'utf8').split(/\r?\n/)
 
 // init state vars
 const dev = process.env.NODE_ENV !== 'production'
+const local2v2Bots = dev && BOTS_ENABLED && process.env.LOCAL_2V2_BOTS === 'true';
+const instant2v2 = BOTS_INSTANT || local2v2Bots;
 const port = process.env.WS_PORT || 3002;
 
 // accountId -> { id: opponentAccountId, at } (prevents the same matchup twice
@@ -405,9 +411,8 @@ function ownsEmote(player, emoteDef) {
 function rangeForRatingV2(rating, waitedMs, strict = false) {
   const r = Number.isFinite(rating) ? rating : ENTRY_RATING;
   const league = getLeague(r);
-  // Voyager+ searches widen at one minute with either setting. The enabled
-  // setting always keeps its Voyager floor; disabling it adds Explorer at two
-  // minutes. Resolve both floors from the active table for the display.
+  // The enabled setting always keeps its floor STRICT_GRACE_ELO under the
+  // Voyager line, resolved from the active table for the display.
   //
   // The tier BELOW is handed over for the other half of the boundary grace: this
   // player can be paired down to its ceiling minus the grace, so their band has
@@ -418,8 +423,6 @@ function rangeForRatingV2(rating, waitedMs, strict = false) {
     leagueMax: league?.max,
     leagueBelowMax: getLeagueBelow(league)?.max,
     strictFloor: strict ? getStrictFloor() : 0,
-    widenFloor: getStrictFloor(),
-    normalFallbackFloor: getMatchmakingFallbackFloor(),
   });
 }
 
@@ -508,6 +511,96 @@ function stampRatingV2(game, p1, p2) {
   });
 }
 
+/**
+ * Precompute the ranked 2v2 outcomes and stamp them on the game; Game.js
+ * finishTeamDuel applies them. Shape:
+ *   game.ratingTeam = { old: { [playerId]: rating }, accountIds: { [playerId] },
+ *                       outcomes: { a, b, draw } -> { [playerId]: delta } }
+ *
+ * An account's first ranked 2v2 is seeded from its 1v1 rating. Only local
+ * bot testing can rate a match without four accounts.
+ *
+ * Synchronous for the same reason as stampRatingV2: it runs inside the
+ * matchmaking tick. In the background it re-reads each account's stored
+ * ratings (the in-memory copy can predate a refund, another device's game or
+ * an overlapping match) and the anti-farm decay (the four cross-team pairs,
+ * worst one wins), then re-stamps; Game.js awaits ratingTeamReady briefly
+ * before applying, and books the PairWins wins.
+ */
+function stampTeamRating(game, rosterA, rosterB) {
+  const roster = [...rosterA, ...rosterB];
+  if (!(local2v2Bots && game.isBotGame) &&
+      (game.isBotGame || roster.some((p) => p.isBot || !p.accountId))) return;
+
+  // Stored ratings by account once the background read lands.
+  const fresh = new Map();
+  const seat = (p) => {
+    const src = fresh.get(String(p.accountId)) || p;
+    return {
+      id: p.id,
+      rating: Number.isFinite(src.elo2v2) ? src.elo2v2 : (Number.isFinite(src.elo) ? src.elo : ENTRY_RATING),
+      ratedGames: Number(src.ratedGames2v2) || 0,
+    };
+  };
+  const accountIds = {};
+  for (const p of roster) accountIds[p.id] = p.accountId;
+
+  const build = (decayA, decayB) => {
+    const teamA = rosterA.map(seat);
+    const teamB = rosterB.map(seat);
+    const old = {};
+    for (const s of [...teamA, ...teamB]) old[s.id] = s.rating;
+    return {
+      old,
+      accountIds,
+      decay: { a: decayA, b: decayB },
+      outcomes: {
+        a: calculateTeamTransfer({ teamA, teamB, outcome: 1, decay: decayA }).deltas,
+        b: calculateTeamTransfer({ teamA, teamB, outcome: 0, decay: decayB }).deltas,
+        draw: calculateTeamTransfer({ teamA, teamB, outcome: 0.5, decay: Math.min(decayA, decayB) }).deltas,
+      },
+    };
+  };
+  game.ratingTeam = build(1, 1);
+  if (game.isBotGame) return; // Local bots have no account pairs to track.
+
+  // The 2v2 fields also go onto each seat's player so matchmaking reads
+  // them. A failed read keeps the in-memory ratings.
+  const stored = User.find({ _id: { $in: roster.map((p) => p.accountId) } })
+    .select('elo elo2v2 ratedGames2v2').lean()
+    .then((users) => {
+      for (const u of users) fresh.set(String(u._id), u);
+      // A match that already ended has written newer ratings into memory.
+      if (games.get(game.id) !== game || game.calculationDone) return;
+      for (const p of roster) {
+        const u = fresh.get(String(p.accountId));
+        if (!u) continue;
+        p.elo2v2 = Number.isFinite(u.elo2v2) ? u.elo2v2 : null;
+        p.ratedGames2v2 = Number(u.ratedGames2v2) || 0;
+      }
+    })
+    .catch((e) => {
+      console.error('[RATING_2V2] stored rating read failed, keeping in-memory ratings:', e?.message || e);
+    });
+
+  const day = dayKeyUTC();
+  const worstWins = (winners, losers) => Promise.all(
+    winners.flatMap((w) => losers.map((l) =>
+      readPairWins(PairWins, day, pairWins2v2Id(w.accountId), pairWins2v2Id(l.accountId))))
+  ).then((counts) => Math.max(0, ...counts));
+  game.ratingTeamReady = Promise.all([worstWins(rosterA, rosterB), worstWins(rosterB, rosterA), stored])
+    .then(([winsA, winsB]) => {
+      if (games.get(game.id) !== game) return;
+      game.ratingTeam = build(decayMultiplier(winsA), decayMultiplier(winsB));
+    })
+    .catch((e) => {
+      console.error('[RATING_2V2] pair decay read failed, keeping decay 1:', e?.message || e);
+      return stored.then(() => {
+        if (games.get(game.id) === game) game.ratingTeam = build(1, 1);
+      });
+    });
+}
+
 let maintenanceMode = false;
 let dbEnabled = true;
 
@@ -569,7 +662,7 @@ function joinGameByCode(code, onFull, onInvalid, onSuccess) {
 // no guard since an unnamed player can never get into a lobby past these.
 // Sentence-as-key: the current web client parks the join until the name is
 // set, so only stale or hand-rolled clients ever see these (rendered verbatim).
-function blockUnnamed(player, viaGameJoinError = false) {
+function blockUnnamed(player, viaGameJoinError = false, requestId) {
   if (!player.accountId || player.username) return false;
   // Self-heal for stale Players: setName is HTTP-only, so a socket that
   // verified BEFORE the name was chosen never learns it. Web reloads after
@@ -581,7 +674,7 @@ function blockUnnamed(player, viaGameJoinError = false) {
     if (u?.username && !player.username) player.username = u.username;
   }).catch(() => {});
   if (viaGameJoinError) {
-    player.send({ type: 'gameJoinError', error: 'Choose a username first' });
+    player.send({ type: 'gameJoinError', error: 'Choose a username first', requestId });
   } else {
     player.send({ type: 'toast', key: 'Choose a username first', toastType: 'error' });
   }
@@ -714,16 +807,34 @@ function stop(reason) {
   }
 }
 
-process.on('SIGTERM', () => {
-  stop('SIGTERM');
-  process.exit(0);
-});
+// Matches that end while the drain runs add their own result work, so keep
+// waiting until none is left or the deadline passes.
+async function drainResults(deadline) {
+  while (pendingResults.size && Date.now() < deadline) {
+    await Promise.race([Promise.all(pendingResults), new Promise(resolve => setTimeout(resolve, deadline - Date.now()))]);
+  }
+}
 
-process.on('SIGINT', () => {
-  stop('SIGINT');
-  process.exit(0);
-});
+// Give partial play-time writes and finished matches' result writes a
+// bounded window, short of a process manager's kill. Take the game snapshot
+// last so no live game can advance between the snapshot and process exit.
+let stopping = false;
+async function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  try {
+    await Promise.all([
+      Promise.race([drainPlayTime(), new Promise(resolve => setTimeout(resolve, 500))]),
+      drainResults(Date.now() + 1000),
+    ]);
+  } finally {
+    stop(signal);
+    process.exit(0);
+  }
+}
 
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 process.on('uncaughtException', (err) => {
   console.error('Uncaught exception', err, currentDate());
@@ -1091,52 +1202,92 @@ function queueJoinRateLimited(player) {
   return true;
 }
 
-function updateGameOptions(game, rounds=5, timePerRound=30, location="all", nm=false, npz=false, showRoadName=true, displayLocation="World", disableEmotes, disableChat) {
-          // maxDist no longer required-> can be pulled from community map
-          if (!location) return;
-          if (!rounds || !timePerRound) {
-            return;
-          }
-          // make sure displayLocation isa string
-          if (typeof displayLocation !== 'string') {
-            displayLocation = null;
-          }
-          if(displayLocation) {
-            // trim to 30 characters
-            displayLocation = displayLocation.substring(0, 30);
+// Rollout gates. Sentence-as-key: old clients render unknown toast keys and
+// gameJoinError strings verbatim, so the sentence IS the message.
+const TEAM_GATE_SENTENCE = 'Play team games on worldguessr.com for now';
 
-          }
-          // if(!locations || !Array.isArray(locations) || locations.length < 1 || locations.length > 20) return;
-          if (rounds < 1 || rounds > 20 || timePerRound < 10 || (timePerRound > 300 && timePerRound !== 60*60*24 )) {
-            return;
-          }
+// Remove every member whose client lacks the required capability BEFORE a
+// host setting flips the party to a surface those clients cannot render. The
+// host (who sent the setting) always has the flag, so is never removed.
+// Searching clients are skipped (mirrors kickPlayer: never strand a queue).
+function evictMembersLacking(game, host, flag, sentence, required = true) {
+  for (const pid of Object.keys(game.players)) {
+    // Earlier removals can also prune missing sockets from the roster.
+    if (pid === host.id || !game.players[pid]) continue;
+    const member = players.get(pid);
+    if (member?.[flag] === required) continue;
+    if (member?.inQueue || playersInQueue.has(pid)) continue;
+    const memberName = game.players[pid].username;
+    if (member) {
+      // gameShutdown clears the native toast queue, including on older apps.
+      game.removePlayer(member);
+      member.send({ type: 'toast', key: sentence, toastType: 'error' });
+    } else {
+      // Roster entry whose socket is already gone — just drop it.
+      delete game.players[pid];
+      game.sendAllPlayers({ type: 'player', id: pid, action: 'remove' });
+    }
+    host.send({ type: 'toast', key: 'playerKicked', name: memberName, toastType: 'info' });
+  }
+}
 
-          if(!nm) nm = false;
-          if(!npz) npz = false;
-          if(!showRoadName) showRoadName = false;
+function partyRequestId(json) {
+  return typeof json.requestId === 'string' && json.requestId.length > 0 && json.requestId.length <= 128
+    ? json.requestId : undefined;
+}
 
-          game.timePerRound = timePerRound * 1000;
-          game.nm = !!nm;
-          game.npz = !!npz;
-          game.showRoadName = !!showRoadName;
-          // Absent = the sender predates this option (stale bundle), so keep
-          // the current value — a false default here let any old client's
-          // settings save silently un-mute the game. Fresh games are covered
-          // by the Game constructor (disableEmotes = false).
-          if (disableEmotes !== undefined) game.disableEmotes = !!disableEmotes;
-          if (disableChat !== undefined) game.disableChat = !!disableChat;
-          game.location = location;
-          // clear current locations
-          game.locations = [];
-          game.rounds = Number(rounds);
-          game.displayLocation = displayLocation;
+function rejectPartyOptions(player, game, reason, error) {
+  player.send({
+    type: 'partyOptionsRejected', reason, error,
+    state: game.players[player.id] ? game.getInitialSendState(player) : undefined,
+  });
+}
 
-          // generate locations
-          game.generateLocations(allLocations);
+function commitQuizOptions(game, result) {
+  if (game.mode === DEFAULT_MODE) {
+    game.partyPreferences.classic = classicPreference(game);
+    game.classicTeams = {
+      enabled: game.teamGame,
+      scoring: game.teamScoring,
+      allowPick: game.allowTeamPick,
+      assignments: Object.fromEntries(Object.values(game.players).map(p => [p.id, p.team])),
+    };
+  }
+  game.partyPreferences[result.active.mode] = result.preference;
+  game.locGenToken++;
+  Object.assign(game, {
+    ...result.active, raceCount: result.active.raceCount ?? null,
+    rounds: result.active.rounds ?? 0, timePerRound: result.active.timePerRound ?? 0,
+    raceOrder: result.order, locations: result.locations,
+    displayLocation: null, extent: null, maxDist: 20000, partyMapUnavailable: false,
+    nm: false, npz: false, showRoadName: false,
+    teamGame: false, teamScores: null, teamScoring: 'closest', allowTeamPick: false,
+    lastRoundTeamScores: null, lastTeamEnd: null, lastRoundPoints: null,
+    persistentPlayerData: {},
+  });
+  for (const seat of Object.values(game.players)) delete seat.team;
+}
 
-          game.sendStateUpdate(true);
-
-        }
+function commitClassicOptions(game, options) {
+  if (game.mode !== DEFAULT_MODE && game.classicTeams) {
+    const { enabled, scoring, allowPick, assignments } = game.classicTeams;
+    game.teamGame = enabled;
+    game.teamScoring = scoring;
+    game.allowTeamPick = allowPick;
+    game.teamScores = enabled ? { a: 0, b: 0 } : null;
+    if (enabled) {
+      for (const seat of Object.values(game.players)) seat.team = assignments[seat.id];
+      for (const seat of Object.values(game.players)) {
+        if (seat.team !== 'a' && seat.team !== 'b') seat.team = game.autoAssignTeam();
+      }
+    }
+  }
+  Object.assign(game, {
+    ...options, mode: DEFAULT_MODE, region: 'all', islands: false, lengthChoice: null,
+    raceCount: null, raceOrder: null, locations: [], extent: null, lastRoundPoints: null, partyMapUnavailable: false,
+  });
+  game.partyPreferences.classic = options;
+}
 const heartbeat = createHeartbeat(players, getActivePlayerCount);
 app.ws('/wg', {
   /* Options */
@@ -1150,7 +1301,7 @@ app.ws('/wg', {
       ip = ip.split(',')[0];
     }
     if([...bannedIps].some((bannedIp) => matchesIpBan(ip, bannedIp))
-       || ipConnectionCount.get(ip) && ipConnectionCount.get(ip) > 100) {
+       || ipConnectionCount.get(ip) && ipConnectionCount.get(ip) > 500) {
       console.log('Banned ip tried to connect', ip, currentDate());
       res.writeStatus('403 Forbidden');
       res.end();
@@ -1197,6 +1348,7 @@ app.ws('/wg', {
 
   },
   message: (ws, message, isBinary) => {
+    const receivedAt = Date.now();
     try {
       // convert array buffer to string
       const str = new TextDecoder().decode(message);
@@ -1236,9 +1388,13 @@ app.ws('/wg', {
         return;
       }
       if (json.type === "pong") {
-        // Legacy keepalive — old web bundles and the mobile app still send
-        // this every 10s. Nothing reads it (liveness uses the timeSync
-        // round-trip); swallow it early instead of walking the whole chain.
+        // Legacy pongs without visibility are ignored.
+        if (dbEnabled && !stopping) recordVisibility(ws, player.accountId, json.visible, receivedAt);
+        return;
+      }
+      if (json.type === 'partyLogin') {
+        if (!partyRequestId(json) || typeof json.gameId !== 'string') return;
+        player.partyLogin(json).catch(e => console.error('Error signing into party', ws.id, e?.message || e));
         return;
       }
       if (json.type === 'verify') {
@@ -1252,7 +1408,7 @@ app.ws('/wg', {
         //    user out, but a DB blip is transient and safe to retry.
         //  • if it already verified, the failure was in the non-critical tail (friend
         //    list / lastLogin) and the client is fine — just log, don't disrupt it.
-        player.verify(json).catch((e) => {
+        player.verify(json, (p, game) => recordDodgeIfApplicable(p, game, 'skipRejoin')).catch((e) => {
           console.error('Error verifying player', ws.id, e?.message || e, currentDate());
           if (!players.has(ws.id)) return;
           const p = players.get(ws.id);
@@ -1478,11 +1634,7 @@ app.ws('/wg', {
         player.inQueue = false;
         playersInQueue.delete(player.id);
 
-        // A cancel can race the pairing beat: pair2v2Solos just de-queued
-        // this player for the "Queueing in 3…" preview, so there's no queue
-        // entry — but the lobby's auto-queue is armed and about to queue them
-        // into the pairing they declined. Dropping the message here (the old
-        // `player.inQueue` guard) made Cancel a no-op mid-preview.
+        // A cancel can arrive before a pending auto-queue has a queue entry.
         const lobby = player.gameId ? games.get(player.gameId) : null;
         const pendingAutoQueue = !entry && lobby && !lobby.public
           && lobby.state === 'waiting' && !!lobby.autoQueue2v2At;
@@ -1554,10 +1706,41 @@ app.ws('/wg', {
         }
       }
 
+      if (json.type === 'hint' && player.gameId && games.has(player.gameId)) {
+        const game = games.get(player.gameId);
+        const round = json.round;
+        if (round !== undefined && round !== null && (!Number.isInteger(round) || round < 1)) return;
+        if (isQuizMode(game.mode) && (game.race || json.runId !== game.runId
+            || round !== game.curRound || Date.now() >= game.nextEvtTime)) return;
+        game.useHint(player.id, round);
+        return;
+      }
+
+      if ((json.type === 'racePick' || json.type === 'raceResync') && player.gameId && games.has(player.gameId)) {
+        const game = games.get(player.gameId);
+        if (!game.race || !game.players[player.id] || json.runId !== game.runId) return;
+        if (json.type === 'raceResync') game.resyncPartyRace(player.id, Date.now());
+        else if (Number.isInteger(json.index) && typeof json.choice === 'string') game.stepPartyRace(receivedAt, player.id, json);
+        return;
+      }
+
       if (json.type === 'place' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
         const final = json.final;
         const round = json.round;
+        if (isQuizMode(game.mode) && (game.race || json.runId !== game.runId
+            || round !== game.curRound || Date.now() >= game.nextEvtTime)) return;
+
+        // Choice-input quiz modes (languages) answer with `choice` instead of
+        // coordinates; Game.setChoice validates it against the round's options
+        // and derives the [lat, lng] itself. Never trusted from the client.
+        if (getMode(game.mode)?.input === 'choice') {
+          if (typeof json.choice !== 'string' || json.choice.length > 16) return;
+          if (typeof final !== 'boolean') return;
+          if (round !== undefined && round !== null && (!Number.isInteger(round) || round < 1)) return;
+          game.setChoice(player.id, json.choice, final, round);
+          return;
+        }
 
         // make sure latLong is an array of 2 finite numbers with a valid latitude.
         // It is rebroadcast verbatim to other players, so a malformed value
@@ -1655,6 +1838,10 @@ app.ws('/wg', {
       // accounts (guests read-only).
       if (json.type === 'chat' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
+        if (json.teamOnly && (!(game.teamGame || game.teamDuel) ||
+            (json.gameId !== undefined && json.gameId !== game.id) ||
+            (json.configRevision !== undefined && json.configRevision !== game.configRevision) ||
+            (json.team !== undefined && json.team !== game.players[player.id]?.team))) return;
         if (!game.players[player.id]) return;
         if (game.public && !game.teamDuel) return;
         // Host disabled chat — drop server-side too (clients hide the panel,
@@ -1707,6 +1894,10 @@ app.ws('/wg', {
       // No stop-typing message — clients prune on a ~3s TTL.
       if (json.type === 'chatTyping' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
+        if (json.teamOnly && (!(game.teamGame || game.teamDuel) ||
+            (json.gameId !== undefined && json.gameId !== game.id) ||
+            (json.configRevision !== undefined && json.configRevision !== game.configRevision) ||
+            (json.team !== undefined && json.team !== game.players[player.id]?.team))) return;
         if (!game.players[player.id]) return;
         if (game.public && !game.teamDuel) return;
         if (game.disableChat) return;
@@ -1738,6 +1929,12 @@ app.ws('/wg', {
         const game = games.get(player.gameId);
         if (game.public || !game.players[player.id]?.host) return;
         if (game.state !== 'guess') return;
+        if (game.race) return;
+        const quiz = isQuizMode(game.mode);
+        if (quiz && game.timePerRound !== NO_TIMER_SECONDS * 1000) return;
+        if ((quiz || json.gameId !== undefined || json.runId !== undefined) &&
+            (json.gameId !== game.id || json.runId !== game.runId || json.round !== game.curRound
+              || json.expectedPhase !== game.state)) return;
         if (game.nextEvtTime - Date.now() <= 1000) return; // already collapsing
         // No toast — the collapsing countdown is the announcement (a "host
         // ended the round" toast was deemed too distracting; USER RULING).
@@ -1900,35 +2097,37 @@ app.ws('/wg', {
 
 
       if (json.type === 'acceptInvite' && json.code && player.accountId) {
-        if (blockUnnamed(player)) return;
+        const requestId = partyRequestId(json);
+        if (blockUnnamed(player, !!requestId, requestId)) return;
+        const inviteError = (key, error = key) => {
+          if (requestId) player.send({ type: 'gameJoinError', requestId, error });
+          else player.send({ type: 'toast', key, toastType: 'error' });
+        };
         // Block banned users and users with pending name changes from multiplayer
         if (player.banned) {
-          player.send({
-            type: 'toast',
-            key: 'accountSuspended',
-            toastType: 'error'
-          });
+          inviteError('accountSuspended', 'Account suspended');
           return;
         }
 
+        const current = games.get(player.gameId);
+        if (json.fromGameId !== undefined && (!requestId || json.fromGameId !== current?.id)) {
+          inviteError('Your party changed. Try again');
+          return;
+        }
+        if (current?.players[player.id] && String(current.code) === String(json.code)) {
+          player.send({ ...current.getInitialSendState(player), requestId });
+          return;
+        }
         joinGameByCode(json.code, () => {
-          player.send({
-            type: 'toast',
-            key: 'gameIsFull',
-            toastType: 'error'
-          });
+          inviteError('gameIsFull', 'Game is full');
         }, () => {
-          player.send({
-            type: 'toast',
-            key: 'invalidGameCode',
-            toastType: 'error'
-          });
+          inviteError('invalidGameCode', 'Invalid game code');
         }, (game) => {
           // Locked parties reject friend invites too — the host locked the
           // door; unlock to admit. (Guest gate is moot here: acceptInvite
           // already requires accountId.) Sentence-as-key for old bundles.
           if (game.locked) {
-            player.send({ type: 'toast', key: 'This party is locked', toastType: 'error' });
+            inviteError('This party is locked');
             return;
           }
           // Rollout gate: a friend on a pre-team client accepted an invite into
@@ -1936,8 +2135,16 @@ app.ws('/wg', {
           // leave-game side effects. Sentence-as-key: old clients show unknown
           // toast keys verbatim.
           if ((game.teamGame || game.is2v2Lobby || game.teamDuel) && !player.teamSupport) {
-            player.send({ type: 'toast', key: 'Play team games on worldguessr.com for now', toastType: 'error' });
+            inviteError(TEAM_GATE_SENTENCE);
             return;
+          }
+          if (isQuizMode(game.mode)) {
+            const error = player.partyQuizVersion !== PARTY_QUIZ_VERSION ? QUIZ_GATE_SENTENCE
+              : game.state !== 'waiting' ? 'Game in progress' : null;
+            if (error) {
+              inviteError(error);
+              return;
+            }
           }
 
           // leave queue if in
@@ -1949,11 +2156,14 @@ app.ws('/wg', {
           // leave current game if in
           if (player.gameId) {
             const curGame = games.get(player.gameId);
-            curGame.removePlayer(player);
+            if (curGame) {
+              recordDodgeIfApplicable(player, curGame, 'leaveGame');
+              curGame.removePlayer(player, !!requestId);
+            }
           }
 
           // add player to game
-          game.addPlayer(player);
+          game.addPlayer(player, false, undefined, undefined, requestId);
 
           // send success
           player.send({
@@ -2089,8 +2299,39 @@ app.ws('/wg', {
       if (json.type === 'create2v2Lobby') { json.type = 'createPrivateGame'; json.mode = '2v2'; }
       if (json.type === 'join2v2Lobby') { json.type = 'joinPrivateGame'; }
 
-      if (json.type === 'createPrivateGame' && !player.gameId) {
-        if (blockUnnamed(player)) return;
+      if (json.type === 'cancelPrivateGameCreate') {
+        const requestId = partyRequestId(json);
+        if (!requestId) return;
+        const game = games.get(player.gameId);
+        player.lastCancelledPartyCreate = requestId;
+        if (game?.createRequesterId === player.id && game.createRequestId === requestId
+            && game.players[player.id]?.host && game.state === 'waiting') {
+          game.removePlayer(player);
+        }
+        player.send({ type: 'gameCreateCancelled', requestId });
+        return;
+      }
+
+      if (json.type === 'createPrivateGame') {
+        const requestId = partyRequestId(json);
+        const failCreate = (error) => {
+          if (requestId) player.send({ type: 'gameCreateError', requestId, error });
+        };
+        if (requestId && requestId === player.lastCancelledPartyCreate) {
+          player.send({ type: 'gameCreateCancelled', requestId });
+          return;
+        }
+        if (player.gameId) {
+          const current = games.get(player.gameId);
+          if (requestId && current?.createRequestId === requestId && current.createRequesterId === player.id) {
+            player.send({ ...current.getInitialSendState(player), requestId });
+          } else failCreate('Leave your current party first');
+          return;
+        }
+        if (blockUnnamed(player)) {
+          failCreate('Choose a username first');
+          return;
+        }
 
         // Block banned users and users with pending name changes from multiplayer
         if (player.banned) {
@@ -2099,6 +2340,7 @@ app.ws('/wg', {
             key: 'accountSuspended',
             toastType: 'error'
           });
+          failCreate('Account suspended');
           return;
         }
 
@@ -2109,6 +2351,7 @@ app.ws('/wg', {
             key: 'maintenanceModeStarted',
             toastType: 'error'
           });
+          failCreate('Maintenance in progress');
           return;
         }
 
@@ -2126,9 +2369,23 @@ app.ws('/wg', {
         // only covers stale or hand-rolled clients. In-flight 2v2 games are
         // untouched: this guards staging-lobby creation only. Instant testing
         // mode admits guests (nothing persists for them anyway).
-        if (json.mode === '2v2' && !player.accountId && !BOTS_INSTANT) {
+        if (json.mode === '2v2' && !player.accountId && !instant2v2) {
           player.send({ type: 'toast', key: 'Link your account to play 2v2', toastType: 'error' });
           return;
+        }
+
+        const is2v2Lobby = json.mode === '2v2';
+        let quizOptions;
+        if (json.partyOptions !== undefined) {
+          if (!QUIZ_PARTIES || is2v2Lobby || player.partyQuizVersion !== PARTY_QUIZ_VERSION) {
+            failCreate(QUIZ_GATE_SENTENCE);
+            return;
+          }
+          quizOptions = prepareQuizOptions(undefined, json.partyOptions);
+          if (quizOptions.error) {
+            failCreate('Choose valid quiz settings');
+            return;
+          }
         }
 
         // Creating a lobby cancels any matchmaking search. addPlayer below
@@ -2144,7 +2401,6 @@ app.ws('/wg', {
         // mode:'2v2' → a 2-max staging lobby for the 2v2 queue. It never plays
         // itself (Find Match dissolves it into the matchmaker), so it skips
         // game options / location generation entirely.
-        const is2v2Lobby = json.mode === '2v2';
         const game = new Game(gameId, { is2v2Lobby });
         // Comms are EXCLUSIVE everywhere chat exists (user ruling: never
         // both). Fresh parties default to chat (host can flip to emotes);
@@ -2156,12 +2412,15 @@ app.ws('/wg', {
         } else {
           game.disableEmotes = true;
         }
-        games.set(gameId, game);
-        game.addPlayer(player, true);
-        if (!is2v2Lobby) {
-          // initialize with default options
-          updateGameOptions(game);
+        if (requestId) {
+          game.createRequestId = requestId;
+          game.createRequesterId = player.id;
         }
+        if (quizOptions) commitQuizOptions(game, quizOptions);
+        else if (!is2v2Lobby) commitClassicOptions(game, classicPreference(game));
+        games.set(gameId, game);
+        if (!quizOptions && !is2v2Lobby) game.refreshPartyLocations(allLocations);
+        game.addPlayer(player, true, undefined, undefined, requestId);
       }
 
       if(json.type === "resetGame" && player.gameId && games.has(player.gameId)) {
@@ -2169,7 +2428,15 @@ app.ws('/wg', {
         // make sure player is host; never reset over an in-flight save (the
         // end-state auto-reset in the game loop waits the same way) — a reset
         // clears roundHistory out from under the running persist.
-        if(game.players[player.id].host && !game.saveInProgress) {
+        const scoped = isQuizMode(game.mode) || json.gameId !== undefined ||
+          json.runId !== undefined || json.expectedPhase !== undefined;
+        if (scoped && (json.gameId !== game.id || json.runId !== game.runId || json.expectedPhase !== game.state
+            || (json.configRevision !== undefined && json.configRevision !== game.configRevision))) return;
+        if (game.players[player.id]?.host && game.state === 'end' && scoped && game.saveInProgress) {
+          game.pendingPartyReset = game.runId;
+          return;
+        }
+        if(game.players[player.id]?.host && game.state !== 'waiting' && !game.saveInProgress) {
           // Host is cutting a live match short — tell the members why they're
           // suddenly back in the lobby. End-state resets stay silent: the game
           // loop auto-resets those on a timer, so a lobby return is expected.
@@ -2188,14 +2455,88 @@ app.ws('/wg', {
       }
 
 
-      if(json.type === "setPrivateGameOptions" && player.gameId && games.has(player.gameId)) {
+      if (json.type === 'partyOptionsResync' && player.gameId === json.gameId) {
         const game = games.get(player.gameId);
-        // make sure player is host
-        if(game.players[player.id].host) {
-          let { rounds, timePerRound, location, nm, npz, showRoadName, displayLocation, disableEmotes, disableChat } = json;
-          updateGameOptions(game, rounds, timePerRound, location, nm, npz, showRoadName, displayLocation, disableEmotes, disableChat);
+        if (game?.players[player.id]) player.send(game.getInitialSendState(player));
+        return;
+      }
 
+      if (json.type === 'setPrivateGameOptions' && player.gameId && games.has(player.gameId)) {
+        const game = games.get(player.gameId);
+        const versioned = json.gameId !== undefined || json.configRevision !== undefined;
+        const reject = (reason, error) => rejectPartyOptions(player, game, reason, error);
+        if (!game.players[player.id]?.host || !game.isEditableParty()) {
+          if (versioned) reject('invalidPartyPhase', 'Only the host can change games in the lobby');
+          return;
         }
+        if (versioned && (json.gameId !== game.id || json.configRevision !== game.configRevision)) {
+          reject('stalePartyOptions', 'Party settings changed. Try again');
+          return;
+        }
+        const mode = json.mode === undefined ? game.mode : json.mode;
+        if (typeof mode !== 'string' || !mode) {
+          if (versioned) reject('invalidQuizOptions', 'Choose valid quiz settings');
+          return;
+        }
+        const comms = preparePartyComms(game, json, !player.accountId);
+        if (!comms) {
+          if (versioned) reject('invalidQuizOptions', 'Choose valid party settings');
+          return;
+        }
+        const commsChanged = game.disableChat !== comms.disableChat || game.disableEmotes !== comms.disableEmotes;
+        let optionsChanged = false;
+        let regenerateMap = false;
+        if (mode !== DEFAULT_MODE) {
+          if (!versioned || player.partyQuizVersion !== PARTY_QUIZ_VERSION || !QUIZ_PARTIES) {
+            if (versioned) reject('quizUnsupported', QUIZ_GATE_SENTENCE);
+            return;
+          }
+          const result = prepareQuizOptions(game.partyPreferences[mode], { ...json, mode });
+          if (result.error) {
+            reject('invalidQuizOptions', 'Choose valid quiz settings');
+            return;
+          }
+          if (mode !== game.mode || !game.partyReady() ||
+              JSON.stringify(game.partyPreferences[mode]) !== JSON.stringify(result.preference)) {
+            // Only a validated switch may remove seats. No quiz state goes to old clients.
+            if (game.mode === DEFAULT_MODE) {
+              evictMembersLacking(game, player, 'partyQuizVersion', QUIZ_GATE_SENTENCE, PARTY_QUIZ_VERSION);
+            }
+            commitQuizOptions(game, result);
+            optionsChanged = true;
+          }
+        } else {
+          if (!versioned && game.mode !== DEFAULT_MODE) return;
+          const current = game.mode === DEFAULT_MODE ? classicPreference(game) : game.partyPreferences.classic ?? {
+            ...classicPreference(game), rounds: 5, timePerRound: 30_000, showRoadName: true,
+          };
+          const options = prepareClassicOptions(current, json);
+          if (!options) {
+            if (versioned) reject('invalidQuizOptions', 'Choose valid party settings');
+            return;
+          }
+          if (game.mode !== DEFAULT_MODE && game.classicTeams?.enabled
+              && Object.keys(game.players).some(id => !players.get(id)?.teamSupport)) {
+            reject('teamUnsupported', TEAM_GATE_SENTENCE);
+            return;
+          }
+          regenerateMap = game.mode !== DEFAULT_MODE || !game.partyReady() ||
+            Object.keys(options).some(key => options[key] !== current[key]);
+          if (regenerateMap) {
+            commitClassicOptions(game, options);
+            optionsChanged = true;
+          }
+        }
+        if (optionsChanged || commsChanged) {
+          Object.assign(game, comms);
+          game.configRevision++;
+          if (regenerateMap) game.refreshPartyLocations(allLocations);
+          game.sendStateUpdate(true);
+        }
+        if (versioned) player.send({
+          type: 'partyOptionsAccepted', gameId: game.id, configRevision: game.configRevision,
+        });
+        return;
       }
 
       // ---- Intra-party team mode ----
@@ -2205,34 +2546,20 @@ app.ws('/wg', {
       // of truth and the lobby UI renders only server state.
       if (json.type === 'setTeamConfig' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
-        if (game.public || game.is2v2Lobby || game.state !== 'waiting') return;
+        if (!game.isEditableParty() || game.mode !== DEFAULT_MODE) return;
         if (!game.players[player.id]?.host) return;
+        if ((json.gameId !== undefined || json.configRevision !== undefined) &&
+            (json.gameId !== game.id || json.configRevision !== game.configRevision)) return;
         // Rollout gate: the party may have formed as a normal lobby, so members
         // on pre-team clients can be sitting in it. Remove them BEFORE the mode
         // flips (applyTeamConfig assigns teams to whoever remains) — the
         // standard kick teardown is something every client vintage handles.
         // The host (who sent this) always has teamSupport, so is never kicked.
         if (json.enabled === true && !game.teamGame) {
-          for (const pid of Object.keys(game.players)) {
-            const member = players.get(pid);
-            if (member?.teamSupport) continue;
-            // Never strand a searching client (mirrors kickPlayer). Unreachable
-            // — unsupported members can't be 2v2-queued — but raw messages
-            // must not strand players.
-            if (member?.inQueue || playersInQueue.has(pid)) continue;
-            const memberName = game.players[pid].username;
-            if (member) {
-              // Sentence-as-key: old clients render unknown toast keys verbatim.
-              member.send({ type: 'toast', key: 'Play team games on worldguessr.com for now', toastType: 'error' });
-              game.removePlayer(member);
-            } else {
-              // Roster entry whose socket is already gone — just drop it.
-              delete game.players[pid];
-              game.sendAllPlayers({ type: 'player', id: pid, action: 'remove' });
-            }
-            player.send({ type: 'toast', key: 'playerKicked', name: memberName, toastType: 'info' });
-          }
+          if (!player.teamSupport) return;
+          evictMembersLacking(game, player, 'teamSupport', TEAM_GATE_SENTENCE);
         }
+        game.configRevision++;
         game.applyTeamConfig(json);
       }
 
@@ -2242,12 +2569,13 @@ app.ws('/wg', {
       // call, which a lock/guest toggle must never do.
       if (json.type === 'setPartySecurity' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
+        if (json.gameId !== undefined && json.gameId !== game.id) return;
         if (game.public || game.is2v2Lobby) return;
         if (!game.players[player.id]?.host) return;
         const wasLocked = !!game.locked;
         const wasAllowGuests = game.allowGuests !== false;
         if (typeof json.locked === 'boolean') game.locked = json.locked;
-        if (typeof json.allowGuests === 'boolean') game.allowGuests = json.allowGuests;
+        if (typeof json.allowGuests === 'boolean') game.allowGuests = !player.accountId || json.allowGuests;
         // Everyone sees the door state change, not just the host.
         if (!!game.locked !== wasLocked) {
           game.sendAllPlayers({
@@ -2307,9 +2635,11 @@ app.ws('/wg', {
       }
 
       if (json.type === 'joinPrivateGame') {
+        const requestId = partyRequestId(json);
+        const joinError = (error, fields) => player.send({ type: 'gameJoinError', error, requestId, ...fields });
         // gameJoinError (not a toast) so both join surfaces — the join screen
         // and the ?party= deep link — resolve their pending/spinner state.
-        if (blockUnnamed(player, true)) return;
+        if (blockUnnamed(player, true, requestId)) return;
         // Block banned users and users with pending name changes from multiplayer
         if (player.banned) {
           player.send({
@@ -2317,63 +2647,71 @@ app.ws('/wg', {
             key: 'accountSuspended',
             toastType: 'error'
           });
+          if (requestId) joinError('Account suspended');
           return;
         }
 
-        // Joining out of a game requires an explicit leaveGame first — EXCEPT
-        // from a 2v2 staging lobby, which may be hopped out of silently (e.g.
-        // entering a friend's code while sitting in your own auto-created lobby).
         const current = player.gameId ? games.get(player.gameId) : null;
-        if (current && !current.is2v2Lobby) return;
-
-        let code = json.gameCode;
+        const code = json.gameCode;
+        const confirmedSwitch = !!requestId && !!current?.players[player.id] && json.fromGameId === current.id;
+        if (json.fromGameId !== undefined && !confirmedSwitch) {
+          joinError('Your party changed. Try again');
+          return;
+        }
+        if (current?.players[player.id] && String(current.code) === String(code) && !current.public && requestId) {
+          player.send({ ...current.getInitialSendState(player), requestId });
+          return;
+        }
+        if (current && !current.is2v2Lobby && !confirmedSwitch) {
+          if (requestId) joinError('Leave your current party first');
+          return;
+        }
 
         // find game by code — ONE join path for every private-lobby code
         // (party or 2v2 staging), so codes and ?party= links are interchangeable
         joinGameByCode(code, () => {
-          player.send({
-            type: 'gameJoinError',
-            error: 'Game is full'
-          });
+          joinError('Game is full');
         }, () => {
-          player.send({
-            type: 'gameJoinError',
-            error: 'Invalid game code'
-          });
+          joinError('Invalid game code');
         }, (game) => {
           if (game.id === current?.id) {
             // Entering the code of the lobby you're already in.
-            player.send({ type: 'gameJoinError', error: 'Invalid game code' });
+            joinError('Invalid game code');
             return;
           }
           // Party security gates. Plain sentences: gameJoinError strings are
           // displayed verbatim on every client vintage. Rejoins are unaffected
           // (they ride the rejoinCode path, not this one).
           if (game.locked) {
-            player.send({ type: 'gameJoinError', error: 'This party is locked' });
+            joinError('This party is locked');
             return;
           }
           if (game.allowGuests === false && !player.accountId) {
-            player.send({ type: 'gameJoinError', error: 'Log in to join this party' });
+            joinError('Log in to join this party');
             return;
           }
           // Rollout gate: clients that didn't announce teamSupport in verify
           // can't render team lobbies/duels. gameJoinError text is displayed
           // verbatim on every client vintage (join screen / toast).
           if ((game.teamGame || game.is2v2Lobby || game.teamDuel) && !player.teamSupport) {
-            player.send({
-              type: 'gameJoinError',
-              error: 'Play team games on worldguessr.com for now'
-            });
+            joinError(TEAM_GATE_SENTENCE);
             return;
+          }
+          if (isQuizMode(game.mode)) {
+            if (player.partyQuizVersion !== PARTY_QUIZ_VERSION) {
+              joinError(QUIZ_GATE_SENTENCE);
+              return;
+            }
+            if (game.state !== 'waiting') {
+              joinError('Game in progress');
+              return;
+            }
           }
           // Guests can't enter 2v2 staging lobbies (they couldn't queue from
           // one anyway — queue2v2Members re-checks). Party/team lobbies stay
           // open to guests: intra-party team games are deliberately allowed.
-          if (game.is2v2Lobby && !player.accountId) {
-            player.send({
-              type: 'gameJoinError',
-              error: 'Link your Google account to play 2v2',
+          if (game.is2v2Lobby && !player.accountId && !instant2v2) {
+            joinError('Link your Google account to play 2v2', {
               // Additive + backwards compatible: old bundles ignore unknown
               // fields and keep matching on the error string above (do NOT
               // change it). New clients personalize the conversion prompt
@@ -2390,16 +2728,24 @@ app.ws('/wg', {
             player.inQueue = false;
             playersInQueue.delete(player.id);
           }
-          if (current) current.removePlayer(player, true);
-          game.addPlayer(player);
+          if (current) {
+            if (confirmedSwitch) recordDodgeIfApplicable(player, current, 'leaveGame');
+            current.removePlayer(player, true);
+          }
+          game.addPlayer(player, false, undefined, undefined, requestId);
         });
       }
 
       if (json.type === 'startGameHost' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
-        if (game.players[player.id].host) {
-          game.start(player);
+        if (!game.players[player.id]?.host || !game.isEditableParty()) return;
+        if ((isQuizMode(game.mode) || json.gameId !== undefined || json.configRevision !== undefined)
+            && (json.gameId !== game.id || json.configRevision !== game.configRevision
+              || (json.expectedPhase !== undefined && json.expectedPhase !== game.state))) {
+          rejectPartyOptions(player, game, 'stalePartyOptions', 'Party settings changed. Try again');
+          return;
         }
+        game.start(player);
       }
 
       // Host kicks a player from a private waiting lobby. The kicked client
@@ -2456,6 +2802,8 @@ app.ws('/wg', {
         if (Object.keys(game.players).some((pid) => players.get(pid)?.inQueue || playersInQueue.has(pid))) return;
         game.players[player.id].host = false;
         game.players[targetId].host = true;
+        if (!target.accountId) game.allowGuests = true;
+        game.configRevision++;
         // A guest heir can't send chat or moderate it — the room flips to
         // emotes-only the moment the crown lands (user ruling). One-way: a
         // later transfer back to an account holder keeps emotes until that
@@ -2483,7 +2831,7 @@ app.ws('/wg', {
       if (json.type === 'find2v2Match' && player.gameId && games.has(player.gameId)) {
         const game = games.get(player.gameId);
         if (game.public || game.state !== 'waiting' || !game.players[player.id]?.host) return;
-        if (game.teamGame) return; // a team-mode party must never dissolve into the ranked queue
+        if (game.teamGame || game.mode !== DEFAULT_MODE) return;
         if (Object.keys(game.players).length > 2) return; // 2v2 queues take at most a duo
         if (blockUnnamed(player)) return;
         if (player.banned) {
@@ -2734,6 +3082,7 @@ app.ws('/wg', {
     // removePlayer below are exactly the kind of surface that grows edges.
     try {
     heartbeat.remove(ws);
+    closePlayTime(ws);
     const connectionDuration = ws.connectTime ? Date.now() - ws.connectTime : 0;
     const durationSeconds = (connectionDuration / 1000).toFixed(1);
 
@@ -2808,13 +3157,14 @@ app.ws('/wg', {
         // the reconnect grace instead of teammates waiting on a ghost
         // ("waiting for 1 player…" with no clue who or why). Roster seats
         // serialize wholesale, so a plain flag rides every later snapshot;
-        // rejoinGame clears it. Broadcast only mid-game — waiting lobbies
-        // resolve departures via eviction/purge, not indicators.
+        // rejoinGame clears it. Waiting parties only need the changed seat.
         const dcSeat = dcGame.players[player.id];
         if (dcSeat) {
           dcSeat.disconnected = true;
-          if (['getready', 'guess', 'end'].includes(dcGame.state)) {
+          if (dcGame.state !== 'waiting') {
             dcGame.sendStateUpdate();
+          } else if (!dcGame.public && !dcGame.duel && !dcGame.is2v2Lobby) {
+            dcGame.sendAllPlayers({ type: 'player', action: 'update', id: player.id, patch: { disconnected: true } });
           }
         }
 
@@ -2908,6 +3258,7 @@ try {
     for (const game of gamestate.games) {
       console.log(game.id);
       const newGame = Game.fromJSON(game);
+      newGame.resumePartyRace(downtime);
       if (typeof newGame.nextEvtTime === 'number') newGame.nextEvtTime += downtime;
       if (typeof newGame.startTime === 'number') newGame.startTime += downtime;
       if (typeof newGame.endTime === 'number') newGame.endTime += downtime;
@@ -3087,13 +3438,22 @@ try {
     return entries;
   }
 
+  // The rating a player is matched on in 2v2. An account that has never played
+  // ranked 2v2 is seeded from its 1v1 rating (see stampTeamRating), so that is
+  // also what it is matched on.
+  function rating2v2(sock) {
+    if (Number.isFinite(sock?.elo2v2)) return sock.elo2v2;
+    if (Number.isFinite(sock?.elo)) return sock.elo;
+    return ENTRY_RATING;
+  }
+
   // Queue every connected member of a staging lobby for 2v2 — the single
   // entry point shared by Find Match, the post-pairing auto-queue, and
   // pregame-cancel requeues. A full duo queues under a shared teamId
   // (stage 2: opponent search); a lone member queues teamId-less (stage 1:
   // teammate search). The lobby stays alive so leaveQueue can restore the
   // whole group into it — same code, same teammate.
-  function queue2v2Members(lobby) {
+  function queue2v2Members(lobby, searchSince = null) {
     lobby.autoQueue2v2At = null;
     lobby.queueBoundDuo = null; // consumed — must not leak into later snapshots
     // Live sockets only — grace-window zombies still hold roster seats for up
@@ -3127,20 +3487,20 @@ try {
     // snapshot must not slip a guest into the matchmaker. In-flight games
     // are untouched — this only guards queue entry. Instant testing mode
     // exempts guests.
-    if (members.some((sock) => !sock.accountId && !BOTS_INSTANT)) {
+    if (members.some((sock) => !sock.accountId && !instant2v2)) {
       for (const sock of members) {
         sock.send({ type: 'toast', key: 'Link your Google account to play 2v2', toastType: 'error' });
       }
       return;
     }
     const teamId = members.length >= 2 ? uuidv4() : null;
-    const now = Date.now();
+    const queueTime = teamId && Number.isFinite(searchSince) ? searchSince : Date.now();
     for (const sock of members) {
       sock.inQueue = true;
       // Bot backfill: refresh each member's 2v2 W/L eligibility (async,
       // fire-and-forget — resolves long before the backfill window).
       refreshBotEligibility(sock);
-      playersInQueue.set(sock.id, { mode: '2v2', teamId, queueTime: now });
+      playersInQueue.set(sock.id, { mode: '2v2', teamId, queueTime });
       // stage tells the client WHERE to render the search: 'teammate'
       // (stage 1) stays inside the lobby card, 'opponents' (stage 2) shows
       // the queue banner. Additive — old clients ignore it.
@@ -3148,12 +3508,8 @@ try {
     }
   }
 
-  // Stage 1 of 2v2 matchmaking: pair two solo queuers into a TEAM before any
-  // opponent search happens. The second solo moves into the first's lobby
-  // (their lobby code changes — that's fine), both get snapped onto the lobby
-  // screen to see their new teammate for a moment, then the lobby auto-queues
-  // as a duo (stage 2). Once paired, a team stays a team across requeues —
-  // intentional: duos that like each other keep playing together.
+  // Stage 1: move the second solo into the first's lobby and start the
+  // opponent search in this tick, keeping the oldest player's wait.
   function pair2v2Solos(queue) {
     const solos = [];
     for (const [id, q] of queue) {
@@ -3179,36 +3535,47 @@ try {
         if (Object.keys(lobby.players).length === 2) queue2v2Members(lobby);
         continue;
       }
-      solos.push({ id, lobby });
+      solos.push({ id, lobby, key: id, rating: rating2v2(p), queueTime: q.queueTime });
     }
-    for (let i = 0; i + 1 < solos.length; i += 2) {
-      const a = solos[i];
-      const b = solos[i + 1];
+    solos.sort((x, y) => x.queueTime - y.queueTime);
+    for (const [a, b] of chooseTeammates(solos)) {
       const A = players.get(a.id);
       const B = players.get(b.id);
 
-      // De-queue both for the team-preview beat; the auto-queue re-enters them.
+      // Replace the two solo entries with a shared duo.
       A.inQueue = false;
       B.inQueue = false;
       queue.delete(a.id);
       queue.delete(b.id);
 
-      // Move B into A's lobby. removePlayer on a lone member quietly
-      // self-destructs B's old lobby (socketClosed=true suppresses the
-      // gameShutdown). The auto-queue stamp is set BEFORE the state sends so
-      // both clients receive autoQueueInMs and render "Queueing in 3…".
+      // As on Play Again, skip painting the lobby between queue stages.
       b.lobby.removePlayer(B, true);
       // Mark the pairing as matchmade: a stage-2 cancel DISSOLVES an
       // auto-paired duo (each side back to their own lobby) instead of
       // parking two strangers together like a chosen duo.
       a.lobby.autoPaired = true;
-      a.lobby.autoQueue2v2At = Date.now() + 3000;
-      a.lobby.addPlayer(B); // sends B the lobby state — snaps them onto the lobby screen
-      A.send(a.lobby.getInitialSendState(A)); // snap A back too — they see their new teammate
+      a.lobby.queueBoundDuo = true;
+      a.lobby.addPlayer(B);
+      A.send(a.lobby.getInitialSendState(A));
+      queue2v2Members(a.lobby, Math.min(a.queueTime, b.queueTime));
     }
-    // No bot backfill here — USER RULING (July 8): bots are OPPONENTS only,
-    // never a human's 2v2 teammate. A leftover solo waits for a human, even
-    // in instant testing mode; only the stage-2 opposing team gets bots.
+    // Local solo testing only. Bots must never enter staging lobbies.
+    if (local2v2Bots) {
+      for (const { id } of solos) {
+        if (!queue.has(id) || queue.get(id).teamId) continue;
+        const bots = [createBotPlayer(), createBotPlayer(), createBotPlayer()];
+        const names = new Set();
+        for (const bot of bots) {
+          while (names.has(bot.username)) bot.username = makeBotUsername();
+          names.add(bot.username);
+        }
+        createTeamDuelGame([players.get(id), bots[0]], bots.slice(1), {
+          autoPairedTeams: { a: true, b: false },
+          teamHostIds: { a: null, b: null },
+          queueIds: [id], isBotGame: true,
+        });
+      }
+    }
   }
 
   // Stage 2 of 2v2 matchmaking: only INTACT duos (both members queued under a
@@ -3424,15 +3791,13 @@ try {
   // stamped for bot games (bot ids are fresh uuids per match; a stamp could
   // never match a future opponent key).
   function createTeamDuelGame(rosterA, rosterB, { autoPairedTeams, teamHostIds, queueIds, isBotGame = false }) {
-    // Tear down the staging lobbies the matched players came from. Queued
-    // members ignore the resulting gameShutdown client-side (not inGame),
-    // while any non-queued straggler (e.g. a friend who joined the lobby
-    // mid-search) gets properly reset home. Bots hold no lobby.
+    // Matched players move straight into the duel. Only stragglers (e.g. a
+    // friend who joined mid-search) should receive the lobby teardown.
     for (const lobbyId of new Set([...rosterA, ...rosterB].map(s => s.gameId).filter(Boolean))) {
       const lobby = games.get(lobbyId);
       if (lobby && !lobby.public && lobby.state === 'waiting') {
         games.delete(lobbyId);
-        lobby.shutdown();
+        lobby.shutdown(queueIds);
       }
     }
 
@@ -3453,8 +3818,12 @@ try {
     game.teamHostIds = teamHostIds;
     games.set(gameId, game);
 
+    stampTeamRating(game, rosterA, rosterB);
     for (const p of rosterA) game.addPlayer(p, undefined, undefined, 'a');
     for (const p of rosterB) game.addPlayer(p, undefined, undefined, 'b');
+    const now = Date.now();
+    const waits = queueIds.map(id => playersInQueue.get(id)?.queueTime).filter(Number.isFinite).map(t => now - t);
+    if (waits.length) console.log(`[2V2_QUEUE] match ${gameId} ${game.ratingTeam ? 'ranked' : 'unrated'}, waits(ms): ${waits.join(',')}`);
     for (const id of queueIds) playersInQueue.delete(id);
 
     game.start();
@@ -3486,7 +3855,9 @@ try {
 
       const playerCnt = Object.keys(game.players).length;
       // start games that have at least 2 players
-      if (game.state === 'waiting' && playerCnt > 1 && game.public && game.rounds === game.locations.length) {
+      if (game.race && ['getready', 'guess'].includes(game.state)) {
+        game.stepPartyRace(Date.now());
+      } else if (game.state === 'waiting' && playerCnt > 1 && game.public && game.rounds === game.locations.length) {
         game.start();
       } else if (game.state === 'getready' && Date.now() > game.nextEvtTime) {
         if(game.curRound > game.rounds || game.readyToEnd) {
@@ -3494,11 +3865,12 @@ try {
           // game over
 
         } else {
-        game.state = 'guess';
-        game.nextEvtTime = Date.now() + game.timePerRound;
-        game.clearGuesses();
+          if (game.curRound === 1 && isQuizMode(game.mode) && !game.confirmQuizStart()) continue;
+          game.state = 'guess';
+          game.nextEvtTime = Date.now() + game.timePerRound;
+          game.clearGuesses();
 
-        game.sendStateUpdate();
+          game.sendStateUpdate();
         }
 
       } else if (game.state === 'guess' && Date.now() > game.nextEvtTime) {
@@ -3518,7 +3890,7 @@ try {
           }
         }
 
-        if (!allFinal && Date.now() - game.roundEndedAt < 500) {
+        if (!isQuizMode(game.mode) && !allFinal && Date.now() - game.roundEndedAt < 500) {
           continue; // Still in grace period, accept late guesses
         }
 
@@ -3526,13 +3898,10 @@ try {
         game.givePoints();
         game.saveRoundToHistory(); // Save the round data after points are calculated
         if(game.curRound <= game.rounds) {
+          game.nextEvtTime = Date.now() + game.getRoundRevealMs();
           game.curRound++;
           game.state = 'getready';
-          // Team modes get +1s between rounds: the reveal banner carries more
-          // info there (verdict + credit + damage) than a solo/1v1 reveal.
-          game.nextEvtTime = Date.now() + game.waitBetweenRounds - (game.curRound > game.rounds && !game.duel ? 5000: 0)
-            + ((game.teamDuel || game.teamGame) ? 1000 : 0);
-          game.sendStateUpdate();
+          game.sendStateUpdate(isQuizMode(game.mode));
 
 
         } else {
@@ -3558,13 +3927,10 @@ try {
         bumpPairWinsForGame(game);
       }
 
-      if(game.state === 'end' && Date.now() > game.nextEvtTime) {
-        // remove game if public
+      if(game.state === 'end' && (Date.now() > game.nextEvtTime ||
+          (game.pendingPartyReset && game.pendingPartyReset === game.runId))) {
+        if (game.saveInProgress) continue;
         if(game.public) {
-          // Wait for any pending save operations before shutdown
-          if(game.saveInProgress) {
-            continue; // Skip this iteration, try again next time
-          }
           game.shutdown()
         } else {
           game.resetGame(allLocations);
@@ -3655,7 +4021,7 @@ try {
 
     // 2v2 matchmaking, two distinct stages:
     //   stage 1 — find a teammate: solo queuers are paired into a shared
-    //   lobby and shown their team for a beat before auto-queueing as a duo;
+    //   lobby and immediately queued as a duo;
     //   stage 2 — find opponents: two intact duos pair into a 4-player game.
     // Players who queue from a full duo skip stage 1 entirely.
     if (!maintenanceMode && playersInQueue.size >= 1) {
@@ -3672,18 +4038,17 @@ try {
       // missing doc, DB error), so a hold lasts about a tick by construction.
       // Instant testing mode keeps the old flow: pair first, bots for
       // leftovers.
-      const pairableTeams = (BOTS_ENABLED && !BOTS_INSTANT)
+      const pairableTeams = (BOTS_ENABLED && !instant2v2)
         ? teams.filter(team => !team.every(id => {
             const s = players.get(id);
             return s?.accountId && s.botEligibility?.team !== false;
           }))
         : teams;
 
-      // Pair teams while avoiding immediate rematches: a duo is never matched
-      // against the identical opponent duo it just fought (stamped on each
-      // player as last2v2Opponents at match creation) — UNLESS no other
-      // pairing exists and both sides have waited out a short cooldown, so a
-      // two-duo queue at low population can't deadlock forever.
+      // Prefer a different opposing duo when one is available in range. A duo
+      // is never matched against the identical opponent duo it just fought
+      // (last2v2Opponents) until both sides have waited
+      // TEAM_REMATCH_COOLDOWN_MS; chooseTeamPairs enforces it.
       const duoKey = (team) => [...team].sort().join('|');
       const isRematch = (t1, t2) => {
         if (ALLOW_REMATCH) return false;
@@ -3691,21 +4056,14 @@ try {
         return t1.some(id => players.get(id)?.last2v2Opponents === k2)
             || t2.some(id => players.get(id)?.last2v2Opponents === k1);
       };
-      const cooledDown = (t) => t.every(id => {
-        const q = playersInQueue.get(id);
-        return q && Date.now() - q.queueTime > 20000;
-      });
-      const pairs = [];
-      const unpaired = [...pairableTeams];
-      while (unpaired.length >= 2) {
-        const tA = unpaired.shift();
-        let idx = unpaired.findIndex(tB => !isRematch(tA, tB));
-        if (idx === -1) {
-          idx = unpaired.findIndex(tB => cooledDown(tA) && cooledDown(tB));
-          if (idx === -1) continue; // only fresh rematches available — tA waits this tick
-        }
-        pairs.push([tA, unpaired.splice(idx, 1)[0]]);
-      }
+      const teamEntries = pairableTeams.map(team => ({
+        team,
+        rating: team.reduce((sum, id) => sum + rating2v2(players.get(id)), 0) / team.length,
+        queueTime: Math.min(...team.map(id => playersInQueue.get(id)?.queueTime ?? Date.now())),
+      })).sort((x, y) => x.queueTime - y.queueTime);
+      const pairs = chooseTeamPairs(teamEntries, {
+        isRematch: (x, y) => isRematch(x.team, y.team),
+      }).map(([x, y]) => [x.team, y.team]);
 
       for (const [teamA, teamB] of pairs) {
         const ids = [...teamA, ...teamB];
@@ -3766,8 +4124,8 @@ try {
           if (duo.length !== 2) continue;
           const socks = duo.map(({ id }) => players.get(id));
           // Instant mode drops the account + newbie gates: any duo, guests included.
-          if (socks.some(s => !s || !s.inQueue || (!BOTS_INSTANT && !s.accountId))) continue;
-          if (!BOTS_INSTANT && socks.some(s => s.botEligibility?.team !== true)) continue;
+          if (socks.some(s => !s || !s.inQueue || (!instant2v2 && !s.accountId))) continue;
+          if (!instant2v2 && socks.some(s => s.botEligibility?.team !== true)) continue;
           // Same started/real-game staleness rule the pairing pass applies.
           if (socks.some(inStartedRealGame)) continue;
 
@@ -3818,7 +4176,6 @@ try {
           // re-anchor moves the strict floor with the leagues instead of
           // stranding it on a stale number.
           strictFloor: getStrictFloor(),
-          normalFallbackFloor: getMatchmakingFallbackFloor(),
           // Computed ONLY when the queue is small enough for it to matter,
           // because it walks `games`. Above two the pool can never be judged
           // isolated anyway, so any positive number does, and passing one keeps
@@ -3856,8 +4213,8 @@ try {
       {
         // ── WINDOW WIDENING ────────────────────────────────────────────────
         // Recomputed from scratch EVERY tick out of windowFor(now - queueTime)
-        // — there is no widen-once latch, because the window keeps growing
-        // (uncapped past 90s) rather than jumping to a single wide band. The
+        // — there is no widen-once latch, because the window steps up several
+        // times before it opens at OPEN_SEARCH_MS. The
         // widened bounds are display only: chooseDuelPairs computes the real,
         // symmetric window itself. queueTime is NEVER touched, same rule as
         // v1: it has to keep meaning "when I joined" or the 60s rematch waiver
@@ -3876,10 +4233,12 @@ try {
           // would kill the widen pass for everyone else still queued.
           if (!player) continue;
           if (queueData.guest || !queueData.duel) continue;
-          const half = windowFor(now - queueData.queueTime);
-          if (half === queueData.window) continue; // unchanged — don't spam the client
-          queueData.window = half;
-          const range = rangeForRatingV2(queueData.rating, now - queueData.queueTime, queueData.strict);
+          const waited = now - queueData.queueTime;
+          const range = rangeForRatingV2(queueData.rating, waited, queueData.strict);
+          // Compared on the range, not the window: the league lock lifts at
+          // LEAGUE_LOCK_MS without a window step, and only the range shows it.
+          if (range[0] === queueData.min && range[1] === queueData.max) continue; // unchanged — don't spam the client
+          queueData.window = windowFor(waited);
           queueData.min = range[0];
           queueData.max = range[1];
           player.send({
@@ -3978,7 +4337,7 @@ try {
           ? dcGame.state !== 'end'
           : !!dcGame?.teamGame && ['getready', 'guess'].includes(dcGame.state);
         const rosterEntry = teamHold ? dcGame.players[player.id] : null;
-        if (rosterEntry?.team && !rosterEntry.host && dcGame.teamMembers(rosterEntry.team)
+        const keepTeamSeat = rosterEntry?.team && !rosterEntry.host && dcGame.teamMembers(rosterEntry.team)
               .some(m => {
                 if (m.id === player.id) return false;
                 // "Still in the game" = an actual LIVE socket. A fellow
@@ -3987,7 +4346,14 @@ try {
                 // roster entry whose Player object is already gone.
                 const mate = players.get(m.id);
                 return mate && !mate.disconnected;
-              })) {
+              });
+        if (keepTeamSeat || dcGame?.keepsDroppedQuizSeat(player.id)) {
+          // Retained seats bypass removePlayer, so recheck the round clock
+          // once when each disconnect stops counting toward the round.
+          if (!dcGame.race && player.roundGraceCheckedAt !== player.disconnectTime) {
+            dcGame.checkRemaining();
+            player.roundGraceCheckedAt = player.disconnectTime;
+          }
           continue;
         }
         disconnectedPlayers.delete(accountId);

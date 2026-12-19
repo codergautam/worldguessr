@@ -19,9 +19,12 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import * as Linking from 'expo-linking';
 import { router, useRootNavigationState } from 'expo-router';
 import { useMultiplayerStore } from '../store/multiplayerStore';
+import { wsService } from '../services/websocket';
+import { confirmPartyEntry } from '../services/partyEntry';
 
 // Web serves localized copies under a language prefix (pages/en.js, fr.js, ...).
 // Strip a leading locale segment so `/fr/daily` routes the same as `/daily`.
@@ -39,18 +42,15 @@ function firstStr(v: unknown): string | null {
   return null;
 }
 
-/**
- * Party-invite code, if any. Unchanged from the original party-only handler:
- * supports `?party=CODE` (any path) and the path form `worldguessr://party/CODE`.
- */
-function extractPartyCode(url: string | null): string | null {
+export function extractPartyCode(url: string | null): string | null {
   if (!url) return null;
   try {
-    const { queryParams, path } = Linking.parse(url);
+    const { queryParams, path, hostname, scheme } = Linking.parse(url);
     const q = queryParams?.party;
-    if (typeof q === 'string' && /^\d{4,8}$/.test(q)) return q;
-    const m = (path ?? '').match(/party\/(\d{4,8})/);
-    if (m) return m[1];
+    if (typeof q === 'string' && /^[1-9]\d{5}$/.test(q)) return q;
+    // In worldguessr://party/CODE, Expo parses "party" as the host.
+    const route = scheme === 'worldguessr' && hostname === 'party' ? 'party/' + path : path;
+    return route?.match(/^party\/([1-9]\d{5})\/?$/)?.[1] ?? null;
   } catch {
     // Malformed URL — ignore.
   }
@@ -102,26 +102,27 @@ function extractNavRoute(url: string | null): NavRoute | null {
 }
 
 export function useDeepLinkInvite() {
-  const url = Linking.useURL(); // initial launch URL + any while foregrounded
   const navState = useRootNavigationState();
   const navReady = !!navState?.key; // root navigator mounted (false during cold start)
   const verified = useMultiplayerStore((s) => s.verified);
-  const inGame = useMultiplayerStore((s) => s.inGame);
+  const joining = useMultiplayerStore((s) => !!s.partyJoin);
+  const waitingForReplay = useMultiplayerStore((s) => s.rejoiningGame || s.awaitingPartyReplay);
 
   const pendingPartyRef = useRef<string | null>(null);
   const pendingNavRef = useRef<NavRoute | null>(null);
-  const lastUrlRef = useRef<string | null>(null);
+  const initialHandled = useRef(false);
 
-  // Join now if the socket is ready, otherwise stash for the socket-ready effect.
-  // `viaLink: true` so a bad/expired/full code surfaces a toast (this screen
-  // isn't the join form, which is where an inline error would otherwise show).
-  const joinParty = (code: string): boolean => {
+  const consumeParty = () => {
+    const code = pendingPartyRef.current;
+    if (!code) return;
     const st = useMultiplayerStore.getState();
-    if (st.verified && !st.inGame) {
-      st.joinPrivateGame(code, true);
-      return true;
-    }
-    return false;
+    // A URL can arrive before the foreground listener starts its socket probe.
+    if (AppState.currentState !== 'active' || !st.verified || st.rejoiningGame || st.awaitingPartyReplay
+      || !wsService.isVerified || wsService.checkingLiveness) return;
+    if (st.partyJoin && st.partyJoin.code !== code) return;
+    pendingPartyRef.current = null;
+    if (st.partyJoin) return;
+    confirmPartyEntry(code, (fromGameId) => st.joinPrivateGame(code, true, fromGameId));
   };
 
   const navigateTo = (route: NavRoute) => {
@@ -138,33 +139,38 @@ export function useDeepLinkInvite() {
     }
   };
 
-  // A new URL arrived. Party links feed the store; everything else navigates
-  // (deferred until the navigator is mounted on a cold start).
   useEffect(() => {
-    if (!url || url === lastUrlRef.current) return;
-    lastUrlRef.current = url;
-
-    const code = extractPartyCode(url);
-    if (code) {
-      if (!joinParty(code)) pendingPartyRef.current = code;
-      return;
+    const open = ({ url }: { url: string }) => {
+      const code = extractPartyCode(url);
+      if (code) {
+        pendingNavRef.current = null;
+        pendingPartyRef.current = code;
+        consumeParty();
+        return;
+      }
+      const route = extractNavRoute(url);
+      if (route) {
+        pendingPartyRef.current = null;
+        if (navReady) navigateTo(route);
+        else pendingNavRef.current = route;
+      }
+    };
+    if (!initialHandled.current) {
+      initialHandled.current = true;
+      const url = Linking.getLinkingURL();
+      if (url) open({ url });
     }
+    const subscription = Linking.addEventListener('url', open);
+    return () => subscription.remove();
+  }, [navReady]);
 
-    const route = extractNavRoute(url);
-    if (route) {
-      if (navReady) navigateTo(route);
-      else pendingNavRef.current = route;
-    }
-  }, [url, navReady]);
-
-  // Socket became ready (and we're free) — consume a stashed party invite.
+  // A foreground probe can finish without changing the store's verified flag.
   useEffect(() => {
-    if (verified && !inGame && pendingPartyRef.current) {
-      const code = pendingPartyRef.current;
-      pendingPartyRef.current = null;
-      useMultiplayerStore.getState().joinPrivateGame(code, true); // viaLink — toast on failure
-    }
-  }, [verified, inGame]);
+    consumeParty();
+    return wsService.onMessage((msg) => {
+      if (msg.type === 'timeSync' || msg.type === 'verify') consumeParty();
+    });
+  }, [verified, waitingForReplay, joining]);
 
   // Navigator became ready — consume a stashed navigation (cold-start link).
   useEffect(() => {

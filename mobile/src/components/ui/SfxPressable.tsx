@@ -29,6 +29,7 @@ import {
   type TouchableOpacityProps,
   type View,
 } from 'react-native';
+import type { ViewInstance } from 'react-native';
 import { sound } from '../../services/sound';
 
 export type SfxMode = 'click' | 'ui' | 'none';
@@ -45,13 +46,13 @@ function wrapPress(
   };
 }
 
-export const Pressable = forwardRef<View, PressableProps & { sfx?: SfxMode }>(
+export const Pressable = forwardRef<ViewInstance, PressableProps & { sfx?: SfxMode }>(
   function SfxPressable({ sfx = 'click', onPress, ...rest }, ref) {
     return <RNPressable ref={ref} {...rest} onPress={wrapPress(sfx, onPress)} />;
   },
 );
 
-export const TouchableOpacity = forwardRef<View, TouchableOpacityProps & { sfx?: SfxMode }>(
+export const TouchableOpacity = forwardRef<ViewInstance, TouchableOpacityProps & { sfx?: SfxMode }>(
   function SfxTouchableOpacity({ sfx = 'click', onPress, ...rest }, ref) {
     return <RNTouchableOpacity ref={ref} {...rest} onPress={wrapPress(sfx, onPress)} />;
   },

@@ -1,0 +1,91 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1002,6 +1002,10 @@
+       return z;
+     });
+   };
++  // The planet while a run waits for its first question: a step smaller than
++  // home, or with a host's insets (its intro's words) the whole planet filling
++  // the room they leave (a region's box would zoom past them).
++  const openingZoom = (map) => Math.max(0.4, Math.min(1.55, live.current.insets ? homeZoom(map, ins()) : s.home - 0.5));
+   const fitBox = (map, i, box) => {
+     const c = map.getContainer();
+     const W = c.clientWidth;
+@@ -1226,7 +1230,7 @@
+       // Solo rounds supply openAt once their first question is ready. Show
+       // the globe immediately, but let that question own the only turn.
+       if (live.current.openAt !== void 0) {
+-        map.jumpTo({ center: [startLng, 18], zoom: Math.max(0.4, Math.min(1.55, home - 0.5)) });
++        map.jumpTo({ center: [startLng, 18], zoom: openingZoom(map) });
+       } else {
+         const land = s.homeCenter ? [s.homeCenter.lng, s.homeCenter.lat] : [startLng, 18];
+         map.jumpTo({ center: [land[0] - 110, 8], zoom: home - 1.8 });
+@@ -1292,6 +1296,20 @@
+     }
+     s.insetsPending = false;
+     setHome(map);
++    if (live.current.openAt === null) {
++      // Measured first: the measuring jumps end moves of their own.
++      const zoom = openingZoom(map);
++      // The first question's turn may interrupt this (it skips other moves).
++      s.openingEase = true;
++      map.once("moveend", () => {
++        s.openingEase = false;
++      });
++      map.easeTo({ padding: ins(), zoom, duration: reducedMotion() ? 0 : 300, essential: true });
++      return;
++    }
++    // The first question's turn is about to run; it brings the new padding
++    // (a move now would make it skip).
++    if (live.current.openAt && openedFor.current === null) return;
+     map.easeTo({ padding: ins(), ...homeCamera(), duration: reducedMotion() ? 0 : 300, essential: true });
+   };
+   useEffect2(() => {
+@@ -2062,7 +2080,7 @@
+     if (openedFor.current === openKey) return;
+     const first = openedFor.current === null;
+     openedFor.current = openKey;
+-    if (first && map.isMoving()) return;
++    if (first && map.isMoving() && !s.openingEase) return;
+     map.stop();
+     if (!first || s.framedFor !== frameKey) {
+       s.framedFor = frameKey;
+@@ -3661,7 +3679,7 @@
+         region,
+         leaving,
+         roundKey: `${runKey}:${reconcileKey}:${phase}`,
+-        insets: null,
++        insets: props.insets ?? null,
+         homeFill: 0.48,
+         openAt: first ? { lat: first.lat, lng: first.long } : null,
+         openId: runKey,
+@@ -4103,7 +4121,7 @@
+         docked: compact,
+         leaving,
+         roundKey: roundId,
+-        insets: null,
++        insets: props.insets ?? null,
+         homeFill: 0.48,
+         discs: props.renderResults && (phase === "recap" || phase === "done") ? undefined : discs,
+         openAt: rounds[0] ? { lat: rounds[0].lat, lng: rounds[0].long } : null,
+@@ -4668,7 +4686,7 @@
+         docked: compact,
+         leaving,
+         roundKey: phase === "done" ? `${runKey}:done:${overviewN}` : ahead ? `${runKey}:${idx + 1}` : roundId,
+-        insets: null,
++        insets: props.insets ?? null,
+         showBorders: false,
+         aim: true,
+         beacons: "gl",
+--- a/package/dist/index.d.ts
++++ b/package/dist/index.d.ts
+@@ -464,6 +464,9 @@
+      *  menu spin, no card or chip, and the run starts when this turns false
+      *  (so the same planet carries on into the first round). */
+     standby?: boolean;
++    /** Screen space the host covers (its intro's words): the planet frames
++     *  itself in the rest. Race, find and capitals runs only. */
++    insets?: Insets | null;
+     /** Partner builds: no account-bound saving or account UI. */
+     hideAccountUi?: boolean;
+     /** `level`: a race's level ('all' for every other mode). */

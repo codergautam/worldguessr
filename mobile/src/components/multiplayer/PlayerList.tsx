@@ -64,7 +64,7 @@ function MovedPulse({ active }: { active: boolean }) {
   return (
     <Animated.View
       pointerEvents="none"
-      style={[StyleSheet.absoluteFillObject, styles.movedPulse, { opacity }]}
+      style={[StyleSheet.absoluteFill, styles.movedPulse, { opacity }]}
     />
   );
 }

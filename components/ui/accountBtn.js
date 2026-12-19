@@ -14,15 +14,15 @@ import { nameGlowProps, GlowName } from '../utils/usernameWithFlag';
  * card. This component's signed-in branch is still live on the onboarding
  * screen, which has no card — it renders there with navbarMode={true}.
  *
- * It has no fixed coordinates any more. Both of its render sites lay it out:
- * the .hudCorner column on home, .onboardingTopRightBtns on onboarding.
+ * It has no fixed coordinates any more. Its parents handle layout:
+ * .hudCorner on home, .navbar__right in parties, .onboardingTopRightBtns on onboarding.
  *
  * NO STAMPS BALANCE HERE, and none is coming back. It carried one when the shop
  * was a tab inside the account modal and this was the only chrome that could
  * advertise the currency. Two live copies of the same number a few pixels apart
  * is noise.
  */
-export default function AccountBtn({ session, openAccountModal, navbarMode, inCrazyGames, inGameDistribution, loginQueued, setLoginQueued }) {
+export default function AccountBtn({ session, onLogin = signIn, openAccountModal, navbarMode, inCrazyGames, inGameDistribution, loginQueued, setLoginQueued }) {
   const { t: text } = useTranslation("common");
   // Use countryCode from session (now included in googleAuth response)
   const countryCode = session?.token?.countryCode || null;
@@ -47,7 +47,7 @@ export default function AccountBtn({ session, openAccountModal, navbarMode, inCr
             // Opens the email + code login modal (window.login). loginQueued
             // now only tracks an in-flight Google popup, which the modal owns.
             sendEvent("login_attempt")
-            signIn()
+            onLogin()
           }
           }}>
 

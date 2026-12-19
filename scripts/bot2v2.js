@@ -13,6 +13,7 @@
 //   --bots 3  bot duo (opponents) + solo bot (your teammate) — solo-queue in
 //             the web UI with ONE browser window.
 //   --bots 4  two bot duos play each other — fully autonomous smoke test.
+//   Start the local WS server with DUEL_BOTS=instant for guest 2v2 queues.
 //
 // Party scenarios:
 //   --party N          N bots form a private party: bot host creates it,

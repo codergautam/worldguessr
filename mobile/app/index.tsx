@@ -1,5 +1,7 @@
 import { View } from 'react-native';
 import { Redirect } from 'expo-router';
+import * as Linking from 'expo-linking';
+import { extractPartyCode } from '../src/hooks/useDeepLinkInvite';
 import { useOnboardingStore } from '../src/store/onboardingStore';
 
 export default function Index() {
@@ -13,7 +15,8 @@ export default function Index() {
     return <View style={{ flex: 1, backgroundColor: '#112b18' }} />;
   }
 
-  if (!onboardingCompleted) {
+  // Home owns the lobby transition. A party invite skips only this tutorial visit.
+  if (!onboardingCompleted && !extractPartyCode(Linking.getLinkingURL())) {
     return <Redirect href="/onboarding/play" />;
   }
 

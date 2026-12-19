@@ -1,8 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
+import { FaArrowLeft } from 'react-icons/fa';
 import { useTranslation } from '@/components/useTranslations';
 import { preloadPinImages } from '@/lib/markerIcons';
+import { asset } from '@/lib/basePath';
+import { opensAsQuiz, savedPartyQuiz } from '@/shared/modes/history';
 import styles from '../styles/gameHistory.module.css';
+
+const QuizHistory = dynamic(() => import('./quiz/KitRounds').then(m => m.QuizHistory), { ssr: false });
 
 // loading with an error fallback: a failed chunk fetch (stale tab across a
 // deploy, flaky network) otherwise renders null forever inside the opaque
@@ -48,6 +53,7 @@ const GameSummary = dynamic(() => import('./roundOverScreen'), {
 export default function HistoricalGameView({ game, session, viewerMarkerSkin, onBack, options, onUsernameLookup }) {
   const { t: text } = useTranslation("common");
   const [fullGameData, setFullGameData] = useState(null);
+  const reviewBackRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isExiting, setIsExiting] = useState(false);
@@ -126,6 +132,30 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
       fetchFullGameData();
     }
   }, [game, session?.token?.secret]);
+
+  // A saved quiz is one layer from the click: the compass while its details
+  // load, then the globe and its card fade in together once the globe is
+  // framed (styles/gameHistory.module.css).
+  if (!options?.isModView && opensAsQuiz(game)) {
+    const party = fullGameData && savedPartyQuiz(fullGameData);
+    const partyBack = () => reviewBackRef.current ? reviewBackRef.current.close() : handleBack();
+    return (
+      <div className={styles.quizHistory} data-exiting={isExiting || undefined}>
+        {party && <QuizHistory {...{ party, session, reviewBackRef }} />}
+        {!loading && !party ? (
+          <p className={styles.quizHistoryNote}>{text(error ? 'errorLoadingGame' : 'gameNotFound')}</p>
+        ) : (
+          <span className={styles.quizHistoryLoader} aria-hidden="true" style={{ backgroundImage: `url(${asset('/loader.webp')})` }} />
+        )}
+        <div className={styles.quizHistoryBack}>
+          <h1 className="navbar__title desktop" onClick={partyBack}>WorldGuessr</h1>
+          <h1 className="navbar__title mobile" onClick={partyBack}>WG</h1>
+          <button type="button" className="gameBtn navBtn backBtn g2_red_button desktop" onClick={partyBack}>{text('back')}</button>
+          <button type="button" className="gameBtn navBtn backBtn g2_red_button mobile" onClick={partyBack} aria-label={text('back')}><FaArrowLeft /></button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -227,7 +257,8 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
         points: ownGuess.points,
         timeTaken: ownGuess.timeTaken,
         xpEarned: ownGuess.xpEarned || 0,
-        usedHint: ownGuess.usedHint || false
+        usedHint: ownGuess.usedHint || false,
+        choice: ownGuess.choice
       };
     } else if (round.guess && perspectiveId === fullGameData.currentUserId) {
       guessData = round.guess;
@@ -256,7 +287,8 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
           points: guess.points,
           lat: guess.guessLat,
           long: guess.guessLong,
-          timeTaken: guess.timeTaken
+          timeTaken: guess.timeTaken,
+          choice: guess.choice
         };
       });
     }
@@ -278,7 +310,18 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
       // 2v2 damage stamp + multiplier (null on pre-stamp saves — the summary
       // falls back to the raw gap, ×1)
       teamDamage: round.teamDamage ?? null,
-      teamDamageMultiplier: round.teamDamageMultiplier ?? null
+      teamDamageMultiplier: round.teamDamageMultiplier ?? null,
+      // Quiz rounds: what the round showed and what the player picked, so the
+      // replay renders the same thumbnails as the live summary. Undefined on
+      // classic rounds.
+      mode: round.location.mode,
+      country: round.location.country,
+      lang: round.location.lang,
+      text: round.location.text,
+      choices: round.location.choices,
+      label: round.location.label,
+      image: round.location.image,
+      choice: guessData.choice
     };
   }).filter(round => round !== null); // Remove null entries
 
@@ -311,8 +354,8 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
       if (isTeamGame) {
         // Mirror the live duelEnd payload for team games — same wire names,
         // so roundOverScreen renders history identically to the live end
-        // screen. No elo fields → the ELO block stays hidden by its
-        // typeof-number guards, matching live (team games have no ELO).
+        // screen. Ranked 2v2 saves carry elo before/after; unrated team games
+        // have nulls, which keep the ELO block hidden by its typeof guards.
         // Cumulative party team games (settings.teamGame) get teamGame:true
         // (totals presentation); the 2v2 HP model keeps team2v2 (hearts).
         const isCumulativeTeam = !!fullGameData.settings?.teamGame;
@@ -330,6 +373,11 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
         // null through so the summary hides the HP hearts instead of lying 0.
         const ts = fullGameData.result?.teamScores;
         duelData.teamScores = typeof ts?.a === 'number' && typeof ts?.b === 'number' ? ts : null;
+        if (typeof eloData.before === 'number' && typeof eloData.after === 'number') {
+          duelData.oldElo = eloData.before;
+          duelData.newElo = eloData.after;
+          duelData.eloDiff = eloData.after - eloData.before;
+        }
       } else {
         duelData.oldElo = eloData.before || eloData.oldElo || 0;
         duelData.newElo = eloData.after || eloData.newElo || 0;
@@ -396,12 +444,20 @@ export default function HistoricalGameView({ game, session, viewerMarkerSkin, on
             points: guess.points,
             lat: guess.guessLat,
             lng: guess.guessLong,
-            timeTaken: guess.timeTaken
+            timeTaken: guess.timeTaken,
+            choice: guess.choice
           })),
           location: {
             lat: round.location.lat,
             lng: round.location.long,
-            panoId: round.location.panoId // Include panoId for multiplayer games too
+            panoId: round.location.panoId, // Include panoId for multiplayer games too
+            mode: round.location.mode,
+            country: round.location.country,
+            lang: round.location.lang,
+            text: round.location.text,
+            choices: round.location.choices,
+            label: round.location.label,
+            image: round.location.image
           }
         }))
       }

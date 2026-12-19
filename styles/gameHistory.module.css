@@ -5,11 +5,126 @@
   margin: 0 auto;
 }
 
+.controls {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.searchBox,
+.typeFilter {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.24);
+  color: white;
+  color-scheme: dark;
+}
+
+.searchBox {
+  container-type: inline-size;
+  flex: 1;
+  cursor: text;
+}
+
+.controls svg {
+  flex: none;
+  font-size: 18px;
+  color: #b9d6c8;
+}
+
+.playerSearch {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: white;
+  font: 16px Lexend, sans-serif;
+}
+
+.playerSearch::placeholder {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+@container (max-width: 180px) {
+  .searchBox svg {
+    display: none;
+  }
+
+  .playerSearch::placeholder {
+    font-size: 14px;
+  }
+}
+
+.typeFilter {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 52%;
+  font: 500 14px Lexend, sans-serif;
+}
+
+.typeFilter span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.typeFilter select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.typeFilter[data-active="true"] {
+  background: rgba(78, 208, 145, 0.22);
+  border-color: #83e9b6;
+}
+
+.controls label:focus-within {
+  outline: 2px solid #83e9b6;
+  outline-offset: 2px;
+}
+
+@media (max-width: 540px) {
+  .controls {
+    gap: 8px;
+  }
+
+  .controls label {
+    padding: 0 10px;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 360px) {
+  .typeFilter {
+    max-width: 56%;
+    font-size: 13px;
+  }
+
+  .typeFilter svg:first-child {
+    display: none;
+  }
+}
+
 .gameHistoryHeader {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
   padding-bottom: 12px;
   border-bottom: 2px solid rgba(255, 255, 255, 0.1);
 }
@@ -114,11 +229,20 @@
   transition: opacity 0.3s ease;
 }
 
-.gameItem:hover::before {
+.gameItem.race {
+  cursor: default;
+}
+
+.race .gameStats,
+.race .gameDetails {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+}
+
+.gameItem:not(.race):hover::before {
   opacity: 1;
 }
 
-.gameItem:hover {
+.gameItem:not(.race):hover {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.06));
   border-color: rgba(255, 255, 255, 0.25);
   transform: translateY(-4px) scale(1.02);
@@ -299,6 +423,80 @@
   transform: scale(1);
   backdrop-filter: blur(10px);
   transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+/* A saved quiz: opacity only, no scale or blur, so the globe keeps its size
+   from the first frame. The stage stays hidden until the globe is ready, then
+   it and its card fade in together as the compass fades out. */
+.quizHistory {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.9);
+  animation: quizHistoryFade 300ms ease-out backwards;
+  transition: opacity 300ms ease-in-out;
+}
+
+.quizHistory[data-exiting] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.quizHistory :global(.wg-quiz-stage) {
+  transition: opacity 450ms ease-in-out;
+}
+
+.quizHistory:not(:has(:global(.mf-globe--in))) :global(.wg-quiz-stage) {
+  opacity: 0;
+}
+
+.quizHistoryLoader {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  background: center / contain no-repeat;
+  pointer-events: none;
+  animation: quizHistoryFade 300ms ease-out 250ms backwards;
+  transition: opacity 300ms ease-in-out;
+}
+
+.quizHistory:has(:global(.mf-globe--in)) .quizHistoryLoader {
+  opacity: 0;
+}
+
+.quizHistoryNote {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0 24px;
+  transform: translateY(-50%);
+  color: white;
+  font: 500 1.1rem Lexend, sans-serif;
+  text-align: center;
+}
+
+@keyframes quizHistoryFade {
+  from {
+    opacity: 0;
+  }
+}
+
+.quizHistoryBack {
+  position: absolute;
+  z-index: 1000;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  display: flex;
+  height: 40px;
+}
+
+.quizHistoryBack h1 {
+  align-self: center;
 }
 
 .historicalGameView.entering {

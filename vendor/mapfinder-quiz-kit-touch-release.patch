@@ -1,0 +1,29 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1397,6 +1397,18 @@
+       live.current.onGesture?.(true);
+     });
+     map.on("dragend", () => live.current.onGesture?.(false));
++    // MapLibre 6 queues touchend for the next draw, then starts inertia on
++    // the draw after that. Process a release with no pending movement now
++    // so a flick doesn't show the final drag position twice.
++    const finishPan = (event) => {
++      if (!panning || event.touches.length || map.isZooming()) return;
++      const handlers = map._handlers;
++      if (handlers?._changes?.length === 1 && !handlers._changes[0][0].panDelta) {
++        handlers._applyChanges?.();
++      }
++    };
++    const container = map.getCanvasContainer();
++    container.addEventListener("touchend", finishPan);
+     map.on("click", (e) => {
+       if (dragged || !s.ready || !live.current.interactive) return;
+       // a click in space is no pick (it would land on the globe's edge)
+@@ -1409,6 +1421,7 @@
+     });
+     return () => {
+       stopPan();
++      container.removeEventListener("touchend", finishPan);
+       canvas.removeEventListener("keydown", panArrow);
+       canvas.removeEventListener("keyup", releasePan);
+       canvas.removeEventListener("blur", stopPan);

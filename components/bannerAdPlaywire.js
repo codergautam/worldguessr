@@ -50,6 +50,20 @@ export function findAdType(screenW, screenH, types, vertThresh) {
   return type;
 }
 
+// In-game slot (singleplayer and the multiplayer queue → game slot): the
+// 728x90 wherever it fits, but a desktop window under 720px tall takes the
+// 320x50 so the banner covers less of the panorama. Windows too narrow for
+// the 728 keep no in-game banner, so phones are unchanged.
+const IN_GAME_LEADERBOARD = [[728, 90]];
+const IN_GAME_SHORT = [[320, 50]];
+const IN_GAME_SHORT_BELOW_H = 720;
+export function inGameAdTypes(screenW, screenH) {
+  return screenH < IN_GAME_SHORT_BELOW_H &&
+    findAdType(screenW, screenH, IN_GAME_LEADERBOARD, 0.3) !== -1
+    ? IN_GAME_SHORT
+    : IN_GAME_LEADERBOARD;
+}
+
 let mountSeq = 0;
 
 function PlaywireAd({

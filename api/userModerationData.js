@@ -91,46 +91,44 @@ export default async function handler(req, res) {
       durationString: log.durationString || null
     }));
 
-    // 3. Get reports submitted by this user
-    const submittedReports = await Report.find({
-      'reportedBy.accountId': accountId
-    })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
+    // 3. Get recent reports for the list and count all reports for the summary.
+    const reportFilter = { 'reportedBy.accountId': accountId };
+    const [submittedReports, reportStatusCounts] = await Promise.all([
+      Report.find(reportFilter).sort({ createdAt: -1 }).limit(50).lean(),
+      Report.aggregate([
+        { $match: reportFilter },
+        { $group: { _id: '$status', count: { $sum: 1 } } }
+      ])
+    ]);
+
+    function getDisplayStatus(status) {
+      switch (status) {
+        case 'dismissed':
+          return 'ignored';
+        case 'action_taken':
+          return 'action_taken';
+        default:
+          return 'open';
+      }
+    }
 
     // Format submitted reports - only show basic status, no details
-    const formattedReports = submittedReports.map(report => {
-      // Simplified status for users
-      let displayStatus;
-      switch (report.status) {
-        case 'pending':
-        case 'reviewed': // Still being reviewed
-          displayStatus = 'open';
-          break;
-        case 'dismissed':
-          displayStatus = 'ignored';
-          break;
-        case 'action_taken':
-          displayStatus = 'action_taken';
-          break;
-        default:
-          displayStatus = 'open';
-      }
+    const formattedReports = submittedReports.map(report => ({
+      id: report._id,
+      reportedUsername: report.reportedUser.username,
+      reason: report.reason,
+      status: getDisplayStatus(report.status),
+      date: report.createdAt
+      // Intentionally NOT including: description, actionTaken, moderatorNotes
+    }));
 
-      return {
-        id: report._id,
-        reportedUsername: report.reportedUser.username,
-        reason: report.reason,
-        status: displayStatus,
-        date: report.createdAt
-        // Intentionally NOT including: description, actionTaken, moderatorNotes
-      };
+    const reportCounts = { open: 0, ignored: 0, action_taken: 0 };
+    reportStatusCounts.forEach(({ _id: status, count }) => {
+      reportCounts[getDisplayStatus(status)] += count;
     });
 
     // Calculate summary stats
     const totalEloRefunded = formattedRefunds.reduce((sum, r) => sum + r.amount, 0);
-    const reportsResultingInAction = formattedReports.filter(r => r.status === 'action_taken').length;
 
     return res.status(200).json({
       eloRefunds: formattedRefunds,
@@ -138,10 +136,10 @@ export default async function handler(req, res) {
       moderationHistory: formattedModerationHistory,
       submittedReports: formattedReports,
       reportStats: {
-        total: formattedReports.length,
-        open: formattedReports.filter(r => r.status === 'open').length,
-        ignored: formattedReports.filter(r => r.status === 'ignored').length,
-        actionTaken: reportsResultingInAction
+        total: reportCounts.open + reportCounts.ignored + reportCounts.action_taken,
+        open: reportCounts.open,
+        ignored: reportCounts.ignored,
+        actionTaken: reportCounts.action_taken
       }
     });
 

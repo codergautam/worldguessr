@@ -154,7 +154,6 @@
       (Sunset, Venom, Nebula, Magma) has been deleted, along with the two-colour
       shadow path in nameGlowShadow that painted it.
 
-   prefers-reduced-motion kills every one of them at the bottom of this file.
    The static inline halo is already painted underneath, so that is a clean
    fallback rather than "the glow disappeared".
 
@@ -243,8 +242,6 @@
    original text bounds — so the link keeps exactly the click target it had. The
    only thing given up is selecting the username with a mouse drag.
 
-   It stays on under prefers-reduced-motion: the static halo is what a
-   reduced-motion user is left with, and it needs the room more, not less.
 
    box-sizing: content-box FOR THE SAME REASON .shopPrev__name DECLARES IT. The
    app has a border-box reset, and under border-box a `max-width: 120px` on a box
@@ -370,7 +367,7 @@
  *  light) when the palette was re-spread across nine glows: Blaze and
  *  Gold were the tightest pair on BOTH columns and orange had further to give
  *  than yellow did. That anchor is UNTOUCHED by the spark rework — the fallback
- *  a mobile client and a reduced-motion user get is the same hex it was. If
+ *  a mobile client gets is the same hex it was. If
  *  glowDark/glowLight change again in shared/shop/catalog.js, these two stops
  *  change with them, or the animation starts on a colour the static halo
  *  underneath it never painted.
@@ -730,26 +727,6 @@
 }
 
 
-/* ── Reduced motion ────────────────────────────────────────────────────────
-   EVERY animated sku, no exceptions: a user who asked the OS for less motion
-   did not exclude the one they happen to have bought. Dropping the animation
-   uncovers the inline static halo nameGlowProps already painted, so the item
-   is still visibly there and still the right colour on both surfaces. This is a
-   fallback, not a removal.
-
-   THREE CLASSES, MATCHING THE THREE SKUS ABOVE AND THE THREE ENTRIES IN
-   ANIMATED_GLOW_CLASS (components/utils/usernameWithFlag.js). The list is
-   hand-maintained on both sides, so an animated sku added to one and forgotten
-   here keeps animating for a user who asked the OS to stop. It was four until
-   Aurora Pulse was deleted; `--pulse` came out of this list in the same edit,
-   because a reduced-motion rule for a class nothing emits is dead weight that
-   still reads as coverage.
-
-   THERE IS NO `will-change` TO UNDO ANY MORE. The three rules above used to
-   hint `will-change: text-shadow`, which bought nothing on any machine:
-   text-shadow is not a compositable property, so the hint cannot promote
-   anything — and the carrier these classes now land on generates no box at all
-   (`display: contents`), so there is nothing left to promote even in theory. */
 /* --------------------------------------------------------------------------
    REST-UNTIL-HOVER (`wg-glowHover`), for the surfaces where an always-on
    animation would run OVER live gameplay or a flooded grid: the in-game chat
@@ -771,8 +748,8 @@
    their text gets the same ellipsis width as the readable copy while their
    shadows are clipped only at the outer padding edge, not at the glyphs.
 
-   Hover activation is gated on a real hover-capable pointer and normal motion
-   preference. Touch and reduced-motion users therefore keep the static layer,
+   Hover activation is gated on a real hover-capable pointer.
+   Touch users therefore keep the static layer,
    matching mobile's deliberate `animated={false}` on these two surfaces. */
 .wg-glowHoverName {
     position: relative;
@@ -836,7 +813,7 @@
     animation-play-state: paused;
 }
 
-@media (any-hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (any-hover: hover) {
     .wg-glowHover:hover .wg-glowCrossfade__static {
         opacity: 0;
     }
@@ -849,14 +826,5 @@
     .wg-glowHover:hover .wg-glowCrossfade__animated.wg-nameglow--cycle,
     .wg-glowHover:hover .wg-glowCrossfade__animated.wg-nameglow--orbit {
         animation-play-state: running;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-
-    .wg-nameglow--flame,
-    .wg-nameglow--cycle,
-    .wg-nameglow--orbit {
-        animation: none;
     }
 }

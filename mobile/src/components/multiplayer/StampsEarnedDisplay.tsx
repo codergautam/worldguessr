@@ -31,13 +31,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, View, Text, StyleSheet } from 'react-native';
+import type { ViewInstance } from 'react-native';
 import { Pressable } from '../ui/SfxPressable';
 import StampMark from '../shop/StampMark';
 import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -103,7 +103,6 @@ export default function StampsEarnedDisplay({
   const paid = total > 0;
   const merged: StampLine[] = useMemo(() => mergeStampLines(lines), [lines]);
   const hasBreakdown = paid && merged.length > 0;
-  const reduceMotion = useReducedMotion();
 
   // Count up from zero. 33ms (30Hz), not per-frame, and committed only when a
   // digit actually changes — same rule as EloChangeDisplay: every tick is a
@@ -147,10 +146,6 @@ export default function StampsEarnedDisplay({
       markEnter.value = 0;
       return;
     }
-    if (reduceMotion) {
-      markEnter.value = 1;
-      return;
-    }
     markEnter.value = 0;
     markEnter.value = withTiming(1, {
       duration: 500,
@@ -159,7 +154,7 @@ export default function StampsEarnedDisplay({
     return () => {
       cancelAnimation(markEnter);
     };
-  }, [markEnter, paid, reduceMotion]);
+  }, [markEnter, paid]);
 
   const markEnterStyle = useAnimatedStyle(() => ({
     opacity: 0.2 + markEnter.value * 0.8,
@@ -175,18 +170,14 @@ export default function StampsEarnedDisplay({
   // Android back, the screen-reader escape gesture, or any tap outside it.
   const [open, setOpen] = useState(false);
   const [tooltipAnchor, setTooltipAnchor] = useState<TooltipAnchor | null>(null);
-  const anchorRef = useRef<View>(null);
+  const anchorRef = useRef<ViewInstance>(null);
   const reveal = useSharedValue(0);
   useEffect(() => {
-    if (reduceMotion) {
-      reveal.value = open ? 1 : 0;
-      return;
-    }
     reveal.value = withTiming(open ? 1 : 0, { duration: 160, easing: Easing.out(Easing.cubic) });
     return () => {
       cancelAnimation(reveal);
     };
-  }, [open, reduceMotion, reveal]);
+  }, [open, reveal]);
   // Opacity and a tiny compositor translation only. The modal tooltip never
   // participates in Yoga's height calculation.
   const revealStyle = useAnimatedStyle(() => ({
@@ -385,7 +376,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: 'rgba(255, 255, 255, 0.62)',
     fontSize: RESULT_STAMP_DETAIL_SIZE,
-    fontFamily: 'Lexend-Regular',
+    fontFamily: 'Lexend',
   },
   lineAmount: {
     flexShrink: 0,

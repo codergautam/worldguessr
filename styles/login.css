@@ -15,24 +15,14 @@
    FINISH: unreviewed and undocumented is unfinished; this build ends with the
    finish review, the verdict, and DESIGN.md.
 
-   Mechanics: every selector lives under .wgLogin; the inputs use COMPOUND
-   selectors because styles/multiPlayerModal.css has an unscoped
-   input[type="text"] rule (0,1,1) that forces margin/padding/user-select.
    Button labels are <span>s and globals.scss:1761 paints EVERY span white at
    weight 500, so the leaf spans are styled here explicitly (the parent's
-   colour never reaches them). The shared ui/Modal shell keeps its behaviour
-   and is restyled for this one surface through the :has() overrides below. */
+   colour never reaches them). */
 
-/* ---------- shell overrides (ui/Modal stays the shell) ---------- */
-.modal-backdrop:has(> .modal > .modal-content > .wgLogin) {
+.modal-backdrop.modal-backdrop--login:not(.backdrop-hidden) {
   background: rgba(0, 0, 0, 0.62);
 }
-/* ui/Modal's backdropHidden, restated: the override above outranks the
-   shell's own rule. */
-.modal-backdrop.backdrop-hidden:has(> .modal > .modal-content > .wgLogin) {
-  background: transparent;
-}
-.modal-backdrop .modal:has(> .modal-content > .wgLogin) {
+.modal-backdrop > .modal.login {
   background: #171c19;
   color: #ffffff;
   border: none;
@@ -40,7 +30,7 @@
   max-width: 440px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
 }
-.modal-backdrop .modal:has(> .modal-content > .wgLogin) > .modal-content {
+.modal-backdrop > .modal.login > .modal-content {
   padding: 28px 28px 26px;
 }
 
@@ -493,29 +483,12 @@
 }
 
 @media (max-width: 768px) {
-  .modal-backdrop .modal:has(> .modal-content > .wgLogin) { border-radius: 20px; }
-  .modal-backdrop .modal:has(> .modal-content > .wgLogin) > .modal-content { padding: 24px 20px 22px; }
+  .modal-backdrop > .modal.login { border-radius: 20px; }
+  .modal-backdrop > .modal.login > .modal-content { padding: 24px 20px 22px; }
   .wgLogin { --lgPad: 20px; }
   .wgLogin__title { font-size: 24px; font-size: clamp(19px, 7.8cqi, 24px); }
 }
 @media (max-width: 420px) {
   .wgLogin__code { gap: 8px; }
   .wgLogin__digit { height: 58px; font-size: 24px; border-radius: 12px; }
-}
-
-/* Reduced motion means cuts and fades, never slides, pops or shakes. */
-@media (prefers-reduced-motion: reduce) {
-  .wgLogin__stack { transition: none; }
-  .wgLogin__errorSlot--in, .wgLogin__errorSlot--out { animation-duration: 0.01s; }
-  .wgLogin .wgLogin__btn--busy,
-  .wgLogin .wgLogin__btn--busy:disabled { animation: none; }
-  .wgLogin .wgLogin__dots > i { animation-name: wgDotFade; }
-  .wgLogin__step { animation-name: wgLoginFadeIn; }
-  .wgLogin__step--out { animation-name: wgLoginFadeOut; }
-  .wgLogin__digit--filled,
-  .wgLogin .wgLogin__avail--ok,
-  .wgLogin__code--shake { animation: none; }
-  .wgLogin__digit--active::after { animation: none; }
-  .wgLogin .wgLogin__btn:active:not(:disabled),
-  .wgLogin .wgLogin__btn--quiet:active:not(:disabled) { transform: none; }
 }

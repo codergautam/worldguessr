@@ -1,13 +1,21 @@
 import { useState, useEffect, useRef } from 'react';
 import NextImage from 'next/image';
 import { useTranslation } from '@/components/useTranslations';
-import { FaLink, FaUserPlus, FaBolt, FaPlay, FaCrown, FaPen, FaEye, FaEyeSlash, FaXmark, FaShuffle, FaChevronRight, FaChevronLeft, FaLock, FaLockOpen } from 'react-icons/fa6';
+import { FaLink, FaUserPlus, FaBolt, FaPlay, FaCrown, FaPen, FaEye, FaEyeSlash, FaXmark, FaShuffle, FaEarthAmericas, FaLayerGroup, FaStopwatch, FaLocationCrosshairs, FaChevronRight, FaChevronLeft, FaLock, FaLockOpen, FaQrcode } from 'react-icons/fa6';
 import { toast } from 'react-toastify';
 import UsernameWithFlag from './utils/usernameWithFlag';
+import CountryFlag from './utils/countryFlag';
 import { getLeague } from './utils/leagues';
-import { copyPartyLink, SHARES_CODE_ONLY } from './utils/partyLink';
+import { canShowPartyQr, copyPartyLink, getPartyLink, SHARES_CODE_ONLY } from './utils/partyLink';
 import { asset } from '@/lib/basePath';
 import Modal from './ui/Modal';
+import QrCode from './ui/QrCode';
+import styles from '@/styles/partyLobby.module.css';
+import { MODE_LABEL_KEYS } from './modes/quizClient';
+import { partyQuizLabels, partyQuizOf, partyStartStatus } from '../shared/modes/party';
+import { regionLabel } from '../shared/modes/client';
+import PartyGameTile from './partyGameTile';
+import nameFromCode from './utils/nameFromCode';
 
 // The one lobby card for every private pre-game screen. A party waiting room
 // and a 2v2 staging lobby are the same server object (a private waiting-state
@@ -21,11 +29,13 @@ import Modal from './ui/Modal';
 // lobby. Only creators ever see the shell (joiners arrive through the join
 // screen and only land here once gameData exists), so the shell may present
 // host controls; once gameData lands, only the server's `host` flag decides.
-export default function PartyLobby({ multiplayerState, handleAction, onEditOptions, openFriends, inCrazyGames, session }) {
-  const { t: text } = useTranslation("common");
+export default function PartyLobby({ multiplayerState, handleAction, onEditOptions, openFriends, inCrazyGames, session, leaving = false }) {
+  const { t: text, lang } = useTranslation("common");
 
   // Streamer mode: mask the code on screen while keeping it copyable.
   const [codeHidden, setCodeHidden] = useState(false);
+
+  const qrDrag = useRef(null);
 
   // Kick confirmation modal. The target survives closing so the message
   // doesn't blank out mid fade-out animation.
@@ -83,7 +93,13 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   // refuses inviteFriend with gameIsFull, so all three layers agree.
   const partyFull = players.length >= seatCount;
 
-  const generatingBlocked = pending || (gameData?.rounds > gameData?.generated);
+  // Only main-site party hosts can show a QR invite. Hide it in streamer
+  // mode and whenever the party cannot accept a join.
+  const qrOffered = host && !is2v2 && canShowPartyQr(inCrazyGames);
+  const qrCode = qrOffered && !pending && !codeHidden && !gameData?.locked && !partyFull ? gameData.code : null;
+  const qrLink = qrCode ? getPartyLink(qrCode, inCrazyGames) : null;
+  const generatingBlocked = pending || !(gameData?.ready ?? (gameData?.rounds <= gameData?.generated));
+  const quiz = partyQuizOf(gameData?.mode);
   const isLoggedIn = !!session?.token?.secret;
 
   // ── Intra-party team mode. All team UI is gated !is2v2 && !pending so the
@@ -94,7 +110,7 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   // Server invariant says this is always empty — render defensively anyway so
   // no payload ordering can ever drop a player from the roster.
   const unassigned = teamGame ? players.filter((p) => p.team !== 'a' && p.team !== 'b') : [];
-  const teamBlocked = teamGame && (teamA.length === 0 || teamB.length === 0);
+  const { enoughPlayers, teamBlocked } = partyStartStatus(players, teamGame);
   const canMove = (p) => !!(host || (gameData?.allowTeamPick && p.id === myId));
 
   // Pulse the row that just switched columns (optimistic move or broadcast).
@@ -116,9 +132,17 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teamFingerprint]);
 
-  // Settings chip copy: mode is shown as info only — all editing (mode,
-  // scoring, team pick, rounds, timer, map) lives in the Edit Options modal.
-  const scoringKey = (gameData?.teamScoring ?? 'closest') === 'average' ? 'scoringAverage' : 'scoringClosest';
+  const gameRow = useRef(null);
+  useEffect(() => {
+    const row = gameRow.current;
+    if (!row) return;
+    // Keep the centered lobby steady when settings wrap onto another line.
+    const observer = new ResizeObserver(([entry]) => {
+      row.parentElement.style.height = entry.contentRect.height + 'px';
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [is2v2]);
 
   // One row renderer for the classic roster, the team columns, and the
   // defensive unassigned strip — same name/you/crown/kick furniture, plus a
@@ -134,8 +158,13 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
       <span className="party-lobby__player-name wg-glow-room">
         {/* Dark card → the dark glow variant. The halo idiom below the name is
             the SAME one the "(elo)" suffix uses. */}
-        <UsernameWithFlag username={p.username} countryCode={p.countryCode} isGuest={process.env.NEXT_PUBLIC_COOLMATH}
-          nameGlow={p.nameGlow} />
+        {/* Only the username shrinks: it ellipsises in its own box so the flag
+            and rating stay whole and nothing overflows into the glow relief. */}
+        <span className="wg-name-clip">
+          <UsernameWithFlag username={p.username} isGuest={process.env.NEXT_PUBLIC_COOLMATH}
+            nameGlow={p.nameGlow} />
+        </span>
+        {p.countryCode && <CountryFlag countryCode={p.countryCode} marginRight="0" />}
         {/* League-colored "(elo)" like the duel HP bars; guests carry no elo
             (and the pending-shell placeholder row has none) so it just skips. */}
         {typeof p.elo === 'number' && (
@@ -202,9 +231,23 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   const timerLabel = gameData?.timePerRound >= 24 * 60 * 60 * 1000
     ? text("timerOff")
     : text("secondsShort", { secs: Math.round((gameData?.timePerRound ?? 0) / 1000) });
-  const modeSuffix = gameData?.nm && gameData?.npz ? " · NMPZ"
-    : gameData?.nm ? " · NM"
-    : gameData?.npz ? " · NPZ" : "";
+  const movement = gameData?.nm && gameData?.npz ? "NMPZ"
+    : gameData?.nm ? "NM"
+    : gameData?.npz ? "NPZ" : "";
+
+  const heading = quiz ? text(MODE_LABEL_KEYS[quiz.id]) : gameData?.displayLocation || text('allCountries');
+  const length = pending ? '' : quiz
+    ? partyQuizLabels(text, quiz.id, gameData.region).summary(quiz.race ? gameData.raceCount : gameData.rounds)
+    : text('roundsCount', { rounds: gameData.rounds });
+
+  const canEdit = host && !pending && !multiplayerState.partySaving && multiplayerState.connected;
+  const titleField = quiz ? 'game' : 'map';
+  const shortcut = (field, content, tile = false) => canEdit && !(field === 'rounds' && quiz?.pool === 'board') ? (
+    <button type="button" className={styles.shortcut} onClick={() => onEditOptions(field)}
+      aria-label={tile ? heading : undefined} tabIndex={tile ? -1 : undefined}>
+      {content}
+    </button>
+  ) : content;
 
   // One source for the countdown label — it renders in two places (non-host
   // status line, host Find Match button) and must never drift between them.
@@ -214,8 +257,10 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
   let status = null;
   if (queueingLabel && !host) status = queueingLabel;
   else if (!host) status = `${text("waitingForHostToStart")}...`;
-  else if (is2v2 && players.length < 2 && !teammateSearch) status = text("twovtwoSoloHint");
-  else if (!is2v2 && !pending && players.length < 2) status = text("singlePlayerNeeded");
+  else if (is2v2 && players.length < 2) status = text("twovtwoSoloHint");
+  else if (!is2v2 && gameData?.partyMapUnavailable) status = text('mapNotFound');
+  else if (quiz && gameData.partyQuizBlocked) status = text('quizNeedsUpdate');
+  else if (!is2v2 && !pending && !enoughPlayers) status = text("singlePlayerNeeded");
   else if (teamBlocked) status = text("teamNeedsPlayers");
   else if (!is2v2 && !pending && generatingBlocked) status = `${text("generating")}...`;
 
@@ -226,17 +271,36 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
     <>
       {/* Parties get a wider card (roster + team columns need room); the 2v2
           staging lobby keeps the original compact footprint. */}
-      <div className={`join-party-card party-lobby ${!is2v2 ? 'party-lobby--party' : ''}`}>
+      <div className={`join-party-card party-lobby ${!is2v2 ? 'party-lobby--party' : ''}${leaving ? ' party-lobby--leaving' : ''}`} inert={leaving}>
         <div className="party-lobby__header">
-          <h2 className="party-lobby__title">
-            {is2v2 ? text("twovtwoTeamLobby") : (host ? text("yourPrivateGame") : text("privateGame"))}
-          </h2>
+          <div className={styles.titleRow}>
+            <h2 className="party-lobby__title">
+              {is2v2 ? text("twovtwoTeamLobby") : (host ? text("yourPrivateGame") : text("privateGame"))}
+            </h2>
+            {/* By the title, not in the code row (owner ruling): the code row
+                keeps only the ways to share the code. */}
+            {isLoggedIn && openFriends && (
+              <button
+                className={`party-lobby__icon-btn ${styles.titleBtn}`}
+                aria-label={text("inviteFriends")}
+                title={text("inviteFriends")}
+                // Also disabled during stage-1 teammate matchmaking: the matcher
+                // can claim the one empty seat at any moment, so an invite
+                // accepted mid-search would race the random pairing for it.
+                // Cancel the search first to invite a friend instead.
+                disabled={pending || partyFull || teammateSearch}
+                onClick={openFriends}
+              ><FaUserPlus /></button>
+            )}
+          </div>
           {/* Rescue link in the subtitle slot: players holding a friend's
               code keep clicking 2v2 and landing here instead of the join
               screen. */}
-          {is2v2 && !teammateSearch && players.length < 2 && (
+          {is2v2 && players.length < 2 && (
             <button
               className="party-lobby__join-link"
+              disabled={teammateSearch}
+              style={teammateSearch ? { visibility: 'hidden' } : undefined}
               onClick={() => handleAction("joinPrivateGame")}
             >{text("twovtwoHaveCode")}</button>
           )}
@@ -274,66 +338,47 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
               disabled={pending}
               onClick={copyLink}
             ><FaLink /></button>
-            {isLoggedIn && openFriends && (
+            {qrOffered && (
               <button
-                className="party-lobby__icon-btn"
-                aria-label={text("inviteFriends")}
-                title={text("inviteFriends")}
-                // Also disabled during stage-1 teammate matchmaking: the matcher
-                // can claim the one empty seat at any moment, so an invite
-                // accepted mid-search would race the random pairing for it.
-                // Cancel the search first to invite a friend instead.
-                disabled={pending || partyFull || teammateSearch}
-                onClick={openFriends}
-              ><FaUserPlus /></button>
+                className={`party-lobby__icon-btn ${styles.qrButton}`}
+                aria-label={text("showQrCode")}
+                title={text("showQrCode")}
+                disabled={!qrLink}
+                popoverTarget="party-qr"
+              ><FaQrcode /></button>
             )}
           </div>
         </div>
 
-        {/* Party settings: labeled chips beginners can actually read, with the
-            pencil in the section header. Hidden for 2v2: matchmade games use
-            fixed standard settings, so options there would be editable lies. */}
         {!is2v2 && (
-          <div className="party-lobby__section">
-            <div className="party-lobby__section-head">
-              <span className="party-lobby__section-label">{text("settings")}</span>
+          <div className={styles.gameSize}>
+            <div ref={gameRow} className={styles.gameRow}>
+              {shortcut(titleField, <PartyGameTile key={quiz?.id || gameData?.map} quiz={quiz} map={gameData?.map} region={gameData?.region} />, true)}
+              <strong key={`heading-${heading}`} className={styles.gameHeading}>{shortcut(titleField, pending ? '…' : heading)}</strong>
               {host && (
-                <button
-                  className="party-lobby__edit-btn"
-                  disabled={generatingBlocked}
-                  onClick={onEditOptions}
+                <button className="party-lobby__edit-btn" type="button"
+                  disabled={!canEdit}
+                  onClick={() => onEditOptions()}
                 ><FaPen /> {text("editOptions")}</button>
               )}
-            </div>
-            <div className="party-lobby__chips">
-              <div className="party-lobby__chip">
-                <span className="party-lobby__chip-label">{text("gameMode")}</span>
-                <span
-                  className="party-lobby__chip-value"
-                  title={teamGame ? `${text("teamDuel")} · ${text(scoringKey)}` : text("classicMode")}
-                >
-                  {pending ? "…" : (teamGame ? `${text("teamDuel")} · ${text(scoringKey)}` : text("classicMode"))}
-                </span>
-              </div>
-              <div className="party-lobby__chip">
-                <span className="party-lobby__chip-label">{text("map")}</span>
-                <span className="party-lobby__chip-value">
-                  {pending ? "…" : (gameData?.displayLocation || text("allCountries")) + modeSuffix}
-                </span>
-              </div>
-              <div className="party-lobby__chip">
-                <span className="party-lobby__chip-label">{text("rounds")}</span>
-                <span className="party-lobby__chip-value">{pending ? "…" : gameData?.rounds}</span>
-              </div>
-              <div className="party-lobby__chip">
-                <span className="party-lobby__chip-label">{text("timer")}</span>
-                <span className="party-lobby__chip-value">{pending ? "…" : timerLabel}</span>
-              </div>
+              {!pending && (
+                <div className={styles.gameSummary}
+                  key={[quiz?.id, gameData.region, movement, length, timerLabel, teamGame].join('|')}>
+                  {quiz?.supportsRegion && shortcut('region', <span>
+                    <FaEarthAmericas aria-hidden="true" />
+                    {regionLabel(quiz.id, gameData.region, { t: text, countryName: c => nameFromCode(c, lang) })}
+                  </span>)}
+                  {!quiz && movement && shortcut('movement', <span>{movement}</span>)}
+                  {shortcut('rounds', <span>{quiz?.race ? <FaLocationCrosshairs aria-hidden="true" /> : <FaLayerGroup aria-hidden="true" />}{length}</span>)}
+                  {!quiz?.race && shortcut('timer', <span><FaStopwatch aria-hidden="true" />{timerLabel}</span>)}
+                  {teamGame && shortcut('format', <span>{text("teamDuel")}</span>)}
+                </div>
+              )}
             </div>
           </div>
         )}
 
-        <div className="party-lobby__section">
+        <div className={`party-lobby__section${players.length > 4 ? ' party-lobby__section--large' : ''}`}>
           <div className="party-lobby__section-head">
             <span className="party-lobby__section-label">{teamGame ? text("teams") : text("players")}</span>
             {teamGame && host && (
@@ -414,15 +459,47 @@ export default function PartyLobby({ multiplayerState, handleAction, onEditOptio
               onClick={() => handleAction("cancelTeammateSearch")}
             >{text("cancel")}</button>
           )}
-          {host && !is2v2 && players.length >= 2 && !generatingBlocked && !teamBlocked && (
+          {host && !is2v2 && enoughPlayers && !generatingBlocked && !(quiz && gameData.partyQuizBlocked) && !teamBlocked && (
             <button
               className="gameBtn g2_green_button g2_button_style party-lobby__action"
+              disabled={multiplayerState.partySaving || !multiplayerState.connected}
               onClick={() => handleAction("startGameHost")}
             ><FaPlay /> {text("startGame")}</button>
           )}
-          {status && <p className="party-lobby__status">{status}</p>}
+          {status && <p className="party-lobby__status" style={teammateSearch ? { visibility: 'hidden' } : undefined}>{status}</p>}
         </div>
       </div>
+
+      {qrLink && (
+        <div
+          id="party-qr"
+          popover="auto"
+          className={styles.qrPanel}
+          onPointerDown={e => {
+            if (!e.isPrimary || e.button !== 0 || e.target.closest('button')) return;
+            const panel = e.currentTarget;
+            const rect = panel.getBoundingClientRect();
+            qrDrag.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            panel.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={e => {
+            const panel = e.currentTarget;
+            if (!e.isPrimary || !qrDrag.current || !panel.hasPointerCapture(e.pointerId)) return;
+            panel.dataset.moved = '';
+            panel.style.setProperty('--qr-x', `${e.clientX - qrDrag.current.x}px`);
+            panel.style.setProperty('--qr-y', `${e.clientY - qrDrag.current.y}px`);
+          }}
+          onLostPointerCapture={() => { qrDrag.current = null; }}
+        >
+          <div className={styles.qrHeader}>
+            {text("scanToJoin")}
+            <button popoverTarget="party-qr" popoverTargetAction="hide" aria-label={text("close")}>
+              <FaXmark />
+            </button>
+          </div>
+          <QrCode value={qrLink} label={text("scanToJoin")} className={styles.qrLarge} />
+        </div>
+      )}
 
       <Modal
         isOpen={kickModalOpen}

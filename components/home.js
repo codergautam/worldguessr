@@ -1,16 +1,23 @@
 import { isPokiBuild, reportPokiGameplay } from "./utils/poki";
 import HeadContent from "@/components/headContent";
 import AboutPanel from "@/components/aboutPanel";
-import { ABOUT_HOME, ABOUT_DAILY } from "@/lib/aboutContent";
-import { FaDiscord, FaBook, FaMapMarkedAlt } from "react-icons/fa";
+import { ABOUT_HOME, ABOUT_DAILY, ABOUT_COUNTRY_GUESSER } from "@/lib/aboutContent";
+import { FaDiscord, FaMapMarkedAlt } from "react-icons/fa";
 import { FaGear, FaRankingStar, FaYoutube } from "react-icons/fa6";
 import { publishSession, useSession } from "@/components/auth/auth";
 import { fetchWithFallback } from "@/components/utils/retryFetch";
+import { markStatsPending, markStatsSaved } from "@/components/utils/progressionCache";
 import 'react-responsive-modal/styles.css';
 import { useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback } from "react";
 import Navbar from "@/components/ui/navbar";
 import GameUI from "@/components/gameUI";
+import useBlinkPhase from "@/components/blink/useBlinkPhase";
+import BlinkCountdown from "@/components/blink/BlinkCountdown";
+import { isLiveDuel, leaveConfirmation, partyEntryWarning } from "@/shared/game/leaveConfirmation";
+import { isBlinkTimer, blinkCovers, timerForMode } from "@/shared/game/blink";
+import usePlaygamaPause from "@/components/usePlaygamaPause";
 import BannerText from "@/components/bannerText";
+import { MapLaunch } from "@/components/MapLaunch";
 import shuffle from "@/utils/shuffle";
 // findLatLongRandom is dynamically imported when needed to avoid loading Google Maps API on page load
 import Link from "next/link";
@@ -20,8 +27,11 @@ import { useTranslation } from '@/components/useTranslations'
 import useWindowDimensions from "@/components/useWindowDimensions";
 import Script from "next/script";
 import sendEvent from "@/components/utils/sendEvent";
+import usePartyLogin from "@/components/auth/usePartyLogin";
+import { signInEvent } from "@/components/auth/signInEvent";
+import { attributionQuery } from "@/components/utils/attribution";
 import trackVisibleTime from "@/components/utils/visibleTime";
-import { useMultiplayer, initialMultiplayerState } from "@/components/multiplayer/MultiplayerProvider";
+import { useMultiplayer, initialMultiplayerState, partyLinkCode } from "@/components/multiplayer/MultiplayerProvider";
 import { getPlatform } from "@/components/utils/getPlatform";
 import { HIDE_ACCOUNT_UI, neutralGateKey } from "@/components/utils/accountUi";
 import { duckAudio, setMusicAllowed, setMusicPlaylist, playSfx, preloadSfx, refreshVolumesFromStorage } from "@/components/utils/audio";
@@ -92,7 +102,7 @@ import Modal from "@/components/ui/Modal";
 import DailyMenuItem from '@/components/daily/DailyMenuItem';
 import CommunityBanner from '@/components/communityBanner';
 import ModeItem from '@/components/ui/modeItem';
-import { IoCompassOutline, IoMedalOutline, IoFlashOutline, IoPeopleOutline, IoPersonAddOutline, IoLogInOutline, IoGameControllerOutline } from 'react-icons/io5';
+import { IoCompassOutline, IoMedalOutline, IoFlashOutline, IoPeopleOutline, IoPersonAddOutline, IoLogInOutline, IoGameControllerOutline, IoFlagOutline } from 'react-icons/io5';
 import { EMBED_SOCIAL_LINKS, MORE_GAMES_URL } from '@/components/utils/externalLinks';
 import msToTime from "@/components/msToTime";
 import { toast, ToastContainer } from "react-toastify";
@@ -104,6 +114,14 @@ import officialCountryMaps from "@/public/officialCountryMaps.json";
 import gameStorage from "@/components/utils/localStorage";
 import { markSeenLoc, seenLocs } from "@/components/utils/seenLocations";
 import { isOfficialMapSlug, orderByFreshness } from "@/shared/locations/repeatGuard.js";
+// Mode families that are not Street View bring their own screens as one unit
+// (components/quiz/useQuizScreens.js is the shape). Home asks each unit the
+// same questions and never reaches inside; usesPanorama says which modes
+// need the pano at all.
+import { applyRaceFrame, partyExtrasApplied } from "@/shared/modes/party.js";
+import { usesPanorama } from "@/shared/modes/catalog.js";
+import { useQuizScreens } from "./quiz/useQuizScreens";
+import { LandingIntro } from "./quiz/QuizAbout";
 import changelog from "@/components/changelog.json";
 import clientConfig from "@/clientConfig";
 import { useGoogleLogin } from "@react-oauth/google";
@@ -115,6 +133,7 @@ const CustomStreetView = dynamic(() => import("./streetview/customStreetView"), 
 // import getTimeString, { getMaintenanceDate } from "./maintenanceTime";
 // import MaintenanceBanner from "./MaintenanceBanner";
 import BannerAd from "./bannerAd";
+import { findAdType, inGameAdTypes } from "./bannerAdPlaywire";
 import useAdFree from "@/lib/adFree";
 import GameDistributionBanner from "./bannerAdGameDistribution";
 import PlaygamaBanner from "./bannerAdPlaygama";
@@ -127,12 +146,11 @@ import { isCrazyGamesHost } from "@/components/utils/getPlatform";
 // this 5000+ line component.
 const HOME_AD_TYPES_SHORT = [[300, 250]];
 const HOME_AD_TYPES_TALL = [[320, 50], [300, 250]];
-const MULTIPLAYER_AD_TYPES_LEADERBOARD = [[728, 90]];
 // Stable identity for absent history (see gameUI.js EMPTY_ARRAY).
 const EMPTY_ARRAY = [];
 
-const DUEL_RELOAD_DEFAULT_TOP = 90;
-const DUEL_RELOAD_CLEARANCE = 6;
+const DUEL_CONTROLS_DEFAULT_TOP = 90;
+const DUEL_CONTROLS_CLEARANCE = 6;
 const ROUND_OVER_FADE_MS = 500;
 // How long to wait after a multiplayer reveal starts before navigating the pano
 // to the next round's preload target. Must outlast BOTH things that would let
@@ -177,6 +195,8 @@ const DUEL_END_EXIT_REVEAL_MS = 160;
 // same-tick server reply, so 8s is well above a normal round-trip. (Mirrors the
 // mobile WS_QUEUE_CONFIRM_TIMEOUT_MS.)
 const WS_QUEUE_CONFIRM_TIMEOUT_MS = 8000;
+// crazyMidgame's last resort when an ad SDK never calls back (see there).
+const MIDGAME_AD_SAFETY_MS = 45000;
 
 // Repeat guard, official maps only (World + official country maps). Location
 // responses sit in the CDN/browser cache, so back-to-back games can receive the
@@ -185,6 +205,70 @@ const WS_QUEUE_CONFIRM_TIMEOUT_MS = 8000;
 // pick site walks that order from the front. Same rule on mobile, same helper.
 const isOfficialMap = (opts) => isOfficialMapSlug(opts?.location);
 
+// The giveaway first round of the /country-guesser page: the tutorial's Times
+// Square, against five countries nothing like it. Tilted up 15° so the
+// camera car's blurred road stays below the title on phones.
+const CG_EASY_FIRST = { lat: 40.7566514, long: -73.986534, heading: 31, forcedPitch: 15, country: "US", otherOptions: ["JP", "BR", "IN", "ZA", "AU"] };
+// A still of that exact view (pitch included), shown from the first paint behind the title so
+// the page never opens on a loading screen. 2:1, rendered with the embed's
+// 100° field of view across its height; styles/quiz.css .quizLanding__poster
+// lays it out like the street view iframe so the two line up on any screen.
+const CG_POSTER = { src: "/country-guesser/intro-p15-1908.webp", srcSet: "/country-guesser/intro-p15-1908.webp 1908w, /country-guesser/intro-p15-3816.webp 3816w" };
+// styles/quiz.css .quizLanding__poster--out
+const CG_POSTER_OUT_MS = 700;
+const CG_PAINT_GRACE_MS = 2500;
+
+
+// Measure the empty slot before mounting either SDK. Keep the placeholder
+// in place while blocked so removing the creative can't cause a resize loop.
+function HomeBanner({ width, height, gameDistribution = false, signedIn }) {
+    const slot = useRef(null);
+    const [clear, setClear] = useState(false);
+    const types = gameDistribution || height < 510 ? HOME_AD_TYPES_SHORT : HOME_AD_TYPES_TALL;
+    const vertThresh = width < 600 ? 0.28 : 0.5;
+    const size = types[findAdType(width, height, types, vertThresh)];
+
+    useLayoutEffect(() => {
+        if (!slot.current) {
+            setClear(false);
+            return;
+        }
+        const home = document.querySelector(".home__content");
+        const controls = document.querySelectorAll(".home__menu, .home__footer .footer_btns, .community_banner, .hudCorner");
+        const check = () => {
+            const ad = slot.current.getBoundingClientRect();
+            setClear(!Array.from(controls).some(control => {
+                const rect = control.getBoundingClientRect();
+                if (!rect.width || !rect.height) return false;
+                // Use the resting position even during the slide-in animation.
+                const animated = control.closest(".home__footer") || control;
+                const transform = getComputedStyle(animated).transform;
+                const { m41: dx, m42: dy } = transform === "none" ? { m41: 0, m42: 0 } : new DOMMatrix(transform);
+                return rect.left - dx < ad.right + 8 && rect.right - dx > ad.left - 8 &&
+                    rect.top - dy < ad.bottom + 8 && rect.bottom - dy > ad.top - 8;
+            }));
+        };
+        check();
+        const observer = new ResizeObserver(check);
+        controls.forEach(control => observer.observe(control));
+        observer.observe(slot.current);
+        home?.addEventListener("scroll", check);
+        return () => {
+            observer.disconnect();
+            home?.removeEventListener("scroll", check);
+        };
+    }, [width, height, size, signedIn]);
+
+    if (!size) return null;
+    const props = { types, screenW: width, screenH: height, vertThresh };
+    return (
+        <div ref={slot} className="home_ad" style={{ display: "flex", width: size[0], height: size[1], visibility: clear ? "visible" : "hidden" }}>
+            {clear && (gameDistribution
+                ? <GameDistributionBanner id="gd-banner-home" {...props} />
+                : <BannerAd selectorId="pw-home-ad" showAdvertisementText={false} {...props} />)}
+        </div>
+    );
+}
 
 export default function Home({ initialScreen, dailyBootstrap, initialLocation = null } = {}) {
 
@@ -242,7 +326,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     }, []);
     const [screen, setScreen] = useState(initialScreen === "daily" ? "daily" : "home");
     const [loading, setLoading] = useState(false);
-    const [mapSwitchMaskShown, setMapSwitchMaskShown] = useState(false);
+    // Client navigation from /map knows the selection before the first effect opens it.
+    const [mapSwitchMaskShown, setMapSwitchMaskShown] = useState(() => !!router.query.map && !router.query.crazygames);
     const [mapSwitchSawLoading, setMapSwitchSawLoading] = useState(false);
     // game state
     // null, not the {0,0} sentinel, as the INITIAL value: the home sweeper
@@ -295,6 +380,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // ChinaGuessr (temporary): mirror for the popstate handler, same idea as screenRef.
     const gameOptionsRef = useRef(gameOptions);
     gameOptionsRef.current = gameOptions;
+    // The mode-screen units (see the import note), for effects and listeners
+    // registered before they are created further down.
+    const modeScreensRef = useRef([]);
     const [showAnswer, setShowAnswer] = useState(false)
 
     const [pinPoint, setPinPointState] = useState(null)
@@ -305,18 +393,17 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     }, [])
     const [hintShown, setHintShown] = useState(false)
     const [countryStreak, setCountryStreak] = useState(0)
-    const [countryGuessrStreak, setCgStreak] = useState(0)
     const [settingsModal, setSettingsModal] = useState(false)
     // About panel (components/aboutPanel.js): opened from the settings footer.
     const [aboutOpen, setAboutOpen] = useState(false)
     const [mapModal, setMapModal] = useState(false)
     const [friendsModal, setFriendsModal] = useState(false)
-    // In-duel reload button normally sits at (10, 90) under the left HP bar.
+    // In-duel Reload sits under the left HP bar.
     // A team duel stacks two name rows in the centered pill, and a long
-    // teammate name can widen it far enough left to swallow the button —
+    // teammate name can widen it far enough left to cover the controls —
     // measure the real pill rect and drop below it only on actual overlap.
-    const [duelReloadBtnTop, setDuelReloadBtnTop] = useState(DUEL_RELOAD_DEFAULT_TOP)
-    const duelReloadBtnRef = useRef(null)
+    const [duelControlsTop, setDuelControlsTop] = useState(DUEL_CONTROLS_DEFAULT_TOP)
+    const duelControlsRef = useRef(null)
     const [pendingNameChangeModal, setPendingNameChangeModal] = useState(false)
     const [dismissedNameChangeBanner, setDismissedNameChangeBanner] = useState(false)
     const [dismissedBanBanner, setDismissedBanBanner] = useState(false)
@@ -345,9 +432,18 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // click inside the window answer locally instead of bouncing through the
     // searching screen; the server stays authoritative.
     const rankedQueueLockedUntilRef = useRef(0);
+    // True while a duel queue join waits behind its ad. The Play Again effect
+    // re-runs on every multiplayerState change (the 5s `cnt` heartbeat changes
+    // it mid-ad), and each re-run asked for a second ad. CrazyGames fails that
+    // request at once, so its error callback queued the player while the first
+    // ad was still on screen, and the first ad's callback later set gameQueued
+    // inside the started match, which hides the round-1 pano (mpIdle).
+    const queueAdPendingRef = useRef(false);
     const mpStateRef = useRef(null);
     const [accountModalPage, setAccountModalPage] = useState("profile");
     const [mapModalClosing, setMapModalClosing] = useState(false);
+    // Reveal home underneath the outgoing maps panel while it animates away.
+    const mapsCoverHome = mapModal && !mapModalClosing;
     const loadLocationRequestRef = useRef(0);
     // Singleplayer-family rounds (SP, country/continent guesser, onboarding,
     // daily) open under the loading cover for at least SP_MIN_LOADING_MS —
@@ -445,14 +541,29 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // THIS page; publishSession is what tells every other subscriber
     // (pages/_app.js owns `--site-bg` off it, so without this an owner keeps
     // the stock background until they refresh).
-    const applySignIn = (data, { method, isNew }) => {
-        // GA4 recommended names. A fresh Google account has no username yet
-        // (SetUsernameModal gates on the same); the email flow reports
-        // isNewAccount because its new accounts already carry a name.
-        sendEvent(isNew ? "sign_up" : "login", { method });
+    // How the account that still needs a name signed in, so SetUsernameModal's
+    // sign_up can carry it. null after a reload (the modal then sends none).
+    const [signUpMethod, setSignUpMethod] = useState(null);
+    const publishSignIn = (data) => {
         publishSession(data);
         setSession({ token: data });
-        window.localStorage.setItem("wg_secret", data.secret);
+        gameStorage.setItem("wg_secret", data.secret);
+    };
+    const googlePartyAttempt = useRef(null);
+    const applySignIn = (data, { method, attempt }) => {
+        // GA4 recommended names. sign_up fires ONCE per account, when it is
+        // complete: here only for a new email account (created with its
+        // name); a Google / Apple account without a name reports `login`
+        // and its sign_up comes from SetUsernameModal. Rules and reasons:
+        // components/auth/signInEvent.js.
+        const ev = signInEvent(method, data);
+        sendEvent(ev.name, attempt ? { ...ev.params, source: 'party_lobby' } : ev.params);
+        if (attempt) {
+            partyLogin.accept(attempt, data, method);
+            return;
+        }
+        if (!data.username) setSignUpMethod(method);
+        publishSignIn(data);
     };
 
     let googleLogin = null;
@@ -460,6 +571,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // eslint-disable-next-line react-hooks/rules-of-hooks
         googleLogin = useGoogleLogin({
             onSuccess: tokenResponse => {
+                const attempt = googlePartyAttempt.current;
                 let signedIn = false;
                 fetchWithFallback(
                     clientConfig().authUrl + "/api/googleAuth",
@@ -476,7 +588,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 ).then((res) => res.json()).then((data) => {
                     if (data.secret) {
                         signedIn = true;
-                        applySignIn(data, { method: "google", isNew: !data.username });
+                        applySignIn(data, { method: "google", attempt });
                     } else if (data.error) {
                         // Explicit server refusal — e.g. a blocklisted perm-banned
                         // identity trying to re-register (403 from googleAuth's
@@ -499,7 +611,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     // in the same render as the session and flash the idle
                     // button for a frame. The flag is unreachable once signed
                     // in, and signOut() reloads the page.
-                    if (!signedIn) setLoginQueued(false);
+                    if (!signedIn || attempt) setLoginQueued(false);
                 })
             },
             onError: error => {
@@ -571,7 +683,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             const data = await res.json();
             if (data.secret) {
                 signedIn = true;
-                applySignIn(data, { method: "apple", isNew: !data.username });
+                applySignIn(data, { method: "apple", attempt: partyLogin.attempt });
             } else {
                 console.error("[Auth] Apple sign-in refused:", data.error);
                 toast.error(data.error || "Login error, contact support if this persists", { autoClose: 12000 });
@@ -586,7 +698,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         } finally {
             // Same rule as Google: on success the button stays busy through
             // the modal's close (unreachable once signed in; signOut reloads).
-            if (!signedIn) setAppleQueued(false);
+            if (!signedIn || partyLogin.attempt) setAppleQueued(false);
         }
     } : null;
 
@@ -603,6 +715,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             setSession(mainSession)
         }
     }, [JSON.stringify(mainSession), inCrazyGames])
+
+    // signOut() skips its page reload when window.dontReconnect is set, so the
+    // account modal must close itself instead of showing the old account. A
+    // layout effect closes it before the signed-out frame is painted.
+    useLayoutEffect(() => {
+        if (accountModalOpen && !session?.token) setAccountModalOpen(false);
+    }, [accountModalOpen, session?.token])
 
     useEffect(() => {
         const handlePageClose = () => {
@@ -627,7 +746,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // }, [screen])
 
 
-    const [config, setConfig] = useState(null);
     const [eloData, setEloData] = useState(null);
 
     // Use session data for initial display only, then fetch fresh data when modal opens
@@ -653,7 +771,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
         // Fetch fresh data when account modal opens (to get updated elo after games)
         if (accountModalOpen) {
-            fetch(clientConfig().apiUrl + "/api/eloRank?username=" + session.token.username+"&secret=" + session.token.secret)
+            fetch(clientConfig().apiUrl + "/api/eloRank?username=" + session.token.username, { headers: { "x-wg-secret": session.token.secret } })
                 .then((res) => res.json())
                 .then((data) => {
                     if (data && data.elo !== undefined) {
@@ -696,7 +814,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     }, []);
     useEffect(() => {
         const clientConfigData = clientConfig();
-        setConfig(clientConfigData);
         window.cConfig = clientConfigData;
 
         if (window.location.search.includes("app=true")) {
@@ -761,7 +878,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             publishSession(data);
                             setSession({ token: data })
                             // verify the ws
-                            window.verifyPayload = JSON.stringify({ type: "verify", secret: data.secret, username: data.username, platform: getPlatform(), teamSupport: true });
+                            window.verifyPayload = JSON.stringify({ type: "verify", secret: data.secret, username: data.username, platform: getPlatform(), teamSupport: true, quizModes: true, partyQuizVersion: 2 });
 
                             setWs((prev) => {
                                 if (prev) prev.send(window.verifyPayload)
@@ -793,7 +910,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 window.verifyPayload = JSON.stringify({
                     type: "verify", secret: "not_logged_in", username: "not_logged_in",
-                    rejoinCode: rc, platform: getPlatform(), teamSupport: true
+                    rejoinCode: rc, platform: getPlatform(), teamSupport: true, quizModes: true, partyQuizVersion: 2
                 });
                 setWs((prev) => {
                     if (prev) prev.send(window.verifyPayload)
@@ -863,8 +980,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             setMultiplayerChatEnabled(gameStorage.getItem('multiplayerChatEnabled') !== 'false');
                             const savedStreak = parseInt(gameStorage.getItem('countryStreak'));
                             if (!isNaN(savedStreak)) setCountryStreak(savedStreak);
-                            const savedCgStreak = parseInt(gameStorage.getItem('countryGuessrStreak'));
-                            if (!isNaN(savedCgStreak)) setCgStreak(savedCgStreak);
                         } catch (e) { }
 
                         crazyAuthListener().then(() => {
@@ -909,6 +1024,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // back button only during the actual round, not on landing/results.
     const [dailyPhase, setDailyPhase] = useState(null);
     const [onboardingCompleted, setOnboardingCompleted] = useState(null);
+    const [pendingPartyLink, setPendingPartyLink] = useState(null);
     const [otherOptions, setOtherOptions] = useState([]); // for country guesser
     const [showCountryButtons, setShowCountryButtons] = useState(true);
     const [countryGuesserCorrect, setCountryGuesserCorrect] = useState(false);
@@ -947,6 +1063,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const [countryGuessrMode, setCountryGuessrMode] = useState({ subMode: "country", region: "all" });
     const hasEnteredSingleplayer = useRef(false);
     const lastSingleplayerScreen = useRef(null);
+    const [showQuizzesBadge, setShowQuizzesBadge] = useState(() => !gameStorage.getItem("quizzesSeen"));
 
     // Guest clicked a login-locked mode: '2v2' | 'ranked' picks the variant
     // copy the LoginModal renders as its title/subtitle. (leaveConfirm-style)
@@ -1005,10 +1122,22 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // (no reload), so after linking, the account verify ack on this same
     // socket retries the join — invite link → sign in → friend's lobby.
     const joinAfterLoginRef = useRef(null);
-    // Closing the login modal BY HAND (the ×, backdrop, Escape, the opt-out
-    // link) abandons any pending gated-join retry; the post-login close goes
-    // through the session effect, not here, so a successful sign-in keeps it.
-    const closeLoginModal = () => { setLoginModalOpen(false); joinAfterLoginRef.current = null; };
+    const partyLogin = usePartyLogin({
+        open: () => {
+            joinAfterLoginRef.current = null;
+            openLoginModal();
+            sendEvent('party_login_open');
+        },
+        close: () => setLoginModalOpen(false),
+        publish: publishSignIn,
+        report: key => toast.error(text(key)),
+    });
+    // Dismissing the dialog also cancels any gated join awaiting login.
+    const closeLoginModal = () => {
+        if (partyLogin.attempt) return partyLogin.cancel();
+        setLoginModalOpen(false);
+        joinAfterLoginRef.current = null;
+    };
     // Last code a joinPrivateGame was SENT with — stamped synchronously at the
     // send site. The gate-error handlers must read this, NOT joinOptions
     // .gameCode: on a deep link the state stamp races the server's rejection
@@ -1033,6 +1162,32 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     };
     const [showDiscordModal, setShowDiscordModal] = useState(false);
     const [singlePlayerRound, setSinglePlayerRound] = useState(null);
+    // Blink round (classic singleplayer and country/continent guesser, round
+    // timer <= 5s): 3-2-1 over the blurred pano, the pano shows for the
+    // timer's seconds, then blurred until the guess. The guess itself is
+    // untimed; GameUI skips its round clock. The Street View mode is whatever
+    // the player picked (moving by default). Onboarding never blinks.
+    const allowBlinkTimer = screen === "singleplayer" || screen === "countryGuesser";
+    const spBlink = allowBlinkTimer && isBlinkTimer(gameOptions?.timePerRound);
+    const playgamaPaused = usePlaygamaPause();
+    // Bumped by the reload (return to start) button: a new key restarts the
+    // blink round from its 3-2-1.
+    const [blinkRestartKey, setBlinkRestartKey] = useState(0);
+    const blink = useBlinkPhase({
+        enabled: !!(spBlink && singlePlayerRound && !singlePlayerRound.done),
+        revealMs: (gameOptions?.timePerRound || 0) * 1000,
+        ready: !loading && !!latLong,
+        roundKey: `${singlePlayerRound?.round}:${latLong?.lat}:${latLong?.long}:${blinkRestartKey}`,
+        paused: playgamaPaused || gameOptionsModalShown || mapModal || showDiscordModal,
+        showAnswer,
+    });
+    // gameOptions is shared with onboarding, which has no blink rounds: there a
+    // blink value (0.1-5s) would be a real round clock that auto-misses every
+    // round, so it runs the regular minimum. The stored value is untouched.
+    const modeGameOptions = useMemo(() => {
+        const secs = timerForMode(gameOptions?.timePerRound, allowBlinkTimer);
+        return secs === gameOptions?.timePerRound ? gameOptions : { ...gameOptions, timePerRound: secs };
+    }, [gameOptions, allowBlinkTimer]);
     const [partyModalShown, setPartyModalShown] = useState(false);
     const [selectCountryModalShown, setSelectCountryModalShown] = useState(false);
     const [connectionErrorModalShown, setConnectionErrorModalShown] = useState(false);
@@ -1041,14 +1196,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // survives closing so the message doesn't blank mid fade-out animation.
     const [leaveConfirm, setLeaveConfirm] = useState(null);
     const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-
-    // Friend-invite accept confirmation: accepting while in a live game
-    // forfeits it server-side (acceptInvite → removePlayer), which can cost
-    // ELO or count as an instant loss. Same payload-survives-close pattern
-    // as leaveConfirm above.
-    const [inviteConfirm, setInviteConfirm] = useState(null);
-    const [inviteConfirmOpen, setInviteConfirmOpen] = useState(false);
-
 
     // Build-time platform flags, same pattern as inPoki below: NEXT_PUBLIC_*
     // is inlined by Next at compile time, identical in the server and client
@@ -1068,6 +1215,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // like every other portal.
     const inSixX = process.env.NEXT_PUBLIC_6X === "true";
     const [navSlideOut, setNavSlideOut] = useState(false);
+    const [keepNavWash, setKeepNavWash] = useState(false);
     // IS THE TOP-RIGHT COLUMN LEAVING WITH THE MENU, OR JUST MOVING?
     //
     // Most destinations unmount it, so it fades out alongside the footer — it
@@ -1089,7 +1237,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // `keepCorner` is for destinations that keep the top-right column mounted
     // (see cornerLeaving above). Passing it where the column actually unmounts
     // would bring back the hard pop the fade exists to hide.
-    const navSlideOutThen = (action, { keepCorner = false } = {}) => {
+    const navSlideOutThen = (action, { keepCorner = false, keepWash = false } = {}) => {
+        setKeepNavWash(keepWash);
         setNavSlideOut(true);
         setCornerLeaving(!keepCorner);
         setTimeout(() => {
@@ -1135,6 +1284,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // ChinaGuessr (temporary): /china only, no localized twins for a temp mode.
     const isChinaPath = useCallback((p) => /^\/china\/?$/.test(p || ''), []);
     const enterChinaModeRef = useRef(() => {});
+    const skipUrlSync = inPoki || inSixX; // nested-path portals: never rewrite the URL (see enterDailyMode)
     const enterDailyMode = useCallback(() => {
         // Poki (and 6x) host each deploy at a nested path with document-
         // RELATIVE assets (assetPrefix '.'), so rewriting the URL to /daily
@@ -1147,8 +1297,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         if (!inPoki && !inSixX && typeof window !== 'undefined' && !isDailyPath(window.location.pathname)) {
             const lang = (typeof window !== 'undefined' && window.language) || 'en';
             const dailyPath = lang === 'en' ? '/daily' : `/${lang}/daily`;
-            window.history.pushState({ wgDaily: true }, '', dailyPath);
+            // Keep utm_* / click ids: Playwire reads them from the URL when
+            // RAMP boots, which on a phone can be after this tap.
+            window.history.pushState({ wgDaily: true }, '', dailyPath + attributionQuery(window.location.search));
         }
+        setKeepNavWash(false);
         setNavSlideOut(true);
         setTimeout(() => {
             setNavSlideOut(false);
@@ -1160,7 +1313,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // Infer locale from current path: /daily → /, /es/daily → /es, etc.
             const match = /^\/(es|fr|de|ru|en)\/daily$/.exec(window.location.pathname);
             const target = match ? `/${match[1]}` : '/';
-            window.history.pushState({}, '', target);
+            window.history.pushState({}, '', target + attributionQuery(window.location.search));
         }
         setScreen('home');
     }, [isDailyPath]);
@@ -1177,7 +1330,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // screen cannot forget either. Layout effect: the teardown lands before
     // the home frame paints.
     useLayoutEffect(() => {
-        if (screen !== 'home') return;
+        // Mode-screen units (the quiz hub and rounds) have no panorama either,
+        // and browser Back/Forward reaches them straight from a classic game
+        // without passing the menu: sweep there too, or the old pano and its
+        // loading cover stay up behind / over them.
+        if (screen !== 'home' && !modeScreensRef.current.some((m) => m.owns(screen))) return;
         // Already-clean bail: without it the mount-time run (screen starts
         // 'home', latLong starts the {0,0} sentinel) failed React's eager
         // bailout and bought a full synchronous re-render of this ~6k-line
@@ -1204,6 +1361,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             setScreen('daily');
         }
         const onPop = () => {
+            if (isLiveDuel(multiplayerStateRef.current?.gameData)) return;
             if (isDailyPath(window.location.pathname)) setScreen('daily');
             else if (screenRef.current === 'daily') setScreen('home');
             // ChinaGuessr (temporary): forward to /china re-enters, back out of
@@ -1211,6 +1369,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // the map options).
             else if (isChinaPath(window.location.pathname)) enterChinaModeRef.current();
             else if (screenRef.current === 'singleplayer' && isChinaMode(gameOptionsRef.current)) setScreen('home');
+            // Mode-screen units: their URLs in, their screens out.
+            else modeScreensRef.current.some((m) => m.handlePopState(window.location.pathname));
         };
         window.addEventListener('popstate', onPop);
         return () => window.removeEventListener('popstate', onPop);
@@ -1222,6 +1382,48 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     useLayoutEffect(() => {
         if (initialScreen === 'china') enterChinaModeRef.current({ seed: initialLocation });
     }, [initialScreen]);
+    // Country Guesser's own URL (pages/country-guesser.js): the game is up
+    // behind its title screen from the first paint, the same way. The title
+    // screen says what the game is to someone arriving from a search; Play
+    // fades it away. Leaving for the menu drops the URL.
+    const [cgIntro, setCgIntro] = useState(initialScreen === 'countryGuesser' ? 'shown' : 'gone');
+    // Its first round is a giveaway (CG_EASY_FIRST), taken by the first pool fetch.
+    const cgEasyFirstRef = useRef(false);
+    useLayoutEffect(() => {
+        if (initialScreen !== 'countryGuesser') return;
+        cgEasyFirstRef.current = true;
+        enterCountryGuessrMode('country');
+    }, [initialScreen]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The still covers the live street (its loading cover, and Google's move
+    // arrows, which would sit on the words) until Play. Play hides the words
+    // at once; the still then fades into the street once that has loaded.
+    const [cgStreetReady, setCgStreetReady] = useState(false);
+    const cgSawLoadingRef = useRef(false);
+    useEffect(() => {
+        if (cgIntro === 'gone' || cgStreetReady) return undefined;
+        if (loading) { cgSawLoadingRef.current = true; return undefined; }
+        if (!cgSawLoadingRef.current) return undefined;
+        // The iframe's load comes a moment before Google paints the street.
+        const t = setTimeout(() => setCgStreetReady(true), CG_PAINT_GRACE_MS);
+        return () => clearTimeout(t);
+    }, [loading, cgIntro, cgStreetReady]);
+    useEffect(() => {
+        if (cgIntro === 'gone') document.documentElement.classList.remove('cg-first-frame'); // pages/_document.js
+        if (cgIntro !== 'leaving' || !cgStreetReady) return undefined;
+        const t = setTimeout(() => setCgIntro('gone'), CG_POSTER_OUT_MS);
+        return () => clearTimeout(t);
+    }, [cgIntro, cgStreetReady]);
+    const cgWasOpenRef = useRef(false);
+    useEffect(() => {
+        if (screen === 'countryGuesser') { cgWasOpenRef.current = true; return; }
+        // Not on the first render: the screen is still 'home' in this effect
+        // while the layout effect above has already asked for the game.
+        if (!cgWasOpenRef.current) return;
+        if (cgIntro !== 'gone') setCgIntro('gone');
+        if (screen === 'home' && !skipUrlSync && /^\/country-guesser\/?$/.test(window.location.pathname)) {
+            window.history.replaceState({}, '', '/' + window.location.search);
+        }
+    }, [screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Keep the URL in sync with the `screen` state for daily mode. Anything
     // that transitions screen away from 'daily' (back button on the navbar,
@@ -1237,7 +1439,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         if (prev === 'daily' && screen !== 'daily' && isDailyPath(window.location.pathname)) {
             const match = /^\/(es|fr|de|ru|en)\/daily$/.exec(window.location.pathname);
             const target = match ? `/${match[1]}` : '/';
-            window.history.pushState({}, '', target);
+            window.history.pushState({}, '', target + attributionQuery(window.location.search));
         }
         // ChinaGuessr (temporary): the one exit choke point. Every way out of a
         // china round (back button, results exit, popstate, ws kick, a map
@@ -1549,7 +1751,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     {}
                 ).then((res) => res.json()).then((data) => {
                     if (data.secret) {
-                        sendEvent(data.username ? "login" : "sign_up", { method: "google" });
+                        // Same event rules as applySignIn: no sign_up here.
+                        const ev = signInEvent("google", data);
+                        sendEvent(ev.name, ev.params);
+                        if (!data.username) setSignUpMethod("google");
                         // Shared store first, same as the popup flow above.
                         publishSession(data);
                         setSession({ token: data });
@@ -1901,13 +2106,15 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // /daily, we don't write "done" to storage so the tutorial still
             // appears next time the user lands on home without a party link.
             const hasPartyParam = typeof window !== 'undefined'
-              && new URLSearchParams(window.location.search).has('party');
+              && !!partyLinkCode(window.location.search);
             // Direct /daily entry skips the classic-mode tutorial — first-time
             // users came here for the daily challenge, not for an onboarding
             // street-view round. We don't write "done" to localStorage so
             // they'll still see the tutorial later if they navigate to home.
             const onDailyEntry = initialScreen === 'daily'
               || initialScreen === 'china' // ChinaGuessr (temporary): a Reddit landing is not a tutorial candidate either
+              || initialScreen === 'countryGuesser' // they came for Country Guesser, and its own title screen explains it
+              || modeScreensRef.current.some((m) => m.isLanding(initialScreen)) // they came for a mode with its own screens
               || (typeof window !== 'undefined' && isDailyPath(window.location.pathname));
             // A stored account secret means this browser has played before —
             // never a tutorial candidate, even if the "onboarding" flag is
@@ -2040,13 +2247,14 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     useEffect(() => {
         // Remove map parameter from URL if present, without causing hydration issues
         if (window.location.search.includes("map=") && !isCrazyGamesHost()) {
-            setTimeout(() => {
+            const cleanup = setTimeout(() => {
                 const params = new URLSearchParams(window.location.search);
                 params.delete("map");
                 const newSearch = params.toString();
                 const newUrl = window.location.pathname + (newSearch ? '?' + newSearch : '');
-                window.history.replaceState({}, '', newUrl);
+                window.history.replaceState({ ...window.history.state, url: newUrl, as: newUrl }, '', newUrl);
             }, 1000); // Delay to ensure the component has mounted
+            return () => clearTimeout(cleanup);
         }
     }, [])
 
@@ -2251,12 +2459,71 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
     // multiplayer stuff — connection lives in MultiplayerProvider (mounted in
     // _app.js) so it survives Next.js route changes and can't be opened twice.
-    const { ws, setWs, multiplayerState, setMultiplayerState, subscribeMessages, ensureConnected } = useMultiplayer();
+    const { ws, setWs, partyQuizVersion, multiplayerState, setMultiplayerState, subscribeMessages, ensureConnected, sendMessage, rejoinPending, socketOpen, leaveHeldGame } = useMultiplayer();
+    const activeGame = multiplayerState?.inGame ? multiplayerState.gameData : null;
+    const leavePrompt = leaveConfirmation(activeGame);
+    // A party can reset, change hosts or start a new game while the prompt is open.
+    const currentWarning = leaveConfirm?.invite
+        ? partyEntryWarning(activeGame, leaveConfirm.invite.code) : leavePrompt?.messageKey;
+    const leaveStillApplies = !!currentWarning && leaveConfirm?.messageKey === currentWarning
+        && leaveConfirm.gameId === activeGame.gameId && leaveConfirm.runId === activeGame.runId;
+    useEffect(() => {
+        if (!leaveStillApplies) setLeaveConfirmOpen(false);
+    }, [leaveStillApplies]);
+
+    // A guess made while the socket was down: { code, place }. It goes out
+    // when the rejoin lands in the same round.
+    const pendingGuessRef = useRef(null);
+    const partyCreateRef = useRef(null);
+    const pendingPartyJoinRef = useRef(null);
+    const cancelLobbyEntry = useCallback(() => {
+        pendingPartyJoinRef.current = null;
+        // A direct invite has no lobbyIntent. Send leave after join on
+        // the same socket, even if the seat reply has not arrived yet.
+        if (!sendMessage({ type: 'leaveGame' })) leaveHeldGame();
+        setMultiplayerState(prev => ({
+            ...prev, lobbyIntent: null, joinOptions: initialMultiplayerState.joinOptions,
+            createOptions: initialMultiplayerState.createOptions,
+        }));
+    }, [sendMessage, leaveHeldGame, setMultiplayerState]);
+    // History navigation can leave the join screen without pressing our Back button.
+    useLayoutEffect(() => {
+        if (screen !== 'multiplayer' && pendingPartyJoinRef.current && !multiplayerState.inGame) {
+            cancelLobbyEntry();
+        }
+    }, [screen, multiplayerState.inGame, cancelLobbyEntry]);
+
+    const cancelledRoomRef = useRef(null);
+    const pendingOptionsRef = useRef(null);
     // Fresh handle for long-lived closures: an invite toast lives ~10s, and
     // its accept handler must judge "am I in a live game?" against the state
     // at CLICK time, not at toast creation (a match can start in between).
     const multiplayerStateRef = useRef(multiplayerState);
     multiplayerStateRef.current = multiplayerState;
+
+    // Mode-screen units (see the import note). Each one owns its screens and
+    // answers: owns(screen), isLanding(initial), handleBack(),
+    // handlePopState(path), navbarLabel, meta(initial), ownsParty(gameData),
+    // render(), renderParty(...).
+    const quizScreens = useQuizScreens({
+        screen, setScreen, initialScreen, skipUrlSync,
+        inGame: !!multiplayerState?.inGame,
+        partyMode: multiplayerState?.inGame ? multiplayerState.gameData?.mode : null,
+        session,
+        partyEnabled: !!multiplayerState?.connected && partyQuizVersion >= 2 && !maintenance,
+        midgameAd: (then) => crazyMidgame(then),
+        startParty: (config) => handleMultiplayerAction("createLobby", "party", config),
+        joinParty: () => handleMultiplayerAction("joinPrivateGame"),
+    });
+    const modeScreens = [quizScreens];
+    modeScreensRef.current = modeScreens;
+    const hasMenuWash = modeScreens.some((m) => m.hasMenuWash);
+    const modeScreenPlaying = modeScreens.some((m) => m.playing);
+    useLayoutEffect(() => {
+        if (screen !== 'home') setKeepNavWash(hasMenuWash);
+    }, [screen, hasMenuWash]);
+    const partyModeScreen = multiplayerState?.inGame ? modeScreens.find((m) => m.ownsParty(multiplayerState.gameData)) : null;
+    const modeMeta = modeScreens.map((m) => m.meta(initialScreen)).find(Boolean) || null;
     // Tell the provider to actually open the WS. Provider is lazy by default
     // so non-Home pages (/banned, /leaderboard, /maps, /mod, /learn, /user,
     // /svEmbed, /privacy-*) don't open a socket they'll never use.
@@ -2416,21 +2683,21 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         .map((p) => `${p.id}:${p.username}:${p.countryCode}:${p.elo}:${p.team ?? ''}:${p.disconnected ? 1 : 0}`)
         .join('|');
 
-    // Collision probe for the in-duel reload button (see duelReloadBtnTop).
+    const duelControlsShown = !!activeGame?.duel && activeGame.state !== 'end';
     // The left HP bar slides into place after this effect first commits, so an
     // immediate rect read sees its off-screen transform and misses the settled
     // username tile. Re-measure when that entrance finishes and whenever the
     // tile's actual dimensions change; no username length or viewport guess.
     useEffect(() => {
-        if (!(multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === "guess")) {
-            setDuelReloadBtnTop((top) => top === DUEL_RELOAD_DEFAULT_TOP ? top : DUEL_RELOAD_DEFAULT_TOP);
+        if (!duelControlsShown) {
+            setDuelControlsTop((top) => top === DUEL_CONTROLS_DEFAULT_TOP ? top : DUEL_CONTROLS_DEFAULT_TOP);
             return;
         }
 
         const leftBar = document.querySelector(".hb-left");
         const pill = leftBar?.querySelector(".player-name-wrapper");
-        const button = duelReloadBtnRef.current;
-        if (!leftBar || !pill || !button) return;
+        const controls = duelControlsRef.current;
+        if (!leftBar || !pill || !controls) return;
 
         let frameId = null;
         const measure = () => {
@@ -2438,12 +2705,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             frameId = requestAnimationFrame(() => {
                 frameId = null;
                 const r = pill.getBoundingClientRect();
-                const b = button.getBoundingClientRect();
+                const b = controls.getBoundingClientRect();
                 const crossesButtonColumn = r.right > b.left && r.left < b.right;
                 const nextTop = crossesButtonColumn
-                    ? Math.max(DUEL_RELOAD_DEFAULT_TOP, Math.ceil(r.bottom) + DUEL_RELOAD_CLEARANCE)
-                    : DUEL_RELOAD_DEFAULT_TOP;
-                setDuelReloadBtnTop((top) => top === nextTop ? top : nextTop);
+                    ? Math.max(DUEL_CONTROLS_DEFAULT_TOP, Math.ceil(r.bottom) + DUEL_CONTROLS_CLEARANCE)
+                    : DUEL_CONTROLS_DEFAULT_TOP;
+                setDuelControlsTop((top) => top === nextTop ? top : nextTop);
             });
         };
 
@@ -2455,7 +2722,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
         const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
         observer?.observe(pill);
-        observer?.observe(button);
+        observer?.observe(controls);
         measure();
 
         return () => {
@@ -2464,7 +2731,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             observer?.disconnect();
             if (frameId !== null) cancelAnimationFrame(frameId);
         };
-    }, [multiplayerState?.gameData?.state, multiplayerState?.gameData?.duel, duelPillSignature, width]);
+    }, [activeGame?.state, duelControlsShown, duelPillSignature, width]);
 
     useEffect(() => {
         if (!session?.token?.secret) return;
@@ -2478,7 +2745,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     useEffect(() => {
         if (!ws) return;
         timeSyncRef.current = { bestRtt: Infinity, lastSyncAt: 0, lastServerNow: 0 };
-        setTimeOffset(0);
+        // A game held through a drop keeps its clock until the new socket's
+        // first sync; zero here would make its countdown jump.
+        if (!mpStateRef.current?.inGame) setTimeOffset(0);
         sendTimeSync();
         const interval = setInterval(() => {
             sendTimeSync();
@@ -2534,6 +2803,60 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             toast(text("queueJoinFailed") || "Couldn't join the queue. Please try again.", { type: 'error', theme: "dark" });
         }, WS_QUEUE_CONFIRM_TIMEOUT_MS);
     }
+
+    // Board acceptance lets us send the separate team and guest commands.
+    // Keep Start and Edit locked until the lobby reflects both changes.
+    const finishPartyEdit = useCallback((pending, accepted) => {
+        if (!pending || pending !== pendingOptionsRef.current) return;
+        const { gameId, team, allowGuests } = pending;
+        const room = multiplayerStateRef.current.gameData;
+        if (accepted && room?.host && room.gameId === gameId && room.state === 'waiting') {
+            if (pending.recovering || pending.acceptedRevision !== undefined) return;
+            if (team) {
+                sendMessage({ type: 'setTeamConfig', ...team, gameId, configRevision: accepted.configRevision });
+                sendEvent("multiplayer_set_team_config");
+            }
+            if (allowGuests !== undefined) sendMessage({ type: 'setPartySecurity', gameId, allowGuests });
+            if (accepted.configRevision !== undefined && (team || allowGuests !== undefined)) {
+                pending.acceptedRevision = accepted.configRevision;
+                return;
+            }
+        }
+        pendingOptionsRef.current = null;
+        clearTimeout(pending.timer);
+        setMultiplayerState(prev => ({ ...prev, partySaving: false }));
+    }, [sendMessage, setMultiplayerState]);
+
+    useEffect(() => {
+        const pending = pendingOptionsRef.current;
+        if (!pending) return;
+        const room = multiplayerState.gameData;
+        if (multiplayerState.connected && room?.host && room.gameId === pending.gameId && room.state === 'waiting') {
+            if (!partyExtrasApplied(room, pending.acceptedRevision, pending)) return;
+        }
+        finishPartyEdit(pending);
+    }, [multiplayerState.connected, multiplayerState.gameData, finishPartyEdit]);
+
+    useEffect(() => () => clearTimeout(pendingOptionsRef.current?.timer), []);
+
+    const cancelPartyCreate = useCallback(() => {
+        const requestId = partyCreateRef.current;
+        if (!requestId) return;
+        partyCreateRef.current = null;
+        sendMessage({ type: 'cancelPrivateGameCreate', requestId });
+        setMultiplayerState(prev => ({
+            ...prev, lobbyIntent: null,
+            createOptions: { ...prev.createOptions, progress: false },
+        }));
+        quizScreens.openHub();
+    }, [sendMessage, setMultiplayerState, quizScreens]);
+
+    useEffect(() => {
+        if (!multiplayerState.connected && partyCreateRef.current) {
+            cancelPartyCreate();
+            toast.error(text("createLobbyFailed"));
+        }
+    }, [multiplayerState.connected, cancelPartyCreate, text]);
 
     // ── Create-lobby confirmation watchdog ────────────────────────────────────
     // The party / 2v2 create shell renders instantly with every control
@@ -2599,7 +2922,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 toast(text("rankedQueueLocked", { seconds: Math.ceil(lockedMs / 1000) }), { type: 'error', theme: "dark" });
                 return;
             }
+            if (queueAdPendingRef.current) return;
+            queueAdPendingRef.current = true;
             crazyMidgame(() => {
+            queueAdPendingRef.current = false;
             setScreen("multiplayer")
             setMultiplayerState((prev) => ({
                 ...prev,
@@ -2629,7 +2955,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
 
         if (action === "unrankedDuel") {
+            if (queueAdPendingRef.current) return;
+            queueAdPendingRef.current = true;
             crazyMidgame(() => {
+            queueAdPendingRef.current = false;
             setScreen("multiplayer")
             setMultiplayerState((prev) => ({
                 ...prev,
@@ -2648,13 +2977,19 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
 
         if (action === "joinPrivateGame") {
+            if (isLiveDuel(multiplayerStateRef.current?.gameData)) return;
 
             if (args[0]) {
+                if (pendingPartyJoinRef.current) return;
+                const requestId = `join-${window.crypto?.randomUUID?.() ?? Math.random()}`;
+                if (!sendMessage({ type: "joinPrivateGame", gameCode: args[0], requestId })) {
+                    setConnectionErrorModalShown(true);
+                    return;
+                }
+                pendingPartyJoinRef.current = requestId;
                 setScreen("multiplayer")
 
-                // Synchronous stamp BEFORE the send: the gate-error handlers
-                // read this ref — a state stamp races the server's reply on
-                // deep links (boot-storm renders commit after the rejection).
+                // Gate errors can arrive before the join screen commits.
                 lastJoinCodeRef.current = args[0];
                 setMultiplayerState((prev) => ({
                     ...prev,
@@ -2666,8 +3001,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         progress: true
                     }
                 }));
-                // join Party
-                ws.send(JSON.stringify({ type: "joinPrivateGame", gameCode: args[0] }))
                 sendEvent("multiplayer_join_private_game", { gameCode: args[0] })
 
             } else {
@@ -2683,7 +3016,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     return {
                         ...initialMultiplayerState,
                         connected: true,
+                        verified: prev.verified,
                         lobbyIntent: 'join',
+                        joinOptions: { ...initialMultiplayerState.joinOptions, returnTo: screen },
                         playerCount: prev.playerCount,
                         guestName: prev.guestName
                     }
@@ -2697,7 +3032,20 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             // lobby (mode:'2v2' → server caps it at 2 and skips game options).
             // The lobby card renders its pending shell immediately; options
             // live behind the lobby's Edit button (no modal ambush on create).
+            if (partyCreateRef.current || multiplayerState.inGame) return false;
             const intent = args[0] === "2v2" ? "2v2" : "party";
+            const partyOptions = args[1];
+            const requestId = partyOptions ? (window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`) : null;
+            partyCreateRef.current = requestId;
+            if (!sendMessage({
+                type: "createPrivateGame",
+                ...(intent === "2v2" ? { mode: "2v2" } : {}),
+                ...(requestId ? { requestId, partyOptions } : {}),
+            })) {
+                partyCreateRef.current = null;
+                setConnectionErrorModalShown(true);
+                return false;
+            }
             setScreen("multiplayer")
             setMultiplayerState((prev) => ({
                 ...prev,
@@ -2705,14 +3053,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 joinOptions: { ...initialMultiplayerState.joinOptions },
                 createOptions: { ...prev.createOptions, progress: true },
             }));
-            ws.send(JSON.stringify({
-                type: "createPrivateGame",
-                ...(intent === "2v2" ? { mode: "2v2" } : {}),
-            }));
-            // Parties open the options modal right away so hosts pick their
-            // settings first (2v2 staging has no options to edit).
-            if (intent === "party") setPartyModalShown(true)
+            if (intent === "party" && !partyOptions) setPartyModalShown(true)
             sendEvent(intent === "2v2" ? "multiplayer_create_2v2_lobby" : "multiplayer_create_private_game")
+            return true;
         }
 
         if (action === "setPrivateGameOptions" && multiplayerState?.inGame && multiplayerState?.gameData?.host && multiplayerState?.gameData?.state === "waiting") {
@@ -2722,13 +3065,19 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             }
 
             // Use the passed options directly to avoid stale state issues
+            if (pendingOptionsRef.current) return false;
             const options = args[0] || multiplayerState.createOptions;
+            const { gameId, configRevision } = multiplayerState.gameData;
             // Every option the party modal commits MUST be enumerated here.
             // The server treats a missing field as "this client predates the
             // option" and keeps the current value, so forgetting one makes
             // its toggle silently dead on web.
-            ws.send(JSON.stringify({
+            const sent = sendMessage({
                 type: "setPrivateGameOptions",
+                gameId,
+                configRevision: options.configRevision ?? configRevision,
+                lengthChoice: options.lengthChoice,
+                islands: options.islands,
                 rounds: options.rounds,
                 timePerRound: options.timePerRound,
                 nm: options.nm,
@@ -2737,12 +3086,35 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 location: options.location,
                 displayLocation: options.displayLocation,
                 disableEmotes: options.disableEmotes,
-                disableChat: options.disableChat
-            }));
+                disableChat: options.disableChat,
+                mode: options.mode,
+                region: options.region
+            });
+            if (!sent) return false;
+            const pending = { gameId, ...args[1] };
+            pendingOptionsRef.current = pending;
+            if (partyQuizVersion >= 2 && configRevision !== undefined) {
+                setMultiplayerState(prev => ({ ...prev, partySaving: true }));
+                pending.timer = setTimeout(() => {
+                    if (pendingOptionsRef.current !== pending) return;
+                    if (sendMessage({ type: 'partyOptionsResync', gameId })) {
+                        pending.recovering = true;
+                        pending.timer = setTimeout(() => finishPartyEdit(pending), WS_QUEUE_CONFIRM_TIMEOUT_MS);
+                    } else {
+                        finishPartyEdit(pending);
+                    }
+                    toast.error(text('quizSettingsChanged'));
+                }, WS_QUEUE_CONFIRM_TIMEOUT_MS);
+            } else {
+                finishPartyEdit(pending, {});
+            }
+            return true;
         }
 
         if (action === 'startGameHost' && multiplayerState?.inGame && multiplayerState?.gameData?.host && multiplayerState?.gameData?.state === "waiting") {
-            ws.send(JSON.stringify({ type: "startGameHost" }))
+            if (pendingOptionsRef.current) return;
+            const { gameId, configRevision } = multiplayerState.gameData;
+            ws.send(JSON.stringify({ type: "startGameHost", gameId, configRevision }))
             sendEvent("multiplayer_start_game_host")
         }
 
@@ -2769,11 +3141,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // ---- Intra-party team mode ----
         // Client gates MIRROR the server's (host/waiting/allowTeamPick); the
         // server re-validates everything and its broadcast is authoritative.
-        if (action === "setTeamConfig" && multiplayerState?.inGame && multiplayerState?.gameData?.host && multiplayerState?.gameData?.state === "waiting") {
-            ws.send(JSON.stringify({ type: "setTeamConfig", ...args[0] }))
-            sendEvent("multiplayer_set_team_config")
-        }
-
         if (action === "shuffleTeams" && multiplayerState?.inGame && multiplayerState?.gameData?.host && multiplayerState?.gameData?.state === "waiting" && multiplayerState?.gameData?.teamGame) {
             ws.send(JSON.stringify({ type: "shuffleTeams" }))
             sendEvent("multiplayer_shuffle_teams")
@@ -2802,11 +3169,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             sendEvent("multiplayer_find_2v2_match")
         }
 
-        if (action === 'screen') {
-            ws.send(JSON.stringify({ type: "screen", screen: args[0] }))
-        }
-
-
     }
 
     // WebSocket connect / reconnect lives in MultiplayerProvider (pages/_app.js)
@@ -2826,6 +3188,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             const isInGameplay = ((screen === "singleplayer" || screen === "countryGuesser") && singlePlayerRound && !singlePlayerRound.done && !showAnswer) ||
                 (screen === "onboarding" && onboarding && !onboarding.completed && !showAnswer) ||
                 (screen === "daily" && dailyPhase === "game") ||
+                modeScreenPlaying ||
                 (multiplayerState?.inGame && multiplayerState?.gameData?.state === "guess");
 
             // Next Round clears showAnswer before the commercial resolves.
@@ -2846,11 +3209,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 } catch (e) { }
             }
         }
-    }, [screen, inCrazyGames, singlePlayerRound, onboarding, showAnswer, dailyPhase, multiplayerState?.inGame, multiplayerState?.gameData?.state, loading])
+    }, [screen, inCrazyGames, singlePlayerRound, onboarding, showAnswer, dailyPhase, modeScreenPlaying, multiplayerState?.inGame, multiplayerState?.gameData?.state, loading])
 
     useEffect(() => {
         // Wait for verified (not just connected) to ensure verify message was received by server
-        if (multiplayerState?.verified && inCrazyGames) {
+        // Not while a game is on screen: a reconnect that kept the game must
+        // not go home and join the invite again.
+        if (multiplayerState?.verified && inCrazyGames && !multiplayerState?.inGame) {
 
             // check if joined via invite link
             try {
@@ -2903,20 +3268,27 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
     }, [multiplayerState?.verified, inCrazyGames])
 
+    // Enter multiplayer in the same batch that unlocks the home menu. Keep
+    // the URL intact until verify so the socket skips any previous seat.
+    useEffect(() => {
+        const code = partyLinkCode(window.location.search);
+        if (!code || isCrazyGamesHost()) return;
+        setPendingPartyLink(code);
+        setScreen("multiplayer");
+    }, []);
+
     // Handle ?party= URL param to auto-join a party
     useEffect(() => {
-        if (!multiplayerState?.verified || inCrazyGames) return;
-        const params = new URLSearchParams(window.location.search);
-        const partyCode = params.get("party");
-        if (!partyCode) return;
-
-        // Clean up the URL
-        params.delete("party");
-        const newSearch = params.toString();
-        window.history.replaceState({}, '', window.location.pathname + (newSearch ? '?' + newSearch : ''));
-
-        const code = parseInt(partyCode);
-        if (isNaN(code)) return;
+        if (!pendingPartyLink) return;
+        const cancelled = screen !== "multiplayer" || inCrazyGames;
+        if (!cancelled && !multiplayerState?.verified) return;
+        const url = new URL(window.location.href);
+        url.searchParams.delete("party");
+        window.history.replaceState(window.history.state, '', url);
+        const code = pendingPartyLink;
+        setPendingPartyLink(null);
+        // Back during the handshake cancels the invite.
+        if (cancelled) return;
 
         // Skip if already in this exact party
         if (multiplayerState?.inGame && multiplayerState?.gameData?.code === code) return;
@@ -2928,7 +3300,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
         // Server already skipped rejoin due to skipRejoin flag, so player is free to join
         handleMultiplayerAction("joinPrivateGame", code);
-    }, [multiplayerState?.verified])
+    }, [pendingPartyLink, screen, inCrazyGames, multiplayerState?.verified, multiplayerState?.inGame, multiplayerState?.gameData?.code, handleMultiplayerAction])
 
     useEffect(() => {
         if (multiplayerState?.inGame && multiplayerState?.gameData?.state === "end") {
@@ -2985,6 +3357,32 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // connection lifecycle (so onmessage/onclose/onerror live there too)
         // and forwards every parsed message to subscribers like this one.
         const unsubscribe = subscribeMessages((data) => {
+            if (data.type === 'gameCreateError' || data.type === 'gameCreateCancelled') {
+                if (data.requestId && data.requestId === partyCreateRef.current) {
+                    cancelPartyCreate();
+                    toast.error(text("createLobbyFailed"));
+                }
+                return;
+            }
+            if (data.type === 'partyOptionsAccepted') {
+                const pending = pendingOptionsRef.current;
+                if (pending?.gameId === data.gameId) finishPartyEdit(pending, data);
+                return;
+            }
+            if (data.type === 'partyOptionsRejected') {
+                if (!data.state?.gameId || data.state.gameId !== multiplayerStateRef.current.gameData?.gameId) return;
+                finishPartyEdit(pendingOptionsRef.current);
+                toast.error(data.state.partyQuizBlocked ? text("quizNeedsUpdate") : text("quizSettingsChanged"));
+                setPartyModalShown(false);
+                data = data.state;
+            }
+            if (data.type === 'raceSnapshot' || data.type === 'raceProgress' || data.type === 'raceFinish') {
+                setMultiplayerState(prev => {
+                    const gameData = applyRaceFrame(prev.gameData, data);
+                    return gameData === prev.gameData ? prev : { ...prev, gameData };
+                });
+                return;
+            }
 
             if (data.type === "restartQueued") {
                 setMaintenance(data.value ? true : false)
@@ -3045,27 +3443,89 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 // Translated toast (the provider has no `text`).
                 toast(data.message === 'uac' ? text('userAlreadyConnected') : data.message, { type: 'error' });
 
+            } else if (data.type === "rejoinFailed") {
+                // From the provider, not the server: the socket is back and
+                // the game we dropped out of is not.
+                // `lost`: no socket came back in time (it still may, and the
+                // server may still hold the seat).
+                if (data.lost) {
+                    setMultiplayerError(true);
+                    setLoading(false);
+                }
+                pendingGuessRef.current = null;
+                toast.info(text(data.lost ? "connectionLostRecov" : "rejoinFailed"));
+                if (screenRef.current === "multiplayer") setScreen("home");
+
             } else if (data.type === "game") {
+                if (data.requestId?.startsWith('join-')) {
+                    if (data.requestId !== pendingPartyJoinRef.current) {
+                        // The seat reply precedes the untagged roster broadcast.
+                        cancelledRoomRef.current = data.gameId;
+                        return;
+                    }
+                    pendingPartyJoinRef.current = null;
+                    cancelledRoomRef.current = null;
+                } else if (data.requestId && data.requestId !== partyCreateRef.current) {
+                    cancelledRoomRef.current = data.gameId;
+                    sendMessage({ type: 'cancelPrivateGameCreate', requestId: data.requestId });
+                    return;
+                }
+                if (data.gameId && cancelledRoomRef.current === data.gameId) {
+                    if (data.myId == null) return;
+                    cancelledRoomRef.current = null;
+                }
+                // Legacy servers return untagged seat replies.
+                if (data.myId != null && !data.requestId) pendingPartyJoinRef.current = null;
+                // Resync returns a full seat snapshot. Roster broadcasts lack myId.
+                const pendingEdit = pendingOptionsRef.current;
+                if (pendingEdit?.recovering && pendingEdit.gameId === data.gameId && data.myId != null) {
+                    finishPartyEdit(pendingEdit);
+                }
+                if (data.requestId === partyCreateRef.current) partyCreateRef.current = null;
+                if (data.host === false || data.state !== 'waiting') setPartyModalShown(false);
+                // The server writes the game into the profile history after
+                // the results go out; profile graphs wait for statsSaved.
+                if (data.state === 'end' && multiplayerStateRef.current.gameData && multiplayerStateRef.current.gameData.state !== 'end') markStatsPending();
+                // A guess made during a drop goes out now, if this is the
+                // same round and it is still open.
+                const waiting = pendingGuessRef.current;
+                pendingGuessRef.current = null;
+                if (!data.rejoinFresh && data.state === "guess" && usesPanorama(data.mode ?? multiplayerStateRef.current.gameData?.mode)) {
+                    const lock = waiting && data.code === waiting.code && data.curRound === waiting.place.round ? waiting.place : null;
+                    // The server never got a pin placed during the drop, and it
+                    // scores the last pin it was sent before the lock (Game.js
+                    // setGuess). So the pin goes first: the locked one, or the
+                    // one on the map when the round was kept through the drop.
+                    const pin = pinPointRef.current;
+                    if (lock) {
+                        sendMessage({ ...lock, final: false });
+                        sendMessage(lock);
+                    } else if (data.afterDrop && pin && !data.players?.find((p) => p.id === data.myId)?.final) {
+                        sendMessage({ type: "place", latLong: [pin.lat, pin.lng], final: false, round: data.curRound });
+                    }
+                }
                 // A match (or private game) started — we're no longer waiting on a
                 // queue ack, so retire the watchdog.
                 clearQueueConfirmWatchdog();
-                // Dispatch global event to close any open modals/screens
-                window.dispatchEvent(new CustomEvent('gameStarting'));
-
-                // Close all open modals except party modal for party games
-                setAccountModalOpen(false);
-                // Shop mounts only while open (its render is flag-gated), so
-                // this unmounts it instantly — same treatment as the account
-                // modal, and it also covers a profile→shop handoff in flight.
-                setShopModalOpen(false);
-                setShopModalCoveredEntry(false);
-                setGameOptionsModalShown(false);
-                setSettingsModal(false);
-                setMapModal(false);
-                setFriendsModal(false);
-                setLoginModalOpen(false);
-                setShowDiscordModal(false);
-                setSelectCountryModalShown(false);
+                // Map generation and settings can refresh the lobby while the
+                // host is picking a map or inviting friends.
+                const room = multiplayerStateRef.current.gameData;
+                const lobbyRefresh = data.myId == null && data.state === 'waiting'
+                    && room?.state === 'waiting' && room.gameId === data.gameId
+                    && room.public === false && !room.duel && !room.is2v2Lobby;
+                if (!lobbyRefresh) {
+                    window.dispatchEvent(new CustomEvent('gameStarting'));
+                    setAccountModalOpen(false);
+                    setShopModalOpen(false);
+                    setShopModalCoveredEntry(false);
+                    setGameOptionsModalShown(false);
+                    setSettingsModal(false);
+                    setMapModal(false);
+                    setFriendsModal(false);
+                    if (!partyLogin.keepsLoginOpen(data)) setLoginModalOpen(false);
+                    setShowDiscordModal(false);
+                    setSelectCountryModalShown(false);
+                }
                 setConnectionErrorModalShown(false);
 
                 setScreen("multiplayer")
@@ -3094,7 +3554,22 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     return;
                 }
 
+                // A held game that moved on while we were away (the provider
+                // tags it): start from nothing, as a rejoin after a full
+                // teardown did.
+                if (data.rejoinFresh) {
+                    mpPanoRoundRef.current = null;
+                    setMpPanoLoadedRound(null);
+                    setPanoLocation(null);
+                    setLatLong(null);
+                    setPinPoint(null);
+                }
+
                 setMultiplayerState((prev) => {
+                    const newRoom = data.gameId && data.gameId !== prev.gameData?.gameId;
+                    const prevGd = data.rejoinFresh || newRoom ? null : prev.gameData;
+                    const newBoard = prevGd && (data.mode && prevGd.mode !== data.mode ||
+                        data.state === 'waiting' && prevGd.state !== 'waiting');
                     setGameOptions((prev) => ({
                         ...prev,
                         nm: data.nm,
@@ -3102,13 +3577,17 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         showRoadName: data.showRoadName
                     }))
 
-                    const incomingRoundLoc = (data.locations ?? prev?.gameData?.locations)?.[data.curRound - 1];
+                    const incomingRoundLoc = (data.locations ?? prevGd?.locations)?.[data.curRound - 1];
                     const needsRejoinGuessLocation = !!(
-                        prev?.gameData?.state === "guess" &&
+                        prevGd?.state === "guess" &&
                         data.state === "guess" &&
-                        !prev?.gameData?.locations?.[data.curRound - 1] &&
+                        !prevGd?.locations?.[data.curRound - 1] &&
                         incomingRoundLoc
                     );
+
+                    // A mode without a panorama renders its own screen instead
+                    // of GameUI, so nothing is pointed and no cover is raised.
+                    const noPano = !usesPanorama(data.mode ?? prevGd?.mode);
 
                     // Two DISTINCT questions about the between-rounds preload,
                     // and conflating them was the "white flash at round start"
@@ -3139,10 +3618,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     // The old getready-only test skipped setLoading + the pano
                     // swap on that path — no cover, no location, a stale pano
                     // unhiding the instant the waiting term dropped.
-                    if (((!prev.gameData || (prev?.gameData?.state !== "guess")) && data.state === "guess") || needsRejoinGuessLocation) {
+                    if (((!prevGd || (prevGd?.state !== "guess")) && data.state === "guess") || needsRejoinGuessLocation) {
                         setPinPoint(null)
                         // Set loading state when new round starts to show loading animation
-                        if (!panoPreloadedForThisRound) setLoading(true)
+                        if (!panoPreloadedForThisRound && !noPano) setLoading(true)
                         // Close the mobile minimap IN THIS BATCH, not in
                         // gameUI's after-paint effect: multiplayerShowAnswer
                         // derives false the moment state hits 'guess', so a
@@ -3156,7 +3635,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         if (incomingRoundLoc) {
                             setLatLong(incomingRoundLoc)
                         }
-                        if (!panoPointedAtThisRound) {
+                        if (!panoPointedAtThisRound && !noPano) {
                             // Increment key to force refresh even if coords are the same
                             setLatLongKey(k => k + 1)
                             setPanoLocation(incomingRoundLoc ?? null)
@@ -3167,10 +3646,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     }
 
                     // Rejoin — restore latLong and pinPoint from game state
-                    if (!prev.gameData && data.state === "getready" && data.locations && data.curRound > 1) {
+                    if (!noPano && !prevGd && data.state === "getready" && data.locations && data.curRound > 1) {
                         setLatLong(data.locations[data.curRound - 2])
                     }
-                    if ((!prev.gameData || needsRejoinGuessLocation) && data.players) {
+                    if (!noPano && (!prevGd || needsRejoinGuessLocation) && data.players) {
                         const me = data.players.find(p => p.id === data.myId);
                         if (me?.guess) {
                             import('leaflet').then(L => {
@@ -3190,9 +3669,15 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         placementPending: false,
                         inGame: true,
                         gameData: {
-                            ...prev.gameData,
+                            ...prevGd,
+                            ...(newBoard ? { locations: [], roundHistory: [], finalPlayers: null, race: null, roundPoints: null, duelEnd: null } : {}),
                             ...data,
-                            type: undefined
+                            ...(data.race && { race: !data.afterDrop && prevGd?.race?.runId === data.runId && prevGd.race.seq > data.race.seq
+                                ? prevGd.race
+                                : { ...data.race, snapshotVersion: (prevGd?.race?.snapshotVersion ?? 0) + Number(!!data.afterDrop) } }),
+                            type: undefined,
+                            rejoinFresh: undefined,
+                            afterDrop: undefined
                         },
                         // A joiner's 'join' intent is served once the game
                         // arrives; creators keep 'party'/'2v2' for lobby
@@ -3238,6 +3723,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         }
                     };
                 });
+            } else if (data.type === "statsSaved") {
+                markStatsSaved();
             } else if (data.type === "stampsEarned") {
                 // The stamps receipt for the game that just ended. It rides its
                 // OWN message rather than duelEnd because the grants sit behind
@@ -3432,6 +3919,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     };
                 });
             } else if (data.type === "gameShutdown") {
+                pendingGuessRef.current = null;
                 // gameShutdown only needs to force-reset the client when the
                 // user is still in a game client-side (e.g. party host left
                 // mid-round — the server is telling them the game is gone).
@@ -3463,10 +3951,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     return;
                 }
 
+                if (data.afterDrop) toast.info(text("rejoinFailed"));
                 setScreen("home") // location + loading teardown: home sweeper
                 setMultiplayerState((prev) => ({
                     ...initialMultiplayerState,
                     connected: true,
+                    verified: prev.verified,
                     nextGameQueued: prev.nextGameQueued,
                     nextGameType: prev.nextGameType,
                     playerCount: prev.playerCount,
@@ -3489,6 +3979,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     return {
                         ...initialMultiplayerState,
                         connected: true,
+                        verified: prev.verified,
                         nextGameQueued: true, // Auto re-queue the player
                         nextGameType: 'ranked',
                         playerCount: prev.playerCount,
@@ -3525,6 +4016,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     }
                 }
             } else if (data.type === "gameJoinError") {
+                if (data.requestId?.startsWith('join-') && data.requestId !== pendingPartyJoinRef.current) return;
+                pendingPartyJoinRef.current = null;
                 if (data.error === 'Link your Google account to play 2v2' && !HIDE_ACCOUNT_UI) {
                     // ws joinPrivateGame's guest gate on 2v2 staging lobbies.
                     // A guest opening a friend's 2v2 invite is a conversion
@@ -3573,21 +4066,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         setScreen("home");
                     }
                 } else {
-                    // Map ONLY the known bad-code strings to locale keys;
-                    // any other server sentence (gate messages like 'Choose a
-                    // username first') passes through verbatim — collapsing
-                    // unknowns into invalidPartyCode told gated users the code
-                    // was bad instead of showing the real reason. Mirrors the
-                    // mobile store's gameJoinError mapping.
+                    // Gate sentences double as locale keys. Unknown ones still
+                    // show the server's reason, including on older clients.
                     const errorKey = data.error === 'Game is full' ? 'partyFull'
                         : data.error === 'Invalid game code' ? 'invalidPartyCode'
-                            // Gate sentences that name Google/login ("Log in to
-                            // join this party", the 2v2 link message) swap to
-                            // neutral copy on no-account builds; null everywhere
-                            // else, so the server's own wording still passes.
-                            : neutralGateKey(data.error)
-                                ?? null;
-                    const errorMsg = errorKey ? (text(errorKey) || data.error) : data.error;
+                            : neutralGateKey(data.error) ?? data.error;
+                    const errorMsg = text(errorKey);
                     if (multiplayerState.lobbyIntent) {
                         // On the join screen (or a lobby shell) → inline error.
                         setMultiplayerState((prev) => ({
@@ -3680,21 +4164,21 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 const { code, invitedByName, invitedById } = data;
 
                 const toAccept = (closeToast) => {
-                    // Accepting yanks you out of the current game server-side
-                    // (forfeit): mid-match that can cost ELO or insta-lose, so
-                    // route through the confirm modal instead of sending.
-                    // Read through the ref — this closure can outlive several
-                    // state changes while the toast sits on screen.
+                    // The player can change rooms while the invite is visible.
                     const mp = multiplayerStateRef.current;
-                    const liveGame = mp?.inGame && mp?.gameData && !["waiting", "end"].includes(mp.gameData.state);
-                    if (liveGame) {
-                        setInviteConfirm({ code, invitedById, from: invitedByName });
-                        setInviteConfirmOpen(true);
-                        closeToast();
-                        return;
+                    const game = mp?.inGame ? mp.gameData : null;
+                    const messageKey = partyEntryWarning(game, code);
+                    const invite = { type: 'acceptInvite', code, invitedById };
+                    if (messageKey) {
+                        setLeaveConfirm({
+                            gameId: game.gameId, runId: game.runId, messageKey,
+                            confirmKey: 'join', invite, from: invitedByName,
+                        });
+                        setLeaveConfirmOpen(true);
+                    } else {
+                        sendMessage(invite);
                     }
-                    ws.send(JSON.stringify({ type: 'acceptInvite', code, invitedById }))
-                    closeToast()
+                    closeToast();
                 }
                 const toDecline = (closeToast) => {
                     closeToast()
@@ -3742,7 +4226,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     useEffect(() => { mpStateRef.current = multiplayerState; }, [multiplayerState]);
     const prevWsForCloseRef = useRef(null);
     useEffect(() => {
-        if (prevWsForCloseRef.current && !ws) {
+        // A drop that keeps the game on screen (the provider's hold) is not a
+        // teardown; "rejoinFailed" does this work if the hold gives up.
+        if (prevWsForCloseRef.current && !ws && !multiplayerState?.inGame) {
+            pendingPartyJoinRef.current = null;
             if (window.screen !== "home" && window.screen !== "singleplayer" && window.screen !== "onboarding" && window.screen !== "countryGuesser" && window.screen !== "daily") {
                 setMultiplayerError(true);
                 setLoading(false);
@@ -3778,11 +4265,16 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
     }, [multiplayerState, timeOffset])
 
+    // Solo games have no server seat, so party login relies on this presence.
+    const playingSolo = ((screen === "singleplayer" || screen === "countryGuesser") && !singlePlayerRound?.done)
+        || (screen === "daily" && dailyPhase === "game") || modeScreenPlaying;
+    const presence = playingSolo ? "singleplayer" : screen === "multiplayer" ? "multiplayer" : "home";
     useEffect(() => {
-        if (multiplayerState?.connected) {
-            handleMultiplayerAction("screen", screen);
-        }
-    }, [screen]);
+        if (multiplayerState.verified) sendMessage({ type: "screen", screen: presence });
+    }, [multiplayerState.verified, presence, sendMessage]);
+
+    // The socket survives navigation to pages that don't mount Home.
+    useEffect(() => () => { sendMessage({ type: "screen", screen: "home" }); }, [sendMessage]);
 
 
     function guessMultiplayer(send) {
@@ -3791,7 +4283,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // where pinPoint from a previous render (or even previous round) could be sent
         const latestPinPoint = pinPointRef.current;
         if (!multiplayerState.inGame || multiplayerState.gameData?.state !== "guess" || !latestPinPoint) return;
-
         // Prevent duplicate sends (e.g. space bar spam) — check optimistic final flag
         const me = multiplayerState.gameData.players.find(p => p.id === multiplayerState.gameData.myId);
         if (me?.final) return;
@@ -3804,7 +4295,15 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             me.latLong = pinpointLatLong;
         }
 
-        ws.send(JSON.stringify({ type: "place", latLong: pinpointLatLong, final: true, round: multiplayerState.gameData?.curRound }))
+        const place = { type: "place", latLong: pinpointLatLong, final: true, round: multiplayerState.gameData?.curRound };
+        // No usable socket (a drop the game screen is held through, or its
+        // rejoin is not settled yet): the server would not take the guess
+        // now. The `game` handler sends it if the same round is still open.
+        if (!ws || !multiplayerState.connected || rejoinPending()) {
+            pendingGuessRef.current = { code: multiplayerState.gameData?.code, place };
+            return;
+        }
+        ws.send(JSON.stringify(place))
     }
 
     function sendInvite(id) {
@@ -3875,6 +4374,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         if (window.reloadLoc) {
             window.reloadLoc()
         }
+        // Blink: back at the start means a fresh 3-2-1 and reveal.
+        if (blink && blink.phase !== 'answer' && blink.phase !== 'loading') setBlinkRestartKey((k) => k + 1);
     }
 
     function crazyMidgame(adFinishedRaw = () => { }) {
@@ -3889,7 +4390,24 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // the unduck can't be missed. The no-ad fallthrough ducks and unducks
         // back-to-back, which is inaudible.
         duckAudio(true);
-        const adFinished = () => { duckAudio(false); adFinishedRaw(); };
+        // Exactly once, and always: an SDK that reports both adError and
+        // adFinished must not resume twice, and one that reports nothing (a
+        // hung CrazyGames request, a Poki promise that never settles) must not
+        // leave the game paused and muted. The safety net outlasts any real
+        // midgame ad; the CMG and GD paths keep their own shorter timeouts.
+        let adDone = false;
+        let adSafety = null;
+        const adFinished = () => {
+            if (adDone) return;
+            adDone = true;
+            clearTimeout(adSafety);
+            duckAudio(false);
+            adFinishedRaw();
+        };
+        adSafety = setTimeout(() => {
+            console.warn("midgame ad never reported back, resuming");
+            adFinished();
+        }, MIDGAME_AD_SAFETY_MS);
         if (window.inCrazyGames && window.CrazyGames.SDK.environment !== "disabled") {
             try {
                 const callbacks = {
@@ -4045,6 +4563,18 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
 
     function backBtnPressed(queueNextGame = false, nextGameType, skipConfirm = false) {
+        if (isLiveDuel(multiplayerStateRef.current?.gameData)) return;
+        // Mode-screen units handle Back on their own screens.
+        if (modeScreens.some((m) => m.handleBack())) return;
+        // No socket (a drop the game screen is held through). The player can
+        // still leave: the next verify tells the server to drop the seat.
+        // Two cases wait for the socket instead. A host in a live match:
+        // Back there ends the match and keeps the party, and leaving would
+        // disband it. And a socket whose verify is already out: the server's
+        // replay would bring the game back.
+        const heldLeave = !!multiplayerState?.inGame && !ws;
+        if (heldLeave && multiplayerState.gameData?.host && multiplayerState.gameData?.state !== "waiting") return;
+        if (multiplayerState?.inGame && socketOpen() && rejoinPending()) return;
         // EVERY public matchmade duel end-screen exit goes under the cover
         // mask, not just team2v2's: the 1v1 in-card Home / Play Again used to
         // run the raw single-commit teardown, which is exactly the laggy,
@@ -4056,72 +4586,26 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             return;
         }
 
-        // Confirm gate runs before any teardown so cancelling leaves the game
-        // untouched (window.confirm used to run after the pin/location resets,
-        // wiping them even on cancel).
-        if (!skipConfirm) {
-            const gd = multiplayerState?.gameData;
-
-            // Warning for ranked duels in progress - prevent accidental forfeits
-            const isRankedDuel = multiplayerState?.inGame &&
-                gd?.duel && !gd?.public && gd?.state !== "end";
-
-            // public === false, not !public: real payloads always carry the
-            // boolean, but hollow rejoin roster broadcasts omit it — undefined
-            // must never read as "private party" (a latched ranked-duel ghost
-            // got the "leave party" confirm, July 23).
-            const isPrivateParty = multiplayerState?.inGame &&
-                !!gd && !gd.duel && gd.public === false;
-            const liveRound = !["waiting", "end"].includes(gd?.state);
-            // Round-1 countdown = server's own preGame definition (teamDuel
-            // routes these leaves to a penalty-free cancel): nothing played
-            // yet, so host back is a silent cancel-start, no confirm. Bounded
-            // by curRound <= 1 — the post-final ghost getready (curRound =
-            // rounds+1) must KEEP the confirm, it guards the results screen.
-            const preGameCountdown = gd?.state === "getready" && (gd?.curRound ?? 0) <= 1;
-
-            // Host backing out mid-game ends the match for everyone
-            // (resetGame → lobby) — team and classic FFA parties alike.
-            const isHostEndMatch = isPrivateParty && gd.host && liveRound && !preGameCountdown;
-
-            // Host backing out of a waiting party lobby disbands it for everyone
-            // (server host-leave rule; 2v2 staging lobbies pass the crown to a
-            // teammate instead). Only worth a confirm with other players inside.
-            const isPartyDisband = isPrivateParty && gd.host &&
-                gd.state === "waiting" &&
-                !gd.is2v2Lobby &&
-                (gd.players?.length ?? 0) > 1;
-
-            // Members: leaving a party is permanent (rejoining needs the code),
-            // so confirm in every state — lobby, live rounds and especially the
-            // results screen. Mid-round team mode gets the team-abandon wording.
-            // 2v2 staging lobbies are exempt: they're disposable by design
-            // (entering a friend's code already hops out of one silently).
-            const isPartyMemberLeave = isPrivateParty && !gd.host && !gd.is2v2Lobby;
-
-            if (isRankedDuel || isHostEndMatch || isPartyDisband || isPartyMemberLeave) {
-                setLeaveConfirm({
-                    messageKey: isRankedDuel ? "forfeitWarning"
-                        : isPartyDisband ? "disbandPartyWarning"
-                        : isHostEndMatch ? "endMatchWarning"
-                        : gd.teamGame && liveRound ? "leaveTeamGameWarning"
-                        : "leavePartyWarning",
-                    confirmKey: isRankedDuel ? "forfeit"
-                        : isPartyDisband ? "disbandParty"
-                        : isHostEndMatch ? "endMatch"
-                        : gd.teamGame && liveRound ? "leaveMatch"
-                        : "leaveParty",
-                    // navbar wires this straight to onClick, so the first arg
-                    // can be a click event — coerce before stashing
-                    queueNextGame: queueNextGame === true,
-                    nextGameType,
-                });
-                setLeaveConfirmOpen(true);
-                return;
-            }
+        // Ask before clearing the pin or tearing down the panorama.
+        if (!skipConfirm && leavePrompt) {
+            setLeaveConfirm({
+                ...leavePrompt,
+                gameId: activeGame.gameId,
+                runId: activeGame.runId,
+                // The navbar passes a click event as the first argument.
+                queueNextGame: queueNextGame === true,
+                nextGameType,
+            });
+            setLeaveConfirmOpen(true);
+            return;
         }
 
         setOnboardingCompleted(true)
+        if (mapSwitchMaskShown && !multiplayerState?.inGame) {
+            cancelInFlightLocationLoad();
+            setMapSwitchMaskShown(false);
+            setMapSwitchSawLoading(false);
+        }
         setLatLong(null)
         setShowAnswer(false)
         setPinPoint(null)
@@ -4151,9 +4635,14 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             if (!multiplayerState?.gameData?.host || multiplayerState?.gameData?.state === "waiting") {
                 const prevState = multiplayerState?.gameData?.state;
 
-                ws.send(JSON.stringify({
-                    type: 'leaveGame'
-                }))
+                pendingGuessRef.current = null;
+                if (heldLeave) {
+                    leaveHeldGame();
+                } else {
+                    ws.send(JSON.stringify({
+                        type: 'leaveGame'
+                    }))
+                }
 
                 if (inCrazyGames) {
                     try {
@@ -4185,8 +4674,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 // out of a played game.
                 setMultiplayerState((prev) => ({
                     ...initialMultiplayerState,
-                    connected: true,
-                    nextGameQueued: queueNextGame === true,
+                    // a held leave has no socket: the connect loop's fields stay
+                    ...(heldLeave
+                        ? { connected: prev.connected, connecting: prev.connecting, maxRetries: prev.maxRetries, currentRetry: prev.currentRetry }
+                        : { connected: true, verified: prev.verified }),
+                    // no Play Again without a socket: the queue request would
+                    // go out before the server has verified the new one
+                    nextGameQueued: !heldLeave && queueNextGame === true,
                     nextGameType,
                     playerCount: prev.playerCount,
                     guestName: prev.guestName,
@@ -4213,24 +4707,18 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     crazyMidgame()
                 }
             } else {
-                ws.send(JSON.stringify({ type: "resetGame" }))
+                const { gameId, runId, state } = multiplayerState.gameData;
+                ws.send(JSON.stringify({ type: "resetGame", gameId, runId, expectedPhase: state }))
             }
-        } else if (multiplayerState?.lobbyIntent && multiplayerState?.connected) {
-            // Covers the join screen AND a pending create shell. If the server
-            // already created the lobby but its `game` message hasn't landed
-            // yet, leaveGame prevents a ghost lobby (harmless no-op otherwise).
-            try { ws.send(JSON.stringify({ type: 'leaveGame' })) } catch (e) { }
-
-            setMultiplayerState((prev) => {
-                return {
-                    ...initialMultiplayerState,
-                    connected: true,
-                    playerCount: prev.playerCount,
-                    guestName: prev.guestName
-
-                }
-            })
-            setScreen("home")
+        } else if (partyCreateRef.current) {
+            cancelPartyCreate();
+            return;
+        } else if (pendingPartyJoinRef.current || (multiplayerState?.lobbyIntent && multiplayerState?.connected)) {
+            cancelLobbyEntry();
+            const previousMode = modeScreens.find(m => m.owns(multiplayerState.joinOptions?.returnTo));
+            if (previousMode && !skipUrlSync) window.history.back();
+            else if (previousMode) previousMode.openHub();
+            else setScreen("home")
 
         } else if (multiplayerState?.gameQueued) {
             clearQueueConfirmWatchdog();
@@ -4480,8 +4968,17 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             }
                         }
 
-                        setAllLocsArray(pool.filter((l, i) => i !== idx));
-                        setLatLong(pool[idx]);
+                        if (screen === "countryGuesser" && cgEasyFirstRef.current) {
+                            // Country Guesser's own URL opens on a giveaway
+                            // round, like the tutorial's first; the pool stays
+                            // whole for the rounds after it.
+                            cgEasyFirstRef.current = false;
+                            setAllLocsArray(pool);
+                            setLatLong(CG_EASY_FIRST);
+                        } else {
+                            setAllLocsArray(pool.filter((l, i) => i !== idx));
+                            setLatLong(pool[idx]);
+                        }
 
                         if (data.name) {
 
@@ -4600,7 +5097,10 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             return;
         }
 
-        if (!isContinentMode) {
+        if (!isContinentMode && Array.isArray(latLong.otherOptions)) {
+            // A hand-picked round (CG_EASY_FIRST) brings its own choices.
+            setOtherOptions(shuffle([...latLong.otherOptions, correctCountry]));
+        } else if (!isContinentMode) {
             const distractors = [];
             const available = countries.filter((c) => c !== correctCountry);
             while (distractors.length < 5 && available.length > distractors.length) {
@@ -4616,6 +5116,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // Daily locations are fixed for everyone — the logo's "roll a new
         // location" shortcut would swap in a random pano mid-challenge.
         if (screen === "onboarding" || screen === "daily") return;
+        // A mode-screen unit's screens have no panorama: the shortcut would
+        // start a classic location load (and its loading cover) under them.
+        if (modeScreens.some((m) => m.owns(screen))) return;
 
         // Once the answer is up the guess has already banked its points, and
         // this raw loadLocation() bypasses advanceRound — the round counter
@@ -4867,6 +5370,24 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     const multiplayerGameUiShown = !!(
         multiplayerState?.inGame && ['guess', 'getready', 'end'].includes(multiplayerGameState)
     );
+    // Back to the lobby: a mode screen keeps its last frame, mounted in the
+    // same slot, for one short fade over the lobby's entrance. It used to
+    // vanish in one frame. Leaving the party still unmounts it at once.
+    const partyScreenShown = multiplayerGameUiShown && !!partyModeScreen;
+    const partyFrameRef = useRef(null);
+    const [, setPartyExitDone] = useState(0);
+    const partyBackToLobby = !partyScreenShown && !!partyFrameRef.current
+        && !!multiplayerState?.inGame && multiplayerGameState === 'waiting';
+    if (partyScreenShown) partyFrameRef.current = { screen: partyModeScreen, state: multiplayerState };
+    else if (!partyBackToLobby) partyFrameRef.current = null;
+    useEffect(() => {
+        if (!partyBackToLobby) return;
+        const id = setTimeout(() => {
+            partyFrameRef.current = null;
+            setPartyExitDone((n) => n + 1);
+        }, 320);
+        return () => clearTimeout(id);
+    }, [partyBackToLobby]);
     // Public duels can emit one short `waiting` snapshot after pairing and
     // before Game.start() advances them to `getready`. Keep the queue's ad
     // instance alive through that bridge too — otherwise the creative would
@@ -4883,7 +5404,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // too: its wallet handoff closes the profile while the shop (z 9999)
     // covers the slot. A match landing closes both in the same `game`
     // handler, so the slot remounts then.
-    const multiplayerPlaywireAdShown = (hudCornerOnQueue || multiplayerMatchedDuelWaiting || multiplayerGameUiShown) && !accountModalOpen && !shopModalOpen;
+    // Mode-owned screens use the top center for the quiz prompt.
+    const multiplayerPlaywireAdShown = !partyModeScreen && (hudCornerOnQueue || multiplayerMatchedDuelWaiting || multiplayerGameUiShown) && !accountModalOpen && !shopModalOpen;
     const multiplayerTimerShownForAd = multiplayerGameUiShown && !(
         multiplayerShowAnswer ||
         (multiplayerGameState === 'getready' && multiplayerState?.gameData?.curRound === 1) ||
@@ -5022,6 +5544,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         // Post-final ghost getready: the server runs one after the last round
         // and curRound overshoots. There is no next round to preload.
         if (!gd.rounds || gd.curRound > gd.rounds) return;
+        if (!usesPanorama(gd.mode)) return; // the mode has no pano to preload
 
         const point = (round) => {
             const loc = gd.locations?.[round - 1];
@@ -5325,7 +5848,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // the head's JSON-LD describes); aboutContent follows the live SCREEN, so
     // a player who opens the daily from the home menu (page is still /) gets
     // the daily About, not the home one.
-    const staticAboutContent = initialScreen === 'daily' ? ABOUT_DAILY : !initialScreen ? ABOUT_HOME : null;
+    const staticAboutContent = initialScreen === 'daily' ? ABOUT_DAILY : initialScreen === 'countryGuesser' ? ABOUT_COUNTRY_GUESSER : !initialScreen ? ABOUT_HOME
+        // A mode-screen unit's landing pages bring their own (quiz pages).
+        : modeScreens.map((m) => m.about?.(initialScreen)).find(Boolean) || null;
     const aboutContent = screen === 'daily' ? ABOUT_DAILY : staticAboutContent;
     const showAboutPanel = !!aboutContent && !isApp && !inCoolMathGames && !inGameDistribution
         && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_SCHOOLGUESSR;
@@ -5342,9 +5867,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 inCoolMathGames={inCoolMathGames}
                 inCrazyGames={inCrazyGames}
                 inGameDistribution={inGameDistribution}
-                titleOverride={initialScreen === 'daily' ? text('dailyTabTitle') : initialScreen === 'china' ? `${text('chinaGuessr')} - WorldGuessr` : undefined}
-                descOverride={initialScreen === 'daily' ? text('dailyDescMeta') : initialScreen === 'china' ? text('chinaGuessrTagline') : undefined}
-                canonicalOverride={initialScreen === 'daily' ? 'https://www.worldguessr.com/daily' : initialScreen === 'china' ? 'https://www.worldguessr.com/china' : undefined}
+                titleOverride={initialScreen === 'daily' ? text('dailyTabTitle') : initialScreen === 'china' ? `${text('chinaGuessr')} - WorldGuessr` : initialScreen === 'countryGuesser' ? text('countryGuesserTabTitle') : modeMeta?.title}
+                descOverride={initialScreen === 'daily' ? text('dailyDescMeta') : initialScreen === 'china' ? text('chinaGuessrTagline') : initialScreen === 'countryGuesser' ? text('countryGuesserDescMeta') : modeMeta?.desc}
+                canonicalOverride={initialScreen === 'daily' ? 'https://www.worldguessr.com/daily' : initialScreen === 'china' ? 'https://www.worldguessr.com/china' : initialScreen === 'countryGuesser' ? 'https://www.worldguessr.com/country-guesser' : modeMeta?.canonical}
                 aboutContent={staticAboutContent}
             />
 
@@ -5386,13 +5911,19 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     }}
                 />
             )}
-            {session?.token?.secret && !session.token.username && <SetUsernameModal shown={true} session={session} />}
+            {session?.token?.secret && !session.token.username && <SetUsernameModal shown={true} session={session} method={signUpMethod} />}
+            {partyLogin.attempt?.naming && (
+                <SetUsernameModal shown session={{ token: partyLogin.attempt.data }} method={partyLogin.attempt.method}
+                    onCancel={partyLogin.attempt.data.username ? undefined : partyLogin.cancel}
+                    onSaved={username => partyLogin.accept(partyLogin.attempt, { ...partyLogin.attempt.data, username }, partyLogin.attempt.method)} />
+            )}
             {/* Email + code login. Stays mounted so ui/Modal can play its exit;
                 it resets itself on every open. Closed by the session effect
                 above once applySignIn publishes the session. Google is a
                 button inside it (null when the build has no client id). */}
             <LoginModal
-                open={loginModalOpen}
+                open={loginModalOpen && !partyLogin.attempt?.naming}
+                pendingPartyLogin={!!partyLogin.attempt?.data?.username}
                 underOverlay={welcomeOverlayShown && screen === "onboarding"}
                 // Locked-mode upsells (openLoginUpsell) swap the headline and
                 // pitch for the mode's copy; a plain sign-in keeps the defaults.
@@ -5403,11 +5934,15 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         : text(linkGoogleModal === '2v2' ? 'linkGoogle2v2Desc' : 'linkGoogleRankedDesc'))
                     : undefined}
                 onClose={closeLoginModal}
-                onSuccess={(data) => applySignIn(data, { method: "email", isNew: !!data.isNewAccount })}
-                onGoogle={googleLogin ? () => { setLoginQueued(true); googleLogin(); } : null}
-                googleBusy={loginQueued}
+                onSuccess={(data) => applySignIn(data, { method: "email", attempt: partyLogin.attempt })}
+                onGoogle={googleLogin ? () => {
+                    googlePartyAttempt.current = partyLogin.attempt;
+                    setLoginQueued(true);
+                    googleLogin();
+                } : null}
+                googleBusy={loginQueued || partyLogin.attempt?.method === 'google'}
                 onApple={appleLogin}
-                appleBusy={appleQueued}
+                appleBusy={appleQueued || partyLogin.attempt?.method === 'apple'}
                 // Periodic prompt: no tap opened it (see the 7-day effect). A
                 // repeat show adds the permanent opt-out: same key the effect
                 // reads, same close path as ×.
@@ -5425,7 +5960,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 SDK auth listener re-verifies, and clearing here would kill the
                 gated-join retry mid-conversion. */}
             {linkGoogleModal && inCrazyGames && <SuggestAccountModal shown={linkGoogleModalOpen} setOpen={(v) => { if (!v) setLinkGoogleModalOpen(false); }} variant={linkGoogleModal} inviterName={linkGoogleInviter} />}
-            {showDiscordModal && typeof window !== 'undefined' && window.innerWidth >= 768 && <DiscordModal shown={true} setOpen={setShowDiscordModal} />}
+            {showDiscordModal && <DiscordModal shown={true} setOpen={setShowDiscordModal} />}
             {pendingNameChangeModal && <PendingNameChangeModal session={session} isOpen={true} onClose={() => setPendingNameChangeModal(false)} />}
             {/* Season 1 migration notice, once per account. The server decides
                 WHETHER (it omits eloNotice entirely once acked), this decides
@@ -5448,7 +5983,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 travels this % of the toast's width (default 80). Mobile toasts
                 are full-width, so the default meant dragging ~80% of the screen
                 or it snapped back. */}
-            <ToastContainer pauseOnFocusLoss={false} draggablePercent={25} />
+            <ToastContainer className={activeGame ? "multiplayerToasts" : undefined} pauseOnFocusLoss={false} draggablePercent={25} />
 
             {/* Rendered before the new-visitor decision too (inactive), so it is
                 in the exported HTML and paints on the first frame: see `active`
@@ -5499,7 +6034,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     singleplayer toggle or multiplayer game stamped into it
                     (nm/npz/showRoadName), so the shared pano must not read
                     those while the daily owns it. */}
-                {((screen === "singleplayer" || screen === "countryGuesser" || screen === "multiplayer") && (gameOptions?.nm || chinaMode)) ? (
+                {/* A party mode without a panorama renders its own screen. */}
+                {(screen === "multiplayer" && !usesPanorama(multiplayerState?.gameData?.mode)) ? null
+                : ((screen === "singleplayer" || screen === "countryGuesser" || screen === "multiplayer") && (gameOptions?.nm || chinaMode)) ? (
                     /* No Move + NMPZ modes, plus ChinaGuessr: the in-house
                        WebGL pano replaces the Google embed. npz freezes
                        pan/zoom. SP, country/
@@ -5516,6 +6053,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         allowMove={chinaCanMove}
                         npz={gameOptions?.npz}
                         showAnswer={showAnswer}
+                        blink={!!blink}
+                        blinkShortEase={!!blink?.shortEase}
+                        blurred={blinkCovers(blink)}
                         slowEnter={duelPanoEnter}
                         /* LOAD-BEARING: `loading` must stay a hidden term. Every
                            path that changes the load-effect deps in the same
@@ -5604,12 +6144,16 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     nm={screen === "daily" ? false : gameOptions?.nm}
                     npz={screen === "daily" ? false : gameOptions?.npz}
                     showAnswer={showAnswer}
+                    blink={!!blink}
+                    blinkShortEase={!!blink?.shortEase}
+                    blurred={blinkCovers(blink)}
                     lat={panoSource?.lat}
                     long={panoSource?.long}
                     panoId={panoSource?.panoId}
                     heading={panoSource?.heading}
                     pitch={panoSource?.pitch}
-                    showRoadLabels={screen === "onboarding" ? false : screen === "daily" ? true : gameOptions?.showRoadName}
+                    forcedPitch={panoSource?.forcedPitch}
+                    showRoadLabels={screen === "onboarding" ? false : (screen === "singleplayer" || screen === "countryGuesser") ? !gameOptions?.hideRoadLabels : true}
                     slowEnter={duelPanoEnter}
                     /* LOAD-BEARING: `loading` must stay a hidden term — see the
                        CustomStreetView note above. unIdleGrace holds the fade's
@@ -5684,11 +6228,19 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 {/* No "Loading..." under the welcome overlay's blur; the
                     background cover above still hides the unloaded pano. */}
-                <BannerText text={`${text("loading")}...`} shown={(loading || newUserBooting) && !(welcomeOverlayShown && screen === "onboarding")} showCompass={true} />
+                <BlinkCountdown blink={blink} hasGuess={!!pinPoint} mapOpen={miniMapShown} />
+                {/* Not under Country Guesser's title screen: its still stands in for the loading street. */}
+                {mapSwitchMaskShown && router.query.map
+                    ? <MapLaunch label={`${text("loading")}...`} />
+                    : <BannerText text={`${text("loading")}...`} shown={(loading || newUserBooting) && !(welcomeOverlayShown && screen === "onboarding") && cgIntro === 'gone'} showCompass={true} />}
 
 
 
                 <Navbar
+                    modeLabel={modeScreens.map((m) => m.navbarLabel).find(Boolean) || null}
+                    onModeLabelPress={modeScreens.find((m) => m.navbarLabel)?.onNavbarLabel}
+                    // a mode screen (the quizzes) is played alone: no Friends button
+                    hideFriends={modeScreens.some((m) => m.owns(screen))}
                     joinCodePress={() => {
                         setOnboarding(null)
                         setOnboardingCompleted(true)
@@ -5704,6 +6256,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     maintenance={maintenance}
                     inCrazyGames={inCrazyGames}
                     loading={loading}
+                    onPartyLogin={session === null && !HIDE_ACCOUNT_UI && !inCrazyGames && !isCrazyGamesHost() ? partyLogin.begin : null}
                     onFriendsPress={() => { setAccountModalOpen(true); setAccountModalPage("list"); }}
                     loginQueued={loginQueued}
                     setLoginQueued={setLoginQueued}
@@ -5728,7 +6281,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     // user's first paint is screen "home" while the A/B
                     // variant resolves — without this the home-mode navbar
                     // (login button) flashes before onboarding takes over.
-                    shown={(!multiplayerState?.gameData?.duel || (multiplayerState?.gameData?.team2v2 && multiplayerState?.gameData?.state === 'end'))
+                    shown={!duelControlsShown && (!showPublicDuelEndScreen || isTeam2v2EndScreen)
                         && !(screen === "home" && onboardingCompleted !== true)}
                     // && !mapModalClosing: the flag stays up through the maps
                     // modal's 400ms exit animation, which kept the navbar's
@@ -5740,7 +6293,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     selectCountryModalShown={selectCountryModalShown}
                     partyModalShown={partyModalShown}
                     dailyPhase={dailyPhase}
-                    mapModalOpen={mapModal}
+                    mapModalOpen={mapsCoverHome}
                     loginModalOpen={loginModalOpen}
                     onConnectionError={() => setConnectionErrorModalShown(true)}
                     countryGuessrMode={countryGuessrMode}
@@ -5752,7 +6305,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         <button
                             onClick={() => setDismissedNameChangeBanner(true)}
                             className="modBanner__close"
-                            title="Dismiss"
+                            title={text("dismiss")}
                         >
                             ×
                         </button>
@@ -5763,7 +6316,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                 onClick={() => setPendingNameChangeModal(true)}
                                 className="modBanner__btn modBanner__btn--dark"
                             >
-                                Change Name
+                                {text("changeName")}
                             </button>
                         </div>
                         {session?.token?.pendingNameChangePublicNote && (
@@ -5780,7 +6333,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         <button
                             onClick={() => setDismissedBanBanner(true)}
                             className="modBanner__close"
-                            title="Dismiss"
+                            title={text("dismiss")}
                         >
                             ×
                         </button>
@@ -5790,7 +6343,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                 {text("accountSuspended")}
                                 {session?.token?.banType === 'temporary' && session?.token?.banExpiresAt && (
                                     <span className="modBanner__expires">
-                                        (Expires: {new Date(session.token.banExpiresAt).toLocaleDateString()})
+                                        ({text("expires")}: {new Date(session.token.banExpiresAt).toLocaleDateString(text("lang"))})
                                     </span>
                                 )}
                             </span>
@@ -5819,7 +6372,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                         <button
                             onClick={() => setDismissedDeletionBanner(true)}
                             className="modBanner__close"
-                            title="Dismiss"
+                            title={text("dismiss")}
                         >
                             ×
                         </button>
@@ -5870,11 +6423,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     the slot unmounts (out of the DOM, not hidden; RAMP reclaims
                     the unit on the next spaAds declare). */}
                 {!adFree && screen === 'home' && onboardingCompleted === true && !inCrazyGames && !inPoki && !inSixX && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION &&
-                    <div className="home_ad">
-                        <BannerAd
-                            selectorId="pw-home-ad"
-                            showAdvertisementText={false} screenH={height} types={height < 510 ? HOME_AD_TYPES_SHORT : HOME_AD_TYPES_TALL} screenW={width} vertThresh={width < 600 ? 0.28 : 0.5} />
-                    </div>
+                    <HomeBanner width={width} height={height} signedIn={!!session?.token?.secret} />
                 }
                 {/* One continuous multiplayer slot, not a queue copy. This
                     condition stays true across queue → paired waiting → GameUI,
@@ -5884,15 +6433,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     <div className={`topAdFixed ${multiplayerTimerShownForAd ? 'moreDown' : ''}`}>
                         <BannerAd
                             selectorId="pw-game-ad"
-                            showAdvertisementText={false} screenH={height} types={MULTIPLAYER_AD_TYPES_LEADERBOARD} screenW={Math.max(400, width - 450)} vertThresh={0.3} />
+                            showAdvertisementText={false} screenH={height} types={inGameAdTypes(Math.max(400, width - 450), height)} screenW={Math.max(400, width - 450)} vertThresh={0.3} />
                     </div>
                 }
                 {inGameDistribution && screen === 'home' && onboardingCompleted === true && (
-                    <div className="home_ad">
-                        <GameDistributionBanner
-                            id="gd-banner-home"
-                            screenH={height} types={[[300, 250]]} screenW={width} vertThresh={width < 600 ? 0.28 : 0.5} />
-                    </div>
+                    <HomeBanner width={width} height={height} signedIn={!!session?.token?.secret} gameDistribution />
                 )}
                 {/* Playgama's banner is an SDK page overlay, so there is no
                     wrapper div and no size map — same mount gates as the GD
@@ -5901,26 +6446,19 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 {inSixX && screen === 'home' && onboardingCompleted === true && (
                     <PlaygamaBanner position="bottom" />
                 )}
-                <span id="g2_playerCount" className={`bigSpan onlineText desktop ${screen !== 'home' ? 'notHome' : ''} ${(screen === 'singleplayer' || screen === 'onboarding' || screen === 'countryGuesser' || screen === 'daily' || (screen === 'home' && onboardingCompleted !== true) || (multiplayerState?.inGame && !['waitingForPlayers', 'findingGame', 'findingOpponent'].includes(multiplayerState?.gameData?.state)) || !multiplayerState?.connected || !multiplayerState?.playerCount) ? 'hide' : ''}`}>
+                <span id="g2_playerCount" className={`bigSpan onlineText desktop ${screen !== 'home' ? 'notHome' : ''} ${(screen === 'singleplayer' || screen === 'onboarding' || screen === 'countryGuesser' || screen === 'daily' || screen === 'quiz' || screen === 'quizzes' || (screen === 'home' && onboardingCompleted !== true) || (screen === 'multiplayer' && (pendingPartyLink || multiplayerState?.joinOptions?.progress)) || (multiplayerState?.inGame && !['waitingForPlayers', 'findingGame', 'findingOpponent'].includes(multiplayerState?.gameData?.state)) || !multiplayerState?.connected || !multiplayerState?.playerCount) ? 'hide' : ''}`}>
                     {maintenance ? text("maintenanceMode") : text("onlineCnt", { cnt: multiplayerState?.playerCount || 0 })}
                 </span>
 
-                {/* reload button for public game. duelReloadBtnTop is 90 unless
-                    the collision probe found the HP-bar name pill actually
-                    covering it (long teammate names in team duels).
-                    NOTE (July 24 flicker audit): the per-round remount here is
-                    fine — .navbar .navBtn's hudEnter can't reach this button
-                    (it renders outside the navbar) and no other rule animates
-                    it, so appearing at "guess" is already instant. Verified;
-                    don't "fix" this again. */}
-                {multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === "guess" && (
-                    <div className="gameBtnContainer" style={{ position: 'fixed', top: `${duelReloadBtnTop}px`, left: width > 830 ? '10px' : '7px', zIndex: 1000000 }}>
-
-                        <button ref={duelReloadBtnRef} className="gameBtn navBtn backBtn reloadBtn" onClick={() => reloadBtnPressed()}><img src={asset("/return.png")} alt="reload" height={13} style={{ filter: 'invert(1)', transform: 'scale(1.5)' }} /></button>
+                {duelControlsShown && (
+                    <div ref={duelControlsRef} className="duelControls" style={{ top: duelControlsTop }}>
+                        {multiplayerGameState === 'guess' && (
+                            <button className="gameBtn navBtn backBtn reloadBtn" aria-label={text('resetStreetView')} title={text('resetStreetView')} onClick={() => reloadBtnPressed()}>
+                                <img src={asset("/return.png")} alt="" height={13} style={{ filter: 'invert(1)', transform: 'scale(1.5)' }} />
+                            </button>
+                        )}
                     </div>
                 )}
-
-
 
                 {/* THE TOP-RIGHT CORNER — one flex column (styles/playerCard.css).
                     It used to be five separately-fixed elements (username pill,
@@ -5959,7 +6497,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     stage 1 is excluded because it renders inside the lobby card,
                     which has its own roster and its own corner. */}
                 {(hudCornerOnHome || hudCornerOnQueue) && !HIDE_ACCOUNT_UI && (
-                    <HudCorner covered={accountModalOpen || mapModal} tight={hudCornerOnQueue} leaving={cornerLeaving}>
+                    <HudCorner covered={accountModalOpen || mapsCoverHome} tight={hudCornerOnQueue} leaving={cornerLeaving}>
                         {session?.token?.secret ? (
                             <PlayerCard
                                 session={session}
@@ -6040,7 +6578,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
                 {screen == "home" &&
                     <div className={`home__content g2_modal ${screen !== "home" ? "hidden" : "cshown"} `}>
-                        <div className={`g2_nav_ui ${navSlideOut ? 'g2_slide_out' : ''} ${onboardingCompleted !== true ? 'hide' : ''}`} >
+                        <div className={`g2_nav_ui ${keepNavWash ? 'g2_keep_wash' : ''} ${navSlideOut ? 'g2_slide_out' : ''} ${onboardingCompleted !== true ? 'hide' : ''}`} >
 
 
                             {onboardingCompleted === null ? (
@@ -6093,6 +6631,17 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                                 setScreen(lastSingleplayerScreen.current || "singleplayer");
                                                             }));
                                                         }} />
+                                                    <ModeItem className="home__mode--quizzes" icon={<IoFlagOutline />} label={text("quizModes")}
+                                                        onClick={() => {
+                                                            if (loading) return;
+                                                            if (showQuizzesBadge) {
+                                                                gameStorage.setItem("quizzesSeen", "1");
+                                                                setShowQuizzesBadge(false);
+                                                            }
+                                                            navSlideOutThen(() => quizScreens.openHub(), { keepWash: true });
+                                                        }}>
+                                                        {showQuizzesBadge && <span className="home__mode__new">{text("newBest")}</span>}
+                                                    </ModeItem>
                                                 </div>
 
                                                 {/* No rule between two single-row groups: on the account-less
@@ -6135,7 +6684,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                             navSlideOutThen(() => handleMultiplayerAction("unrankedDuel"), { keepCorner: true });
                                                         }} />
                                                     {!HIDE_ACCOUNT_UI && (
-                                                        <ModeItem className="home__mode--2v2" icon={<IoPeopleOutline />} label={text("twovtwo")} onClick={() => {
+                                                        <ModeItem className="home__mode--2v2" icon={<IoPeopleOutline />} label={text("twovtwoDuel")} onClick={() => {
                                                             if (!session?.token?.secret) {
                                                                 openLoginUpsell('2v2');
                                                                 return;
@@ -6190,7 +6739,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             !isApp && !inCoolMathGames && !inGameDistribution && !inPoki && (
                             <CommunityBanner
                                 visible={screen === "home" && onboardingCompleted === true}
-                                covered={!!(mapModal || friendsModal || accountModalOpen)}
+                                covered={!!(mapsCoverHome || friendsModal || accountModalOpen)}
                                 onVisitForum={openForum}
                                 text={text}
                             />
@@ -6202,7 +6751,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             ancestor, and re-rendering restarts animations).
                             covered = visibility-hidden under modals: same
                             screen, so closing a modal must NOT replay. */}
-                        <div className={`home__footer ${(screen === "home" && onboardingCompleted === true) ? "visible" : ""} ${(mapModal || friendsModal || accountModalOpen) ? "covered" : ""}`}>
+                        <div className={`home__footer ${(screen === "home" && onboardingCompleted === true) ? "visible" : ""} ${(mapsCoverHome || friendsModal || accountModalOpen) ? "covered" : ""}`}>
                             <div className="footer_btns">
                                 {/* EMBED_SOCIAL_LINKS re-opens Discord / YouTube on DuckMath (a Poki
                                     variant, so inPoki is true there). Leaderboard stays off: it is a
@@ -6222,7 +6771,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                         {!inPoki && !inSixX && (
                                         <Link href={"/leaderboard" + (inCrazyGames ? "?crazygames" : "")}>
 
-                                            <button className="g2_hover_effect home__squarebtn gameBtn g2_container_full " aria-label="Leaderboard"><FaRankingStar className="home__squarebtnicon" /></button></Link>
+                                            <button className="g2_hover_effect home__squarebtn gameBtn g2_container_full " aria-label={text("leaderboard")}><FaRankingStar className="home__squarebtnicon" /></button></Link>
                                         )}
                                     </>
                                 )}
@@ -6251,7 +6800,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                     <a className="home__squarebtnlink" href={MORE_GAMES_URL} target="_blank" rel="noopener"><button className="g2_hover_effect home__squarebtn home__squarebtn--labeled gameBtn g2_container_full"><IoGameControllerOutline className="home__squarebtnicon" aria-hidden="true" /><span className="home__squarebtnlabel">{text("moreGames")}</span></button></a>
                                 )}
 
-                                <button className="g2_hover_effect home__squarebtn gameBtn g2_container_full " aria-label="Settings" onClick={() => setSettingsModal(true)}><FaGear className="home__squarebtnicon" /></button>
+                                <button className="g2_hover_effect home__squarebtn gameBtn g2_container_full " aria-label={text("settings")} onClick={() => setSettingsModal(true)}><FaGear className="home__squarebtnicon" /></button>
                             </div>
                         </div>
 
@@ -6333,6 +6882,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     showAllCountriesOption={(gameOptionsModalShown && (screen === "singleplayer" || screen === "countryGuesser"))}
                     showOptions={screen === "singleplayer" || screen === "countryGuesser"}
                     showTimerOption={screen === "singleplayer" || screen === "countryGuesser"}
+                    allowBlink={allowBlinkTimer}
                     gameOptions={gameOptions} setGameOptions={setGameOptions} />}
 
                 {settingsModal && <SettingsModal inCrazyGames={inCrazyGames} inGameDistribution={inGameDistribution} isApp={isApp} options={options} setOptions={setOptions} multiplayerEmotesEnabled={multiplayerEmotesEnabled} setMultiplayerEmotesEnabled={(v) => { setMultiplayerEmotesEnabled(v); try { gameStorage.setItem('multiplayerEmotesEnabled', v ? 'true' : 'false'); } catch {} }} multiplayerChatEnabled={multiplayerChatEnabled} setMultiplayerChatEnabled={(v) => { setMultiplayerChatEnabled(v); try { gameStorage.setItem('multiplayerChatEnabled', v ? 'true' : 'false'); } catch {} }} shown={true} onClose={() => setSettingsModal(false)} session={session} setSession={setSession} ws={ws} onOpenAbout={showAboutPanel ? () => setAboutOpen(true) : undefined} />}
@@ -6340,41 +6890,20 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 <Modal
                     isOpen={leaveConfirmOpen}
                     onClose={() => setLeaveConfirmOpen(false)}
-                    title={text("areYouSure")}
+                    title={leaveConfirm?.invite ? text("youGotInvite", { from: leaveConfirm.from }) : text("areYouSure")}
                     actions={
                         <>
                             <button onClick={() => setLeaveConfirmOpen(false)}>{text("cancel")}</button>
                             <button onClick={() => {
                                 setLeaveConfirmOpen(false);
-                                backBtnPressed(leaveConfirm?.queueNextGame, leaveConfirm?.nextGameType, true);
+                                if (!leaveConfirmOpen || !leaveStillApplies) return;
+                                if (leaveConfirm.invite) sendMessage(leaveConfirm.invite);
+                                else backBtnPressed(leaveConfirm.queueNextGame, leaveConfirm.nextGameType, true);
                             }}>{leaveConfirm ? text(leaveConfirm.confirmKey) : ""}</button>
                         </>
                     }
                 >
-                    <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{leaveConfirm ? text(leaveConfirm.messageKey) : ""}</p>
-                </Modal>
-
-                {/* Friend-invite accept while in a live game — same design as
-                    the leave confirm above. Confirming sends the acceptInvite
-                    the toast would have sent; the server then pulls us out of
-                    the current game (forfeit) and into the friend's party. */}
-                <Modal
-                    isOpen={inviteConfirmOpen}
-                    onClose={() => setInviteConfirmOpen(false)}
-                    title={text("areYouSure")}
-                    actions={
-                        <>
-                            <button onClick={() => setInviteConfirmOpen(false)}>{text("cancel")}</button>
-                            <button onClick={() => {
-                                setInviteConfirmOpen(false);
-                                try {
-                                    ws?.send(JSON.stringify({ type: 'acceptInvite', code: inviteConfirm?.code, invitedById: inviteConfirm?.invitedById }));
-                                } catch (e) {}
-                            }}>{text("join")}</button>
-                        </>
-                    }
-                >
-                    <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{inviteConfirm ? text("acceptInviteWarning", { from: inviteConfirm.from }) : ""}</p>
+                    <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{leaveConfirm ? text(leaveConfirm.messageKey, { from: leaveConfirm.from }) : ""}</p>
                 </Modal>
 
                 {connectionErrorModalShown && <AlertModal
@@ -6394,13 +6923,26 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
 
 
+                {modeScreens.map((m, i) => <React.Fragment key={i}>{m.render()}</React.Fragment>)}
+
+                {cgIntro !== 'gone' && (
+                    <LandingIntro
+                        heading={text('countryGuesserHeading')}
+                        intro={text('countryGuesserIntro')}
+                        leaving={cgIntro === 'leaving'}
+                        poster={CG_POSTER}
+                        posterOut={cgStreetReady && cgIntro === 'leaving'}
+                        onPlay={() => setCgIntro('leaving')}
+                    />
+                )}
+
                 {screen === "singleplayer" && <div className="home__singleplayer">
                     <GameUI
                         mapSwitchMaskShown={mapSwitchMaskShown}
                         inCoolMathGames={inCoolMathGames}
                         inGameDistribution={inGameDistribution}
                         miniMapShown={miniMapShown} setMiniMapShown={setMiniMapShown}
-singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound} showDiscordModal={showDiscordModal} setShowDiscordModal={setShowDiscordModal} inCrazyGames={inCrazyGames} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} mapModal={mapModal} latLong={latLong} loadLocation={loadLocation} gameOptions={gameOptions} setGameOptions={setGameOptions} />
+blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound} showDiscordModal={showDiscordModal} setShowDiscordModal={setShowDiscordModal} inCrazyGames={inCrazyGames} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} mapModal={mapModal} latLong={latLong} loadLocation={loadLocation} gameOptions={gameOptions} setGameOptions={setGameOptions} />
                 </div>}
 
                 {screen === "countryGuesser" && <div className="home__singleplayer">
@@ -6409,7 +6951,7 @@ singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound
                         inCoolMathGames={inCoolMathGames}
                         inGameDistribution={inGameDistribution}
                         miniMapShown={miniMapShown} setMiniMapShown={setMiniMapShown}
-singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound} showDiscordModal={showDiscordModal} setShowDiscordModal={setShowDiscordModal} inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} countryGuesser={true} countryGuessrMode={countryGuessrMode} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} mapModal={mapModal} latLong={latLong} loadLocation={loadLocation} gameOptions={gameOptions} setGameOptions={setGameOptions} />
+blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound} showDiscordModal={showDiscordModal} setShowDiscordModal={setShowDiscordModal} inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons && cgIntro === 'gone'} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} countryGuesser={true} countryGuessrMode={countryGuessrMode} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} mapModal={mapModal} latLong={latLong} loadLocation={loadLocation} gameOptions={modeGameOptions} setGameOptions={setGameOptions} />
                 </div>}
 
                 {/* Mounts under the welcome overlay right away: the round-1
@@ -6421,7 +6963,8 @@ singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound
                         inGameDistribution={inGameDistribution}
                         miniMapShown={miniMapShown} setMiniMapShown={setMiniMapShown}
                         welcomeOverlayShown={welcomeOverlayShown}
-                        inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} onboarding={onboarding} countryGuesser={onboarding?.mode && onboarding.mode !== "classic"} setOnboarding={setOnboarding} backBtnPressed={backBtnPressed} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} latLong={latLong} loadLocation={loadLocation} gameOptions={gameOptions} setGameOptions={setGameOptions} />
+                        loginModalOpen={loginModalOpen}
+                        inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons && cgIntro === 'gone'} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} onboarding={onboarding} countryGuesser={onboarding?.mode && onboarding.mode !== "classic"} setOnboarding={setOnboarding} backBtnPressed={backBtnPressed} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} latLong={latLong} loadLocation={loadLocation} gameOptions={modeGameOptions} setGameOptions={setGameOptions} />
                 </div>}
 
                 {screen === "onboarding" && onboarding?.completed &&
@@ -6489,6 +7032,7 @@ singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound
 
                 {screen === "multiplayer" && <div className="home__multiplayer">
                     <MultiplayerHome
+                        pendingPartyLink={!!pendingPartyLink}
                         partyModalShown={partyModalShown}
                         setPartyModalShown={setPartyModalShown}
                         multiplayerError={multiplayerError}
@@ -6505,7 +7049,9 @@ singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound
                     />
                 </div>}
 
-                {multiplayerGameUiShown && (
+                {partyScreenShown ? partyModeScreen.renderParty({ multiplayerState, ws, timeOffset, backBtnPressed, blocked: !multiplayerState.connected || rejoinPending() })
+                    : partyBackToLobby && partyFrameRef.current.screen.renderParty({ multiplayerState: partyFrameRef.current.state, ws, timeOffset, backBtnPressed, blocked: true, leaving: true })}
+                {multiplayerGameUiShown && !partyModeScreen && (
                     <GameUI
                         inCoolMathGames={inCoolMathGames}
                         inGameDistribution={inGameDistribution}
@@ -6563,9 +7109,10 @@ singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound
 document.addEventListener(
   'wheel',
   function touchHandler(e) {
-    if (e.ctrlKey) {
-      e.preventDefault();
-    }
+    if (!e.ctrlKey) return;
+    // Let a trackpad pinch restore an already magnified page.
+    if (e.deltaY > 0 && window.visualViewport?.scale > 1) return;
+    e.preventDefault();
   },
   { passive: false }
 );

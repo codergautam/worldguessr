@@ -92,14 +92,6 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-
-    /* The JS already snaps the number under reduced motion; kill the flourish
-       too rather than leaving a scale pop with no count behind it. */
-    .elo-value--counting {
-        animation: none;
-    }
-}
 
 
 /* ═══ 2. LEAGUE TIER STRIP (components/eloView.js) ═════════════════════════ */
@@ -368,7 +360,7 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     padding: 12px 14px;
     border-radius: 14px;
     border: 1px solid rgba(255, 215, 0, 0.3);
-    background: rgba(8, 10, 9, 0.96);
+    background: #080a09;
     box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
     text-align: left;
     cursor: default;
@@ -419,11 +411,6 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     color: rgba(255, 255, 255, 0.5);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .s1-ogCard {
-        transition: none;
-    }
-}
 
 @media (max-width: 480px) {
     .s1-badges {
@@ -503,4 +490,782 @@ div:hover .s1-league-threshold:not(.s1-league-threshold--shown) {
     /* <p> between the VS label and the countdown: kill the UA margins, keep a
        hair of separation from the VS above. */
     margin: 0.2rem 0 0;
+}
+
+
+/* Both profile hosts measure the available space after navigation and gutters. */
+.public-profile-body, .account-modal-body { container: profile / inline-size; }
+.player-dashboard {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(12px, 1.4cqw, 18px);
+    font-family: Lexend, sans-serif;
+    color: white;
+    font-variant-numeric: tabular-nums;
+    --card-height: clamp(300px, 90cqw, 440px);
+    /* Everything the 1v1/2v2 switch moves shares one smooth curve and time. */
+    --elo-ease: cubic-bezier(.65, 0, .35, 1);
+    --elo-time: 440ms;
+    /* The count-up's length and curve, for anything that fills alongside it. */
+    --count-time: 550ms;
+    --count-ease: cubic-bezier(.33, 1, .68, 1);
+}
+
+/* Five labels and four gaps need ~300px. Allow another 360px for
+   the chart title, filter, gutters and a useful plot. */
+@container profile (min-width: 680px) {
+    .player-dashboard {
+        grid-template-columns: minmax(310px, 43.5fr) minmax(0, 56.5fr);
+        --card-height: clamp(300px, 40.5cqw, 490px);
+    }
+}
+
+/* On a tall window the public profile's side-by-side cards grow into the
+   spare height, up to a shape that still reads as two cards. */
+@media (min-height: 700px) {
+    @container profile (min-width: 991px) {
+        .public-profile-body .player-dashboard {
+            --card-height: max(clamp(300px, 40.5cqw, 490px), min(100dvh - 200px, 60cqw));
+        }
+    }
+}
+
+.player-summary, .player-chart {
+    container-type: inline-size;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: var(--card-height);
+    border-radius: clamp(16px, 2cqw, 24px);
+    border: 1px solid rgba(255,255,255,.23);
+    background: linear-gradient(135deg, rgba(255,255,255,.105), rgba(255,255,255,.025)), rgba(13,47,40,.77);
+    box-shadow: 0 10px 28px rgba(0,0,0,.18);
+}
+
+.player-summary {
+    justify-content: space-evenly;
+    align-items: center;
+    padding: 4px clamp(9px, 1.4cqw, 18px);
+    gap: 12px;
+}
+
+.profile-score {
+    display: flex;
+    align-items: baseline;
+    gap: .18em;
+    font-size: min(16cqw, 76px, calc(98cqw / (var(--digits) * .67 + 1.08)));
+    font-weight: 700;
+    line-height: 1.15;
+    text-shadow: 0 0 18px rgba(255, 200, 0, .3);
+}
+.profile-score > span { display: grid; }
+/* While counting, the shorter number sits against the unit, not at the far edge. */
+.profile-score > span > span { justify-self: end; }
+.profile-score > span > span { grid-area: 1 / 1; color: #ffce00; }
+.profile-score [aria-hidden] { visibility: hidden; }
+.profile-score small { font-size: max(15px, .39em); text-shadow: none; }
+
+/* One column: the card is as tall as its content, never padded out. */
+@container profile (max-width: 679px) {
+    /* Equal padding above the number and below the last row; the gap under the
+       number is what clears the rank ribbon. */
+    .player-summary.xp-summary { min-height: 0; justify-content: flex-start; gap: 22px; padding-block: clamp(26px, 7cqw, 36px); }
+    .xp-summary .profile-score { line-height: 1; }
+    .xp-summary:has(> .elo-ribbon) > .profile-score { margin-bottom: clamp(8px, 10cqw - 30px, 14px); }
+}
+
+/* The XP total sits above the facts, so it is smaller than the ELO rating. */
+.xp-summary .profile-score { font-size: min(11cqw, 52px, calc(98cqw / (var(--digits) * .67 + 1.08))); }
+/* On a phone the centred total would run under the rank ribbon, so it moves
+   left, in line with the rows under it. */
+@container (max-width: 359px) {
+    .xp-summary:has(> .elo-ribbon) > .profile-score {
+        align-self: flex-start;
+        margin-left: 3%;
+        font-size: min(11cqw, calc((97cqw - clamp(70px, 22cqw, 108px) - 4cqw - 14px) / (var(--digits) * .42 + 1.29)));
+    }
+}
+/* Wider, it stays centred and a long total shrinks to clear the ribbon on
+   both sides (the ribbon's width is .elo-ribbon's --ribbon-width). */
+@container (min-width: 360px) {
+    .xp-summary:has(> .elo-ribbon) > .profile-score {
+        font-size: min(11cqw, 52px, calc(98cqw / (var(--digits) * .67 + 1.08)),
+            calc((100cqw - 2 * (clamp(70px, 22cqw, 108px) + 4cqw + 8px)) / (var(--digits) * .42 + 1.29)));
+    }
+}
+
+.player-facts {
+    display: grid;
+    gap: clamp(12px, 4.5cqw, 24px);
+    width: 94%;
+    font-size: clamp(15px, 5cqw, 24px);
+    font-weight: 500;
+}
+.player-facts > div {
+    display: grid;
+    grid-template-columns: 1.5em 1fr auto;
+    align-items: center;
+    gap: .55em;
+    overflow-wrap: anywhere;
+}
+.player-facts svg { width: 1.45em; height: 1.45em; }
+.player-facts strong { text-align: right; font-size: 1.08em; }
+/* The OG badge sits before the joined time on its row, sized from the row's text. */
+.player-facts strong:has(.s1-badges) { display: inline-flex; flex-wrap: wrap-reverse; align-items: center; justify-content: flex-end; gap: .25em .4em; }
+/* Where the row is tight the badge drops under the time (wrap-reverse); the label never breaks mid-word. */
+.player-facts > div:has(.s1-badges) > span { overflow-wrap: normal; }
+.player-facts .s1-badges--compact .s1-badge { gap: .3em; padding: .2em .5em; font-size: max(11px, .6em); }
+.player-facts .s1-badges--compact .s1-badge__icon { display: grid; font-size: .95em; }
+.player-facts .s1-badges--compact .s1-badge__ogTag { font-size: 1em; }
+.player-edit { display: flex; width: 100%; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.player-edit .account-profile-action {
+    flex: 1 1 120px;
+    margin: 0;
+    padding: 10px 6px;
+    min-height: clamp(44px, 14cqw, 66px);
+    font-size: clamp(12px, 4.3cqw, 20px);
+    text-transform: none;
+    letter-spacing: normal;
+}
+.player-edit .account-profile-action:not(.account-profile-action--required) {
+    background: linear-gradient(160deg, #278334, #195428);
+    box-shadow: inset 0 0 12px #77ff7124, 0 3px 10px #0003;
+    border: 1px solid #61d76b;
+}
+.player-edit .account-profile-action:hover { filter: brightness(1.15); }
+.player-edit .account-profile-action svg { flex-shrink: 0; }
+.player-warning { color: #ffd465; display: flex; gap: 8px; align-items: center; }
+.player-warning svg { flex-shrink: 0; }
+.player-chart { padding: clamp(16px, 2.1cqw, 26px) clamp(16px, 2.8cqw, 34px); gap: 14px; }
+.player-chart header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.player-chart h3 {
+    margin: 0;
+    font: 700 clamp(17px, 5.8cqw, 32px)/1.2 Lexend, sans-serif;
+    color: white;
+}
+.chart-controls { display: flex; gap: 8px; margin-left: auto; }
+@container (max-width: 520px) {
+    .chart-controls .chart-filter summary { padding-inline: 9px; gap: 6px; }
+    .chart-controls .chart-filter:first-child .chart-menu { right: auto; left: 0; }
+}
+.chart-filter { position: relative; }
+.chart-filter summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: .6em;
+    font: 600 clamp(13px, 2.8cqw, 15px) Lexend, sans-serif;
+    padding: 7px 14px;
+    border-radius: 40px;
+    border: 1px solid rgba(255,255,255,.18);
+    background: rgba(255,255,255,.11);
+}
+.chart-filter summary::-webkit-details-marker { display: none; }
+.chart-filter summary::after {
+    content: "";
+    width: .54em;
+    height: .54em;
+    margin-top: -.25em;
+    transform: rotate(45deg);
+    border: solid white;
+    border-width: 0 .15em .15em 0;
+}
+.chart-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 5;
+    display: grid;
+    gap: 2px;
+    padding: 6px;
+    min-width: max(100%, 132px);
+    box-sizing: border-box;
+    background: #193a34;
+    border: 1px solid rgba(255,255,255,.24);
+    border-radius: 16px;
+    box-shadow: 0 10px 24px #0005;
+}
+.chart-menu button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    border: none;
+    background: transparent;
+    color: white;
+    padding: 9px 12px;
+    cursor: pointer;
+    border-radius: 10px;
+    font: 500 15px Lexend, sans-serif;
+    text-align: left;
+    white-space: nowrap;
+}
+.chart-menu button:hover { background: #ffffff14; }
+/* The chosen option: bold, with a check at the end. */
+.chart-menu button[aria-selected="true"] { font-weight: 700; background: rgba(76, 175, 80, .22); }
+.chart-menu button[aria-selected="true"]::after {
+    content: "";
+    width: .32em;
+    height: .62em;
+    margin: -.2em .15em 0 0;
+    transform: rotate(45deg);
+    border: solid #7be08a;
+    border-width: 0 .15em .15em 0;
+}
+.chart-dates { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.chart-dates input {
+    box-sizing: border-box;
+    min-width: 0;
+    flex: 1 1 120px;
+    padding: 7px;
+    color-scheme: dark;
+    color: white;
+    background: #ffffff14;
+    border: 1px solid #ffffff30;
+    border-radius: 8px;
+}
+.player-plot { flex: 1; min-height: 170px; position: relative; }
+.player-plot canvas { position: absolute; inset: 0; }
+
+/* The graph's tooltip (components/XPGraph.js, showTip). */
+.chart-tip {
+    position: absolute;
+    z-index: 2;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font: 13px Lexend, sans-serif;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.7);
+    background: rgba(7, 26, 22, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    transform: translate(-50%, calc(-100% - 12px));
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 200ms ease-in, left 260ms cubic-bezier(.25, .9, .35, 1), top 260ms cubic-bezier(.25, .9, .35, 1);
+}
+.chart-tip--appear { transition: none; }
+.chart-tip strong { display: block; font-size: 15px; color: white; }
+.chart-tip strong span { margin-left: 8px; color: inherit; }
+.player-plot [role="status"] { position: absolute; inset: 0; display: grid; align-content: center; text-align: center; }
+
+.elo-switch {
+    position: relative;
+    display: flex;
+    width: auto;
+    padding: 4px;
+    border-radius: 30px;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.elo-switch button {
+    font: 600 clamp(14px, 3.6cqw, 18px) Lexend, sans-serif;
+    color: white;
+    background: transparent;
+    border: 0;
+    border-radius: 26px;
+    width: clamp(64px, 18cqw, 104px);
+    height: clamp(32px, 7.5cqw, 40px);
+    cursor: pointer;
+    position: relative;
+    transition: background 160ms;
+}
+
+.elo-switch button[aria-pressed="false"]:hover { background: rgba(255, 255, 255, 0.1); }
+
+/* The green pill slides to the chosen side. */
+.elo-switch::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc(50% - 4px);
+    border-radius: 26px;
+    background: #4CAF50;
+    transition: transform var(--elo-time) var(--elo-ease);
+}
+
+.elo-switch[data-team="true"]::before { transform: translateX(100%); }
+
+/* What the switch changes fades in where it stands. */
+.elo-summary[data-switched] .elo-rise { animation: elo-rise var(--elo-time) ease backwards; }
+
+@keyframes elo-rise {
+    from { opacity: 0; }
+}
+
+/* Folds to nothing on the 2v2 side: leagues are a 1v1 thing. The badges are not
+   clipped (their glow and the cutoff chip reach outside), so they fade out
+   before the fold closes and fade in once it has mostly opened. */
+.elo-leagues {
+    display: grid;
+    grid-template-rows: 1fr;
+    width: 100%;
+    transition: grid-template-rows var(--elo-time) var(--elo-ease), margin var(--elo-time) var(--elo-ease), opacity 240ms ease 200ms, visibility 0s;
+}
+
+.elo-leagues > div { min-height: 0; }
+
+.elo-leagues[data-folded="true"] {
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
+    visibility: hidden;
+    transition: grid-template-rows var(--elo-time) var(--elo-ease), margin var(--elo-time) var(--elo-ease), opacity 160ms ease, visibility 0s var(--elo-time);
+}
+
+/* The league emoji, evenly spaced on one thin line that fills up to the rating. */
+.elo-track {
+    --tile-width: clamp(30px, 9.5cqw, 44px);
+    --tile-height: var(--tile-width);
+    --bar-height: 3px;
+    position: relative;
+    display: flex;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 8px 0 0;
+}
+
+/* Without container units (Safari before 16) these sizes would be dropped
+   entirely, leaving a collapsed track and card. */
+@supports not (width: 1cqw) {
+    .player-dashboard { --card-height: 380px; }
+    .elo-track { --tile-width: 40px; }
+}
+
+.elo-track > [role="listitem"] {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: clamp(10px, 3.1cqw, 14px);
+    color: #c9d6d1;
+}
+
+/* From the first badge's centre to the last one's, behind the badges. */
+.elo-track-line {
+    position: absolute;
+    left: calc(50% / var(--count));
+    right: calc(50% / var(--count));
+    top: calc(8px + (var(--tile-height) - var(--bar-height)) / 2);
+    height: var(--bar-height);
+    border-radius: 99px;
+    background: rgba(255, 255, 255, .14);
+    pointer-events: none;
+}
+.elo-track-line i {
+    display: block;
+    /* The progress toward the next league is measured across the visible gap
+       between the two badges, not from the current badge's hidden centre. */
+    width: calc(var(--milestone) + var(--tile-width) / 2
+        + var(--within) * (100% / (var(--count) - 1) - var(--tile-width)));
+    height: 100%;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, .85);
+    /* Fills in step with the rating's count-up (components/profileScore.js). */
+    animation: elo-fill var(--count-time) var(--count-ease) backwards;
+}
+
+@keyframes elo-fill {
+    from { width: 0; }
+}
+
+/* Each league is a round badge: its emoji on a tint of its colour, edged in it. */
+.elo-stop {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: var(--tile-width);
+    height: var(--tile-height);
+    border-radius: 50%;
+    border: 2px solid var(--league);
+    background:
+        linear-gradient(color-mix(in srgb, var(--league) 32%, transparent), color-mix(in srgb, var(--league) 32%, transparent)),
+        #16352e;
+    font-size: calc(var(--tile-width) * .52);
+    line-height: 1;
+}
+
+/* The current league's edge is gold instead of its own colour: one outline. */
+.elo-stop--current { border: 3px solid #ffd43c; box-shadow: 0 0 12px rgba(255, 212, 60, .35); }
+.elo-stop--current.elo-stop--legend { border-color: #ff5670; box-shadow: 0 0 12px rgba(255, 86, 112, .35); }
+
+/* Leagues above the player's are greyed out. */
+.elo-track > [role="listitem"]:not(.elo-reached) .elo-stop {
+    border-color: rgba(255, 255, 255, .16);
+    background: #16352e;
+}
+/* Only the emoji fades: the badge stays solid so the line never shows through. */
+.elo-stop i { font-style: normal; }
+.elo-track > [role="listitem"]:not(.elo-reached) .elo-stop i { font-size: .88em; filter: grayscale(.8); opacity: .45; }
+.elo-track > [role="listitem"]:not(.elo-reached) strong { color: rgba(255, 255, 255, .5); }
+
+.elo-track strong { margin-top: clamp(8px, 2.6cqw, 12px); font-weight: 400; color: #dfe8e4; }
+.elo-track [aria-current="true"] strong { color: #ffd43c; font-weight: 600; }
+.elo-track [aria-current="true"] strong.elo-track-legend { color: #ff5670; }
+
+/* A wash in the league's colour (teal on 2v2) from the top of the card. */
+@property --aura { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+.elo-summary {
+    padding: clamp(12px, 3.5cqw, 22px) clamp(14px, 4.5cqw, 28px) clamp(24px, 7cqw, 34px);
+    justify-content: flex-start;
+    --elo-gap: clamp(16px, 4.5cqw, 26px);
+    background:
+        radial-gradient(130% 75% at 50% 0%, color-mix(in srgb, var(--aura) 30%, transparent), transparent 72%),
+        linear-gradient(135deg, rgba(255,255,255,.105), rgba(255,255,255,.025)),
+        rgba(13,47,40,.77);
+    transition: --aura var(--elo-time) var(--elo-ease);
+}
+/* Arriving from the Profile tab, the wash fades in instead of appearing. It
+   must outrank the inline --aura, hence !important. */
+@starting-style {
+    .elo-summary { --aura: transparent !important; }
+}
+
+/* The folded side (leagues on 2v2, team stats on 1v1) gives its gap back, so the
+   gap is set here, above the shared .player-summary gaps in the media rules. */
+.player-summary.elo-summary { gap: var(--elo-gap); }
+.elo-summary > .elo-leagues[data-folded="true"] { margin-top: calc(-1 * var(--elo-gap)); }
+
+/* The switch row stays at the top whichever side is chosen; the rest is
+   centred in the space below it. */
+.elo-summary > .elo-hero { margin-top: auto; }
+.elo-summary > :last-child { margin-bottom: auto; }
+
+/* One column: the card is as tall as its content, never padded out. */
+@container profile (max-width: 679px) {
+    .elo-summary { min-height: 0; }
+}
+
+.elo-no-games { text-align: center; font-size: clamp(13px, 3.8cqw, 17px); color: rgba(255, 255, 255, .7); }
+
+/* The switch on the left, the global rank on the right. */
+.elo-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+}
+
+@property --ribbon-top { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --ribbon-bottom { syntax: "<color>"; inherits: false; initial-value: transparent; }
+
+/* The global rank on a ribbon hanging from the card's top right corner. */
+.elo-ribbon {
+    --ribbon-width: clamp(70px, 22cqw, 108px);
+    position: absolute;
+    top: -1px;
+    right: 2.5%;
+    filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
+    animation: elo-ribbon 300ms ease-out backwards;
+}
+.elo-ribbon > div {
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 12px), 0 100%);
+    background: linear-gradient(var(--ribbon-top), var(--ribbon-bottom));
+    transition: --ribbon-top var(--elo-time) var(--elo-ease), --ribbon-bottom var(--elo-time) var(--elo-ease), color var(--elo-time) var(--elo-ease);
+}
+.elo-ribbon > div > div {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: var(--ribbon-width);
+    padding: 9px 4px 20px;
+    box-sizing: border-box;
+    text-align: center;
+}
+/* The label wraps to the ribbon's width; the number never does. */
+.elo-ribbon span {
+    font-size: clamp(9px, 2.9cqw, 13px);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: inherit;
+}
+.elo-ribbon strong {
+    font-size: min(6cqw, calc(var(--ribbon-width) * 1.3 / var(--characters)), 26px);
+    font-weight: 700;
+    white-space: nowrap;
+    color: inherit;
+}
+@keyframes elo-ribbon {
+    from { opacity: 0; transform: translateY(-8px); }
+}
+
+/* The league's emoji beside the rating, with the league's name under it. */
+.elo-hero {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(10px, 4cqw, 26px);
+}
+.elo-hero > div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.elo-hero .profile-score {
+    font-size: min(13cqw, 64px, calc(80cqw / (var(--digits) * .67 + 1.08)));
+    line-height: 1;
+    text-shadow: none;
+}
+.elo-hero .profile-score > span > span { color: white; }
+.elo-hero-league {
+    font-size: clamp(16px, 4.6cqw, 22px);
+    font-weight: 600;
+    letter-spacing: .02em;
+    line-height: 1.1;
+    color: #ffd43c;
+}
+.elo-hero-league.elo-track-legend { color: #ff5670; }
+.elo-unrated { font-size: clamp(16px, 4cqw, 20px); }
+
+.elo-banner-record { width: 100%; max-width: 480px; align-self: center; display: flex; flex-direction: column; gap: 2px; }
+
+/* Wins and losses at the two ends of the bar. */
+.elo-versus {
+    display: flex;
+    align-items: center;
+    gap: clamp(10px, 3cqw, 16px);
+    font-size: clamp(14px, 4.2cqw, 20px);
+    white-space: nowrap;
+}
+
+.elo-versus > strong:first-child { color: #4ade80; }
+.elo-versus > strong:last-child { color: #ff6b6b; }
+/* The win rate and the streak read alike: a white number and a quieter label. */
+.elo-record-stats .elo-winrate, .elo-record-stats .elo-streak { font-size: .9em; color: rgba(255, 255, 255, .72); }
+.elo-record-stats .elo-winrate strong, .elo-record-stats .elo-streak strong { font-weight: 700; color: #fff; }
+
+/* A taller hover target around the thin bar; the draw count hangs above it. */
+.elo-record-track { position: relative; flex: 1; padding-block: 8px; }
+.elo-draws-hit { position: absolute; top: 0; bottom: 0; transform: translateX(-50%); cursor: default; }
+
+/* While the count shows, a soft white glow blooms over the white part. */
+.elo-draws-hit::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: radial-gradient(rgba(255, 255, 255, .6), rgba(255, 255, 255, 0) 70%);
+    transform: translate(-50%, -50%) scale(.3);
+    opacity: 0;
+    transition: opacity 180ms ease, transform 300ms cubic-bezier(.3, 1.5, .5, 1);
+    pointer-events: none;
+}
+.elo-record-track[data-open="true"] .elo-draws-hit::before { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+/* The count springs up out of the white part, with a small arrow pointing at it. */
+.elo-draws-tip {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    transform: translate(-50%, 8px) scale(.6);
+    transform-origin: 50% 100%;
+    padding: 3px 8px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: white;
+    white-space: nowrap;
+    background: rgba(7, 26, 22, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 140ms ease, transform 320ms cubic-bezier(.3, 1.6, .5, 1);
+}
+.elo-draws-tip::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    transform: translateX(-50%);
+    border: 5px solid transparent;
+    border-top-color: rgba(7, 26, 22, 0.96);
+}
+.elo-draws-tip[data-open="true"] { opacity: 1; transform: translate(-50%, 0) scale(1); }
+
+/* Each part is as wide as its share of the games, and slides when the switch flips. */
+.elo-record-bar {
+    display: flex;
+    justify-content: space-between;
+    height: 6px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.16);
+}
+.elo-record-bar i { flex: 0 0 0; transition: flex-grow var(--elo-time) var(--elo-ease); }
+.elo-record-bar .elo-wins { background: #4ade80; }
+.elo-record-bar .elo-draws { background: #6b7b76; }
+.elo-record-bar .elo-losses { background: #ff6b6b; }
+
+.elo-record-stats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px clamp(14px, 5cqw, 26px);
+    color: #f2f6f5;
+    font-size: clamp(12px, 4.1cqw, 19px);
+    white-space: nowrap;
+}
+button.elo-streak {
+    display: inline-grid;
+    align-items: center;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 6px 0;
+    margin: -6px 0;
+    cursor: pointer;
+}
+/* Center the team rating and record as a group below the switch. The rating
+   keeps the 1v1 size (both are sized for the longer rating). */
+.elo-summary[data-team="true"] .elo-banner-record {
+    margin-top: clamp(8px, 10cqw - 24px, 24px);
+    gap: clamp(18px, 7cqw, 32px);
+}
+.elo-summary[data-team="true"] .elo-record-stats {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: clamp(13px, 3.6cqw, 17px);
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.elo-summary[data-team="true"] .elo-record-stats > * { flex: 1; min-width: 0; }
+.elo-summary[data-team="true"] .elo-record-stats strong {
+    display: block;
+    margin-bottom: 5px;
+    font-size: clamp(20px, 7cqw, 34px);
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+/* Hover cross-fades between the current and the best streak in place. */
+.elo-streak span { grid-area: 1 / 1; color: inherit; transition: opacity 220ms ease, filter 220ms ease; }
+.elo-streak span[hidden] { display: block; opacity: 0; filter: blur(3px); pointer-events: none; }
+
+@container (max-width: 420px) {
+    .elo-track > [role="listitem"]:last-child .s1-league-threshold {
+        left: auto;
+        right: 0;
+        transform: none;
+    }
+}
+
+.account-tab-content, .player-plot, .chart-menu, .chart-dates {
+    animation: elo-rise 240ms ease-out backwards;
+}
+
+/* Between Profile and ELO the two card frames hold still and only what is
+   inside them fades (data-swap, components/accountModal.js). */
+.account-tab-content[data-swap] { animation: none; }
+.account-tab-content[data-swap] :is(.player-summary, .player-chart) > *,
+.account-tab-content[data-swap] .profile-actions {
+    animation: elo-rise 260ms ease-out backwards;
+}
+
+/* In the account modal stacked cards fill the height under the tabs, as the
+   History and Friends panels do. */
+.account-modal-content[data-dashboard="true"] .account-tab-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+}
+.account-tab-content > .profile-content { flex: 1 0 auto; height: auto; }
+.account-tab-content > .player-dashboard,
+.account-tab-content > .profile-content > .player-dashboard { flex: 1 0 auto; }
+/* Side by side, the cards keep their own height instead of stretching to a
+   tall window. */
+@container profile (min-width: 680px) {
+    .account-tab-content > .player-dashboard,
+    .account-tab-content > .profile-content > .player-dashboard { flex: none; }
+}
+/* Stacked, the summary keeps its own height and the graph takes the rest. */
+@container profile (max-width: 679px) {
+    .account-tab-content .player-dashboard { grid-template-rows: auto 1fr; }
+}
+@media (max-aspect-ratio: 4/3) and (min-height: 620px) {
+    @container profile (min-width: 560px) and (max-width: 990px) {
+        .account-tab-content .player-dashboard { grid-template-rows: auto 1fr; }
+        .account-tab-content > .player-dashboard,
+        .account-tab-content > .profile-content > .player-dashboard { flex: 1 0 auto; }
+    }
+}
+.chart-filter summary, .chart-menu button { transition: background 160ms ease; }
+.chart-filter summary::after { transition: transform 180ms ease; }
+.chart-filter[open] summary::after { transform: translate(3px, 3px) rotate(225deg); }
+
+.chart-empty { justify-items: center; gap: 7px; color: #d0e0da; }
+.chart-empty svg {
+    box-sizing: content-box;
+    width: 1.8em;
+    height: 1.8em;
+    padding: 1em;
+    color: #91dfa9;
+    background: #61e59420;
+    border: 1px solid #92ffbc40;
+    border-radius: 50%;
+    margin-bottom: 5px;
+}
+.chart-empty strong { font-size: clamp(18px, 5cqw, 26px); color: white; }
+.chart-empty p { margin: 4px 0; max-width: 28ch; }
+.player-chart:has(.chart-empty) .player-plot { min-height: 154px; }
+@container profile (max-width: 679px) {
+    .player-chart { min-height: clamp(255px, 76cqw, 400px); }
+    .player-chart:has(.chart-empty) { min-height: 0; }
+}
+
+/* A tall portal has space for a full-width time axis. Keep the compact
+   two-column composition in landscape frames of the same width. */
+@media (max-aspect-ratio: 4/3) and (min-height: 620px) {
+    @container profile (min-width: 560px) and (max-width: 990px) {
+        .player-dashboard { grid-template-columns: 1fr; --card-height: clamp(320px, 43dvh, 420px); }
+        .player-chart { min-height: clamp(235px, 36dvh, 510px); }
+        .player-chart h3 { font-size: 28px; }
+        .player-summary { gap: 6px; padding: 10px 3%; }
+        .player-facts { gap: 18px; font-size: clamp(16px, 3cqw, 22px); width: 80%; }
+        .profile-score { font-size: min(10cqw, 72px); }
+        .player-edit { width: 85%; }
+        .player-edit .account-profile-action { min-height: 54px; font-size: 18px; }
+        .elo-switch button { width: 16cqw; height: 40px; font-size: 19px; }
+        .elo-hero .profile-score { font-size: min(10cqw, 72px); }
+        .elo-hero-league { font-size: min(3.6cqw, 26px); }
+        .elo-banner-record { width: min(80%, 420px); align-self: center; }
+        .elo-versus { font-size: 22px; }
+        .elo-leagues { width: min(100%, 680px); }
+        .elo-track { --tile-width: min(8.5cqw, 58px); }
+        .elo-track strong { font-size: 16px; }
+    }
+}
+
+/* Small landscape game frames keep the record and chart in view together. */
+@media (max-height: 540px) {
+    @container profile (min-width: 610px) {
+        .player-dashboard {
+            grid-template-columns: minmax(285px, 43.5fr) minmax(0, 56.5fr);
+            --card-height: clamp(260px, calc(100dvh - 115px), 40.5cqw);
+        }
+        .player-summary { gap: 5px; padding-block: 6px; }
+        .player-chart { padding: 12px; }
+        .player-facts { gap: 5cqw; }
+    }
 }

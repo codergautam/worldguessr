@@ -50,15 +50,6 @@ const CELLS = MAX_EMOTE_BAR;
 /** What an empty cell shows. Fullwidth plus, so it optically matches a glyph. */
 const EMPTY_GLYPH = '＋';
 
-function prefersReducedMotion() {
-  if (typeof window === 'undefined' || !window.matchMedia) return false;
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch (e) {
-    return false;
-  }
-}
-
 /**
  * Play the landing on every cell whose contents just changed.
  *
@@ -72,7 +63,7 @@ function prefersReducedMotion() {
  * ripple is what makes it read as one movement rather than twelve.
  */
 function playLandings(cellEls, changed) {
-  if (!changed.length || prefersReducedMotion()) return;
+  if (!changed.length) return;
   const first = changed[0];
   for (const index of changed) {
     const el = cellEls[index];
@@ -143,7 +134,7 @@ const EmoteWheel = memo(function EmoteWheel({
     const el = rootRef.current;
     if (!el || typeof el.scrollIntoView !== 'function') return;
     el.scrollIntoView({
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      behavior: 'smooth',
       block: 'nearest',
     });
   }, [landedAt]);

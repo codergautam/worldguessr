@@ -1,0 +1,52 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1161,16 +1161,17 @@
+     const releasePan = (e) => {
+       if (e.key === heldKey) stopPan();
+     };
+-    const panVertical = (e) => {
++    const panArrow = (e) => {
+       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+-      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
++      const x = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
++      const y = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
++      if (!x && !y) return;
+       e.preventDefault();
+       e.stopPropagation();
+       if (e.repeat || heldKey === e.key) return;
+       stopPan();
+       heldKey = e.key;
+-      const direction = e.key === "ArrowUp" ? -1 : 1;
+-      map.panBy([0, direction * 135], {
++      map.panBy([x * 135, y * 135], {
+         duration: 180, easeId: "keyboardHandler", easing: (t) => t * (2 - t), essential: true
+       }, { originalEvent: e });
+       // Join the tap at its easing tail, independent of OS key repeat.
+@@ -1180,15 +1181,15 @@
+         if (now > last) {
+           const t = Math.min(1, (now - start) / 900);
+           const speed = 500 + 1250 * t * t * (3 - 2 * t);
+-          const dy = direction * speed * Math.min(34, now - last) / 1e3;
++          const distance = speed * Math.min(34, now - last) / 1e3;
+           last = now;
+-          map.panBy([0, dy], { duration: 0, essential: true }, { originalEvent: e });
++          map.panBy([x * distance, y * distance], { duration: 0, essential: true }, { originalEvent: e });
+         }
+         if (heldKey === e.key) panFrame = requestAnimationFrame(glide);
+       };
+       panFrame = requestAnimationFrame(glide);
+     };
+-    canvas.addEventListener("keydown", panVertical);
++    canvas.addEventListener("keydown", panArrow);
+     canvas.addEventListener("keyup", releasePan);
+     canvas.addEventListener("blur", stopPan);
+     window.addEventListener("blur", stopPan);
+@@ -1260,7 +1261,7 @@
+     });
+     return () => {
+       stopPan();
+-      canvas.removeEventListener("keydown", panVertical);
++      canvas.removeEventListener("keydown", panArrow);
+       canvas.removeEventListener("keyup", releasePan);
+       canvas.removeEventListener("blur", stopPan);
+       window.removeEventListener("blur", stopPan);

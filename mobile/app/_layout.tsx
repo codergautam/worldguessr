@@ -1,9 +1,11 @@
+import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Stack, usePathname, useSegments } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider, usePathname, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { StyleSheet, View, ActivityIndicator, InteractionManager } from 'react-native';
+import { StyleSheet, View, ActivityIndicator } from 'react-native';
+import { runAfterInteractions } from '../src/utils/afterInteractions';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFonts } from 'expo-font';
 import { JockeyOne_400Regular } from '@expo-google-fonts/jockey-one';
@@ -12,6 +14,7 @@ import {
   Lexend_500Medium,
   Lexend_600SemiBold,
   Lexend_700Bold,
+  Lexend_900Black,
 } from '@expo-google-fonts/lexend';
 import { Asset } from 'expo-asset';
 import * as SplashScreen from 'expo-splash-screen';
@@ -85,6 +88,8 @@ export default function RootLayout() {
     'Lexend-Medium': Lexend_500Medium,
     'Lexend-SemiBold': Lexend_600SemiBold,
     'Lexend-Bold': Lexend_700Bold,
+    // Blink round 3-2-1 / prompt: web's .blink-center text is weight 900.
+    'Lexend-Black': Lexend_900Black,
   });
 
   const [assetsLoaded, setAssetsLoaded] = useState(false);
@@ -134,7 +139,7 @@ export default function RootLayout() {
   // during the first navigation wave can steal the exact frames the user sees,
   // so let the entrance interaction complete before waking them up.
   useEffect(() => {
-    const task = InteractionManager.runAfterInteractions(() => {
+    const task = runAfterInteractions(() => {
       initAnalytics();
       startQueueAnalytics();
       initAds().then(() => preloadInterstitial());
@@ -148,7 +153,7 @@ export default function RootLayout() {
   // root layout owns the one-time start + lifecycle wiring.
   useEffect(() => {
     if (!settingsLoaded) return;
-    const task = InteractionManager.runAfterInteractions(() => initSoundSystem());
+    const task = runAfterInteractions(() => initSoundSystem());
     return () => task.cancel();
   }, [settingsLoaded]);
 
@@ -182,6 +187,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={styles.container} onLayout={handleRootLayout}>
+      <ReducedMotionConfig mode={ReduceMotion.Never} />
       {/* THE BACKDROP BEHIND EVERY ROUTE TRANSITION. On Android,
           react-native-screens detaches the outgoing screen in the same
           fragment transaction that adds the incoming one, so a 'fade' route
@@ -198,10 +204,10 @@ export default function RootLayout() {
           never fades the outgoing screen on a push, so this layer is always
           covered there. One extra image view; the bitmap is expo-image's
           shared cached decode, and every screen above it stays opaque. */}
-      <SiteBackground style={StyleSheet.absoluteFillObject} />
+      <SiteBackground style={StyleSheet.absoluteFill} />
       <LinearGradient
         colors={MATCHMAKING_VEIL_COLORS}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
       <SafeAreaProvider>
@@ -212,6 +218,7 @@ export default function RootLayout() {
             safe-area + gesture context and those providers survive a crash) but
             outside StatusBar (so the status bar style is preserved). */}
         <GlobalErrorBoundary>
+          <ThemeProvider value={NAV_THEME}>
           <Stack
             screenOptions={{
               headerShown: false,
@@ -233,14 +240,21 @@ export default function RootLayout() {
               gestureEnabled: false,
             }}
           >
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            {/* Transparent card: the tab scenes cross-fade over the root photo
+                (app/(tabs)/_layout.tsx). */}
+            <Stack.Screen
+              name="(tabs)"
+              options={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}
+            />
             <Stack.Screen name="(auth)" options={{ headerShown: false }} />
             {/* The multiplayer flow (home → queue/party → game → results) and the
                 daily challenge all crossfade instead of sliding. Every one of these
                 screens sits on the SAME street2 backdrop, so a fade keeps the
                 backdrop continuous and only crossfades the foreground — smooth, and
                 no slide-gap ever exposes the solid green card background. */}
-            {/* queue and game/[id] are TRANSPARENT over the root backdrop above.
+            {/* queue, game/[id], party create/join and the quiz hub are
+                TRANSPARENT over the root backdrop above (their own root views
+                too, not only the card).
                 Each still paints its own copy of the same photo + veil, but a
                 freshly mounted copy is not on screen for its first frames (in a
                 dev build the bundled asset is served by Metro over HTTP, so it
@@ -260,8 +274,24 @@ export default function RootLayout() {
               }}
             />
             <Stack.Screen name="game/results" options={{ headerShown: false, animation: 'fade', animationDuration: 300 }} />
-            <Stack.Screen name="party/create" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
-            <Stack.Screen name="party/join" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
+            <Stack.Screen
+              name="party/create"
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 250,
+                contentStyle: { backgroundColor: 'transparent' },
+              }}
+            />
+            <Stack.Screen
+              name="party/join"
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 250,
+                contentStyle: { backgroundColor: 'transparent' },
+              }}
+            />
             <Stack.Screen
               name="queue"
               options={{
@@ -272,11 +302,22 @@ export default function RootLayout() {
               }}
             />
             <Stack.Screen name="daily/index" options={{ headerShown: false, animation: 'fade', animationDuration: 250 }} />
+            <Stack.Screen
+              name="quiz/index"
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 250,
+                contentStyle: { backgroundColor: 'transparent' },
+              }}
+            />
+            <Stack.Screen name="quiz/[mode]" options={{ headerShown: false, animation: 'fade', animationDuration: 300 }} />
             <Stack.Screen name="user/[username]" options={{ headerShown: false }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
             <Stack.Screen name="shop" options={{ headerShown: false }} />
             <Stack.Screen name="onboarding/play" options={{ headerShown: false }} />
           </Stack>
+          </ThemeProvider>
           <ToastProvider />
           <ActionableNotifications />
           <WsIndicator />
@@ -299,6 +340,12 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+// The stack paints its native container with the theme background, in front
+// of the root photo above. It must stay clear so transparent screens and the
+// tab cross-fade show that photo, never a theme colour. Every screen sets its
+// own background explicitly.
+const NAV_THEME = { ...DarkTheme, colors: { ...DarkTheme.colors, background: 'transparent' } };
 
 const styles = StyleSheet.create({
   container: {

@@ -289,7 +289,7 @@ const styles = StyleSheet.create({
   },
   heroTitle: {
     color: '#fff',
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     textAlign: 'center',
     marginTop: 16,
     marginBottom: 20,

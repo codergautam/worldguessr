@@ -3,8 +3,7 @@
  * (`public/locales/<lang>/common.json`) — the single source of truth, shared
  * verbatim via the `@locales` Metro alias — merged with a small set of
  * mobile-only overrides (`localeOverrides.json`) for genuinely platform-specific
- * wording (e.g. "backgrounded the app" instead of web's "switched tabs") and
- * keys web doesn't have (ad / streak-restore strings).
+ * wording (e.g. "backgrounded the app" instead of web's "switched tabs").
  *
  * All five web languages are bundled and the active one is swappable at runtime
  * via `setLocaleLanguage()` (driven by the settings store). `t()`/`localeString()`
@@ -48,30 +47,10 @@ const BASE_TABLES: Record<SupportedLanguage, Record<string, string>> = {
   ru: ruCommon as Record<string, string>,
 };
 
-// Mobile-only overrides are authored in English. Two kinds live here:
-//   1. Keys web doesn't have at all (ad / streak-restore strings) — these MUST
-//      apply to every language (there's nothing to fall back to).
-//   2. Keys that exist AND are translated on web, re-worded for mobile (e.g.
-//      "background the app" instead of "switch tabs"). For these we only want to
-//      override English; non-English users should keep their real translation
-//      rather than be forced back to English on a flagship screen (daily/DQ).
-// So for a non-English language we apply an override key ONLY when that language
-// has no translation of its own for it. English always takes the full override.
-const OVERRIDES = overrides as Record<string, string>;
-
-// Layer the active language on top of English so any key missing from a
-// non-English locale (e.g. `dailyLandingGraceDay` that only exists in en/common.json)
-// falls back to the English string instead of rendering the raw key — matching the
-// web app's per-key English fallback (see components/useTranslations.js).
+// Keep the web fallback for missing keys, then apply the app wording in
+// the selected language so daily challenges never refer to browser tabs.
 function buildTable(lang: SupportedLanguage): Record<string, string> {
-  if (lang === 'en') return { ...BASE_TABLES.en, ...OVERRIDES };
-  const langTable = BASE_TABLES[lang];
-  // Drop override keys this language already translates, so its translation wins.
-  const applicableOverrides: Record<string, string> = {};
-  for (const key of Object.keys(OVERRIDES)) {
-    if (!(key in langTable)) applicableOverrides[key] = OVERRIDES[key];
-  }
-  return { ...BASE_TABLES.en, ...langTable, ...applicableOverrides };
+  return { ...BASE_TABLES.en, ...BASE_TABLES[lang], ...overrides[lang] };
 }
 
 let currentLang: SupportedLanguage = 'en';

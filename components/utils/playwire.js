@@ -55,6 +55,8 @@ export function preloadRampScript() {
 export function loadRampScript() {
   if (document.getElementById(SCRIPT_ID)) return;
   ensureRampStub();
+  // Slot declarations may already be queued ahead of RAMP startup.
+  startAdRevenueTracking();
   const script = document.createElement("script");
   script.id = SCRIPT_ID;
   script.src = `https://cdn.intergient.com/${RAMP_PUB_ID}/${RAMP_WEB_ID}/ramp.js`;
@@ -63,9 +65,6 @@ export function loadRampScript() {
 
   // First eviction pass as soon as RAMP boots — see sweepVideoUnits.
   sweepVideoUnits();
-  // Revenue estimate listeners (GPT slotRenderEnded + Prebid bidWon) as soon
-  // as RAMP boots. They only listen; see utils/adRevenue.js.
-  rampQue(startAdRevenueTracking);
 }
 
 // Active unit ids whose name matches. MUST be called inside a rampQue

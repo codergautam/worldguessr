@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AccountView from "./accountView";
+import { clearProgressionCache } from "./utils/progressionCache";
 import EloView from "./eloView";
 import { useTranslation } from '@/components/useTranslations';
 import CountryFlag from './utils/countryFlag';
@@ -8,6 +9,9 @@ import { nameGlowProps, GlowName } from './utils/usernameWithFlag';
 export default function PublicProfile({ profileData, eloData }) {
     const { t: text } = useTranslation("common");
     const [activePage, setActivePage] = useState("profile");
+
+    // The next visit refetches the graphs, so games played since are on them.
+    useEffect(() => clearProgressionCache, []);
 
     const navigationItems = [
         { key: "profile", label: text("profile"), icon: "👤" },
@@ -54,7 +58,7 @@ export default function PublicProfile({ profileData, eloData }) {
     return (
         <div className="public-profile-container">
             <div className="public-profile-content">
-                {/* Header */}
+                {/* Header: the name and the page buttons share one row. */}
                 <div className="public-profile-header">
                     <h1 style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         {/* ANIMATED HERE. This is one name on a page nobody
@@ -64,21 +68,22 @@ export default function PublicProfile({ profileData, eloData }) {
                         <GlowName glow={headerGlow}>{profileData?.username}</GlowName>
                         {profileData?.countryCode && <CountryFlag countryCode={profileData.countryCode} style={{ fontSize: '0.9em' }} />}
                     </h1>
-                </div>
 
-                {/* Navigation */}
-                <nav className="public-profile-nav">
-                    {navigationItems.map(item => (
-                        <button
-                            key={item.key}
-                            className={`public-profile-nav-item ${activePage === item.key ? 'active' : ''}`}
-                            onClick={() => setActivePage(item.key)}
-                        >
-                            <span className="nav-icon">{item.icon}</span>
-                            <span className="nav-label">{item.label}</span>
-                        </button>
-                    ))}
-                </nav>
+                    <nav className="public-profile-nav">
+                        {navigationItems.map(item => (
+                            <button
+                                key={item.key}
+                                aria-label={item.label}
+                                aria-pressed={activePage === item.key}
+                                className={`public-profile-nav-item ${activePage === item.key ? 'active' : ''}`}
+                                onClick={() => setActivePage(item.key)}
+                            >
+                                <span className="nav-icon">{item.icon}</span>
+                                <span className="nav-label">{item.label}</span>
+                            </button>
+                        ))}
+                    </nav>
+                </div>
 
                 {/* Content */}
                 <div className="public-profile-body">
@@ -97,58 +102,42 @@ export default function PublicProfile({ profileData, eloData }) {
                 .public-profile-content {
                     max-width: 1200px;
                     margin: 0 auto;
-                    background: rgba(255, 255, 255, 0.05);
-                    backdrop-filter: blur(20px);
-                    -webkit-backdrop-filter: blur(20px);
-                    border-radius: 20px;
-                    border: 1px solid rgba(255, 255, 255, 0.1);
-                    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-                    overflow: hidden;
-                    font-family: "Lexend", "Lexend Fallback", sans-serif;
                 }
 
                 .public-profile-header {
-                    background: rgba(0, 0, 0, 0.2);
-                    padding: 30px;
-                    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 12px 20px;
+                    padding: 0 4% clamp(12px, 2vw, 22px);
                 }
 
                 .public-profile-header h1 {
                     margin: 0;
-                    font-size: clamp(28px, 5vw, 48px);
+                    font-size: clamp(20px, 3vw, 36px);
                     font-weight: bold;
                     color: white;
                     text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
                     display: flex;
                     align-items: center;
-                    justify-content: center;
+                    justify-content: flex-start;
+                    flex: 1 1 auto;
+                    min-width: 0;
                     font-family: "Lexend", "Lexend Fallback", sans-serif;
                 }
 
                 .public-profile-nav {
                     display: flex;
+                    flex: none;
                     gap: 10px;
-                    padding: 20px;
-                    background: rgba(0, 0, 0, 0.1);
-                    overflow-x: auto;
-                    scrollbar-width: thin;
-                    scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
-                }
-
-                .public-profile-nav::-webkit-scrollbar {
-                    height: 6px;
-                }
-
-                .public-profile-nav::-webkit-scrollbar-thumb {
-                    background: rgba(255, 255, 255, 0.3);
-                    border-radius: 3px;
                 }
 
                 .public-profile-nav-item {
                     display: flex;
                     align-items: center;
                     gap: 8px;
-                    padding: 12px 24px;
+                    padding: 9px 18px;
                     background: rgba(255, 255, 255, 0.05);
                     border: 1px solid rgba(255, 255, 255, 0.2);
                     border-radius: 12px;
@@ -156,7 +145,7 @@ export default function PublicProfile({ profileData, eloData }) {
                     font-size: 16px;
                     font-weight: 500;
                     cursor: pointer;
-                    transition: all 0.3s ease;
+                    transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
                     white-space: nowrap;
                     font-family: "Lexend", "Lexend Fallback", sans-serif;
                     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -169,7 +158,7 @@ export default function PublicProfile({ profileData, eloData }) {
                 }
 
                 .public-profile-nav-item.active {
-                    background: var(--gradGreenBtn);
+                    background: var(--primaryLight);
                     border-color: rgba(255, 255, 255, 0.3);
                     filter: drop-shadow(0px 4px 6px rgba(0, 0, 0, 0.3));
                 }
@@ -182,28 +171,14 @@ export default function PublicProfile({ profileData, eloData }) {
                     font-size: 14px;
                 }
 
+                /* No height cap: the body grows with its content and the page
+                   scrolls, rather than a short box with its own scrollbar. */
                 .public-profile-body {
-                    padding: 30px;
-                    max-height: calc(100vh - 300px);
-                    overflow-y: auto;
-                    scrollbar-width: thin;
-                    scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+                    padding-bottom: 18px;
                     font-family: "Lexend", "Lexend Fallback", sans-serif;
                 }
 
-                .public-profile-body::-webkit-scrollbar {
-                    width: 8px;
-                }
-
-                .public-profile-body::-webkit-scrollbar-thumb {
-                    background: rgba(255, 255, 255, 0.3);
-                    border-radius: 4px;
-                }
-
-                .profile-content,
-                .elo-content {
-                    animation: fadeIn 0.3s ease;
-                }
+                .profile-content, .elo-content { animation: fadeIn 240ms ease; }
 
                 @keyframes fadeIn {
                     from {
@@ -216,41 +191,19 @@ export default function PublicProfile({ profileData, eloData }) {
                     }
                 }
 
-                @media (max-width: 768px) {
-                    .public-profile-container {
-                        padding: 10px;
-                    }
-
-                    .public-profile-header {
-                        padding: 20px;
-                    }
-
-                    .public-profile-nav {
-                        padding: 15px;
-                    }
-
-                    .public-profile-body {
-                        padding: 20px;
-                        max-height: calc(100vh - 250px);
-                    }
-
-                    .nav-label {
-                        display: none;
-                    }
-
-                    .public-profile-nav-item {
-                        padding: 12px;
-                    }
-
-                    .nav-icon {
-                        font-size: 24px;
-                    }
+                @media (max-width: 679px) {
+                    .public-profile-header { padding: 3vw 2% 5vw; gap: 8px; }
+                    .public-profile-header h1 { font-size: clamp(18px, 5.5vw, 26px); flex: 1; overflow-wrap: anywhere; }
+                    .nav-label { display: none; }
+                    .public-profile-nav-item { padding: 8px 10px; }
+                    .public-profile-nav { gap: 6px; }
                 }
-
-                @media (max-width: 480px) {
-                    .public-profile-body {
-                        padding: 15px;
-                    }
+                @media (max-width: 480px) and (min-aspect-ratio: 2/5) and (max-aspect-ratio: 1/2) {
+                    .public-profile-header { padding-top: 9vw; }
+                }
+                @media (max-height: 520px) {
+                    .public-profile-header { padding: 0 3% 10px; }
+                    .public-profile-nav-item { padding: 5px 12px; }
                 }
             `}</style>
         </div>

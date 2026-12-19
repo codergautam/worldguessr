@@ -10,7 +10,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { type WebViewMessageEvent } from 'react-native-webview';
+import { WebView, type WebViewHandle } from '../ui/WebView';
 import { EMBED_HTML } from '../../generated/embedHtml';
 import { playSfx, toGain } from '../../services/sound';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -37,7 +38,7 @@ interface LatLng {
 interface Props {
   /** Which map the bundle should render: live in-game map, or all-rounds results. */
   route?: 'map' | 'results';
-  /** Extra container style (e.g. StyleSheet.absoluteFillObject for the results screen). */
+  /** Extra container style (e.g. StyleSheet.absoluteFill for the results screen). */
   style?: StyleProp<ViewStyle>;
 
   // ── results map (route='results') ─────────────────────────────────────────
@@ -145,7 +146,7 @@ export default function EmbeddedMap({
   guessPoints,
   hintCircle,
 }: Props) {
-  const webRef = useRef<WebView>(null);
+  const webRef = useRef<WebViewHandle>(null);
   const readyRef = useRef(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
 
@@ -333,15 +334,18 @@ export default function EmbeddedMap({
   }
 
   return (
-    <View style={[styles.container, style]}>
-      <Animated.View style={[styles.webview, { opacity: mapOpacity }]}>
+    <View style={[styles.container, route === 'results' && styles.clear, style]}>
+      <Animated.View style={[styles.webview, route === 'results' && styles.clear, { opacity: mapOpacity }]}>
         <WebView
           ref={webRef}
           source={{ html: EMBED_HTML }}
           originWhitelist={['*']}
           onMessage={onMessage}
           onError={() => setStatus('failed')}
-          style={styles.webview}
+          // Results: a transparent (non-opaque) WebView. The page paints its
+          // blue only once its script runs, and an opaque WebView shows a
+          // white document until then.
+          style={[styles.webview, route === 'results' && styles.clear]}
           scrollEnabled={false}
           bounces={false}
           overScrollMode="never"
@@ -366,7 +370,7 @@ export default function EmbeddedMap({
         />
       </Animated.View>
       {status === 'loading' && (
-        <View style={styles.loading} pointerEvents="none">
+        <View style={[styles.loading, route === 'results' && styles.clear]} pointerEvents="none">
           <ActivityIndicator size="large" color="#7cc4a0" />
         </View>
       )}
@@ -381,9 +385,12 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#aadaff' },
   webview: { flex: 1, backgroundColor: '#aadaff' },
   loading: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#aadaff',
   },
+  // Results cold-starts this page on every visit: wait over the screen's own
+  // backdrop instead of a bright blue panel, then fade the map in.
+  clear: { backgroundColor: 'transparent' },
 });

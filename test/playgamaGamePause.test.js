@@ -7,7 +7,7 @@ const gameUI = () => read('components/gameUI.js');
 
 // Execute the production timeout effect, including its timeout/score branch.
 // A frozen host page must not silently submit a daily or single-player round.
-function mountRoundTimer({ paused, multiplayer = false, country = false }) {
+function mountRoundTimer({ paused, multiplayer = false, country = false, blinkRound = false }) {
   const source = gameUI();
   const start = source.indexOf('  // Singleplayer countdown timer');
   const end = source.indexOf('\n  useEffect(() => {\n    if(multiplayerState?.inGame) return;', start);
@@ -19,8 +19,8 @@ function mountRoundTimer({ paused, multiplayer = false, country = false }) {
     setInterval, clearInterval, Date, Math,
     pinPoint: null, loading: false, singlePlayerRound: { round: 1, locations: [] },
     gameOptions: { timePerRound: 60 }, roundStartTime: Date.now() - 59000,
-    gameOptionsModalShown: false, mapModal: false, showAnswer: false,
-    playgamaPaused: paused, getPlaygamaPaused: () => paused,
+    gameOptionsModalShown: false, mapModal: false, showDiscordModal: false, showAnswer: false,
+    playgamaPaused: paused, getPlaygamaPaused: () => paused, blinkRound,
     multiplayerState: multiplayer ? { inGame: true } : undefined,
     countryGuesser: country, submitCountryGuess: countryGuess,
     setSpFinal5() {}, setSpHasTime() {}, setRoundStartTime() {},
@@ -93,6 +93,13 @@ describe('Playgama local game clocks', () => {
     vi.advanceTimersByTime(90000);
     expect(round.answer).not.toHaveBeenCalled();
     expect(round.countryGuess).not.toHaveBeenCalled();
+  });
+
+  it('never times out a blink round (the timer was the reveal length)', () => {
+    vi.useFakeTimers();
+    const round = mountRoundTimer({ paused: false, blinkRound: true });
+    vi.advanceTimersByTime(90000);
+    expect(round.answer).not.toHaveBeenCalled();
   });
 
   it('still resolves an unpaused round at its real deadline', () => {
@@ -182,23 +189,39 @@ describe('Playgama local game clocks', () => {
     expect(reveal.current).toBe(45000);
   });
 
+  function mountMultiplayerClock(gameData) {
+    const source = gameUI();
+    const state = source.slice(source.indexOf('  const [mpFinal5'), source.indexOf('  const [mpOver120'));
+    const first = source.indexOf('  const mpClockRef =');
+    const last = source.indexOf('\n  useEffect(() => {\n    // fetch clue', first);
+    return hooksFor(state + source.slice(first, last) + 'return mpFinal5;', {
+      setInterval, clearInterval, timeOffset: 0, playgamaPaused: true,
+      multiplayerState: { inGame: true, gameData },
+      setMpOver120() {}, setGetreadyCountdown() {},
+    });
+  }
+
+  it('drops the getready warning before the first guess frame, even between ticks', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10000);
+    const hooks = mountMultiplayerClock({ nextEvtTime: 10200, state: 'getready' });
+    hooks.render();
+    vi.advanceTimersByTime(100);
+    hooks.render();
+    const gameData = { nextEvtTime: Date.now() + 57000, state: 'guess' };
+    expect(hooks.render({ multiplayerState: { inGame: true, gameData } })).toBe(false);
+    hooks.unmount();
+  });
+
   it('keeps the multiplayer display tied to the server deadline during platform pause', () => {
     vi.useFakeTimers();
     vi.setSystemTime(10000);
-    const source = gameUI();
-    const first = source.indexOf('  const mpClockRef =');
-    const last = source.indexOf('\n  useEffect(() => {\n    // fetch clue', first);
-    const critical = vi.fn();
-    const hooks = hooksFor(source.slice(first, last), {
-      setInterval, clearInterval, timeOffset: 0, playgamaPaused: true,
-      multiplayerState: { inGame: true, gameData: { nextEvtTime: 20000, state: 'guess' } },
-      setMpFinal5: critical, setMpOver120() {}, setGetreadyCountdown() {},
-    });
+    const hooks = mountMultiplayerClock({ nextEvtTime: 20000, state: 'guess' });
     hooks.render();
     vi.advanceTimersByTime(5000);
-    expect(critical).toHaveBeenLastCalledWith(true);
+    expect(hooks.render()).toBe(true);
     vi.advanceTimersByTime(5000);
-    expect(critical).toHaveBeenLastCalledWith(false);
+    expect(hooks.render()).toBe(false);
     expect(hooks.context.multiplayerState.gameData.nextEvtTime).toBe(20000);
     hooks.unmount();
   });

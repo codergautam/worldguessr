@@ -117,27 +117,6 @@ export default function CountryEndBanner({
   const noteText = forgotToGuess ? t('didntGuess') : message;
   const showNote = !hideQuip;
 
-  // Slide-up entrance
-  const slide = useRef(new Animated.Value(60)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    slide.setValue(60);
-    opacity.setValue(0);
-    Animated.parallel([
-      Animated.timing(slide, {
-        toValue: 0,
-        duration: 320,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 280,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [round]);
-
   // Auto-advance progress bar
   const progress = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -164,7 +143,7 @@ export default function CountryEndBanner({
   });
 
   return (
-    <Animated.View
+    <View
       style={[
         styles.wrap,
         compactLandscape && styles.wrapLandscape,
@@ -174,7 +153,6 @@ export default function CountryEndBanner({
           paddingBottom: sc(spacing.lg),
           gap: sc(spacing.md),
         },
-        { opacity, transform: [{ translateY: slide }] },
       ]}
     >
       <View style={[styles.row, centered, isTablet && { gap: sc(spacing.md) }]}>
@@ -232,7 +210,7 @@ export default function CountryEndBanner({
           <Text style={[styles.nextBtnText, { fontSize: sc(fontSizes.md) }]}>{isFinal ? t('viewResults') : t('nextRound')}</Text>
         </LinearGradient>
       </Pressable>
-    </Animated.View>
+    </View>
   );
 }
 

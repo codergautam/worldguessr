@@ -61,11 +61,11 @@ export default function SingleplayerModeTiles({
             <ImageBackground
               source={{ uri: tile.image }}
               resizeMode="cover"
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
             />
             <LinearGradient
               colors={['rgba(0,0,0,0.08)', 'rgba(0,0,0,0.68)']}
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
             />
             <Text style={styles.title} numberOfLines={2}>
               {t(tile.titleKey)}

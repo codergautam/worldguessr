@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Modal, View, Text, ScrollView, ActivityIndicator, StyleSheet, Platform } from 'react-native';
+import { Animated, Modal, View, Text, ScrollView, ActivityIndicator, StyleSheet, Platform } from 'react-native';
 import { Pressable } from '../ui/SfxPressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +19,7 @@ import { api } from '../../services/api';
 import type { DailyLeaderboardEntry } from '@shared/daily/types';
 import { dailyColors } from './styles';
 import PlayerName from '../PlayerName';
+import useSheetTransition from '../../hooks/useSheetTransition';
 
 const PAGE_SIZE = 10;
 
@@ -92,17 +93,24 @@ export default function DailyLeaderboardSheet({ visible, date, userData, isLogge
   const userInList = !!(username && entries?.some(e => e.username === username));
   const showSelfRow = !userInList && typeof userData?.ownRank === 'number' && isLoggedIn;
 
+  const { mounted, backdropOpacity, sheetTranslateY, onSheetLayout } = useSheetTransition(visible);
+
   return (
     <Modal
-      visible={visible}
-      animationType="slide"
+      visible={mounted}
+      animationType="none"
       transparent
       onRequestClose={onClose}
       supportedOrientations={['portrait', 'landscape']}
     >
-      <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFillObject} onPress={onClose} sfx="none" />
-        <View style={styles.sheetShadow}>
+      <View style={styles.root}>
+        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} sfx="none" />
+        </Animated.View>
+        <Animated.View
+          onLayout={onSheetLayout}
+          style={[styles.sheetShadow, { transform: [{ translateY: sheetTranslateY }] }]}
+        >
           <View style={styles.sheet}>
             <View style={styles.handle} />
             <View style={styles.header}>
@@ -188,17 +196,20 @@ export default function DailyLeaderboardSheet({ visible, date, userData, isLogge
               </>
             )}
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  root: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.6)',
   },
   sheetShadow: {
     // Definite height (not maxHeight) so the sheet doesn't jump when the last
@@ -313,7 +324,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   score: {
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 19,
     color: dailyColors.green,
     fontVariant: ['tabular-nums'],

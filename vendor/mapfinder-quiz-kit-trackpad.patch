@@ -1,0 +1,12 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -298,5 +298,8 @@
+       map.addControl(new AttributionControl({ compact: true }), "bottom-left");
+       map.dragRotate.disable();
+-      map.scrollZoom.setZoomRate(0.0035);
++      // Browsers report a trackpad pinch as a Ctrl-wheel gesture.
++      map.on("wheel", ({ originalEvent }) => {
++        map.scrollZoom.setZoomRate(originalEvent.ctrlKey ? 0.02 : 0.0035);
++      });
+       map.touchZoomRotate.disableRotation();
+       map.touchPitch.disable();

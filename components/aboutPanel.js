@@ -50,7 +50,7 @@ export default function AboutPanel({ content, open, onClose, text }) {
 
         {showSections && <AboutSections mapCount={mapCount} />}
 
-        <h2>{text("aboutFaqTitle")}</h2>
+        {content.faq.length > 0 && <h2>{text("aboutFaqTitle")}</h2>}
         {content.faq.map(({ q, a }) => (
           <div key={q}>
             <h3>{text(q)}</h3>
@@ -65,8 +65,16 @@ export default function AboutPanel({ content, open, onClose, text }) {
           <a href="/about">{text("aboutLink")}</a>
           <a href="/maps">{text("communityMaps")}</a>
           <a href="/daily">{text("dailyChallenge")}</a>
+          <a href="/quizzes">{text("quizModes")}</a>
+          <a href="/country-guesser">{text("countryGuesser")}</a>
           <a href="/leaderboard">{text("leaderboard")}</a>
         </p>
+        {/* A quiz page's sibling quizzes (useQuizScreens about): { href, label } with label a locale key. */}
+        {content.links?.length > 0 && (
+          <p className="aboutPanel__links">
+            {content.links.map((l) => <a key={l.href} href={l.href}>{text(l.label)}</a>)}
+          </p>
+        )}
         {content.showFeaturedMaps && !showSections && (
           <>
             <h2>{text("aboutPopularMaps")}</h2>

@@ -236,7 +236,7 @@ export default function StreakFlameBurst({ streak, onDone }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 11000,
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
   },
   number: {
     color: '#fff',
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 96,
     lineHeight: 100,
     fontVariant: ['tabular-nums'],
@@ -285,7 +285,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   particlesLayer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
   },

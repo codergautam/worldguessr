@@ -14,13 +14,10 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   Easing,
-  FadeIn,
   FadeInRight,
-  FadeOut,
   FadeOutLeft,
   LinearTransition,
   ReduceMotion,
-  useReducedMotion,
 } from 'react-native-reanimated';
 import { withTiming, withSpring, withSequence, withDelay } from './daily/anims';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -254,18 +251,12 @@ export default function ReviewPromptModal({ visible, onRate, onDismiss }: Props)
   // is one-way (the overlay closes from either destination). Same recipe as
   // AccountSelectSheet's step slide: outgoing content fades left fast,
   // incoming slides in from the right, and the card's height glides between
-  // the two sizes via the layout transition on the card below. Reduce Motion
-  // crossfades instead. Exiting is attached ONLY to the stars view and
+  // the two sizes via the layout transition on the card below. Exiting is attached ONLY to the stars view and
   // entering ONLY to the destination views: an entering on stars would
   // replay over the card's own entrance the first time the overlay opens.
-  const reduceMotion = useReducedMotion();
   const NO_RM = ReduceMotion.Never;
-  const stepExit = reduceMotion
-    ? FadeOut.duration(120)
-    : FadeOutLeft.duration(140).reduceMotion(NO_RM);
-  const stepEnter = reduceMotion
-    ? FadeIn.duration(150)
-    : FadeInRight.duration(240).reduceMotion(NO_RM);
+  const stepExit = FadeOutLeft.duration(140).reduceMotion(NO_RM);
+  const stepEnter = FadeInRight.duration(240).reduceMotion(NO_RM);
 
   // A star tap IS the decision, so "Maybe later" stops here, at the tap, not
   // RESOLVE_DELAY_MS later when the step changes. Its arrival timer used to
@@ -470,7 +461,7 @@ export default function ReviewPromptModal({ visible, onRate, onDismiss }: Props)
 
 const styles = StyleSheet.create({
   root: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 10000,
     elevation: 10000,
   },

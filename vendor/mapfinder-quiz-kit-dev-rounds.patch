@@ -1,0 +1,62 @@
+diff -ru package.orig/dist/index.d.ts package/dist/index.d.ts
+--- a/package/dist/index.d.ts	2026-12-16 00:02:28
++++ b/package/dist/index.d.ts	2026-12-16 00:02:36
+@@ -444,6 +444,8 @@
+     islands?: boolean;
+     /** Race modes: 'easy', 'medium' or 'all' (default). Each keeps its own best. */
+     level?: 'easy' | 'medium' | 'all';
++    /** Dev tools only: play this many rounds (races: this many places) to reach the end screen quickly. */
++    devRounds?: number;
+     /** UI language (names of countries and languages). */
+     lang?: string;
+     t: Translate;
+diff -ru package.orig/dist/index.js package/dist/index.js
+--- a/package/dist/index.js	2026-12-16 00:02:28
++++ b/package/dist/index.js	2026-12-16 00:02:28
+@@ -3491,6 +3491,10 @@
+     /* @__PURE__ */ jsx6("h2", { className: "mf-find__ask", children: t(`quiz${spec.id[0].toUpperCase()}${spec.id.slice(1)}Prompt`) })
+   ] });
+ }
++// `devRounds` (dev tools only): a short run, so the end screens can be reached quickly.
++function devCut(n, list) {
++  return n > 0 ? list.slice(0, n) : list;
++}
+ function QuizRace(props) {
+   const {
+     mode,
+@@ -3627,7 +3631,7 @@
+   const start = (b) => {
+     const keep = new Set(b.codes);
+     const exclude = [...pool.keys()].filter((c) => !keep.has(c));
+-    const list = isBoard ? boardRounds([...pool.values()].map((v) => ({ code: v.country, lat: v.lat, long: v.long, rank: v.rank })), { mode, exclude }) : raceRounds({ mode, region: "all", micro: b.islands, exclude });
++    const list = devCut(props.devRounds, isBoard ? boardRounds([...pool.values()].map((v) => ({ code: v.country, lat: v.lat, long: v.long, rank: v.rank })), { mode, exclude }) : raceRounds({ mode, region: "all", micro: b.islands, exclude }));
+     setBoard(b);
+     setOrder(list);
+     setIdx(0);
+@@ -4045,7 +4049,7 @@
+   const fact = useCountryFact(round?.country, roundId, !!spec?.showName && (lang.startsWith("en") || !!props.countryFacts), lang.startsWith("en") ? null : props.countryFacts);
+   const start = () => {
+     if (!spec) return;
+-    const list = generateRounds({ mode: spec.id, count: spec.defaultRounds, region });
++    const list = generateRounds({ mode: spec.id, count: props.devRounds > 0 ? props.devRounds : spec.defaultRounds, region });
+     setRounds(list);
+     setIdx(0);
+     setHistory(EMPTY2);
+@@ -4477,7 +4481,7 @@
+   const [ofPre, ofPost = ""] = say(t, "quizCapitalsOf", "The capital of {{country}}.").split("{{country}}");
+   const start = () => {
+     if (!spec || mp) return;
+-    const list = generateRounds({ mode: spec.id, count: spec.defaultRounds, region });
++    const list = generateRounds({ mode: spec.id, count: props.devRounds > 0 ? props.devRounds : spec.defaultRounds, region });
+     setRounds(list);
+     setIdx(0);
+     setHistory(EMPTY3);
+@@ -5022,7 +5026,7 @@
+   const hintable = !mp && !!spec?.hint && !isChoice;
+   const startSp = () => {
+     if (!spec || mp) return;
+-    const list = generateRounds({ mode: spec.id, count: spec.defaultRounds, region });
++    const list = generateRounds({ mode: spec.id, count: props.devRounds > 0 ? props.devRounds : spec.defaultRounds, region });
+     setRunNo((n) => n + 1);
+     setRounds(list);
+     setRoundIdx(0);

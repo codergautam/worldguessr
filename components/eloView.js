@@ -1,279 +1,208 @@
+import { formatWinRate, visibleStreak } from "../shared/profile/series";
+import { ProfileScore } from "./profileScore";
 import { useTranslation } from '@/components/useTranslations'
-import { getLeague, getActiveLeagues, resolveLeague } from "./utils/leagues";
+import { getActiveLeagues, resolveLeague } from "./utils/leagues";
 import { useState } from "react";
 import XPGraph from "./XPGraph";
+import GlobalRank from "./globalRank";
 
 export { resolveLeague };
 
 /** Legend is the only tier dark enough to need light text on its own colour. */
 const LEGEND_NAME = 'Legend';
 
-const statItemStyle = {
-    background: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 'clamp(8px, 2vw, 15px)',
-    padding: 'clamp(12px, 3vw, 20px)',
-    textAlign: 'center',
-    border: '1px solid rgba(255, 255, 255, 0.1)',
-    transition: 'all 0.3s ease'
-};
+// The league badges, evenly spaced on one bar that fills up to the player's rating.
+function LeagueTrack({ leagues, current, rating, nextLabel }) {
+    const [hovered, setHovered] = useState(null);
+    const index = Math.max(0, leagues.findIndex(league => league.name === current.name));
+    const next = leagues[index + 1];
+    const within = next
+        ? Math.min(1, Math.max(0.08, (rating - leagues[index].min) / (next.min - leagues[index].min)))
+        : 0;
 
-const statLabelStyle = {
-    fontSize: 'clamp(12px, 2.5vw, 16px)',
-    color: '#b0b0b0',
-    marginBottom: 'clamp(4px, 1.5vw, 8px)',
-    textTransform: 'uppercase',
-    letterSpacing: '0.5px',
-    fontWeight: '500'
-};
-
-const statValueStyle = {
-    fontSize: 'clamp(18px, 4vw, 28px)',
-    color: '#ffd700',
-    fontWeight: 'bold',
-    textShadow: '0 0 10px rgba(255, 215, 0, 0.3)'
-};
-
-// One stat tile — single source for the hover lift so every tile behaves the
-// same (the old copy-pasted divs had drifted: the 2v2 tiles lost their hover).
-function StatTile({ label, value }) {
     return (
-        <div style={statItemStyle}
-             onMouseEnter={(e) => {
-                 e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)';
-                 e.currentTarget.style.transform = 'translateY(-5px)';
-             }}
-             onMouseLeave={(e) => {
-                 e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
-                 e.currentTarget.style.transform = 'translateY(0)';
-             }}>
-            <div style={statLabelStyle}>{label}</div>
-            {/* s1-stat-value: tabular figures + min-width:0 so a 4-digit rating
-                sits in the tile instead of widening the auto-fit grid column.
-                See styles/season1Badges.css. */}
-            <div className="s1-stat-value" style={statValueStyle}>{value}</div>
+        <div className="elo-track" role="list" style={{ '--count': leagues.length }}>
+            {/* One thin line from the first badge to the last, filled up to the rating. */}
+            <div className="elo-track-line" title={nextLabel || undefined}
+                 style={{ '--milestone': `${100 * index / (leagues.length - 1)}%`, '--within': within }}>
+                <i />
+            </div>
+            {leagues.map((league, position) => {
+                const isCurrent = league.name === current.name;
+                const isLegend = league.name === LEGEND_NAME;
+                return (
+                    <div key={league.name} role="listitem" aria-current={isCurrent}
+                         className={position <= index ? 'elo-reached' : undefined}
+                         onMouseEnter={() => setHovered(league.name)}
+                         onMouseLeave={() => setHovered(null)}>
+                        <span className={`elo-stop${isCurrent ? ' elo-stop--current' : ''}${isLegend ? ' elo-stop--legend' : ''}`}
+                              style={{ '--league': league.color }}>
+                            <i>{league.emoji}</i>
+                        </span>
+                        <strong className={isLegend ? 'elo-track-legend' : undefined}>{league.name}</strong>
+                        {/* Threshold chip. Absolutely positioned and
+                            pointer-events:none (see the CSS): at four digits
+                            it is wider than the square it labels. */}
+                        {league.min > 0 && (
+                            <div
+                                className={`elo-badge s1-league-threshold${hovered === league.name ? ' s1-league-threshold--shown' : ''}${isLegend ? ' s1-league-threshold--legend' : ''}`}
+                                style={{ backgroundColor: league.color }}
+                            >
+                                {league.min} ELO
+                            </div>
+                        )}
+                    </div>
+                );
+            })}
         </div>
     );
 }
 
-export default function EloView({ eloData, session, isPublic = false, username = null, viewingPublicProfile = false }) {
+function WinStreak({ streak }) {
+    const { t } = useTranslation("common");
+    const [best, setBest] = useState(false);
+    const record = <><strong>🏆 {streak.best}</strong> {t('bestWinStreak')}</>;
+    if (!streak.current) return <span className="elo-streak">{record}</span>;
+    return (
+        <button type="button" className="elo-streak" aria-pressed={best}
+                aria-label={`${t('winStreak')} ${streak.current}, ${t('bestStreakLabel')} ${streak.best}`}
+                onPointerEnter={e => { if (e.pointerType === 'mouse') setBest(true); }}
+                onPointerLeave={e => { if (e.pointerType === 'mouse') setBest(false); }}
+                onClick={() => setBest(value => !value)}
+                onBlur={() => setBest(false)}>
+            <span hidden={best}><strong>🔥 {streak.current}</strong> {t('winStreak')}</span>
+            <span hidden={!best}>{record}</span>
+        </button>
+    );
+}
+
+// Wins green, draws white, losses red. The draw count shows only while the white
+// part is hovered, or after a tap on it.
+function RecordBar({ wins, draws, losses }) {
+    const [open, setOpen] = useState(false);
+    const games = wins + draws + losses;
+    const middle = `${100 * (wins + draws / 2) / games}%`;
+    return (
+        <div className="elo-record-track" data-open={open}>
+            <div className="elo-record-bar">
+                <i className="elo-wins" style={{ flexGrow: wins / games }} />
+                <i className="elo-draws" style={{ flexGrow: draws / games }} />
+                <i className="elo-losses" style={{ flexGrow: losses / games }} />
+            </div>
+            {draws > 0 && (
+                <>
+                    {/* The white part can be a few pixels wide, so its hover area is wider. */}
+                    <span className="elo-draws-hit"
+                          style={{ left: middle, width: `max(18px, ${100 * draws / games}%)` }}
+                          onPointerEnter={e => { if (e.pointerType === 'mouse') setOpen(true); }}
+                          onPointerLeave={e => { if (e.pointerType === 'mouse') setOpen(false); }}
+                          onClick={() => setOpen(value => !value)} />
+                    <span className="elo-draws-tip" data-open={open} style={{ left: middle }}>
+                        {draws} D
+                    </span>
+                </>
+            )}
+        </div>
+    );
+}
+
+export default function EloView({ eloData, session, isPublic = false, username = null }) {
     const { t: text } = useTranslation("common");
-    // Server-provided league wins over the local cutoff table. api/eloRank.js
-    // returns the whole resolved object as `league`; older payloads have none
-    // and fall through to the bundled table. See resolveLeague above.
-    const userLeague = resolveLeague(eloData.elo, eloData.league);
-    const [hoveredLeague, setHoveredLeague] = useState(null);
+    const [team, setTeam] = useState(false);
+    // The 1v1/2v2 fades play only once the switch has been used, so opening
+    // the tab runs one entrance instead of a fade inside a fade.
+    const [switched, setSwitched] = useState(false);
 
-    const containerStyle = {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 'clamp(15px, 4vw, 30px)',
-        color: '#fff',
-        fontFamily: 'Arial, sans-serif',
-    };
+    const rating = team ? eloData?.elo2v2 : eloData?.elo;
+    const rated = typeof rating === 'number';
+    // 1v1 and 2v2 share one size, set by the longer rating, so the switch
+    // never resizes the number.
+    const sizeDigits = Math.max(...[eloData?.elo, eloData?.elo2v2]
+        .filter((n) => typeof n === 'number').map((n) => n.toLocaleString().length), 0);
+    if (!eloData) return null;
 
-    const cardStyle = {
-        background: 'rgba(255, 255, 255, 0.1)',
-        borderRadius: 'clamp(10px, 3vw, 20px)',
-        padding: 'clamp(15px, 4vw, 30px)',
-        // No backdropFilter: inside the scrollable account-modal body, blur causes
-        // white flicker artifacts during scroll. The dark backdrop makes it a no-op.
-        border: '1px solid rgba(255, 255, 255, 0.1)',
-        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
-    };
+    const rank = team ? eloData.rank2v2 : eloData.rank;
+    // Leagues belong to ranked 1v1 only, so the track always reads the 1v1
+    // rating. Server-provided league wins over the local cutoff table.
+    // api/eloRank.js returns the whole resolved object as `league`; older
+    // payloads have none and fall through to the bundled table.
+    const current = resolveLeague(eloData.elo, eloData.league);
+    // getActiveLeagues(), never a hardcoded table: it returns the RatingConfig
+    // override when one is installed, else the v2 table.
+    const leagues = Object.values(getActiveLeagues());
+    const next = leagues[leagues.findIndex(league => league.name === current.name) + 1];
 
-    const titleStyle = {
-        fontSize: 'clamp(24px, 6vw, 48px)',
-        fontWeight: 600,
-        marginBottom: 'clamp(10px, 3vw, 20px)',
-        color: 'white',
-        textAlign: 'center',
-        textShadow: '2px 2px 4px rgba(0,0,0,0.3)'
-    };
-
-    const descriptionStyle = {
-        fontSize: 'clamp(14px, 3vw, 18px)',
-        color: '#b0b0b0',
-        marginBottom: '10px',
-        textAlign: 'center',
-        lineHeight: '1.5'
-    };
-
-    const statsGridStyle = {
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-        gap: 'clamp(10px, 3vw, 20px)',
-        marginTop: 'clamp(10px, 3vw, 20px)'
-    };
-
-    const leagueContainerStyle = {
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        gap: 'clamp(8px, 2vw, 15px)',
-        flexWrap: 'wrap',
-        marginTop: 'clamp(15px, 4vw, 30px)',
-        padding: 'clamp(10px, 3vw, 20px)',
-        background: 'rgba(0, 0, 0, 0.2)',
-        borderRadius: 'clamp(10px, 3vw, 20px)',
-        border: '1px solid rgba(255, 255, 255, 0.1)'
-    };
+    const wins = (team ? eloData.team2v2_wins : eloData.duels_wins) || 0;
+    const losses = (team ? eloData.team2v2_losses : eloData.duels_losses) || 0;
+    const draws = (team ? eloData.team2v2_tied : eloData.duels_tied) || 0;
+    // Draws are on the bar but not in the win rate, which is wins against losses.
+    const games = wins + losses + draws;
+    const teamGames = (eloData.team2v2_wins || 0) + (eloData.team2v2_losses || 0) + (eloData.team2v2_tied || 0);
+    const streak = visibleStreak(team ? eloData.winStreak2v2 : eloData.winStreak);
 
     return (
-        <div style={containerStyle}>
-            {/* ELO Header */}
-            {/* <div style={cardStyle}>
-                <h1 style={titleStyle}>{text("ELO")}</h1>
-
-                <p style={descriptionStyle}>
-                    {text("leagueModalDesc")}
-                </p>
-
-                 <p style={descriptionStyle}>
-                    {text("leagueModalDesc2")}
-                </p>
-            </div> */}
-
-            {/* League System */}
-            <div style={cardStyle}>
-                <h2 style={{
-                    fontSize: 'clamp(20px, 4vw, 32px)',
-                    fontWeight: 600,
-                    marginBottom: 'clamp(10px, 3vw, 20px)',
-                    color: 'white',
-                    textAlign: 'center'
-                }}>
-                    {text("leagues")}
-                </h2>
-
-                <div style={leagueContainerStyle}>
-                    {/* getActiveLeagues(), never a hardcoded table: it returns the
-                        RatingConfig override when one is installed, else the v2
-                        table. Reading `leagues` directly here rendered the dead
-                        v1 tiers (0-1999 / 2000-4999 / …) against v2 ratings, so
-                        every player looked like a bottom-tier Trekker. */}
-                    {Object.values(getActiveLeagues()).map((league) => {
-                        const isCurrentLeague = userLeague.name === league.name;
-                        const eloNeeded = league.min;
-                        const isLegend = league.name === LEGEND_NAME;
-
-                        return (
-                            <div
-                                key={league.name}
-                                style={{
-                                    position: 'relative',
-                                    textAlign: 'center',
-                                    cursor: 'pointer',
-                                    transition: 'transform 0.3s ease',
-                                    transform: isCurrentLeague ? 'scale(1.15)' : 'scale(1)',
-                                }}
-                                onMouseEnter={(e) => {
-                                    e.currentTarget.style.transform = 'scale(1.2)';
-                                    setHoveredLeague(league.name)
-                                }}
-                                onMouseLeave={(e) => {
-                                    e.currentTarget.style.transform = isCurrentLeague ? 'scale(1.15)' : 'scale(1)';
-                                    setHoveredLeague(null)
-                                }}
-                            >
-                                {/* League Square with Shine Effect. Geometry and
-                                    the current/Legend treatments live in
-                                    styles/season1Badges.css; only the tier's own
-                                    colour stays inline, because it is data. */}
-                                <div
-                                    className={`s1-league-tile${isCurrentLeague ? ' s1-league-tile--current' : ''}${isLegend ? ' s1-league-tile--legend' : ''}`}
-                                    style={{ backgroundColor: league.color }}
-                                >
-                                    {league.emoji}
-                                    {/* Shiny Effect */}
-                                    {isCurrentLeague && (
-                                        <div style={{
-                                            position: 'absolute',
-                                            top: '-100%',
-                                            left: '-100%',
-                                            width: '200%',
-                                            height: '200%',
-                                            background: 'linear-gradient(45deg, rgba(255,255,255,0.6), rgba(255,255,255,0))',
-                                            transform: 'rotate(30deg)',
-                                            animation: 'shine 2s infinite linear'
-                                        }} />
-                                    )}
-                                </div>
-
-                                {/* League Name. Legend keeps its own crimson
-                                    accent when held — framing the top tier in
-                                    Voyager gold read as "you are a Voyager". */}
-                                <p style={{
-                                    fontSize: 'clamp(12px, 3vw, 16px)',
-                                    marginTop: 'clamp(6px, 1.5vw, 8px)',
-                                    color: isCurrentLeague ? (isLegend ? '#ff5670' : '#ffd700') : '#e0e0e0',
-                                    fontWeight: isCurrentLeague ? 'bold' : '600',
-                                    textShadow: isCurrentLeague ? `0px 0px 8px ${isLegend ? '#dc143c' : '#ffd700'}` : 'none'
-                                }}>
-                                    {league.name}
-                                </p>
-
-                                {/* Threshold chip. Absolutely positioned and
-                                    pointer-events:none (see the CSS): at four
-                                    digits it is wider than the square it labels,
-                                    so it must never join the flex row. */}
-                                {eloNeeded > 0 && (
-                                    <div
-                                        className={`elo-badge s1-league-threshold${hoveredLeague === league.name ? ' s1-league-threshold--shown' : ''}${isLegend ? ' s1-league-threshold--legend' : ''}`}
-                                        style={{ backgroundColor: league.color }}
-                                    >
-                                        {eloNeeded} ELO
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })}
+        <div className="player-dashboard">
+            <div className="player-summary elo-summary" data-team={team} data-switched={switched || undefined} style={{ '--aura': team ? '#3fc1b0' : current.color }}>
+                <div className="elo-top">
+                    <div className="elo-switch" data-team={team}>
+                        {[false, true].map(value => (
+                            <button key={String(value)} type="button" aria-pressed={team === value}
+                                    onClick={() => { if (value !== team) { setTeam(value); setSwitched(true); } }}>
+                                {value ? '2v2' : '1v1'}
+                            </button>
+                        ))}
+                    </div>
                 </div>
-            </div>
+                {rated && rank > 0 && <GlobalRank rank={rank} team={team} />}
 
-            {/* Stats Section */}
-            <div style={cardStyle}>
-                <h2 style={{
-                    fontSize: 'clamp(20px, 4vw, 32px)',
-                    fontWeight: 600,
-                    marginBottom: 'clamp(10px, 3vw, 20px)',
-                    color: 'white',
-                    textAlign: 'center'
-                }}>
-                    {text("statistics")}
-                </h2>
+                {/* The league's name is 1v1 only: 2v2 has no leagues. */}
+                <div className="elo-hero">
+                    <div>
+                        {rated ? (
+                            <ProfileScore value={rating} unit={text('elo')} sizeDigits={sizeDigits} />
+                        ) : (
+                            <div className="elo-unrated elo-rise">{text('eloUnrated2v2')}</div>
+                        )}
+                        {!team && (
+                            <strong key="league" className={`elo-hero-league elo-rise${current.name === LEGEND_NAME ? ' elo-track-legend' : ''}`}>
+                                {current.name}
+                            </strong>
+                        )}
+                    </div>
+                </div>
 
-                <div style={statsGridStyle}>
-                    <StatTile label={viewingPublicProfile ? text("elo") : text("yourElo")} value={eloData.elo} />
-                    <StatTile label={viewingPublicProfile ? text("globalRank") : text("yourGlobalRank")} value={`#${eloData.rank}`} />
-                    <StatTile label={text("duels_won")} value={eloData.duels_wins} />
-                    <StatTile label={text("duels_lost")} value={eloData.duels_losses} />
-                    {eloData.duels_tied > 0 && (
-                        <StatTile label={text("duels_tied")} value={eloData.duels_tied} />
-                    )}
-                    {typeof eloData.win_rate === 'number' && (
-                        <StatTile label={text("win_rate")} value={`${(eloData.win_rate * 100).toFixed(2)}%`} />
-                    )}
-
-                    {/* 2v2 team stats (unranked) — only shown once the user has played 2v2 */}
-                    {((eloData.team2v2_wins || 0) + (eloData.team2v2_losses || 0) + (eloData.team2v2_tied || 0)) > 0 && (
+                {/* Before a first ranked 2v2 the invitation is the whole card. */}
+                {(rated || !team) && <div className="elo-banner-record">
+                    {/* W and L are the players' own words for a win and a loss, in every language. */}
+                    {games ? (
                         <>
-                            <StatTile label={text("twovtwoWon")} value={eloData.team2v2_wins || 0} />
-                            <StatTile label={text("twovtwoLost")} value={eloData.team2v2_losses || 0} />
-                            {(eloData.team2v2_tied || 0) > 0 && (
-                                <StatTile label={text("twovtwoTied")} value={eloData.team2v2_tied} />
-                            )}
-                            {/* typeof: a genuine 0% win rate must still render
-                                (falsy-zero hid the tile for 0-win records). */}
-                            {typeof eloData.team2v2_win_rate === 'number' && (
-                                <StatTile label={text("twovtwoWinRate")} value={`${(eloData.team2v2_win_rate * 100).toFixed(2)}%`} />
-                            )}
+                            {/* Wins and losses at the two ends of one bar, the win rate under it. */}
+                            <div className="elo-versus">
+                                <strong key={`w${team}`} className="elo-rise" title={text('eloWins')}>{wins} W</strong>
+                                <RecordBar wins={wins} draws={draws} losses={losses} />
+                                <strong key={`l${team}`} className="elo-rise" title={text('eloLosses')}>{losses} L</strong>
+                            </div>
+                            <div key={`rate${team}`} className="elo-record-stats elo-rise">
+                                <span className="elo-winrate"><strong>{formatWinRate(wins, losses)}</strong> {text('win_rate')}</span>
+                                {team && <span className="elo-winrate"><strong>{teamGames.toLocaleString()}</strong> {text('profileGames')}</span>}
+                                {streak && <WinStreak streak={streak} />}
+                            </div>
                         </>
+                    ) : (
+                        <div key={`none${team}`} className="elo-no-games elo-rise">{text('noGamesPlayed')}</div>
                     )}
+                </div>}
+
+                <div className="elo-leagues" data-folded={team} aria-hidden={team} aria-label={text('leagues')}>
+                    <div>
+                        <LeagueTrack leagues={leagues} current={current} rating={eloData.elo}
+                            nextLabel={next && text('eloToNext', { points: next.min - eloData.elo, league: next.name })} />
+                    </div>
                 </div>
+
             </div>
 
-            {/* ELO Graph */}
-            <XPGraph session={session} mode="elo" isPublic={isPublic} username={username} />
+            <XPGraph session={session} mode="elo" isPublic={isPublic} username={username} team={team} />
         </div>
     );
 }

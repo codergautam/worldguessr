@@ -4,6 +4,8 @@ import Modal from '@/components/ui/Modal';
 import { useTranslation } from '@/components/useTranslations';
 import { HIDE_ACCOUNT_UI } from '@/components/utils/accountUi';
 import sendEvent from '@/components/utils/sendEvent';
+import { getFirstTouch } from '@/components/utils/attribution';
+import { emailVerifyCreatedAccount } from './signInEvent';
 import {
   USERNAME_MIN,
   USERNAME_MAX,
@@ -60,7 +62,7 @@ function GoogleMark() {
 // every desktop keep the cursor in the field.
 // `onNeverShowAgain`: set ONLY by a repeat periodic home prompt; renders the
 // quiet "Don't show this again" opt-out under the email form (step 1).
-export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, googleBusy = false, onApple = null, appleBusy = false, title, subtitle, unprompted = false, onNeverShowAgain = null, underOverlay = false }) {
+export default function LoginModal({ open, onClose, onSuccess, pendingPartyLogin = false, onGoogle = null, googleBusy = false, onApple = null, appleBusy = false, title, subtitle, unprompted = false, onNeverShowAgain = null, underOverlay = false }) {
   const { t: text } = useTranslation('common');
   // Opened over the welcome screen, whose backdrop is already dimming the
   // page. Ours stays clear until that one is gone and then appears at full
@@ -237,13 +239,18 @@ export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, 
     setBusy(true); setErr(null); setCodeState('busy');
     const r = await postJson('/api/emailVerify', {
       loginId, code: c, username: isNew ? username : undefined, tz: deviceTz(), clientId: clientIdRef.current,
+      // Stored on the account only when this verify creates it.
+      acquisition: isNew ? getFirstTouch() : undefined,
     }, 'emailVerify');
 
     if (r.ok && r.data.secret) {
       // The focal moment: green lands, then the dialog leaves (home closes it
       // off the session effect once applySignIn publishes the session).
       setCodeState('ok');
-      setTimeout(() => onSuccess?.(r.data), 450);
+      // isNewAccount decides the one sign_up (auth/signInEvent.js); a slow
+      // signup's retried request reports false, so correct it here.
+      const data = { ...r.data, isNewAccount: emailVerifyCreatedAccount(r.data, isNew ? username : null) };
+      setTimeout(() => onSuccess?.(data), 450);
       return;
     }
 
@@ -489,8 +496,8 @@ export default function LoginModal({ open, onClose, onSuccess, onGoogle = null, 
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} borderless disableBackdropClose={!canDismiss} coveredEntry={coveredEntry} backdropHidden={underOverlay} backdropBlur={coveredEntry && !underOverlay}>
-      <div className="wgLogin">
+    <Modal variant="login" isOpen={open} onClose={onClose} borderless disableBackdropClose={!canDismiss} coveredEntry={coveredEntry} backdropHidden={underOverlay} backdropBlur={coveredEntry && !underOverlay}>
+      <div className="wgLogin" inert={pendingPartyLogin} aria-busy={pendingPartyLogin || undefined}>
         {/* The username step is the lock-in: no close at all there. Back is the
             only way out (it returns to the email step, which has the X). The
             button fades rather than unmounts so nothing shifts. */}

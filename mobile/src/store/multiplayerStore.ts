@@ -9,11 +9,17 @@
  * ws.onmessage handler, adapted for Zustand + React Native.
  */
 
+import { isLiveDuel } from '@shared/game/leaveConfirmation';
 import { create } from 'zustand';
 import { wsService } from '../services/websocket';
+import { markStatsPending, markStatsSaved } from '../services/statsSave';
 import { useAuthStore } from './authStore';
 import { EMOTE_TTL_MS, EMOTE_COOLDOWN_MS, getEmote, byLegacyIndex } from '../shared/emotes';
 import { WS_QUEUE_CONFIRM_TIMEOUT_MS } from '../services/websocketConfig';
+import { QUIZ_PARTIES, usesPanorama } from '@shared/modes/catalog';
+import { isRegionOf, playChoice, quizOf } from '@shared/modes/client';
+import { applyRaceFrame, partyExtrasApplied, type PartyExtras } from '@shared/modes/party';
+import { t } from '../shared/locale';
 
 // Module-level emote send throttle + id counter (mirrors web emoteReactions.js).
 let lastEmoteSend = 0;
@@ -37,6 +43,20 @@ let nextChatMsgId = 1;
 // out of the queue screen instead of stranding the user there. Module-level
 // because at most one queue join is ever in flight.
 let queueConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+let quizCreateTimer: ReturnType<typeof setTimeout> | null = null;
+let quizCreateSequence = 0;
+let nextPartyJoin = 0;
+let partyJoinTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearPartyJoinTimer() {
+  if (partyJoinTimer) clearTimeout(partyJoinTimer);
+  partyJoinTimer = null;
+}
+
+function clearQuizCreateTimer() {
+  if (quizCreateTimer) clearTimeout(quizCreateTimer);
+  quizCreateTimer = null;
+}
 function clearQueueConfirmTimer() {
   if (queueConfirmTimer) {
     clearTimeout(queueConfirmTimer);
@@ -72,6 +92,7 @@ export interface MPPlayer {
   nameGlow?: string | null;
   /** Equipped map-marker sku, or null. */
   markerSkin?: string | null;
+  usedHint?: boolean;
 }
 
 export interface MPLocation {
@@ -193,6 +214,9 @@ export interface DuelEndTeam2v2 {
   teamHostId?: string | null;
   /** See DuelEnd1v1.stampsPending — matchmade 2v2 pays too. */
   stampsPending?: boolean;
+  /** Ranked 2v2: this player's 2v2 rating before and after. Absent when unrated. */
+  oldElo?: number;
+  newElo?: number;
 }
 
 export interface DuelEndTeamGame {
@@ -227,6 +251,31 @@ export interface StampsEarned {
   balance?: number;
 }
 
+export type PartyLength = number | 'all' | 'default';
+export type PartyQuizOptions = { mode: string; region: string; islands: boolean; lengthChoice: PartyLength };
+type ClassicOptionsPatch = { location?: string; displayLocation?: string; rounds?: number; nm?: boolean; npz?: boolean;
+  showRoadName?: boolean; disableChat?: boolean; disableEmotes?: boolean };
+export type PartyOptionsPatch = Partial<PartyQuizOptions> & ClassicOptionsPatch & { timePerRound?: number };
+type PartyEdit = { gameId: string; extras: PartyExtras; acceptedRevision?: number; recovering?: boolean };
+type PartyJoin = { requestId: string; code: string; fromGameId?: string };
+type LoginPartyJoin = { code: string; hostName: string | null; kind?: '2v2' | 'party'; fromGameId?: string };
+type QuizCreate = { requestId: string; options: PartyQuizOptions; status: 'queued' | 'sent' | 'cancelled' };
+
+export interface PartyRace {
+  runId: string;
+  order: string[];
+  raceCount: number;
+  startAt: number;
+  deadlineAt: number;
+  hardDeadlineAt: number;
+  progress: Record<string, number>;
+  seq: number;
+  seats: { id: string; username: string }[];
+  standings?: { id: string; rank: number | null; count: number; elapsedMs: number | null; left?: boolean }[];
+  snapshotVersion?: number;
+  needsSync?: boolean;
+}
+
 export interface GameData {
   state: 'waiting' | 'getready' | 'guess' | 'end';
   myId: string;
@@ -240,6 +289,20 @@ export interface GameData {
    *  NOT the same id as StampsEarned.gameId, which is the SAVED GAME doc
    *  id — this is the live in-memory room. Same name, different spaces. */
   gameId?: string;
+  mode?: string;
+  region?: string;
+  islands?: boolean;
+  lengthChoice?: PartyLength;
+  runId?: string | null;
+  configRevision?: number;
+  ready?: boolean;
+  partyMapUnavailable?: boolean;
+  partyQuizBlocked?: boolean;
+  partyPreferences?: Record<string, PartyOptionsPatch>;
+  classicTeam?: { enabled: boolean; scoring: 'closest' | 'average'; allowPick: boolean };
+  raceCount?: number;
+  race?: PartyRace | null;
+  roundPoints?: unknown;
   public: boolean;
   duel: boolean;
   /** Placement seeding match (wire: ws Game.js state payloads). Labels the
@@ -499,6 +562,15 @@ interface MultiplayerState {
   // Set by useWebSocket's onDisconnect handler; cleared by the next verify.
   connectionDropped: boolean;
   verified: boolean;
+  soloPlaying: boolean;
+  partyQuizVersion: number;
+  rejoiningGame: boolean;
+  quizCreate: QuizCreate | null;
+  quizCreateError: { requestId: string; error: string } | null;
+  partyJoin: PartyJoin | null;
+  awaitingPartyReplay: boolean;
+  verifiedGuest: boolean;
+  partyOptionsPending: PartyEdit | null;
   playerCount: number;
   guestName: string | null;
   error: string | null;
@@ -569,7 +641,7 @@ interface MultiplayerState {
    * store ROOT, not in gameInitialState: it must survive the join-error
    * teardown AND the login-triggered socket reconnect.
    */
-  pendingLoginJoin: { code: string; hostName: string | null } | null;
+  pendingLoginJoin: LoginPartyJoin | null;
   /** Abandon a parked login-gated join (login sheet closed without signing in). */
   clearPendingLoginJoin: () => void;
   /**
@@ -650,6 +722,10 @@ interface MultiplayerState {
    * and the back-out-of-queue lobby restore.
    */
   createPrivateGame: (intent: 'party' | '2v2') => void;
+  requestQuizCreate: (options: PartyQuizOptions) => string | null;
+  sendQuizCreate: (requestId: string) => void;
+  cancelQuizCreate: (requestId: string, error?: string) => void;
+  setPartyOptions: (patch: PartyOptionsPatch, extras?: PartyExtras) => boolean;
   /**
    * Host queues the 2v2 staging lobby (solo or duo) for matchmaking. No
    * optimistic state: the server's enter2v2Queue answers (stage 'teammate'
@@ -671,7 +747,7 @@ interface MultiplayerState {
     enabled?: boolean;
     scoring?: 'closest' | 'average';
     allowTeamPick?: boolean;
-  }) => void;
+  }, configRevision?: number) => void;
   /** Host: randomly re-split the party roster into two teams. */
   shuffleTeams: () => void;
   /**
@@ -729,14 +805,15 @@ interface MultiplayerState {
   setHideLastSeenOnServer: (hide: boolean) => void;
   setStrictMatchmakingOnServer: (strict: boolean) => void;
   inviteFriendToGame: (friendSocketId: string, friendId?: string) => void;
-  acceptGameInvite: (code: string, invitedById: string) => void;
+  acceptGameInvite: (code: string, invitedById: string, fromGameId?: string) => boolean;
   /**
    * Join a private game by 6-digit code. `viaLink` distinguishes a tap on a
    * shared party link (deep-link handler, no join screen mounted) from a manual
    * code entry on /party/join — it governs how a `gameJoinError` is surfaced
    * (toast vs. inline). See the gameJoinError handler.
    */
-  joinPrivateGame: (code: string, viaLink?: boolean) => void;
+  joinPrivateGame: (code: string, viaLink?: boolean, fromGameId?: string) => boolean;
+  cancelPartyJoin: (requestId: string) => void;
   leaveGame: () => void;
   resetGame: () => void;
   reset: () => void;
@@ -774,6 +851,8 @@ const gameInitialState = {
   queueStage: null as QueueStage,
   queueMyId: null as string | null,
   lobbyIntent: null as LobbyIntent,
+  rejoiningGame: false,
+  partyOptionsPending: null as PartyEdit | null,
   enteringGameCode: false,
   joinError: null as string | null,
   inGame: false,
@@ -866,19 +945,29 @@ function clearSettingsAckWatchdogs() {
   }
 }
 
-/**
- * Last party code a joinPrivateGame was SENT for, stamped at the send site.
- * Module-level on purpose (mirrors web home.js's lastJoinCodeRef): it is
- * request context for the server's reply, not renderable state, and no
- * lifecycle teardown may wipe it between send and reply.
- */
-let lastJoinCode: string | null = null;
+// A temporary socket drop can replay a seat. An explicit exit or a new
+// account must never inherit a previous join, login retry or create timer.
+function discardPartyEntry() {
+  clearPartyJoinTimer();
+  clearQuizCreateTimer();
+  return {
+    partyJoin: null, pendingLoginJoin: null, awaitingPartyReplay: false,
+    quizCreate: null, quizCreateError: null, enteringGameCode: false, lobbyIntent: null,
+  };
+}
 
 const initialState = {
   connected: false,
   connecting: false,
   connectionDropped: false,
   verified: false,
+  soloPlaying: false,
+  partyQuizVersion: 0,
+  quizCreate: null as QuizCreate | null,
+  quizCreateError: null as { requestId: string; error: string } | null,
+  partyJoin: null as PartyJoin | null,
+  awaitingPartyReplay: false,
+  verifiedGuest: false,
   playerCount: 0,
   guestName: null as string | null,
   maintenance: false,
@@ -886,7 +975,7 @@ const initialState = {
   // (a muted loudmouth stays muted for the whole app session).
   mutedChatIds: {} as Record<string, true>,
   // Login-gated join park — root-scoped on purpose, see the interface doc.
-  pendingLoginJoin: null as { code: string; hostName: string | null } | null,
+  pendingLoginJoin: null as LoginPartyJoin | null,
   ...accountInitialState,
   ...gameInitialState,
 };
@@ -942,11 +1031,70 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   },
 
   createPrivateGame: (intent) => {
+    if (get().quizCreate) return;
     set({ lobbyIntent: intent });
     wsService.send({
       type: 'createPrivateGame',
       ...(intent === '2v2' ? { mode: '2v2' } : {}),
     });
+  },
+
+  requestQuizCreate: (options) => {
+    const state = get();
+    if (!QUIZ_PARTIES || state.partyQuizVersion !== 2 || state.quizCreate || state.partyJoin || state.awaitingPartyReplay || state.inGame || state.gameQueued
+      || !quizOf(options.mode) || !isRegionOf(options.mode, options.region)) return null;
+    const requestId = `quiz-create-${Date.now()}-${++quizCreateSequence}`;
+    set({ quizCreate: { requestId, options: { ...options, ...playChoice(options.mode, options.region, options.islands) }, status: 'queued' }, quizCreateError: null });
+    quizCreateTimer = setTimeout(() => get().cancelQuizCreate(requestId, 'errorOccurredTryAgain'), WS_QUEUE_CONFIRM_TIMEOUT_MS);
+    return requestId;
+  },
+
+  sendQuizCreate: (requestId) => {
+    const state = get();
+    const request = state.quizCreate;
+    if (!request || request.requestId !== requestId || request.status !== 'queued' || !wsService.isVerified) return;
+    if (state.partyQuizVersion !== 2 || state.inGame || state.gameQueued) {
+      state.cancelQuizCreate(requestId, 'quizNeedsUpdate');
+      return;
+    }
+    if (wsService.send({ type: 'createPrivateGame', requestId, partyOptions: request.options })) {
+      set({ lobbyIntent: 'party', quizCreate: { ...request, status: 'sent' } });
+    } else {
+      state.cancelQuizCreate(requestId, 'errorOccurredTryAgain');
+    }
+  },
+
+  cancelQuizCreate: (requestId, error) => {
+    const request = get().quizCreate;
+    if (!request || request.requestId !== requestId || request.status === 'cancelled') return;
+    clearQuizCreateTimer();
+    set({ lobbyIntent: null, quizCreate: request.status === 'sent' ? { ...request, status: 'cancelled' } : null,
+      quizCreateError: error ? { requestId, error } : null });
+    if (request.status === 'sent' && wsService.isVerified) wsService.send({ type: 'cancelPrivateGameCreate', requestId });
+  },
+
+  setPartyOptions: (patch, extras) => {
+    const { gameData: gd, partyOptionsPending, rejoiningGame } = get();
+    if (!gd?.gameId || !gd.host || gd.state !== 'waiting' || gd.configRevision == null
+      || partyOptionsPending || rejoiningGame || !wsService.isVerified || wsService.checkingLiveness) return false;
+    if (!wsService.send({ type: 'setPrivateGameOptions', ...patch, gameId: gd.gameId, configRevision: gd.configRevision })) return false;
+    // A fresh extras object identifies this save across both acknowledgement stages.
+    const pending = { gameId: gd.gameId, extras: { ...extras } };
+    set({ partyOptionsPending: pending });
+    setTimeout(() => {
+      if (get().partyOptionsPending?.extras !== pending.extras) return;
+      if (get().gameData?.gameId === pending.gameId && wsService.send({ type: 'partyOptionsResync', gameId: pending.gameId })) {
+        const recovering = { gameId: pending.gameId, extras: {}, recovering: true };
+        set({ partyOptionsPending: recovering });
+        setTimeout(() => {
+          if (get().partyOptionsPending === recovering) set({ partyOptionsPending: null });
+        }, WS_QUEUE_CONFIRM_TIMEOUT_MS);
+      } else {
+        set({ partyOptionsPending: null });
+      }
+      get().pushToast({ key: 'errorOccurredTryAgain', toastType: 'error' });
+    }, WS_QUEUE_CONFIRM_TIMEOUT_MS);
+    return true;
   },
 
   find2v2Match: () => {
@@ -961,10 +1109,11 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
 
   // ── Intra-party team mode (client gates MIRROR the server's; the server
   // re-validates everything and its broadcast is authoritative) ─────────────
-  setTeamConfig: (config) => {
+  setTeamConfig: (config, configRevision) => {
     const gd = get().gameData;
-    if (!gd?.host || gd.state !== 'waiting') return;
-    wsService.send({ type: 'setTeamConfig', ...config });
+    if (!gd?.host || gd.state !== 'waiting' || !usesPanorama(gd.mode) || get().rejoiningGame || wsService.checkingLiveness) return;
+    const scope = configRevision == null ? {} : { gameId: gd.gameId, configRevision };
+    if (!wsService.send({ type: 'setTeamConfig', ...config, ...scope })) return;
     // Optimistic merge so the modal's controls respond instantly (same
     // pattern as setPlayerTeam); every game snapshot carries all three fields
     // (getInitialSendState/getSendableState), so the server echo self-corrects
@@ -1026,13 +1175,13 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
 
   setPartySecurity: (opts) => {
     const gd = get().gameData;
-    if (!gd?.host) return;
+    if (!gd?.host || get().rejoiningGame || wsService.checkingLiveness) return;
     const msg: { type: string; locked?: boolean; allowGuests?: boolean } = { type: 'setPartySecurity' };
     const merge: Partial<GameData> = {};
     if (typeof opts.locked === 'boolean') { msg.locked = opts.locked; merge.locked = opts.locked; }
     if (typeof opts.allowGuests === 'boolean') { msg.allowGuests = opts.allowGuests; merge.allowGuests = opts.allowGuests; }
     if (msg.locked === undefined && msg.allowGuests === undefined) return;
-    wsService.send(msg);
+    if (!wsService.send({ ...msg, gameId: gd.gameId })) return;
     // Optimistic, like setTeamConfig: the controls read gameData, and a
     // round-trip lag reads as a broken toggle. The next broadcast reconciles.
     set({ gameData: { ...gd, ...merge } });
@@ -1070,20 +1219,30 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   // Send a chat message (client-side throttle; server also enforces 1s +
   // audience + guest gates — this never decides who receives it).
   sendChat: (text, teamOnly = false) => {
+    const { gameData, rejoiningGame } = get();
+    if (rejoiningGame || (teamOnly && !gameData?.teamGame && !gameData?.team2v2)) return;
     const message = text.trim();
     if (message.length < 1 || message.length > CHAT_MAX_LEN) return;
     const now = Date.now();
     if (now - lastChatSend < CHAT_COOLDOWN_MS) return;
     lastChatSend = now;
-    wsService.send({ type: 'chat', message, teamOnly: !!teamOnly });
+    wsService.send({ type: 'chat', message, teamOnly, ...(teamOnly ? {
+      gameId: gameData?.gameId, configRevision: gameData?.configRevision,
+      team: gameData?.players.find((member) => member.id === gameData.myId)?.team,
+    } : {}) });
   },
 
   // Typing ping, throttled hard; receivers TTL-prune, no stop message exists.
   sendChatTyping: (teamOnly = false) => {
+    const { gameData, rejoiningGame } = get();
+    if (rejoiningGame || (teamOnly && !gameData?.teamGame && !gameData?.team2v2)) return;
     const now = Date.now();
     if (now - lastTypingPing < TYPING_PING_MS) return;
     lastTypingPing = now;
-    wsService.send({ type: 'chatTyping', teamOnly: !!teamOnly });
+    wsService.send({ type: 'chatTyping', teamOnly, ...(teamOnly ? {
+      gameId: gameData?.gameId, configRevision: gameData?.configRevision,
+      team: gameData?.players.find((member) => member.id === gameData.myId)?.team,
+    } : {}) });
   },
 
   muteChatSender: (id) =>
@@ -1181,30 +1340,27 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       }));
     }
   },
-  acceptGameInvite: (code, invitedById) => {
-    wsService.send({ type: 'acceptInvite', code, invitedById });
-    // Drop the invite from the queue locally — server will deliver gameJoin
-    // events. 'join' intent, same as a code join: it clears on arrival and
-    // stomps any stale creator intent from an earlier abandoned create.
-    set((s) => ({
-      gameInvites: s.gameInvites.filter((inv) => inv.code !== code),
-      lobbyIntent: 'join',
-    }));
-  },
-  // Join a private game by 6-digit code. Shared by the join-code form and the
-  // deep-link handler so there's one path (matches join.tsx handleJoin).
-  // `enteringGameCode` mirrors web's flag: TRUE only for a manual entry (the
-  // /party/join screen is mounted to render `joinError`), FALSE for a link tap
-  // (no such screen) — the gameJoinError handler branches on it.
-  joinPrivateGame: (code, viaLink = false) => {
-    // Stamp the attempted code SYNCHRONOUSLY at the send site (web home.js
-    // lastJoinCodeRef lens): the gameJoinError login-gate branch needs it, and
-    // threading request context through async reply state loses the race.
-    lastJoinCode = String(code);
-    // 'join' intent is transient: the game handler nulls it once the lobby
-    // snapshot arrives (creators keep 'party'/'2v2' — web home.js parity).
-    set({ joinError: null, enteringGameCode: !viaLink, lobbyIntent: 'join' });
-    wsService.send({ type: 'joinPrivateGame', gameCode: code });
+  acceptGameInvite: (code, invitedById, fromGameId) => requestPartyJoin(code, true, fromGameId, invitedById),
+  joinPrivateGame: (code, viaLink = false, fromGameId) => requestPartyJoin(code, viaLink, fromGameId),
+
+  cancelPartyJoin: (requestId) => {
+    const state = get();
+    if (state.partyJoin?.requestId !== requestId) return;
+    clearPartyJoinTimer();
+    set({ partyJoin: null, lobbyIntent: null, enteringGameCode: false });
+    if (state.inGame || state.partyJoin.fromGameId) {
+      // A switch may have committed. Ask which seat we own without abandoning either.
+      wsService.refreshSeat();
+    } else if (!state.gameQueued) {
+      // Older servers do not echo request IDs. Retire that socket so its
+      // delayed success cannot claim the next attempt, even for the same code.
+      if (state.partyQuizVersion !== 2) {
+        wsService.skipNextRejoin();
+        wsService.refreshSeat();
+      } else if (!wsService.send({ type: 'leaveGame' })) {
+        wsService.skipNextRejoin();
+      }
+    }
   },
 
   clearPendingLoginJoin: () => set({ pendingLoginJoin: null }),
@@ -1213,7 +1369,10 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   // the player to re-queue) then drop all game-scoped state. Used by the in-game
   // back button and the results-screen Play Again / Home actions.
   leaveGame: () => {
-    wsService.send({ type: 'leaveGame' });
+    if (isLiveDuel(get().gameData)) return;
+    // No open socket (a game held through a drop, rejoinHold.ts): the next
+    // verify tells the server to drop the seat instead.
+    if (!wsService.send({ type: 'leaveGame' }) && get().inGame) wsService.skipNextRejoin();
     get().reset();
   },
 
@@ -1222,20 +1381,22 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   // reset() — the server's broadcast game{state:'waiting'} drives all clients
   // (host + guests) back to the MultiplayerLobby.
   resetGame: () => {
-    wsService.send({ type: 'resetGame' });
+    const { gameData: gd, rejoiningGame } = get();
+    if (rejoiningGame || !wsService.isVerified || wsService.checkingLiveness) return;
+    wsService.send({ type: 'resetGame', ...(gd?.configRevision != null && gd.gameId ? {
+      gameId: gd.gameId, configRevision: gd.configRevision, runId: gd.runId, expectedPhase: gd.state,
+    } : {}) });
   },
 
-  // Zustand set() merges, so spreading ONLY gameInitialState leaves connection
-  // and account/social state untouched by construction — no preserve-list to
-  // keep in sync as fields are added.
-  reset: () => set({ ...gameInitialState }),
+  // Leave connection and account/social state intact on a game exit.
+  reset: () => set({ ...gameInitialState, ...discardPartyEntry() }),
 
   // Logout teardown: wipe account-scoped AND game-scoped state (everything but
   // the connection itself, which the guest reconnect re-syncs). Game resets
   // must NOT clear account state — that's why this is separate from reset().
   resetAccount: () => {
     clearSettingsAckWatchdogs(); // pending undos target the old account's values
-    set({ ...accountInitialState, ...gameInitialState });
+    set({ ...accountInitialState, ...gameInitialState, ...discardPartyEntry() });
   },
 
   /**
@@ -1291,24 +1452,19 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         // The session is re-established — whatever drop we were surfacing is over.
         connectionDropped: false,
         verified: true,
+        partyQuizVersion: data.partyQuizVersion === 2 ? 2 : 0,
+        awaitingPartyReplay: typeof data.rejoinGameId === 'string',
+        verifiedGuest: !!data.guestName,
         guestName: data.guestName ?? state.guestName,
       });
+      if (state.quizCreate?.status === 'cancelled') {
+        wsService.send({ type: 'cancelPrivateGameCreate', requestId: state.quizCreate.requestId });
+      }
       // Store rejoinCode for reconnection
       if (data.rejoinCode) {
         wsService.storeRejoinCode(data.rejoinCode);
       }
-      // Post-login auto-retry (web home.js verify-ack parity): an account ack
-      // carries no guestName (guest acks do). If a login gate parked a join,
-      // complete it now — the server stamps accountId BEFORE sending this ack
-      // (ordered WS), so the retry joins as the fresh account. A still-unnamed
-      // Google/Apple signup bounces off the server's unnamed guard into the
-      // quiet re-park below until SetUsernameModal's save reconnects and this
-      // ack fires again, named.
-      if (!data.guestName && state.pendingLoginJoin) {
-        const { code } = state.pendingLoginJoin;
-        set({ pendingLoginJoin: null });
-        get().joinPrivateGame(code, true);
-      }
+      resumeLoginPartyJoin();
       return;
     }
 
@@ -1334,7 +1490,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         // the screen-presence sender) keep firing into a kicked session while
         // its socket lingers OPEN. Non-terminal errors keep `verified` so the
         // useWebSocket re-sync can restore `connected` from the live socket.
-        ...(terminal ? { verified: false } : {}),
+        ...(terminal ? { verified: false, ...discardPartyEntry() } : {}),
         ...(terminal && wasInMultiplayer
           ? { inGame: false, gameData: null, emotes: [], ...queueTeardownState }
           : {}),
@@ -1355,7 +1511,79 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     }
 
     // ── game — full game state (home.js:1596-1688) ────────
+    if (data.type === 'gameCreateError' || data.type === 'gameCreateCancelled') {
+      if (data.requestId !== state.quizCreate?.requestId || !state.quizCreate) return;
+      clearQuizCreateTimer();
+      set({ quizCreate: null, lobbyIntent: null, ...(state.quizCreate.status !== 'cancelled' ? {
+        quizCreateError: { requestId: data.requestId, error: data.error || 'errorOccurredTryAgain' },
+      } : {}) });
+      return;
+    }
+
+    if (data.type === 'partyOptionsAccepted' || data.type === 'partyOptionsRejected') {
+      const pending = state.partyOptionsPending;
+      const roomId = data.gameId ?? data.state?.gameId;
+      if (roomId !== state.gameData?.gameId) return;
+      if (data.type === 'partyOptionsRejected') {
+        if (data.state) get().handleMessage({ ...data.state, type: 'game' });
+        get().pushToast({ key: data.reason === 'quizUnsupported' ? 'quizNeedsUpdate' : 'quizSettingsChanged', toastType: 'error',
+          message: data.reason === 'quizUnsupported' || data.reason === 'stalePartyOptions' ? undefined : data.error });
+      }
+      if (pending && pending.gameId === roomId && !pending.recovering && pending.acceptedRevision == null) {
+        const gd = get().gameData;
+        const { team, allowGuests } = pending.extras;
+        if (data.type === 'partyOptionsAccepted' && gd?.host && gd.state === 'waiting'
+          && data.configRevision === gd.configRevision && ((team && usesPanorama(gd.mode)) || allowGuests !== undefined)) {
+          set({ partyOptionsPending: { ...pending, acceptedRevision: data.configRevision } });
+          if (team && usesPanorama(gd.mode)) get().setTeamConfig(team, data.configRevision);
+          if (allowGuests !== undefined) get().setPartySecurity({ allowGuests });
+        } else {
+          set({ partyOptionsPending: null });
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'raceSnapshot' || data.type === 'raceProgress' || data.type === 'raceFinish') {
+      const gd = state.gameData;
+      if (!gd || data.runId !== gd.runId) return;
+      const next = applyRaceFrame(gd, data);
+      if (next !== gd) {
+        set({ gameData: next });
+        if (next.race?.needsSync && !gd.race?.needsSync) wsService.send({ type: 'raceResync', runId: gd.runId });
+      }
+      return;
+    }
+
+    if (data.type === 'roundPoints') {
+      const gd = state.gameData;
+      if (gd?.runId && !usesPanorama(gd.mode) && data.runId === gd.runId) {
+        set({ gameData: { ...gd, roundPoints: data } });
+      }
+      return;
+    }
+
     if (data.type === 'game') {
+      // Only a seat snapshot can open a room. A cancelled creation can still
+      // be followed by an untagged roster broadcast for that room.
+      if (data.myId == null && (!state.gameData || data.gameId !== state.gameData.gameId)) return;
+      if (typeof data.requestId === 'string' && data.requestId.startsWith('party-join-')
+        && data.requestId !== state.partyJoin?.requestId) return;
+      const request = state.quizCreate;
+      if (typeof data.requestId === 'string' && data.requestId.startsWith('quiz-create-')
+        && (data.requestId !== request?.requestId || request?.status !== 'sent')) return;
+      const createdQuiz = request?.status === 'sent' && request.requestId === data.requestId;
+      if (createdQuiz) clearQuizCreateTimer();
+      const joinedParty = !!state.partyJoin && (state.partyJoin.requestId === data.requestId
+        || (!data.requestId && state.partyJoin.code === String(data.code)));
+      if (joinedParty) clearPartyJoinTimer();
+      const previous = state.gameData;
+      const oldRace = previous?.race;
+      if (previous?.gameId && previous.gameId === data.gameId && data.configRevision != null
+        && previous.configRevision != null && data.configRevision < previous.configRevision) return;
+      // The server writes the game into the profile history after the results
+      // go out; the profile graphs wait for statsSaved.
+      if (data.state === 'end' && previous && previous.state !== 'end') markStatsPending();
       // A match (or private-game/reconnect) started — we're no longer waiting on a
       // queue ack, so retire the watchdog.
       clearQueueConfirmTimer();
@@ -1378,11 +1606,25 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
           queueMyId: data.myId,
           enteringGameCode: false,
           joinError: null,
+          rejoiningGame: false,
+          awaitingPartyReplay: false,
+          ...(createdQuiz ? { quizCreate: null, quizCreateError: null } : null),
+          ...(joinedParty ? { partyJoin: null, gameInvites: state.gameInvites.filter((invite) => invite.code !== state.partyJoin?.code) } : null),
         });
         return;
       }
 
-      const prevGameData = state.gameData;
+      // rejoinFresh (rejoinHold.ts): a game held through a drop moved on while
+      // we were away. Start from nothing, as a rejoin after a teardown does.
+      const roomChanged = !!(previous?.gameId && data.gameId && previous.gameId !== data.gameId);
+      // Team and guest edits optimistically update gameData. Only the server
+      // broadcast confirms them, and team changes also advance the revision.
+      const pending = state.partyOptionsPending;
+      const extrasSaved = pending && data.gameId === pending.gameId
+        && partyExtrasApplied(data, pending.acceptedRevision, pending.extras);
+      const modeChanged = !!(previous && data.mode && (previous.mode ?? 'classic') !== data.mode);
+      const newRun = data.runId != null && data.runId !== previous?.runId;
+      const prevGameData = data.rejoinFresh || roomChanged ? null : previous;
 
       // When a private game is reset back to the lobby (server resetGame), it
       // clears locations/roundHistory/duelEnd. Force-drop any stale values from
@@ -1424,6 +1666,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         data.players ?? prevGameData?.players ?? [];
       const chatLiveTeam = chatRoster.find((p) => p.id === chatMyId)?.team;
       const chatDefTeam = chatLiveTeam === 'a' || chatLiveTeam === 'b' ? chatLiveTeam : null;
+      const leftTeamGame = !!(previous?.teamGame && data.teamGame === false);
       const chatTeamSwitched = !!(chatDefTeam && state.chatTeamLatch
         && chatDefTeam !== state.chatTeamLatch && !chatRoomChanged);
 
@@ -1444,7 +1687,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         };
       });
 
-      console.log('[Store] game message received — state:', data.state, 'code:', data.code, 'host:', data.host, 'players:', data.players?.length);
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[Store] game message received — state:', data.state, 'code:', data.code, 'host:', data.host, 'players:', data.players?.length);
 
       // Optimistically bump the live profile totals when a game finishes, so XP /
       // games-played update instantly without an app reload. Fire exactly once,
@@ -1452,8 +1695,9 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       //   • every game (duel / unranked / party) → totalGamesPlayed +1
       //   • XP only for ranked duels and public unranked (awardXp = duel||public)
       //   • XP per round = floor(points/50) capped at 100 (Game.calculatePlayerXp)
-      const enteringEnd = data.state === 'end' && prevGameData?.state !== 'end';
-      if (enteringEnd) {
+      const enteringEnd = data.state === 'end' && (previous?.state !== 'end' || roomChanged || newRun);
+      const playedQuiz = quizOf(data.mode ?? previous?.mode);
+      if (enteringEnd && (!playedQuiz || (!newRun && !roomChanged && !!previous))) {
         const myId = data.myId ?? prevGameData?.myId;
         const roundHistory = data.roundHistory ?? prevGameData?.roundHistory ?? [];
         const awardXp = !!data.duel || !!data.public;
@@ -1487,7 +1731,9 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         // null above) — on match entry the room change and the new room's
         // team assignment ride the SAME payload; leaving the latch null would
         // strand tint stamping for the whole match.
-        ...(chatDefTeam ? { chatTeamLatch: chatDefTeam } : null),
+        ...(chatDefTeam ? { chatTeamLatch: chatDefTeam } : leftTeamGame ? {
+          chatTeamLatch: null, chatTyping: [],
+        } : null),
         ...(nextRoomKey ? { chatLastRoomKey: nextRoomKey } : null),
         gameQueued: false,
         queueStage: null,
@@ -1515,12 +1761,21 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
                 ? null
                 : state.lobbyIntent,
         inGame: true,
+        rejoiningGame: false,
+        awaitingPartyReplay: false,
+        ...(roomChanged ? { invitedFriends: {}, emotes: [] } : null),
+        ...(createdQuiz ? { quizCreate: null, quizCreateError: null } : null),
+        ...(joinedParty ? { partyJoin: null, gameInvites: state.gameInvites.filter((invite) => invite.code !== state.partyJoin?.code) } : null),
+        ...(pending && (roomChanged || state.rejoiningGame || data.host === false || data.state !== 'waiting'
+          || extrasSaved || (pending.recovering && data.gameId === pending.gameId && data.myId != null)) ? { partyOptionsPending: null } : null),
         enteringGameCode: false,
         joinError: null,
         gameData: {
           ...(prevGameData ?? {}),
+          ...(modeChanged || newRun ? { locations: [], roundHistory: [], roundPoints: null, race: null, raceCount: undefined } : {}),
           ...data,
           type: undefined, // Remove the message type field
+          rejoinFresh: undefined,
           ...(enteringWaiting
             ? {
               locations: [],
@@ -1532,6 +1787,10 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
               stampsEarned: undefined,
             }
             : {}),
+          ...(data.race && {
+            race: !state.rejoiningGame && oldRace && oldRace.runId === data.race.runId && oldRace.seq > data.race.seq
+              ? oldRace : { ...data.race, snapshotVersion: (oldRace?.snapshotVersion ?? 0) + Number(state.rejoiningGame || oldRace?.needsSync || oldRace?.runId !== data.race.runId) },
+          }),
           players: mergedPlayers,
           // First `game` message of a session (prevGameData == null) decides: a
           // real starter's first state is 'waiting'; a late join / mid-game
@@ -1550,6 +1809,12 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
                 : true,
         } as GameData,
       });
+      if (state.awaitingPartyReplay || state.rejoiningGame) resumeLoginPartyJoin();
+      return;
+    }
+
+    if (data.type === 'statsSaved') {
+      markStatsSaved();
       return;
     }
 
@@ -1806,6 +2071,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
 
     // ── gameShutdown (home.js:1754-1771) ──────────────────
     if (data.type === 'gameShutdown') {
+      if (state.awaitingPartyReplay) set({ awaitingPartyReplay: false });
       // Ignore shutdowns that don't apply to a live game we're in: the echo of
       // our own leaveGame (already !inGame), or a public game we've already
       // finished and are viewing results for. Mirrors web's guards
@@ -1813,6 +2079,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       // arriving as a reconnect restores a NEW one — wipes the fresh game and
       // bounces the user home.
       if (!state.inGame || (state.gameData?.public && state.gameData?.state === 'end')) {
+        resumeLoginPartyJoin();
         return;
       }
       set({
@@ -1820,6 +2087,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         nextGameQueued: state.nextGameQueued,
         nextGameType: state.nextGameType,
       });
+      resumeLoginPartyJoin();
       return;
     }
 
@@ -1843,77 +2111,46 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
 
     // ── gameJoinError (home.js:2184-2206) ──────────────────
     if (data.type === 'gameJoinError') {
-      // Guest login gate (server: is2v2Lobby && !accountId). Web parity
-      // (home.js joinAfterLoginRef + openLoginUpsell): don't leave the guest
-      // with a sentence — park the attempted code and let PartyLoginGate
-      // (root mount) raise the login sheet over whatever screen they're on.
-      // The account verify ack after sign-in consumes the park and re-joins,
-      // so the friend's lobby is one sign-in away, zero extra taps. NO error
-      // text on either path (user ruling): the sheet says the same thing in a
-      // friendlier way, and a red line under the code field while a login
-      // sheet slides over it just reads as "you did something wrong". The
-      // join screen clears its own spinner off `pendingLoginJoin` instead.
-      if (data.error === 'Link your Google account to play 2v2' && lastJoinCode) {
+      if (data.requestId && data.requestId !== state.partyJoin?.requestId) return;
+      clearPartyJoinTimer();
+      set({ partyJoin: null });
+      const twoVsTwo = data.error === 'Link your Google account to play 2v2';
+      const accountNeeded = data.error === 'Log in to join this party';
+      const usernameNeeded = data.error === 'Choose a username first';
+      if ((twoVsTwo || accountNeeded || usernameNeeded) && state.partyJoin) {
         set({
-          pendingLoginJoin: { code: lastJoinCode, hostName: data.hostName ?? null },
+          pendingLoginJoin: { code: state.partyJoin.code, hostName: data.hostName ?? null,
+            kind: twoVsTwo ? '2v2' : 'party', fromGameId: state.partyJoin?.fromGameId },
           joinError: null,
           enteringGameCode: false,
-          inGame: false,
-          gameData: null,
-          emotes: [],
-          ...queueTeardownState,
+          lobbyIntent: null,
         });
         return;
       }
-      // Fresh-signup belt (web home.js parity): a brand-new Google/Apple
-      // account has no username yet, so the parked join bounces off the
-      // server's unnamed guard while SetUsernameModal already owns the
-      // screen. Re-park QUIETLY (no toast, no inline error — the username
-      // modal is the next step); its save forces a reconnect and the next
-      // verify ack retries the join, named.
-      if (data.error === 'Choose a username first' && lastJoinCode) {
-        set({
-          pendingLoginJoin: {
-            code: lastJoinCode,
-            hostName: state.pendingLoginJoin?.hostName ?? null,
-          },
-          joinError: null,
-          enteringGameCode: false,
-          ...queueTeardownState,
-        });
-        return;
-      }
-      // Manual entry: the /party/join screen is mounted and renders `joinError`
-      // inline, so just hand it the message. (The 2v2 login gate never reaches
-      // here — it returned above with the login sheet instead of red text.)
-      if (state.enteringGameCode) {
-        set({ joinError: data.error });
-        return;
-      }
-      // Joined via a shared party link: no join screen is on screen, so an inline
-      // `joinError` would be invisible (the silent-failure bug). Surface a toast
-      // and drop any half-built game state, exactly like web's else-branch.
-      // Map ONLY the known server strings to locale keys; anything else (the
-      // team-gate sentences: 'Play team games on worldguessr.com for now',
-      // 'Link your Google account to play 2v2') passes through verbatim as a
-      // sentence-as-key — t() renders unresolved keys as-is. Collapsing
-      // unknowns into invalidPartyCode showed flagless users "Invalid or
-      // expired party code" instead of the upgrade message.
-      //
-      // The 2v2 login gate never reaches here either: it returned above and
-      // raised the login sheet, which carries the inviter's name in its own
-      // copy — a far better conversion surface than an error toast.
+      // Gate sentences double as locale keys. Unknown ones still show the
+      // server's reason, both inline and in a shared-link toast.
       const errorKey =
         data.error === 'Game is full'
           ? 'partyFull'
           : data.error === 'Invalid game code'
             ? 'invalidPartyCode'
             : data.error;
+      if (state.enteringGameCode) {
+        set({ joinError: t(errorKey) });
+        return;
+      }
+      // Joined via a shared party link: no join screen is on screen, so an inline
+      // `joinError` would be invisible (the silent-failure bug). Surface a toast
+      // and drop any half-built game state, exactly like web's else-branch.
       get().pushToast({
         key: errorKey,
         toastType: 'error',
         message: data.error,
       });
+      if (state.inGame && state.gameData) {
+        set({ lobbyIntent: null });
+        return;
+      }
       set({
         joinError: null,
         enteringGameCode: false,
@@ -2166,3 +2403,35 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     }
   },
 }));
+
+function requestPartyJoin(code: string, viaLink: boolean, fromGameId?: string, invitedById?: string) {
+  const state = useMultiplayerStore.getState();
+  if (!state.verified || state.partyJoin || state.quizCreate || state.rejoiningGame || state.awaitingPartyReplay || wsService.checkingLiveness || !wsService.isVerified
+    || (fromGameId && fromGameId !== state.gameData?.gameId)) return false;
+  const requestId = `party-join-${Date.now()}-${++nextPartyJoin}`;
+  const sent = wsService.send({
+    ...(invitedById ? { type: 'acceptInvite', code, invitedById } : { type: 'joinPrivateGame', gameCode: code }),
+    ...(state.partyQuizVersion === 2 ? { requestId, fromGameId } : {}),
+  });
+  if (!sent) return false;
+  useMultiplayerStore.setState({ partyJoin: { requestId, code, fromGameId }, pendingLoginJoin: null, joinError: null, enteringGameCode: !viaLink, lobbyIntent: 'join' });
+  partyJoinTimer = setTimeout(() => {
+    const live = useMultiplayerStore.getState();
+    if (live.partyJoin?.requestId !== requestId) return;
+    live.cancelPartyJoin(requestId);
+    if (viaLink) live.pushToast({ key: 'errorOccurredTryAgain', toastType: 'error' });
+    else useMultiplayerStore.setState({ joinError: t('errorOccurredTryAgain') });
+  }, WS_QUEUE_CONFIRM_TIMEOUT_MS);
+  return true;
+}
+
+function resumeLoginPartyJoin() {
+  const state = useMultiplayerStore.getState();
+  const pending = state.pendingLoginJoin;
+  if (!pending || !state.verified || state.verifiedGuest || state.rejoiningGame || state.awaitingPartyReplay) return;
+  if (state.inGame && state.gameData?.gameId !== pending.fromGameId && String(state.gameData?.code) !== pending.code) {
+    state.clearPendingLoginJoin();
+    return;
+  }
+  state.joinPrivateGame(pending.code, true, state.inGame ? state.gameData?.gameId : undefined);
+}

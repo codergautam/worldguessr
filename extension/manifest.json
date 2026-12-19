@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "WorldGuessr Addons",
+  "version": "0.1.0",
+  "description": "The official WorldGuessr extension to enhance your playing experience.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "WorldGuessr Addons",
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://worldguessr.com/*",
+        "https://*.worldguessr.com/*",
+        "http://localhost/*"
+      ],
+      "js": ["src/worldguessr-page.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.google.com/maps/embed/*",
+        "https://*.google.com/maps/embed/*"
+      ],
+      "js": ["src/street-view-frame.js"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}

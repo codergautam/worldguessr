@@ -1,0 +1,12 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1547,7 +1547,8 @@
+       map.stop();
+       setHome(map);
+       const docked = props.overviewFit ? dockedInsets(map) : null;
+-      const camera = docked ? { zoom: homeZoom(map, docked) } : live.current.frame ? homeCamera() : { zoom: s.home };
++      // The board's own box or its region's view, else the globe turned where it is.
++      const camera = docked ? { zoom: homeZoom(map, docked), ...s.homeCenter && { center: s.homeCenter } } : homeCamera();
+       map.easeTo({ ...camera, pitch: 0, bearing: 0, padding: docked ?? ins(), duration: reducedMotion() ? 0 : quick ? 700 : 1200, easing: easeInOutCubic, essential: true });
+     };
+     if (!props.overviewFit) {

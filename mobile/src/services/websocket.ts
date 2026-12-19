@@ -72,6 +72,11 @@ class WebSocketService {
   // onReconnectFailed teardown) instead of leaving them on a frozen game.
   private _inGame = false;
 
+  // The player left a game while the socket was down (a game held through a
+  // drop, rejoinHold.ts): the next verify tells the server to drop the seat,
+  // not replay the game (web sendVerify skipRejoin).
+  private _skipRejoin = false;
+
   // True once we've completed at least one verify this session. Gates the
   // "Reconnected!" toast (so a first connect / cold launch never toasts) and
   // whether a drop should be treated as a reconnect.
@@ -140,6 +145,10 @@ class WebSocketService {
     return this.isConnected && this._everConnected && !this._dontReconnect;
   }
 
+  get checkingLiveness(): boolean {
+    return this.livenessTimeout !== null;
+  }
+
   get timeOffset(): number {
     return this._timeOffset;
   }
@@ -187,6 +196,8 @@ class WebSocketService {
     // that visible instead of manifesting as mystery timeouts.
     console.log(`[WS] connect() called (gen=${gen}, secret=${secret ? 'yes' : 'no'}, reconnect=${isReconnect}, url=${WS_URL})`);
 
+    // A leave made as one account must not drop the next account's seat.
+    if (secret !== this._secret) this._skipRejoin = false;
     this._secret = secret;
     this._dontReconnect = false;
     this._currentRetry = 0;
@@ -291,6 +302,18 @@ class WebSocketService {
     this._inGame = value;
   }
 
+  refreshSeat(): void {
+    // A reconnect already in progress will replay the current seat itself.
+    if (this.isVerified) {
+      void this.connect(this._secret, true, { isReconnect: true });
+    }
+  }
+
+  /** See _skipRejoin. Cleared by the next verify reply. */
+  skipNextRejoin(): void {
+    this._skipRejoin = true;
+  }
+
   /**
    * Auto-reconnect attempt budget. Shortened to a few attempts while the user is
    * in a multiplayer game / party / queue so a non-recoverable drop pops them home
@@ -313,7 +336,9 @@ class WebSocketService {
   send(data: object): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       const msg = JSON.stringify(data);
-      console.log('[WS] >>>>', (data as any).type, msg.length > 200 ? msg.slice(0, 200) + '...' : msg);
+      // Dev only: release builds must not serialize every frame for the log
+      // (this one also carries the login secret on 'verify').
+      if (__DEV__) console.log('[WS] >>>>', (data as any).type, msg.length > 200 ? msg.slice(0, 200) + '...' : msg);
       this.ws.send(msg);
       return true;
     }
@@ -478,6 +503,7 @@ class WebSocketService {
   }
 
   private handleAppStateChange = (nextState: AppStateStatus) => {
+    if (this.isConnected) this.send({ type: 'pong', visible: nextState === 'active' });
     if (nextState === 'active') {
       const bgMs = this._backgroundedAt ? Date.now() - this._backgroundedAt : 0;
       this._backgroundedAt = 0;
@@ -686,6 +712,7 @@ class WebSocketService {
       type: 'verify',
       secret: this._secret ?? 'not_logged_in',
       rejoinCode: rejoinCode ?? undefined,
+      ...(this._skipRejoin ? { skipRejoin: true } : {}),
       tz,
       // Web sends getPlatform() here (home.js verifyPayload); without this the
       // server's /platformdist lumps app users into the "empty" bucket.
@@ -695,6 +722,7 @@ class WebSocketService {
       // false, the field is omitted entirely and the app stays on the classic
       // pipeline — the server treats it exactly like today's shipped builds.
       ...(TEAM_SUPPORT ? { teamSupport: true } : {}),
+      partyQuizVersion: 2,
     });
 
     // Verify-ack watchdog. A socket can OPEN cleanly (onopen fired, readyState OPEN) yet
@@ -721,7 +749,7 @@ class WebSocketService {
 
     // Start pong heartbeat — ported from home.js:2349-2358
     this.pongInterval = setInterval(() => {
-      this.send({ type: 'pong' });
+      this.send({ type: 'pong', visible: AppState.currentState === 'active' });
     }, PONG_INTERVAL_MS);
 
     // Start time sync — ported from home.js:1114-1123. The reply cadence (TIME_SYNC_INTERVAL_MS,
@@ -815,7 +843,7 @@ class WebSocketService {
 
   private dispatchMessage(data: any): void {
     // Log all received messages (skip noisy ones)
-    if (data.type !== 'pong' && data.type !== 't' && data.type !== 'timeSync') {
+    if (__DEV__ && data.type !== 'pong' && data.type !== 't' && data.type !== 'timeSync') {
       console.log('[WS] <<<<', data.type, JSON.stringify(data).slice(0, 300));
     }
 
@@ -827,6 +855,8 @@ class WebSocketService {
       // the continuous watchdog capture-and-compare this timestamp. Crucially the `t`
       // keepalive below does NOT touch it, so it can't be forged by a half-open socket.
       this._lastTimeSyncResponseAt = Date.now();
+      if (this.livenessTimeout) clearTimeout(this.livenessTimeout);
+      this.livenessTimeout = null;
     } else if (data.type === 't') {
       this.updateTimeOffsetFallback(data.t);
     }
@@ -837,6 +867,8 @@ class WebSocketService {
       // This socket is fully established — record it (the verify-ack timer
       // capture-compares _lastVerifyAt) and disarm that timer.
       this._lastVerifyAt = Date.now();
+      this.send({ type: 'pong', visible: AppState.currentState === 'active' });
+      this._skipRejoin = false;
       if (this.verifyAckTimeout) {
         clearTimeout(this.verifyAckTimeout);
         this.verifyAckTimeout = null;

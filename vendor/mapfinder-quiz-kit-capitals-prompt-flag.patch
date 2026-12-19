@@ -1,0 +1,29 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -4397,7 +4397,7 @@
+   const capitalOf = (c, text) => props.capitalName?.(c) || text || CAPITALS[c]?.[1] || "";
+   const capital = round ? capitalOf(round.country, round.text) : "";
+   const [askPre, askPost = ""] = say(t, "quizCapitalsFind", "Where is {{capital}}?").split("{{capital}}");
+-  const [ofPre, ofPost = ""] = say(t, "quizCapitalsOf", "The capital of {{country}}.").split("{{country}}");
++  const [ofPre, ofPost = ""] = say(t, "quizCapitalsOf", "The capital of {{country}}").split("{{country}}");
+   const start = () => {
+     if (!spec || mp) return;
+     const list = generateRounds({ mode: spec.id, count: props.devRounds > 0 ? props.devRounds : spec.defaultRounds, region });
+@@ -4811,7 +4811,16 @@
+             /\s$/.test(ofPre) ? " " : "",
+             /* @__PURE__ */ jsxs8("span", { className: "mf-mission__country", children: [
+               name(round.country),
+-              ofPost
++              ofPost,
++              "\xA0",
++              /* @__PURE__ */ jsx8("img", {
++                className: "mf-facts__flag",
++                src: flagUrl(round.country, 40),
++                srcSet: `${flagUrl(round.country, 80)} 2x`,
++                alt: "",
++                draggable: false,
++                onError: (e) => { e.currentTarget.style.visibility = "hidden"; }
++              }, round.country)
+             ] }),
+             " ",
+             /* @__PURE__ */ jsx8("span", { children: say(t, "quizCapitalsTap", "Tap where you think it is!") })

@@ -51,7 +51,15 @@ Before you start, ensure you have the following installed:
    pnpm install
    ```
 
-3. Run the development server:
+3. For local database testing, start Docker and set `MONGODB=mongodb://127.0.0.1:27017/worldguessr` in the project's `.env`. Run these commands from the project root before starting the game.
+   ```bash
+   docker compose up -d --wait mongo
+   node scripts/seed.mjs
+   ```
+
+   The seed keeps existing league settings and creates no player accounts. MongoDB listens only on localhost. Run `docker compose stop mongo` to stop it and keep the data. The same start command reuses the volume. Restart any backend processes that were running before you changed `.env`.
+
+4. Run the development server:
    ```bash
    pnpm run dev
    ```

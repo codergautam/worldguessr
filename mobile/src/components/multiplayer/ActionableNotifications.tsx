@@ -13,7 +13,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Alert,
 } from 'react-native';
 import { Pressable } from '../ui/SfxPressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -28,6 +27,7 @@ import { spacing, fontSizes, borderRadius } from '../../styles/theme';
 import { useMultiplayerStore } from '../../store/multiplayerStore';
 import NotificationPill from './NotificationPill';
 import { INFO_ACCENT } from './toastStyles';
+import { confirmPartyEntry } from '../../services/partyEntry';
 
 /** Stale cards drop after 60s — matches a reasonable user-attention window. */
 const STALE_MS = 60_000;
@@ -79,34 +79,7 @@ export default function ActionableNotifications() {
           icon="game-controller"
           accentColor={colors.primary}
           message={t('youGotInvite', { from: inv.invitedByName })}
-          // Accept only — home.tsx's inGame effect is the SINGLE owner of
-          // navigating into /game/multiplayer (it fires when the server's `game`
-          // message flips inGame). Pushing here too stacked a duplicate game
-          // screen on the stack.
-          //
-          // Mid-match forfeit confirm (web home.js invite-accept parity):
-          // accepting yanks you out of the current game server-side — mid-
-          // round that can cost ELO or insta-lose, so confirm first. State is
-          // read at CLICK time via getState() (this card can outlive several
-          // state changes while it sits on screen). Waiting lobbies and
-          // finished games (results) accept freely.
-          onAccept={() => {
-            const s = useMultiplayerStore.getState();
-            const liveGame =
-              s.inGame && s.gameData && !['waiting', 'end'].includes(s.gameData.state);
-            if (liveGame) {
-              Alert.alert(t('areYouSure'), t('acceptInviteWarning', { from: inv.invitedByName }), [
-                { text: t('cancel'), style: 'cancel' },
-                {
-                  text: t('join'),
-                  style: 'destructive',
-                  onPress: () => acceptGameInvite(inv.code, inv.invitedById),
-                },
-              ]);
-              return;
-            }
-            acceptGameInvite(inv.code, inv.invitedById);
-          }}
+          onAccept={() => confirmPartyEntry(inv.code, (fromGameId) => acceptGameInvite(inv.code, inv.invitedById, fromGameId), inv.invitedByName)}
           onDecline={() => clearGameInvite(inv.code)}
         />
       ))}

@@ -1,0 +1,90 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1149,4 +1149,5 @@
+       } else {
+         const land = s.homeCenter ? [s.homeCenter.lng, s.homeCenter.lat] : [startLng, 18];
++        s.landAt = land;
+         map.jumpTo({ center: [land[0] - 110, 8], zoom: home - 1.8 });
+         map.easeTo({ center: land, zoom: home, duration: 2600, easing: easeOutQuart, essential: true });
+@@ -1538,5 +1539,9 @@
+   const dockedInsets = (map) => {
+     const c = map.getContainer().getBoundingClientRect();
+-    const card = document.querySelector(".mf-recap, .mf-summary__card")?.getBoundingClientRect();
++    const el = document.querySelector(".mf-recap, .mf-summary__card");
++    const rect = el?.getBoundingClientRect();
++    // Where the card rests: an entrance slide still under way does not count.
++    const tf = rect && getComputedStyle(el).transform;
++    const card = rect && { width: rect.width, top: rect.top - (tf && tf !== "none" ? new DOMMatrixReadOnly(tf).m42 : 0) };
+     if (!card || card.width < c.width * 0.6 || card.top < c.top + c.height * 0.2) return null;
+     const i = ins();
+@@ -1561,24 +1566,31 @@
+   useEffect2(() => {
+     const map = s.map;
++    // A run opened on its end (History) has its overview on the globe's
++    // first ready frame: the globe starts framed instead of flying in.
++    const cold = !!map && ready && !s.sawReady;
++    if (cold) s.sawReady = true;
+     if (!map || !ready || props.overview == null) return void 0;
+     // Opening or closing Review moves a globe already framed for this run: a shorter flight.
+     const quick = s.lastOverview != null && String(s.lastOverview).split(":")[0] === String(props.overview).split(":")[0];
+     s.lastOverview = props.overview;
++    let jump = cold;
+     const go = () => {
+       map.stop();
+-      setHome(map);
+-      const docked = props.overviewFit ? dockedInsets(map) : null;
+       // The board's own box or its region's view, else the globe turned to
+       // face the run's places (where it is when there are none).
+       const face = s.homeCenter ? null : faceOf(runPlaces());
+       const center = s.homeCenter ?? (face && LngLat.convert(face));
+-      const camera = { ...docked ? { zoom: homeZoom(map, docked) } : homeCamera(), ...center && { center } };
+-      map.easeTo({ ...camera, pitch: 0, bearing: 0, padding: docked ?? ins(), duration: reducedMotion() ? 0 : quick ? 700 : 1200, easing: easeInOutCubic, essential: true });
++      // A cold start is measured where it ends (or where the opening turn
++      // would have ended), not where the turn begins.
++      if (jump && (center || s.landAt)) map.jumpTo({ center: center ?? s.landAt });
++      setHome(map);
++      const docked = props.overviewFit ? dockedInsets(map) : null;
++      const camera = { ...docked ? { zoom: homeZoom(map, docked) } : homeCamera(), ...center && { center } };
++      map.easeTo({ ...camera, pitch: 0, bearing: 0, padding: docked ?? ins(), duration: jump || reducedMotion() ? 0 : quick ? 700 : 1200, easing: easeInOutCubic, essential: true });
++      jump = false;
+     };
+-    if (!props.overviewFit) {
+-      go();
+-      return void 0;
+-    }
+-    let t = later(150, go);
++    if (!props.overviewFit || cold) go();
++    if (!props.overviewFit) return void 0;
++    let t = cold ? void 0 : later(150, go);
+     const card = document.querySelector(".mf-recap, .mf-summary__card");
+     const watch = card && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+@@ -2122,5 +2134,5 @@
+     map.easeTo({
+       center: target, zoom: s.home, pitch: 0, bearing: 0, padding: ins(),
+-      duration: 950 + 5 * turn, easing: (t) => t * t * (3 - 2 * t), essential: true
++      duration: first && props.openNow ? 0 : 950 + 5 * turn, easing: (t) => t * t * (3 - 2 * t), essential: true
+     });
+   }, [openKey, ready]);
+@@ -4437,4 +4449,7 @@
+   // has no solo list; its first location stays the same for the whole run.
+   const opening = party ? party.starting ? null : party.gd.locations?.[0] ?? null : rounds[0] || null;
++  // A party already over when this screen mounts (History, or a reconnect
++  // into the results) starts there rather than turning to it.
++  const [endedAtMount] = useState8(() => !!party && party.gd.state === "end");
+   const result = party ? party.revealed && round && party.points != null ? {
+     id: roundId,
+@@ -4832,4 +4847,5 @@
+         openAt: opening ? { lat: opening.lat, lng: opening.long } : null,
+         openId: party?.gd.runId,
++        openNow: endedAtMount,
+         pin: phase === "done" ? recapReveal?.guess ? { ...recapReveal.guess, country: null } : null : ahead ? null : pin,
+         marks: party ? partyGuessMarks(mp, party, t) : phase !== "done" ? playMarks : focusRow ? void 0 : recapMarks,
+--- a/package/dist/index.d.ts
++++ b/package/dist/index.d.ts
+@@ -184,4 +184,6 @@
+     /** Changes per run, so a replay of the same board flies again. */
+     openId?: string | number;
++    /** The first opening jumps there instead of turning (a run shown at its end). */
++    openNow?: boolean;
+     interactive?: boolean;
+     painted?: {

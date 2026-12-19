@@ -4,6 +4,9 @@ import {
   ratingRangeFor,
   chooseDuelPairs,
   LEAGUE_LOCK_MS,
+  OPEN_SEARCH_MS,
+  STRICT_GRACE_ELO,
+  STARVED_MIN_PARTNER_WAIT_MS,
   recordDodge,
   dodgeRemaining,
   sweepDodges,
@@ -29,25 +32,18 @@ const entry = (over = {}) => ({
 });
 
 describe('windowFor', () => {
-  it('uses narrow 50/100 half-widths for the first 15s', () => {
+  it('uses narrow 50/100 half-widths for the first 10s', () => {
     expect(windowFor(0)).toBe(50);
-    expect(windowFor(4999)).toBe(50);
-    expect(windowFor(5000)).toBe(100);
-    expect(windowFor(14999)).toBe(100);
-    expect(windowFor(15000)).toBe(150);
+    expect(windowFor(2999)).toBe(50);
+    expect(windowFor(3000)).toBe(100);
+    expect(windowFor(9999)).toBe(100);
+    expect(windowFor(10000)).toBe(150);
   });
 
-  it('then widens one step per 15s up to 400 at 90s', () => {
-    expect(windowFor(29999)).toBe(150);
-    expect(windowFor(30000)).toBe(200);
-    expect(windowFor(89999)).toBe(350);
-  });
-
-  it('switches to one step per 30s past 90s, uncapped', () => {
-    expect(windowFor(90000)).toBe(400);
-    expect(windowFor(119999)).toBe(400);
-    expect(windowFor(120000)).toBe(450);
-    expect(windowFor(150000)).toBe(500);
+  it('holds 150 until the search opens at 20s', () => {
+    expect(windowFor(19999)).toBe(150);
+    expect(windowFor(OPEN_SEARCH_MS)).toBe(Infinity);
+    expect(windowFor(600000)).toBe(Infinity);
   });
 
   it('treats garbage waits as 0 rather than producing NaN', () => {
@@ -71,8 +67,8 @@ describe('ratingRangeFor — opening league clamp', () => {
   it('clips the 50/100 opening windows to the player league borders', () => {
     const bounds = { leagueMin: 800, leagueMax: 999 };
     expect(ratingRangeFor(0, 980, bounds)).toEqual([930, 999]);
-    expect(ratingRangeFor(5000, 980, bounds)).toEqual([880, 999]);
-    expect(ratingRangeFor(14999, 980, bounds)).toEqual([880, 999]);
+    expect(ratingRangeFor(3000, 980, bounds)).toEqual([880, 999]);
+    expect(ratingRangeFor(9999, 980, bounds)).toEqual([880, 999]);
 
     expect(ratingRangeFor(0, 810, bounds)).toEqual([800, 860]);
     expect(ratingRangeFor(5000, 810, bounds)).toEqual([800, 910]);
@@ -115,11 +111,14 @@ describe('ratingRangeFor — opening league clamp', () => {
     expect(ratingRangeFor(0, 805, broken)).toEqual([800, 855]);
   });
 
-  it('keeps the strict floor ahead of the boundary grace', () => {
-    // A strict Voyager may NOT be paired below the Voyager line, so the grace
-    // floor must not advertise Explorer opponents this queue cannot produce.
+  it('shows the boundary grace when the strict floor admits it', () => {
+    // The strict floor sits STRICT_GRACE_ELO under the Voyager line, so a
+    // strict Voyager can take the boundary-grace Explorer and the band says so.
     const opts = { leagueMin: 1000, leagueMax: 1299, leagueBelowMax: 999, strictFloor: 1000 };
-    expect(ratingRangeFor(0, 1005, opts)).toEqual([1000, 1055]);
+    expect(ratingRangeFor(0, 1005, opts)).toEqual([989, 1055]);
+    const low = entry({ id: 'low', rating: 989, leagueMin: 800, leagueMax: 999 });
+    const strict = entry({ id: 'strict', rating: 1005, leagueMin: 1000, leagueMax: 1299, strict: true });
+    expect(chooseDuelPairs([strict, low], { now: NOW, strictFloor: 1000 })).toHaveLength(1);
   });
 
   // THE REGRESSION THIS EXISTS FOR: the band and the matchmaker must agree.
@@ -139,26 +138,21 @@ describe('ratingRangeFor — opening league clamp', () => {
   it('keeps a strict floor after the opening league clamp releases', () => {
     const opts = { leagueMin: 1000, leagueMax: 1299, strictFloor: 1000 };
     expect(ratingRangeFor(0, 1000, opts)).toEqual([1000, 1050]);
-    expect(ratingRangeFor(15000, 1000, opts)).toEqual([1000, 1150]);
+    expect(ratingRangeFor(15000, 1000, opts)).toEqual([1000 - STRICT_GRACE_ELO, 1150]);
   });
 
-  it('keeps the enabled Voyager floor with a JSON-safe unlimited ceiling', () => {
-    const opts = { strictFloor: 1000, widenFloor: 1000, normalFallbackFloor: 800 };
-    expect(ratingRangeFor(59999, 1000, opts)).toEqual([1000, 1250]);
-    expect(ratingRangeFor(60000, 1000, opts)).toEqual([1000, '∞']);
-    expect(ratingRangeFor(119999, 1000, opts)).toEqual([1000, '∞']);
+  it('keeps the enabled floor with a JSON-safe unlimited ceiling', () => {
+    const opts = { strictFloor: 1000 };
+    expect(ratingRangeFor(19999, 1000, opts)).toEqual([950, 1150]);
+    expect(ratingRangeFor(20000, 1000, opts)).toEqual([950, '∞']);
     expect(JSON.parse(JSON.stringify(ratingRangeFor(120000, 1000, opts))))
-      .toEqual([1000, '∞']);
-    expect(ratingRangeFor(60000, 1000)).toEqual([700, 1300]);
+      .toEqual([950, '∞']);
   });
 
-  it('shows Voyager+ at 1 minute and Explorer+ at 2 minutes with the setting disabled', () => {
-    const opts = { widenFloor: 1000, normalFallbackFloor: 800 };
-    expect(ratingRangeFor(59999, 1750, opts)).toEqual([1500, 2000]);
-    expect(ratingRangeFor(60000, 1750, opts)).toEqual([1000, '∞']);
-    expect(ratingRangeFor(119999, 1750, opts)).toEqual([1000, '∞']);
-    expect(ratingRangeFor(120000, 1750, opts)).toEqual([800, '∞']);
-    expect(ratingRangeFor(120000, 1200, opts)).toEqual([750, '∞']);
+  it('opens to every rating at 20s with the setting disabled', () => {
+    expect(ratingRangeFor(19999, 1750)).toEqual([1600, 1900]);
+    expect(ratingRangeFor(20000, 1750)).toEqual([0, '∞']);
+    expect(ratingRangeFor(20000, 300)).toEqual([0, '∞']);
   });
 });
 
@@ -190,14 +184,14 @@ describe('chooseDuelPairs — closest-rating selection', () => {
 
 describe('chooseDuelPairs — mutual window uses min(), not max()', () => {
   it('refuses a lopsided match a long waiter would otherwise drag someone into', () => {
-    // Anchor 120s deep has a 450 window; the fresh joiner has 50. The gap is
-    // 300: inside the anchor's window, outside the joiner's. The starvation
-    // valve does NOT rescue this pair — the joiner is still inside their
-    // protected first 10s — so the min() veto stands.
+    // Anchor 120s deep has an unlimited window; the fresh joiner has 50. The
+    // gap is 300: inside the anchor's window, outside the joiner's. The
+    // starvation valve does NOT rescue this pair — the joiner is still inside
+    // their protected first 5s — so the min() veto stands.
     const anchor = entry({ id: 'anchor', rating: 1000, queueTime: NOW - 120000 });
     const fresh = entry({ id: 'fresh', rating: 1300 });
 
-    expect(windowFor(120000)).toBe(450);
+    expect(windowFor(120000)).toBe(Infinity);
     expect(windowFor(0)).toBe(50);
     expect(chooseDuelPairs([anchor, fresh], { now: NOW })).toEqual([]);
   });
@@ -211,18 +205,20 @@ describe('chooseDuelPairs — mutual window uses min(), not max()', () => {
   });
 });
 
-// The min() trade-off's failure mode, observed live Aug 16: a liquid low pool
-// pairs its fresh joiners in seconds, so their windows never widen and a
-// high-rated waiter starves without bound. Past STARVED_WAIT_MS the longer
+// The min() trade-off's failure mode: a liquid pool pairs its fresh joiners
+// in seconds, so their windows never widen and a waiter whose only possible
+// opponents are fresh joiners starves. From OPEN_SEARCH_MS the longer
 // waiter's window judges the pair alone; the shorter waiter keeps their
-// protected first 10s, which for a starved pair also stands in for the
-// opening league lock.
+// protected first 5s, which for a starved pair also stands in for the opening
+// league lock.
 describe('chooseDuelPairs — starvation valve', () => {
-  it('lets a 2-minute waiter reach a candidate whose own window is too narrow', () => {
-    // Gap 300. Starved anchor's window is 450; the candidate at 15s has only
-    // 150, so min() alone would veto. The valve pairs them.
-    const starved = entry({ id: 'starved', rating: 1400, queueTime: NOW - 120000 });
-    const candidate = entry({ id: 'candidate', rating: 1100, queueTime: NOW - 15000 });
+  const PROTECTED = STARVED_MIN_PARTNER_WAIT_MS;
+
+  it('lets a 20s waiter reach a candidate whose own window is too narrow', () => {
+    // Gap 300. The candidate at 5s has a 100 window, so min() alone would
+    // veto. The valve pairs them.
+    const starved = entry({ id: 'starved', rating: 1400, queueTime: NOW - OPEN_SEARCH_MS });
+    const candidate = entry({ id: 'candidate', rating: 1100, queueTime: NOW - PROTECTED });
 
     const pairs = chooseDuelPairs([starved, candidate], { now: NOW });
     expect(pairs).toHaveLength(1);
@@ -230,41 +226,40 @@ describe('chooseDuelPairs — starvation valve', () => {
   });
 
   it('does not open one tick before the threshold', () => {
-    const almost = entry({ id: 'almost', rating: 1400, queueTime: NOW - 119999 });
-    const candidate = entry({ id: 'candidate', rating: 1100, queueTime: NOW - 15000 });
+    const almost = entry({ id: 'almost', rating: 1400, queueTime: NOW - OPEN_SEARCH_MS + 1 });
+    const candidate = entry({ id: 'candidate', rating: 1100, queueTime: NOW - PROTECTED });
     expect(chooseDuelPairs([almost, candidate], { now: NOW })).toEqual([]);
   });
 
-  it('never reaches a candidate still inside their protected first 10s', () => {
+  it('never reaches a candidate still inside their protected first 5s', () => {
     const starved = entry({ id: 'starved', rating: 1400, queueTime: NOW - 300000 });
-    const fresh = entry({ id: 'fresh', rating: 1100, queueTime: NOW - 9999 });
+    const fresh = entry({ id: 'fresh', rating: 1100, queueTime: NOW - PROTECTED + 1 });
     expect(chooseDuelPairs([starved, fresh], { now: NOW })).toEqual([]);
   });
 
-  it('opens exactly at the partner 10s floor, replacing the 15s league lock', () => {
-    // Cross-league pair with the candidate in the 10-15s sliver: the opening
-    // league lock would veto until 15s, but for a starved pair the valve's own
-    // 10s floor is the whole protection.
+  it('opens exactly at the partner 5s floor, replacing the 15s league lock', () => {
+    // Cross-league pair with the candidate inside their league lock: for a
+    // starved pair the valve's own 5s floor is the whole protection.
     const starved = entry({
       id: 'starved', rating: 1400, queueTime: NOW - 300000,
       leagueMin: 1300, leagueMax: 1599,
     });
     const candidate = entry({
-      id: 'candidate', rating: 1100, queueTime: NOW - 10000,
+      id: 'candidate', rating: 1100, queueTime: NOW - PROTECTED,
       leagueMin: 1000, leagueMax: 1299,
     });
     expect(chooseDuelPairs([starved, candidate], { now: NOW })).toHaveLength(1);
   });
 
   it('is order-independent — the starved player may sit anywhere in the input', () => {
-    const starved = entry({ id: 'starved', rating: 1400, queueTime: NOW - 120000 });
-    const candidate = entry({ id: 'candidate', rating: 1100, queueTime: NOW - 15000 });
+    const starved = entry({ id: 'starved', rating: 1400, queueTime: NOW - OPEN_SEARCH_MS });
+    const candidate = entry({ id: 'candidate', rating: 1100, queueTime: NOW - PROTECTED });
     expect(chooseDuelPairs([candidate, starved], { now: NOW })).toHaveLength(1);
     expect(chooseDuelPairs([starved, candidate], { now: NOW })).toHaveLength(1);
   });
 
   it('still takes the CLOSEST candidate, not the freshest or first', () => {
-    const starved = entry({ id: 'starved', rating: 1400, queueTime: NOW - 120000 });
+    const starved = entry({ id: 'starved', rating: 1400, queueTime: NOW - OPEN_SEARCH_MS });
     const far = entry({ id: 'far', rating: 1000, queueTime: NOW - 20000 });
     const near = entry({ id: 'near', rating: 1150, queueTime: NOW - 16000 });
 
@@ -273,66 +268,51 @@ describe('chooseDuelPairs — starvation valve', () => {
     expect(pairs[0].b.id).toBe('near');
   });
 
-  it('keeps the strict floor when no fallback tier is supplied', () => {
+  it('keeps the strict floor at every wait', () => {
     const starved = entry({ id: 'starved', rating: 1400, queueTime: NOW - 300000, strict: true });
-    const below = entry({ id: 'below', rating: 1100, queueTime: NOW - 20000 });
+    const below = entry({ id: 'below', rating: 1300 - STRICT_GRACE_ELO - 1, queueTime: NOW - 20000 });
+    const atGrace = entry({ id: 'atGrace', rating: 1300 - STRICT_GRACE_ELO, queueTime: NOW - 20000 });
     expect(chooseDuelPairs([starved, below], { now: NOW, strictFloor: 1300 })).toEqual([]);
+    expect(chooseDuelPairs([starved, atGrace], { now: NOW, strictFloor: 1300 })).toHaveLength(1);
   });
 });
 
-describe('chooseDuelPairs — setting disabled widening', () => {
-  const opts = { now: NOW, strictFloor: 1000, normalFallbackFloor: 800 };
-  // The widening lifts the waiter's rating gap; the partner keeps their own
-  // first 10s and opening league lock, so partners here have been queued
-  // just past the lock. A fresh partner is covered by the test below.
-  const PARTNER_WAIT = LEAGUE_LOCK_MS;
+describe('chooseDuelPairs — open search', () => {
+  const opts = { now: NOW, strictFloor: 1000 };
+  // The open search lifts the waiter's rating gap; the partner keeps their
+  // own first 5s, so partners here have been queued exactly that long.
+  const PARTNER_WAIT = STARVED_MIN_PARTNER_WAIT_MS;
 
-  it('reaches any Voyager+ rating exactly at 1 minute, in either input order', () => {
-    // Gaps of 750, 450 and 1250: all beyond the ordinary window, so only the
-    // widening can pair them. (A Legend at 1800 is 50 away and pairs through
-    // the ordinary window once the partner's lock has passed.)
+  it('reaches any rating exactly at 20 seconds, in either input order', () => {
     for (const [rating, leagueMin, leagueMax] of [
-      [1000, 1000, 1299], [1300, 1300, 1799], [3000, 1800, Infinity],
+      [300, 0, 799], [1000, 1000, 1299], [3000, 1800, Infinity],
     ]) {
       const candidate = entry({ id: 'candidate', rating, leagueMin, leagueMax, queueTime: NOW - PARTNER_WAIT });
-      for (const waited of [59999, 60000]) {
+      for (const waited of [OPEN_SEARCH_MS - 1, OPEN_SEARCH_MS]) {
         const normal = entry({ id: 'normal', rating: 1750, leagueMin: 1300, leagueMax: 1799, queueTime: NOW - waited });
-        expect(chooseDuelPairs([normal, candidate], opts)).toHaveLength(waited < 60000 ? 0 : 1);
-        expect(chooseDuelPairs([candidate, normal], opts)).toHaveLength(waited < 60000 ? 0 : 1);
+        const expected = waited < OPEN_SEARCH_MS ? 0 : 1;
+        expect(chooseDuelPairs([normal, candidate], opts)).toHaveLength(expected);
+        expect(chooseDuelPairs([candidate, normal], opts)).toHaveLength(expected);
       }
     }
   });
 
-  it('never seats a partner still inside their first 10s or their opening league lock', () => {
+  it('never seats a partner still inside their first 5s', () => {
     const normal = entry({ id: 'normal', rating: 1750, leagueMin: 1300, leagueMax: 1799, queueTime: NOW - 120000 });
-    // Cross-league: the partner's own 15s league lock holds, in either order,
-    // and whether the waiter has the setting on (Voyager+ at 60s) or off.
     for (const strict of [false, true]) {
       const waiter = entry({ id: 'waiter', rating: 1000, strict, leagueMin: 1000, leagueMax: 1299, queueTime: NOW - 120000 });
-      for (const partnerWaited of [0, 9999, 14999]) {
+      for (const partnerWaited of [0, PARTNER_WAIT - 1]) {
         const legend = entry({ id: 'legend', rating: 2400, leagueMin: 1800, leagueMax: Infinity, queueTime: NOW - partnerWaited });
         expect(chooseDuelPairs([normal, legend], opts)).toEqual([]);
         expect(chooseDuelPairs([legend, normal], opts)).toEqual([]);
         expect(chooseDuelPairs([waiter, legend], opts)).toEqual([]);
         expect(chooseDuelPairs([legend, waiter], opts)).toEqual([]);
       }
+      const unlocked = entry({ id: 'legend', rating: 2400, leagueMin: 1800, leagueMax: Infinity, queueTime: NOW - PARTNER_WAIT });
+      expect(chooseDuelPairs([waiter, unlocked], opts)).toHaveLength(1);
     }
-    const unlocked = entry({ id: 'legend', rating: 2400, leagueMin: 1800, leagueMax: Infinity, queueTime: NOW - LEAGUE_LOCK_MS });
+    const unlocked = entry({ id: 'legend', rating: 2400, leagueMin: 1800, leagueMax: Infinity, queueTime: NOW - PARTNER_WAIT });
     expect(chooseDuelPairs([normal, unlocked], opts)).toHaveLength(1);
-    // No league data at all: the starvation valve's 10s floor still applies.
-    for (const partnerWaited of [0, 9999]) {
-      const bare = entry({ id: 'bare', rating: 2400, queueTime: NOW - partnerWaited });
-      expect(chooseDuelPairs([normal, bare], opts)).toEqual([]);
-    }
-    expect(chooseDuelPairs([normal, entry({ id: 'bare', rating: 2400, queueTime: NOW - 10000 })], opts)).toHaveLength(1);
-  });
-
-  it('adds Explorer opponents past their opening lock at 2 minutes but keeps the ordinary window for Trekkers', () => {
-    const normal = entry({ id: 'normal', rating: 1750, queueTime: NOW - 120000 });
-    for (const rating of [799, 800, 999]) {
-      const lower = entry({ id: 'lower', rating, queueTime: NOW - PARTNER_WAIT });
-      expect(chooseDuelPairs([normal, lower], opts)).toHaveLength(rating < 800 ? 0 : 1);
-    }
   });
 
   it('preserves existing compatible matches below Voyager', () => {
@@ -368,13 +348,27 @@ describe('chooseDuelPairs — setting disabled widening', () => {
     expect(chooseDuelPairs(pair(120000), { ...opts, expectedReturns: 0 })).toHaveLength(1);
   });
 
-  it('resolves the Voyager boundary from the supplied seasonal floor', () => {
-    const normal = entry({ id: 'normal', rating: 2000, queueTime: NOW - 60000 });
-    const atFloor = entry({ id: 'atFloor', rating: 1100, queueTime: NOW - PARTNER_WAIT });
-    const below = entry({ id: 'below', rating: 1099, queueTime: NOW - PARTNER_WAIT });
+  it('resolves the strict boundary from the supplied seasonal floor', () => {
+    const strict = entry({ id: 'strict', rating: 2000, strict: true, queueTime: NOW - 60000 });
+    const atFloor = entry({ id: 'atFloor', rating: 1100 - STRICT_GRACE_ELO, queueTime: NOW - PARTNER_WAIT });
+    const below = entry({ id: 'below', rating: 1100 - STRICT_GRACE_ELO - 1, queueTime: NOW - PARTNER_WAIT });
     const seasonal = { ...opts, strictFloor: 1100 };
-    expect(chooseDuelPairs([normal, atFloor], seasonal)).toHaveLength(1);
-    expect(chooseDuelPairs([normal, below], seasonal)).toEqual([]);
+    expect(chooseDuelPairs([strict, atFloor], seasonal)).toHaveLength(1);
+    expect(chooseDuelPairs([strict, below], seasonal)).toEqual([]);
+  });
+
+  // Disabling "Avoid lower skill duels" must never reject a pair the enabled
+  // setting accepts, at any combination of waits around every threshold.
+  it('never rejects with the setting off a pair it accepts with the setting on', () => {
+    const waits = [0, 2999, 3000, 4999, 5000, 9999, 10000, 14999, 15000, 19999, 20000, 120000];
+    const ratings = [700, 949, 950, 989, 999, 1000, 1049, 1300, 1800];
+    const tier = (r) => (r < 800 ? [0, 799] : r < 1000 ? [800, 999] : r < 1300 ? [1000, 1299] : r < 1800 ? [1300, 1799] : [1800, Infinity]);
+    for (const wa of waits) for (const wb of waits) for (const ra of ratings) for (const rb of ratings) {
+      const mk = (id, r, w, strict) => entry({ id, rating: r, leagueMin: tier(r)[0], leagueMax: tier(r)[1], queueTime: NOW - w, strict: strict && r >= 1000 });
+      const on = chooseDuelPairs([mk('a', ra, wa, true), mk('b', rb, wb, true)], opts).length;
+      const off = chooseDuelPairs([mk('a', ra, wa, false), mk('b', rb, wb, false)], opts).length;
+      if (on) expect(off).toBe(1);
+    }
   });
 });
 
@@ -625,10 +619,11 @@ describe('chooseDuelPairs — rematch prevention', () => {
     it('fails toward the LONG cost, never the short one', () => {
       // A third queued player means the pool is not isolated even at
       // expectedReturns 0. Failing the other way would hand out a cheap rematch
-      // every time a pair sat on the results screen.
+      // every time a pair sat on the results screen. (The guest cannot pair
+      // with either account, so it only counts toward the pool.)
       const three = [
         ...blocked(61000),
-        entry({ id: 'c', accountId: 'C', rating: 9000, queueTime: NOW - 61000 }),
+        entry({ id: 'c', accountId: null, guest: true, rating: 9000, queueTime: NOW - 61000 }),
       ];
       expect(chooseDuelPairs(three, { now: NOW })).toEqual([]);
       // ...and a caller that reports players in progress cannot be isolated.
@@ -911,7 +906,7 @@ describe('chooseDuelPairs — strict matchmaking', () => {
     // is the closest by rating but is below the floor; `far` is legal. A check
     // placed after the comparison would pick `near`, fail, and pair nobody.
     const strict = entry({ id: 'strict', rating: 1000, strict: true, queueTime: NOW - 15000 });
-    const near = entry({ id: 'near', rating: 999, queueTime: NOW - 15000 });  // 1 away, one under the floor
+    const near = entry({ id: 'near', rating: FLOOR - STRICT_GRACE_ELO - 1, queueTime: NOW - 15000 }); // 51 away, one under the floor
     const far = entry({ id: 'far', rating: 1100, queueTime: NOW - 15000 });   // 100 away, legal
 
     const pairs = chooseDuelPairs([strict, near, far], { now: NOW, strictFloor: FLOOR });
@@ -923,17 +918,17 @@ describe('chooseDuelPairs — strict matchmaking', () => {
     const strict = entry({ id: 'strict', rating: 1000, strict: true, queueTime: NOW - 600000 });
     const low = entry({ id: 'low', rating: 500, queueTime: NOW - 600000 });
 
-    const pairs = chooseDuelPairs([strict, low], { now: NOW, strictFloor: FLOOR, normalFallbackFloor: 800 });
+    const pairs = chooseDuelPairs([strict, low], { now: NOW, strictFloor: FLOOR });
     expect(pairs).toEqual([]);
   });
 
-  it('removes the rating window exactly at 1 minute for a partner past their opening league lock', () => {
-    const candidate = entry({ id: 'candidate', rating: 1800, leagueMin: 1800, leagueMax: Infinity, queueTime: NOW - LEAGUE_LOCK_MS });
-    for (const waited of [59999, 60000]) {
+  it('removes the rating window exactly at 20 seconds for a partner past their protected first 5s', () => {
+    const candidate = entry({ id: 'candidate', rating: 1800, leagueMin: 1800, leagueMax: Infinity, queueTime: NOW - STARVED_MIN_PARTNER_WAIT_MS });
+    for (const waited of [OPEN_SEARCH_MS - 1, OPEN_SEARCH_MS]) {
       const strict = entry({ id: 'strict', rating: 1000, strict: true, queueTime: NOW - waited });
-      const opts = { now: NOW, strictFloor: FLOOR, normalFallbackFloor: 800 };
-      expect(chooseDuelPairs([strict, candidate], opts)).toHaveLength(waited < 60000 ? 0 : 1);
-      expect(chooseDuelPairs([candidate, strict], opts)).toHaveLength(waited < 60000 ? 0 : 1);
+      const opts = { now: NOW, strictFloor: FLOOR };
+      expect(chooseDuelPairs([strict, candidate], opts)).toHaveLength(waited < OPEN_SEARCH_MS ? 0 : 1);
+      expect(chooseDuelPairs([candidate, strict], opts)).toHaveLength(waited < OPEN_SEARCH_MS ? 0 : 1);
     }
   });
 
@@ -941,7 +936,7 @@ describe('chooseDuelPairs — strict matchmaking', () => {
     const explorer = entry({ id: 'explorer', rating: 800, leagueMin: 800, leagueMax: 999 });
     for (const waited of [60000, 119999, 120000, 600000]) {
       const strict = entry({ id: 'strict', rating: 1750, strict: true, queueTime: NOW - waited });
-      const opts = { now: NOW, strictFloor: FLOOR, normalFallbackFloor: 800 };
+      const opts = { now: NOW, strictFloor: FLOOR };
       expect(chooseDuelPairs([strict, explorer], opts)).toEqual([]);
       expect(chooseDuelPairs([explorer, strict], opts)).toEqual([]);
     }
@@ -951,23 +946,23 @@ describe('chooseDuelPairs — strict matchmaking', () => {
     const strict = entry({ id: 'strict', rating: 1000, strict: true, queueTime: NOW - 60000 });
     const explorer = entry({ id: 'explorer', rating: 900, queueTime: NOW - 300000 });
     expect(chooseDuelPairs([strict, explorer], {
-      now: NOW, strictFloor: FLOOR, normalFallbackFloor: 800,
+      now: NOW, strictFloor: FLOOR,
     })).toEqual([]);
   });
 
-  it('keeps choosing the closest rating after the fallback opens', () => {
+  it('keeps choosing the closest rating after the search opens', () => {
     const strict = entry({ id: 'strict', rating: 1700, strict: true, queueTime: NOW - 120000 });
     const far = entry({ id: 'far', rating: 800, queueTime: NOW - LEAGUE_LOCK_MS });
     const near = entry({ id: 'near', rating: 1500, queueTime: NOW - LEAGUE_LOCK_MS });
     const pairs = chooseDuelPairs([strict, far, near], {
-      now: NOW, strictFloor: FLOOR, normalFallbackFloor: 800,
+      now: NOW, strictFloor: FLOOR,
     });
     expect(pairs).toHaveLength(1);
     expect(pairs[0].b.id).toBe('near');
   });
 
-  it('preserves the mutual five-minute rematch delay through both fallback stages', () => {
-    const opts = { now: NOW, strictFloor: FLOOR, normalFallbackFloor: 800, expectedReturns: 2 };
+  it('preserves the mutual five-minute rematch delay at every wait', () => {
+    const opts = { now: NOW, strictFloor: FLOOR, expectedReturns: 2 };
     const pair = (waitedA, waitedB = waitedA) => [
       entry({ id: 'a', rating: 1500, strict: true, queueTime: NOW - waitedA, lastOpponentId: 'b' }),
       entry({ id: 'b', rating: 1500, strict: true, queueTime: NOW - waitedB, lastOpponentId: 'a' }),
@@ -979,11 +974,11 @@ describe('chooseDuelPairs — strict matchmaking', () => {
     expect(chooseDuelPairs(pair(300001), opts)).toHaveLength(1);
   });
 
-  it('retains the one-minute Voyager+ fallback when the setting is disabled', () => {
+  it('reaches far below a disabled-setting waiter once the search opens', () => {
     const high = entry({ id: 'high', rating: 1750, queueTime: NOW - 60000 });
     const low = entry({ id: 'low', rating: 1000, queueTime: NOW - LEAGUE_LOCK_MS });
     expect(chooseDuelPairs([high, low], {
-      now: NOW, strictFloor: FLOOR, normalFallbackFloor: 800,
+      now: NOW, strictFloor: FLOOR,
     })).toHaveLength(1);
   });
 

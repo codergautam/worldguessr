@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
   },
   title: {
     color: '#ffd700',
-    fontFamily: 'JockeyOne',
+    fontFamily: 'Lexend-SemiBold',
     fontSize: 19,
     marginBottom: 12,
     letterSpacing: 1,

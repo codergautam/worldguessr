@@ -105,6 +105,24 @@ const TICK_MS = 33;
 const IS_IOS = Platform.OS === 'ios';
 const NORMAL_BG = Platform.OS === 'android' ? '#1a4423' : colors.primaryTransparent;
 const NORMAL_BORDER = colors.primary;
+
+// The round pill's plate. The singleplayer map button above it wears the same
+// one (app/game/[id].tsx), so the two read as one set, as on web.
+export const HUD_PLATE = {
+  backgroundColor: NORMAL_BG,
+  borderRadius: 16,
+  borderWidth: 2,
+  borderColor: NORMAL_BORDER,
+  ...Platform.select({
+    ios: {
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.35,
+      shadowRadius: 16,
+    },
+    android: { elevation: 8 },
+  }),
+};
 // Web critical gradient is rgba(220,100,100)→rgba(200,80,80); a single mid red
 // reads the same on a small pill.
 const CRITICAL_BG = 'rgba(212, 92, 92, 0.92)';
@@ -420,25 +438,13 @@ export default memo(GameTimer);
 
 const styles = StyleSheet.create({
   pill: {
-    backgroundColor: NORMAL_BG,
-    borderRadius: 16,
+    // Base shadow included; iOS animates it up while critical (the glow).
+    ...HUD_PLATE,
     paddingHorizontal: 20,
     paddingTop: 8,
     paddingBottom: 12,
-    borderWidth: 2,
-    borderColor: NORMAL_BORDER,
     alignItems: 'center',
     gap: 2,
-    // Base shadow; iOS animates these values up while critical (the glow).
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.35,
-        shadowRadius: 16,
-      },
-      android: { elevation: 8 },
-    }),
   },
   glowOverlay: {
     backgroundColor: '#fff',

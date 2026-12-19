@@ -1,3 +1,5 @@
+import type { SvMode } from '../components/game/MapSelectorModal';
+import { ROUND_TIMER_STOPS } from '../../../shared/game/blink';
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -22,7 +24,16 @@ const SETTINGS_KEY = 'wg_settings';
 /** Google Maps tile layer codes: m=normal, s=satellite, p=terrain, y=hybrid. */
 export type MapType = 'm' | 's' | 'p' | 'y';
 
+interface SingleplayerOptions {
+  map: string;
+  mapName?: string;
+  svMode: SvMode;
+  timerEnabled: boolean;
+  timerDuration: number;
+}
+
 interface PersistedSettings {
+  singleplayer: SingleplayerOptions;
   units: Units;
   mapType: MapType;
   language: SupportedLanguage;
@@ -43,6 +54,7 @@ interface SettingsState extends PersistedSettings {
   /** True once AsyncStorage has been read (and the locale table primed). */
   loaded: boolean;
   loadSettings: () => Promise<void>;
+  setSingleplayer: (options: Partial<SingleplayerOptions>) => void;
   setUnits: (units: Units) => void;
   setMapType: (mapType: MapType) => void;
   setLanguage: (language: SupportedLanguage) => void;
@@ -54,6 +66,7 @@ interface SettingsState extends PersistedSettings {
 }
 
 const DEFAULTS: PersistedSettings = {
+  singleplayer: { map: 'all', svMode: 'moving', timerEnabled: false, timerDuration: 30 },
   units: 'metric',
   mapType: 'm',
   language: 'en',
@@ -66,6 +79,7 @@ const DEFAULTS: PersistedSettings = {
 
 function persist(s: PersistedSettings): void {
   const data: PersistedSettings = {
+    singleplayer: s.singleplayer,
     units: s.units,
     mapType: s.mapType,
     language: s.language,
@@ -107,7 +121,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       // Unreadable storage → fall through to device-detected defaults.
     }
 
+    const solo = stored.singleplayer;
     const resolved: PersistedSettings = {
+      singleplayer: {
+        map: typeof solo?.map === 'string' && solo.map ? solo.map : 'all',
+        mapName: typeof solo?.mapName === 'string' ? solo.mapName : undefined,
+        svMode: solo?.svMode === 'noMove' || solo?.svMode === 'nmpz' ? solo.svMode : 'moving',
+        timerEnabled: solo?.timerEnabled === true,
+        timerDuration: solo && ROUND_TIMER_STOPS.includes(solo.timerDuration)
+          ? solo.timerDuration : DEFAULTS.singleplayer.timerDuration,
+      },
       units: stored.units ?? getDeviceUnits(),
       mapType: stored.mapType ?? DEFAULTS.mapType,
       language: stored.language ?? getDeviceLanguage(),
@@ -133,6 +156,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     setLocaleLanguage(resolved.language);
     set({ ...resolved, loaded: true });
     persist(resolved);
+  },
+
+  setSingleplayer: (options) => {
+    set({ singleplayer: { ...get().singleplayer, ...options } });
+    persist(get());
   },
 
   setUnits: (units) => {

@@ -5,15 +5,14 @@ import {
   Keyboard,
   Modal,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Reanimated, {
-  FadeIn,
   FadeInDown,
   FadeInLeft,
   FadeInRight,
@@ -23,10 +22,12 @@ import Reanimated, {
   Easing,
   LinearTransition,
   ReduceMotion,
+  runOnJS,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
+  withSpring,
   useSharedValue,
   ZoomIn,
-  useReducedMotion,
   withDelay as rnWithDelay,
   withRepeat,
   withSequence as rnWithSequence,
@@ -50,6 +51,7 @@ import {
   CARD, INK, INK_SOFT, MUTED, FIELD, FIELD_FOCUS, LINE, RULE, BTN, BTN_INK, GOOD, BAD,
   loginStyleDefs,
 } from './loginTheme';
+import SignupWelcome from './SignupWelcome';
 import CodeInput, { type CodeInputState } from './CodeInput';
 
 /**
@@ -80,6 +82,7 @@ interface AccountSelectSheetProps {
 
 type Step = 'email' | 'username' | 'code';
 
+const HANDLE_HEIGHT = 20 + spacing.xs;
 const CODE_LENGTH = 6;
 const EMAIL_SYNTAX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NO_RM = ReduceMotion.Never;
@@ -111,9 +114,7 @@ function GoogleMark() {
   );
 }
 
-// Sending state: three bouncing dots in the button's ink. A loop, so the raw
-// reanimated primitives are used on purpose (they honour the OS Reduce Motion
-// setting; see daily/anims.ts).
+// Sending state: three bouncing dots in the button's ink.
 function BusyDot({ color, delay }: { color: string; delay: number }) {
   const y = useSharedValue(0);
   useEffect(() => {
@@ -150,7 +151,6 @@ function BusyDots({ color }: { color: string }) {
 export default function AccountSelectSheet({ visible, onClose, title, subtitle }: AccountSelectSheetProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const reduceMotion = useReducedMotion();
   const { signIn: googleSignIn, isReady: googleReady } = useGoogleSignIn();
   const loginWithApple = useAuthStore((s) => s.loginWithApple);
   const loginWithEmailCode = useAuthStore((s) => s.loginWithEmailCode);
@@ -222,6 +222,8 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
   // lift and shrink still run as ONE curve. `withTiming` is the daily/anims
   // wrapper (ReduceMotion.Never): the lift is positional, not decorative —
   // with reduce-motion honoured the sheet would sit UNDER the keyboard.
+  const dragY = useSharedValue(0);
+  const scrollY = useSharedValue(0);
   const kbHeight = useSharedValue(0);
   useEffect(() => {
     // Gated: this component stays mounted at four call sites with the Modal
@@ -253,7 +255,7 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
     return () => subs.forEach((sub) => sub.remove());
   }, [mounted, kbHeight, height]);
   const keyboardLiftStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -kbHeight.value }],
+    transform: [{ translateY: dragY.value - kbHeight.value }],
   }));
   // Screen-height cap with NO keyboard; the keyboard's share is subtracted
   // per-frame in bodyStyle.
@@ -306,7 +308,9 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
     // (the gate above removes the listeners before the hide event lands);
     // a fresh open must start grounded.
     kbHeight.value = 0;
-  }, [visible, bodyH, kbHeight]);
+    dragY.value = 0;
+    scrollY.value = 0;
+  }, [visible, bodyH, kbHeight, dragY, scrollY]);
 
   useEffect(() => {
     if (visible) {
@@ -421,11 +425,11 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
     setBusy(true); setErr(''); setCodeState('busy');
     const res = await loginWithEmailCode(loginId, c, isNew ? username : undefined, clientIdRef.current);
     if (res.success) {
-      // The focal moment: green lands, then the sheet leaves. Home's corner
-      // animates the Login pill into the PlayerCard off the store flip.
       setCodeState('ok');
       haptics.success();
-      setTimeout(() => onClose(), 450);
+      setIsNew(!!res.isNewAccount);
+      if (res.isNewAccount) Keyboard.dismiss();
+      else setTimeout(() => onClose(), 450);
       return;
     }
     setBusy(false);
@@ -548,17 +552,45 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
 
   const providerBusy = authLoading || providerLoading !== null;
   const locked = providerBusy || busy;
+  const canDismiss = visible && !locked && step !== 'username';
+  const dismissSheet = () => {
+    Keyboard.dismiss();
+    onClose();
+  };
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY.value = event.contentOffset.y;
+  });
+  // Decide at touch-down so scrolling back to the top cannot also close the sheet.
+  const scroll = Gesture.Native();
+  const drag = Gesture.Pan()
+    .enabled(canDismiss)
+    .blocksExternalGesture(scroll)
+    .activeOffsetY(8)
+    .failOffsetY(-8)
+    .failOffsetX([-16, 16])
+    .onTouchesDown((event, manager) => {
+      if (scrollY.value > 1 && event.allTouches[0].y > HANDLE_HEIGHT + spacing.sm) manager.fail();
+    })
+    .onUpdate((event) => {
+      dragY.value = Math.max(0, event.translationY);
+    })
+    .onEnd((event, success) => {
+      if (success && (event.translationY > 56 || (event.translationY > 20 && event.velocityY > 500))) {
+        runOnJS(dismissSheet)();
+      } else {
+        dragY.value = withSpring(0, { damping: 24, stiffness: 280, reduceMotion: NO_RM });
+      }
+    });
   const isLandscape = width > height;
   const landscapeSheetWidth = Math.min(width * 0.58, 440);
   const resendLeft = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
 
-  // Sheet body height = scroll content (handle + step + bottom inset) + the
-  // body's top padding, capped to the screen. First measure of an open lands
-  // without animation so the sheet does not grow out of a stale height.
+  // Include the pinned handle above the scroll content in the sheet height.
+  // Set the initial height immediately so reopening never animates from stale content.
   const padBottom = Math.max(insets.bottom, isLandscape ? spacing.md : spacing.xl);
   const maxBodyH = sheetCapNoKb;
   const onContentSize = (_w: number, h: number) => {
-    const target = Math.min(h + spacing.sm, maxBodyH);
+    const target = Math.min(h + HANDLE_HEIGHT + spacing.sm, maxBodyH);
     sheetHRef.current = target;
     if (firstMeasure.current || bodyH.value === 0) {
       bodyH.value = target;
@@ -568,13 +600,9 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
     bodyH.value = withTiming(target, { duration: 240, easing: Easing.out(Easing.cubic) });
   };
 
-  // Step hand-off: slide in the direction of travel; Reduce Motion crossfades.
-  const entering = reduceMotion
-    ? FadeIn.duration(150)
-    : (dir === 1 ? FadeInRight : FadeInLeft).duration(240).reduceMotion(NO_RM);
-  const exiting = reduceMotion
-    ? FadeOut.duration(120)
-    : (dir === 1 ? FadeOutLeft : FadeOutRight).duration(140).reduceMotion(NO_RM);
+  // Step hand-off: slide in the direction of travel.
+  const entering = (dir === 1 ? FadeInRight : FadeInLeft).duration(240).reduceMotion(NO_RM);
+  const exiting = (dir === 1 ? FadeOutLeft : FadeOutRight).duration(140).reduceMotion(NO_RM);
 
   const primaryStyle = (disabled: boolean) => ({ pressed }: { pressed: boolean }) => [
     styles.primaryButton,
@@ -801,66 +829,74 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
         else onClose();
       }}
     >
-      <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
-        {/* Accidental dismissal only on the first step: once a code is in
-            flight (username / code) a backdrop tap does nothing; the grab
-            handle is the deliberate close, except on the username step (the
-            lock-in), where nothing closes: Back / Android back only. Web
-            parity: LoginModal hides its X on that step. */}
-        <Pressable sfx="none" style={StyleSheet.absoluteFillObject} onPress={locked || step !== 'email' ? undefined : onClose} />
-      </Animated.View>
-      {/* behavior="padding" on BOTH platforms: with edgeToEdgeEnabled the
-          Android window never resizes for the keyboard (adjustResize is dead
-          under edge-to-edge), so 'height'/undefined meant NO avoidance at all.
-          'padding' works from keyboard events, so the code cells stay above
-          the IME in portrait and landscape. */}
-      <View style={[StyleSheet.absoluteFill, styles.kavEnd]} pointerEvents="box-none">
+      <GestureHandlerRootView style={[StyleSheet.absoluteFill, styles.kavEnd]}>
+        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+          {/* Only the email step allows a backdrop tap. The code step
+              requires a deliberate dismissal and username requires Back. */}
+          <Pressable sfx="none" style={StyleSheet.absoluteFill} onPress={locked || step !== 'email' ? undefined : onClose} />
+        </Animated.View>
         {/* Keyboard lift rides the UI thread (see keyboardLiftStyle); the
             legacy Animated slot inside keeps the open/close slide transform.
             Two layers on purpose — reanimated and legacy Animated cannot
             share one transform. The slot stays a FLEX child pinned by
             flex-end: padding/absolute tricks are what the old janky KAV
             needed, and what broke before that. */}
-        <Reanimated.View style={keyboardLiftStyle}>
+        <Reanimated.View style={keyboardLiftStyle} pointerEvents="box-none">
         <Animated.View style={[
           styles.sheetSlot,
           isLandscape ? { width: landscapeSheetWidth, alignSelf: 'center' } : null,
           { transform: [{ translateY: sheetTranslateY }] },
         ]}>
-          <Reanimated.View style={[
-            styles.sheet,
-            isLandscape && styles.sheetLandscape,
-            { maxHeight: maxBodyH },
-            bodyStyle,
-          ]}>
-            <ScrollView
-              style={styles.scroll}
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={[styles.scrollContent, { paddingBottom: padBottom }]}
-              onContentSizeChange={onContentSize}
-            >
-              <Pressable
-                sfx="none"
-                style={styles.handleHitArea}
-                onPress={locked || step === 'username' ? undefined : onClose}
-                disabled={locked || step === 'username'}
-                accessibilityRole="button"
-                accessibilityLabel={t('closeSignInOptions')}
-              >
-                <View style={styles.handle} />
-              </Pressable>
-              <View style={styles.stack}>
-                {step === 'email' && renderEmailStep()}
-                {step === 'username' && renderUsernameStep()}
-                {step === 'code' && renderCodeStep()}
+          <GestureDetector gesture={drag}>
+            <Reanimated.View style={[
+              styles.sheet,
+              isLandscape && styles.sheetLandscape,
+              { maxHeight: maxBodyH },
+              bodyStyle,
+            ]}>
+              <View style={styles.grip}>
+                <Pressable
+                  sfx="none"
+                  style={styles.handleHitArea}
+                  onPress={canDismiss ? onClose : undefined}
+                  disabled={!canDismiss}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('closeSignInOptions')}
+                >
+                  <View style={styles.handle} />
+                </Pressable>
               </View>
-            </ScrollView>
-          </Reanimated.View>
+              <GestureDetector gesture={scroll}>
+                <Reanimated.ScrollView
+                  onScroll={onScroll}
+                  scrollEventThrottle={16}
+                  style={styles.scroll}
+                  bounces={false}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={[styles.scrollContent, { paddingBottom: padBottom }]}
+                  onContentSizeChange={onContentSize}
+                >
+                  <View style={styles.stack}>
+                    {step === 'email' && renderEmailStep()}
+                    {step === 'username' && renderUsernameStep()}
+                    {step === 'code' && renderCodeStep()}
+                  </View>
+                </Reanimated.ScrollView>
+              </GestureDetector>
+              {codeState === 'ok' && isNew && (
+                <SignupWelcome
+                  onFinish={() => {
+                    useAuthStore.setState({ showSignupWelcome: false });
+                    onClose();
+                  }}
+                />
+              )}
+            </Reanimated.View>
+          </GestureDetector>
         </Animated.View>
         </Reanimated.View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -868,7 +904,7 @@ export default function AccountSelectSheet({ visible, onClose, title, subtitle }
 const styles = StyleSheet.create({
   ...loginStyleDefs,
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.62)',
   },
   // Pins the sheet slot to the screen bottom; the keyboard lift translates it
@@ -901,13 +937,13 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
   },
+  grip: { height: HANDLE_HEIGHT },
   handleHitArea: {
     alignSelf: 'center',
     width: 56,
     height: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.xs,
   },
   handle: {
     width: 40,

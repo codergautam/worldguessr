@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   Keyboard,
   Platform,
   ScrollView,
@@ -25,6 +26,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { Pressable } from '../ui/SfxPressable';
 import Animated, {
   Easing,
@@ -122,8 +124,11 @@ export default function GameChat({
   // stamped per-message at receive time in the store.
   const is2v2 = useMultiplayerStore((s) =>
     !!(s.gameData?.team2v2 || s.gameData?.is2v2Lobby || s.gameQueued === '2v2'));
-  const teamCapable = useMultiplayerStore((s) =>
-    !!(s.gameData?.team2v2 || s.gameData?.teamGame || s.gameData?.is2v2Lobby || s.gameQueued === '2v2'));
+  const teamsActive = useMultiplayerStore((s) => !!(s.gameData?.team2v2 || s.gameData?.teamGame));
+  const teamCapable = teamsActive || is2v2;
+  const room = useMultiplayerStore((s) => s.gameData?.gameId ?? s.gameData?.code);
+  const revision = useMultiplayerStore((s) => s.gameData?.configRevision);
+  const myTeam = useMultiplayerStore((s) => s.gameData?.players.find((p) => p.id === s.gameData?.myId)?.team);
   // Guest-hosted parties are emotes-only server-side — hide the whole surface.
   const hostGuest = useMultiplayerStore((s) => !!s.gameData?.hostGuest);
   const sendChat = useMultiplayerStore((s) => s.sendChat);
@@ -134,15 +139,27 @@ export default function GameChat({
   const canSend = !!useAuthStore((s) => s.user?.username);
 
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [composer, setComposer] = useState({ scope: '', text: '' });
   // Channel picker: true = teammates, false = everyone. Resets to the game
   // type's default whenever the type changes (staging lobby → 2v2 match,
   // party toggled to team mode).
   const [teamChannel, setTeamChannel] = useState(false);
+  const teamOnly = teamsActive && teamChannel;
+  const scope = JSON.stringify([room, teamCapable && teamChannel ? [myTeam, revision] : null]);
+  const draft = composer.scope === scope ? composer.text : '';
   useEffect(() => {
     setTeamChannel(teamCapable && is2v2);
   }, [teamCapable, is2v2]);
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
+
+  useEffect(() => {
+    if (!open || hidden) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [open, hidden]);
 
   // Same hide choreography as the emote FAB (slide toward the near edge).
   const hideProgress = useSharedValue(0);
@@ -160,16 +177,22 @@ export default function GameChat({
     if (open) markChatRead();
   }, [open, chatMessages.length]);
 
+  const audienceIsCurrent = () => {
+    const live = useMultiplayerStore.getState().gameData;
+    return (live?.gameId ?? live?.code) === room && (!teamOnly || (!!live && (live.teamGame || live.team2v2)
+      && live.configRevision === revision && live.players.find((p) => p.id === live.myId)?.team === myTeam));
+  };
+
   const send = () => {
     const message = draft.trim();
-    if (!canSend || message.length < 1) return;
-    sendChat(message, teamCapable && teamChannel);
-    setDraft('');
+    if (!canSend || message.length < 1 || !audienceIsCurrent()) return;
+    sendChat(message, teamOnly);
+    setComposer({ scope, text: '' });
   };
 
   const onDraftChange = (value: string) => {
-    setDraft(value);
-    if (canSend && value.trim()) sendChatTyping(teamCapable && teamChannel);
+    setComposer({ scope, text: value });
+    if (canSend && value.trim() && audienceIsCurrent()) sendChatTyping(teamOnly);
   };
 
   const confirmMute = (msg: ChatMessage) => {
@@ -410,7 +433,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Lexend-SemiBold',
   },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 1300,
     // Bottom-anchor the panel as flex content so the KAV's keyboard padding
     // actually lifts it (see the render comment).

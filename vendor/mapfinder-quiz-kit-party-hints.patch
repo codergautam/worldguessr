@@ -1,0 +1,46 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -3558,5 +3558,5 @@
+       const tried = [...wrongs, picked];
+       setWrongs(tried);
+-      if (tried.length >= HINT_WRONGS && !hint) setHint(ringFor(code, key));
++      if (!party && tried.length >= HINT_WRONGS && !hint) setHint(ringFor(code, key));
+       return;
+     }
+@@ -3602,6 +3602,5 @@
+   };
+   const askHint = () => {
+-    if (phase !== "run" || !code || hinted || hint || leaving) return;
+-    if (party && !party.canPick()) return;
++    if (party || phase !== "run" || !code || hinted || hint || leaving) return;
+     setHinted(true);
+     const ring = ringFor(code, Date.now());
+@@ -3698,5 +3697,5 @@
+     ] }) }),
+     phase === "run" && code && /* @__PURE__ */ jsxs6("section", { "data-blocks-map": "", className: `mf-plate mf-card mf-find${outline ? "" : " mf-find--named"}`, "aria-live": "polite", children: [
+-      /* @__PURE__ */ jsxs6("button", { type: "button", className: "mf-tag mf-tag--hint", disabled: hinted || !!hint || !!party?.blocked, onClick: askHint, children: [HINT_BULB, en ? "Hint" : t("hint")] }),
++      !party && /* @__PURE__ */ jsxs6("button", { type: "button", className: "mf-tag mf-tag--hint", disabled: hinted || !!hint, onClick: askHint, children: [HINT_BULB, en ? "Hint" : t("hint")] }),
+       outline ? /* @__PURE__ */ jsx6(FindStimulus, { spec, shown: order[idx], runKey, shapes, t }) :
+       /* @__PURE__ */ jsx6(Swap, { id: `${runKey}:${idx}`, className: "mf-race-prompt", animateHeight: true, ms: 340, children: /* @__PURE__ */ jsxs6(Fragment6, { children: [
+@@ -4859,6 +4858,6 @@
+   const roundNumber = mp ? party.round : roundIdx + 1;
+   const roundKey = mp ? party.key : `sp:${runNo}:${roundIdx}`;
+-  const usedHint = hintFor === roundKey || mp && !!me?.usedHint;
+-  const hintable = !!spec?.hint && !isChoice;
++  const usedHint = !mp && hintFor === roundKey;
++  const hintable = !mp && !!spec?.hint && !isChoice;
+   const startSp = () => {
+     if (!spec || mp) return;
+@@ -5013,5 +5012,4 @@
+   const onHint = () => {
+     if (!hintable || !guessing || usedHint || leaving) return;
+-    if (mp && (!partyPin.canSend() || mpIn.send({ type: "hint", round: party.round }) !== true)) return;
+     setHintFor(roundKey);
+   };
+@@ -5237,5 +5235,5 @@
+       actionNode = /* @__PURE__ */ jsxs9("div", { className: "mf-actions", children: [
+         hintable && // Always mounted (greyed once used), so the row never reflows.
+-        /* @__PURE__ */ jsx9("button", { type: "button", className: "mf-button mf-hint", disabled: !guessing || usedHint || dl.over, onClick: onHint, children: t(mp ? "quizPartyHintCost" : "hint") }),
++        /* @__PURE__ */ jsx9("button", { type: "button", className: "mf-button mf-hint", disabled: !guessing || usedHint || dl.over, onClick: onHint, children: t("hint") }),
+         /* @__PURE__ */ jsx9(
+           "button",

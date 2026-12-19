@@ -87,9 +87,7 @@ export interface GlowDef {
    * animates nothing but OPACITY, over a stack of fixed shadows declared in
    * src/shared/glowKeyframes.ts.
    *
-   * The flag survives because two things still read it — the shop's "Animated"
-   * chip, and the reduced-motion fallback, which drops back to the static
-   * `dark`/`light` colour below. Do not "fix" anything here by animating a
+   * The shop uses this flag for its "Animated" chip. Do not "fix" anything here by animating a
    * shadow property on the JS thread; that is still the trap it always was.
    */
   animated: boolean;
@@ -118,8 +116,7 @@ const GLOW_LIST: GlowDef[] = [
   // buyer saw in the web shop for an item they already own.
   //
   // The colours are the STATIC fallback BOTH animations resolve to: what a
-  // reduced-motion user sees, what a Leaflet tooltip in the embed bundle gets,
-  // and what any client too old for the layer table renders. That is exactly
+  // Leaflet tooltip in the embed bundle gets and what any client too old for the layer table renders. That is exactly
   // what makes them the right values here, and why they still have to be vivid
   // and hue-separated rather than pastel.
   //

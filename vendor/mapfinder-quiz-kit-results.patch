@@ -1,0 +1,105 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -3202,6 +3202,8 @@
+ }
+ var summaryTone = (p) => p === 5e3 ? "perfect" : p >= 3500 ? "first" : p >= 1500 ? "few" : "missed";
+-function QuizSummary({ history, total, best, t, onPlayAgain, onExit, tag, onRow, activeRow = null, onAllRounds }) {
+-  return /* @__PURE__ */ jsx5("div", { className: "mf-summary", children: /* @__PURE__ */ jsxs5("div", { className: "mf-plate mf-summary__card", children: [
++function QuizSummary({ renderResults, history, total, best, t, onPlayAgain, onExit, tag, onRow, activeRow = null, onAllRounds }) {
++  return /* @__PURE__ */ jsx5("div", { className: "mf-summary", children: /* @__PURE__ */ jsxs5("div", { className: "mf-plate mf-summary__card", children: renderResults ? renderResults({
++    score: total, best, history, tag, onRow, play: onPlayAgain
++  }) : [
+     /* @__PURE__ */ jsxs5("div", { className: "mf-summary__head", children: [
+       /* @__PURE__ */ jsx5("p", { className: `mf-summary__total mf-num${total > 0 && total >= best ? " mf-summary__total--best" : ""}`, children: /* @__PURE__ */ jsx5(CountUp, { value: total, from: 0, ms: 1100 }) }),
+@@ -3618,4 +3620,8 @@
+   const detailBlock = detail && shownList.length > 0 && /* @__PURE__ */ jsx6("ul", { className: "mf-recap__chips", children: shownList.map((f) => chip(f, f.tier === "first" ? raceSecs(f.took) : tries(f))) }, tierShown);
+   // Restart: the whole board again from zero, in a new order.
++  const practice = () => {
++    const wrongSet = new Set(recap.mistakes);
++    restart({ codes: recap.mistakes, islands: recap.islands, level: recap.level ?? "all", scored: false, fixing: true, kept: recap.all.filter((f) => !wrongSet.has(f.code)), carryMs: recap.elapsedMs });
++  };
+   const fresh = () => isBoard ? wholeBoard() : { codes: poolCodes(mode, region, recap.islands, recap.level ?? "all"), islands: recap.islands, level: recap.level ?? "all", scored: region === "all", fixing: false };
+   const restart = (b) => {
+@@ -3651,5 +3657,5 @@
+         reveal,
+         interactive: phase === "run" && !leaving && !standby && (!party || partyReady && party.playing && !party.blocked && !!code),
+-        painted,
++        painted: props.renderResults && phase === "recap" ? [] : painted,
+         mutedCodes,
+         labels,
+@@ -3657,5 +3663,5 @@
+         hint,
+         splash,
+-        discs,
++        discs: props.renderResults && (phase === "recap" || phase === "done") ? undefined : discs,
+         overview: phase === "recap" || party?.ended ? `recap-${runKey}` : null,
+         onPick,
+@@ -3721,5 +3727,12 @@
+       ] }) }, toast.key)
+     ] }),
+-    phase === "recap" && recap && /* @__PURE__ */ jsx6("div", { className: "mf-recapdock", children: /* @__PURE__ */ jsxs6("div", { className: "mf-plate mf-recap", children: [
++    phase === "recap" && recap && /* @__PURE__ */ jsx6("div", { className: "mf-recapdock", children: /* @__PURE__ */ jsxs6("div", { className: "mf-plate mf-recap", children: props.renderResults ? props.renderResults({
++      time: formatMs(recap.elapsedMs, true), first: recap.first, count: recap.codes.length,
++      fixing: recap.fixing, newBest: recap.newBest, play: () => restart(fresh()),
++      practice: recap.mistakes.length ? practice : undefined,
++      rows: () => recap.all.filter((f) => recap.codes.includes(f.code)).map((f) => ({
++        code: f.code, name: name(f.code), tier: f.tier, time: raceSecs(f.took)
++      }))
++    }) : [
+       recap.fixing ? /* @__PURE__ */ jsxs6(Fragment6, { children: [
+         /* @__PURE__ */ jsx6("p", { className: `mf-recap__time${recap.mistakes.length === 0 ? " mf-recap__time--good" : ""}`, children: say(t, "quizRaceFixScore", "{{found}} of {{total}}", { found: recap.first, total: recap.codes.length }) }),
+@@ -3762,8 +3775,5 @@
+       ] }),
+       /* @__PURE__ */ jsxs6("div", { className: "mf-recap__actions", children: [
+-        recap.mistakes.length > 0 && /* @__PURE__ */ jsxs6("button", { type: "button", className: "mf-btn mf-btn--primary", autoFocus: true, onClick: () => {
+-          const wrongSet = new Set(recap.mistakes);
+-          restart({ codes: recap.mistakes, islands: recap.islands, level: recap.level ?? "all", scored: false, fixing: true, kept: recap.all.filter((f) => !wrongSet.has(f.code)), carryMs: recap.elapsedMs });
+-        }, children: [
++        recap.mistakes.length > 0 && /* @__PURE__ */ jsxs6("button", { type: "button", className: "mf-btn mf-btn--primary", autoFocus: true, onClick: practice, children: [
+           recap.mistakes.length === 1 ? say(t, "quizRaceFixMistake", "Fix 1 mistake") : say(t, "quizRaceFixMistakes", "Fix {{n}} mistakes", { n: recap.mistakes.length })
+         ] }),
+@@ -4049,5 +4059,5 @@
+   const score = history.reduce((s, h) => s + h.points, 0);
+   const chipScore = found && chipFor !== found.id && landedId !== found.id ? score - found.points : score;
+-  const painted = history.map((h) => ({ code: h.country || "", tier: tierOfRow(h) }));
++  const painted = props.renderResults && phase === "done" ? [] : history.map((h) => ({ code: h.country || "", tier: tierOfRow(h) }));
+   const doneTier = new Map(history.map((h) => [h.country || "", tierOfRow(h)]));
+   const discs = spec.target === "country" ? MICRO_STATES.flatMap((code) => {
+@@ -4084,5 +4094,5 @@
+         insets: null,
+         homeFill: 0.48,
+-        discs,
++        discs: props.renderResults && (phase === "recap" || phase === "done") ? undefined : discs,
+         openAt: rounds[0] ? { lat: rounds[0].lat, lng: rounds[0].long } : null,
+         reveal,
+@@ -4157,4 +4167,5 @@
+       QuizSummary,
+       {
++        renderResults: props.renderResults,
+         history,
+         total: score,
+@@ -4720,4 +4731,5 @@
+       QuizSummary,
+       {
++        renderResults: props.renderResults,
+         history,
+         total: score,
+@@ -5312,4 +5324,5 @@
+       QuizSummary,
+       {
++        renderResults: props.renderResults,
+         history,
+         total: score,
+--- a/package/dist/index.d.ts
++++ b/package/dist/index.d.ts
+@@ -476,4 +476,10 @@
+     }) => void;
+     onRoundEnd?: (row: RoundRow, index: number) => void;
++    renderResults?: (result: { play: () => void } & ({
++        score: number; best: number; history: RoundRow[]; tag: (row: RoundRow) => ReactNode; onRow?: (index: number) => void;
++    } | {
++        time: string; first: number; count: number; fixing: boolean; newBest: boolean; practice?: () => void;
++        rows: () => { code: string; name: string; tier: RoundTier; time: string }[];
++    })) => ReactNode;
+     onRunEnd?: (run: RunEnd) => void;
+     /** Summary's "Quizzes" button. */

@@ -116,7 +116,7 @@ function appStack(root: unknown): NavState | null {
  * land in the same React commit (the container's state store is synchronous,
  * like ours; a nested navigator writes its state into the parent's route
  * object on the spot). Two rules for callers:
- *  - Every removed route's `beforeRemove` listener can veto the whole reset.
+ *  - Every removed route's removal guard (usePreventRemove) can veto the whole reset.
  *    Only call this over screens that let an unfocused removal through
  *    (game/[id] does: its guard returns early unless it is the focused
  *    screen, which it never is under results).

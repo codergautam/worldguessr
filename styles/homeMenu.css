@@ -164,6 +164,19 @@
     white-space: nowrap;
 }
 
+.home__mode__new {
+    margin-left: -0.3em;
+    transform: translateY(0.06em);
+    padding: 0.08em 0.6em;
+    border-radius: 999px;
+    background: #ffd54a;
+    color: #17381f;
+    font-size: max(0.55em, 0.75rem);
+    font-weight: 700;
+    text-shadow: none;
+    white-space: nowrap;
+}
+
 .home__mode:hover {
     color: aqua;
     transform: translateX(6px);
@@ -222,14 +235,5 @@
     .home__menu {
         max-width: 100%;
         padding-right: 0;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .home__mode {
-        transition: none;
-    }
-    .home__mode:hover {
-        transform: none;
     }
 }

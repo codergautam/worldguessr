@@ -1,26 +1,33 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { memo, useState, useEffect, useCallback, useRef } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import StampMark, { stampMarkStyle } from '../shop/StampMark';
 import { useAuthStore } from '../../store/authStore';
+import { pendingStatsSave } from '../../services/statsSave';
 import {
   View,
   Text,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
+  useWindowDimensions,
   Share,
   Platform,
   type GestureResponderHandlers,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import SiteBackground from '../SiteBackground';
 import { Pressable } from '../ui/SfxPressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { api } from '../../services/api';
-import { t, STARTING_ELO } from '../../shared';
+import { t, STARTING_ELO, formatCompact } from '../../shared';
 import { ProgressionEntry } from './shared';
 import PlayerName from '../PlayerName';
 import ProfileTab from './ProfileTab';
+import { DashboardHeight, DashboardOpacity } from './ProfileDashboard';
 import EloTab from './EloTab';
 import GameHistoryTab from './GameHistoryTab';
 import FriendsTab from './FriendsTab';
@@ -63,6 +70,39 @@ const PUBLIC_TABS: Tab[] = [
   { key: 'profile', labelKey: 'profile', icon: '👤' },
   { key: 'elo', labelKey: 'elo', icon: '🏆' },
 ];
+
+const tabFade = { duration: 240, easing: Easing.inOut(Easing.quad), reduceMotion: ReduceMotion.Never };
+
+function TabHighlight({ active, color }: { active: boolean; color: string }) {
+  const style = useAnimatedStyle(() => ({ opacity: withTiming(active ? 1 : 0, tabFade) }));
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 14, backgroundColor: color }, style]} />;
+}
+
+// Keep visited dashboards measured. Other tabs fetch or poll while mounted,
+// so release those once their outgoing frame has faded.
+function TabPanel({ tab, active, children }: { tab: TabKey; active: boolean; children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(active);
+  const opacity = useSharedValue(active ? 1 : 0);
+  const dashboard = tab === 'profile' || tab === 'elo';
+  const style = useAnimatedStyle(() => ({
+    opacity: dashboard ? 1 - (1 - opacity.value) ** 2 : opacity.value,
+  }));
+  useEffect(() => {
+    if (active) setMounted(true);
+    opacity.value = withTiming(active ? 1 : 0, tabFade, finished => {
+      if (finished && !active && !dashboard) scheduleOnRN(setMounted, false);
+    });
+  }, [active, dashboard, opacity]);
+
+  if (!active && !mounted) return null;
+  return (
+    <Animated.View style={[!active && styles.outgoingTab, style]}
+      pointerEvents={active ? 'auto' : 'none'} accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}>
+      <DashboardOpacity.Provider value={opacity}>{children}</DashboardOpacity.Provider>
+    </Animated.View>
+  );
+}
 
 interface ProfileData {
   username: string;
@@ -115,6 +155,9 @@ interface EloData {
    */
   league?: { name?: string; min?: number; max?: number; emoji?: string; color?: string; light?: string };
   duels_wins: number;
+  playTimeSeconds?: number | null;
+  winStreak?: { current: number; best: number } | null;
+  winStreak2v2?: { current: number; best: number } | null;
   duels_losses: number;
   duels_tied: number;
   win_rate: number;
@@ -129,6 +172,8 @@ interface ProfileViewProps {
     elo?: number;
     totalXp?: number;
     totalGamesPlayed?: number;
+    stamps?: number;
+    stampsEnabled?: boolean;
     countryCode?: string;
     staff?: boolean;
     banned?: boolean;
@@ -160,7 +205,10 @@ interface ProfileViewProps {
   sheetDragHandlers?: GestureResponderHandlers;
 }
 
-export default function ProfileView({
+// Memoized: the account tab re-renders on every route update (a tap on the
+// home card re-sends its tab param), and the profile must not rebuild before
+// the tab fade can start.
+export default memo(function ProfileView({
   isOwnProfile,
   secret,
   user,
@@ -173,8 +221,12 @@ export default function ProfileView({
   initialTab,
   sheetDragHandlers,
 }: ProfileViewProps) {
+  const router = useRouter();
   const resolvedUsername = isOwnProfile ? user?.username : publicUsername;
   const accountId = isOwnProfile ? user?.accountId : undefined;
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const short = windowHeight <= 540;
+  const compactTabs = isOwnProfile && windowWidth < (short ? 630 : 680);
   const tabs = isOwnProfile ? OWN_TABS : PUBLIC_TABS;
 
   // Honor an `initialTab` request only if it's actually offered by the current tab set.
@@ -194,6 +246,8 @@ export default function ProfileView({
   const [profileData, setProfileData] = useState<ProfileData | null>(null);
   const [eloData, setEloData] = useState<EloData | null>(null);
   const [progression, setProgression] = useState<ProgressionEntry[]>([]);
+  const [progression2v2, setProgression2v2] = useState<ProgressionEntry[]>([]);
+  const [ratingScaleV2, setRatingScaleV2] = useState(false);
   const [progressionLoading, setProgressionLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -217,7 +271,8 @@ export default function ProfileView({
   const subjectSku = profileData?.cosmetics?.equipped?.background ?? null;
   const accent = isOwnProfile ? ownAccent : siteAccentFor(subjectSku);
 
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
+  const [bodyHeight, setBodyHeight] = useState(0);
 
   // Live totals from the auth store. For the OWN profile these are kept current
   // by optimistic game-end updates (singleplayer/daily/duel), so the XP and
@@ -338,21 +393,53 @@ export default function ProfileView({
     }, [isOwnProfile, refreshAccount]),
   );
 
-  // Fetch progression data
-  useEffect(() => {
+  // Fetch progression data on mount and on every focus, like the totals above,
+  // so a game just played is on the graphs. The mount load matters for the
+  // account tab, which home preloads unfocused: its first open must find the
+  // graph ready. A focus within 15s of the last request is skipped unless a
+  // game is still saving, and a failed request never counts as fresh. A
+  // refetch of the same profile swaps in place; only a different profile shows
+  // the spinner.
+  const progressionKey = useRef<string | null>(null);
+  const progressionRequest = useRef({ id: 0, key: '', at: 0, ok: false });
+  const loadProgression = useCallback((skipIfFresh: boolean) => {
     const identifier = isOwnProfile && accountId
       ? { userId: accountId }
       : resolvedUsername
         ? { username: resolvedUsername }
         : null;
     if (!identifier) return;
-    setProgressionLoading(true);
-    api
-      .userProgression(identifier)
-      .then((res) => setProgression(res.progression || []))
-      .catch(() => setProgression([]))
-      .finally(() => setProgressionLoading(false));
+    const key = JSON.stringify(identifier);
+    // A game whose save is still being written shows the spinner, never the
+    // graph without it.
+    const save = pendingStatsSave();
+    const last = progressionRequest.current;
+    if (skipIfFresh && !save && last.ok && last.key === key && Date.now() - last.at < 15000) return;
+    const id = last.id + 1;
+    progressionRequest.current = { id, key, at: Date.now(), ok: false };
+    const current = () => progressionRequest.current.id === id;
+    if (save || progressionKey.current !== key) setProgressionLoading(true);
+    Promise.resolve(save)
+      .then(() => api.userProgression(identifier))
+      .then((res) => {
+        if (!current()) return;
+        progressionKey.current = key;
+        progressionRequest.current.ok = true;
+        setRatingScaleV2(!!res.ratingScaleV2);
+        setProgression(res.progression || []);
+        // The 2v2 points carry no XP; the graph only reads their rating and rank.
+        setProgression2v2((res.progression2v2 || []).map((point) => ({ ...point, totalXp: 0 })));
+      })
+      .catch(() => {
+        // A failed refetch keeps the graph this profile already shows.
+        if (!current() || progressionKey.current === key) return;
+        setProgression([]);
+        setProgression2v2([]);
+      })
+      .finally(() => { if (current()) setProgressionLoading(false); });
   }, [isOwnProfile, accountId, resolvedUsername]);
+  useEffect(() => { loadProgression(false); }, [loadProgression]);
+  useFocusEffect(useCallback(() => { loadProgression(true); }, [loadProgression]));
 
   const handleCountrySelect = (code: string) => {
     if (profileData) {
@@ -390,12 +477,13 @@ export default function ProfileView({
     : profileData;
 
   // Render tab content
-  const renderTabContent = () => {
-    switch (activeTab) {
+  const renderTabContent = (tab: TabKey) => {
+    switch (tab) {
       case 'profile':
         return (
           <ProfileTab
             profileData={displayProfileData}
+            playTimeSeconds={eloData?.playTimeSeconds}
             isOwnProfile={isOwnProfile}
             secret={secret}
             onLogout={onLogout}
@@ -419,12 +507,15 @@ export default function ProfileView({
           <EloTab
             eloData={eloData}
             progression={progression}
+            progression2v2={progression2v2}
+            isPublic={!isOwnProfile}
+            ratingScaleV2={ratingScaleV2}
             progressionLoading={progressionLoading}
             onScrollEnable={setScrollEnabled}
           />
         );
       case 'friends':
-        return <FriendsTab />;
+        return <FriendsTab onNavigateToUser={onNavigateToUser} />;
       case 'moderation':
         return (
           <ModerationTab
@@ -446,12 +537,14 @@ export default function ProfileView({
     // accent.deep under the photograph, not a literal #112b18: this colour is
     // only ever seen for the frame before the image paints and during a nav
     // slide, and on a public profile that frame should already be the subject's.
-    <View style={[styles.container, { backgroundColor: accent.deep }]}>
+    // Your own profile is a tab over the root's copy of the same photo, so it
+    // stays transparent and the tab cross-fade never dips to a flat colour.
+    <View style={[styles.container, { backgroundColor: isOwnProfile ? 'transparent' : accent.deep }]}>
       {/* THE SUBJECT'S photograph on a public profile, the reader's own on
           theirs. Passing undefined (not null) on your own profile is what hands
           the choice back to the store — see the prop docs on SiteBackground. */}
       <SiteBackground
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         sku={isOwnProfile ? undefined : subjectSku}
       />
 
@@ -462,10 +555,10 @@ export default function ProfileView({
         colors={accent.modalWash}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
 
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView style={styles.safeArea} edges={sheetDragHandlers ? ['left', 'right', 'bottom'] : ['top', 'left', 'right', 'bottom']}>
         {/* Initial-load spinner ONLY. On a re-open / focus refetch we already hold
             profileData, so we keep it on screen (stale-while-revalidate) and let the
             fresh data swap in place. Gating on `loading` alone would drop the existing
@@ -517,29 +610,11 @@ export default function ProfileView({
           <View style={styles.profileContainer}>
             {/* Sticky Header */}
             <View style={styles.header} {...sheetDragHandlers}>
-              {onBack && (
-                <Pressable
-                  style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.7 }]}
-                  onPress={onBack}
-                >
-                  <Ionicons name="close" size={22} color="#fff" />
-                </Pressable>
-              )}
               <View style={styles.usernameRow}>
-                <PlayerName
-                  name={profileData.username}
-                  countryCode={profileData.countryCode}
-                  // ANIMATED: one name, on the screen a player links people to
-                  // when they want the thing they bought to be seen.
-                  glow={profileData.cosmetics?.equipped?.nameGlow}
-                  flagSize={24}
-                  gap={10}
-                  numberOfLines={0}
-                  textStyle={styles.usernameText}
-                />
                 {/* Share Profile Link */}
                 <Pressable
                   style={({ pressed }) => [styles.shareButton, pressed && { opacity: 0.7 }]}
+                  accessibilityLabel={t('copyProfileLink')}
                   onPress={handleShareProfile}
                 >
                   <Ionicons
@@ -548,21 +623,53 @@ export default function ProfileView({
                     color={linkCopied ? '#4CAF50' : '#fff'}
                   />
                 </Pressable>
+                <PlayerName
+                  style={{ flexShrink: 1 }}
+                  name={profileData.username}
+                  countryCode={profileData.countryCode}
+                  // ANIMATED: one name, on the screen a player links people to
+                  // when they want the thing they bought to be seen.
+                  glow={profileData.cosmetics?.equipped?.nameGlow}
+                  flagSize={compactTabs ? 16 : 22}
+                  gap={10}
+                  numberOfLines={1}
+                  textStyle={[styles.usernameText, { fontSize: compactTabs ? 17 : Math.min(30, Math.max(20, windowWidth * .036)) }]}
+                />
               </View>
+              {isOwnProfile && user?.stampsEnabled === true && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('shopOpenWithBalance', { count: user.stamps ?? 0 })}
+                  onPress={() => router.push('/shop')}
+                  style={[styles.wallet, { borderColor: accent.primary }]}
+                >
+                  <StampMark style={stampMarkStyle(compactTabs ? 22 : 28)} />
+                  <Text style={styles.balance}>{formatCompact(user.stamps ?? 0)}</Text>
+                  {!compactTabs && <Text style={styles.unit}>{t('shopStampsUnit')}</Text>}
+                </Pressable>
+              )}
+              {onBack && (
+                <Pressable
+                  style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.7 }]}
+                  accessibilityLabel={t('close')}
+                  onPress={onBack}
+                >
+                  <Ionicons name="close" size={22} color="#fff" />
+                </Pressable>
+              )}
             </View>
 
             {/* Sticky Tab Navigation */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.tabBarScroll}
-              contentContainerStyle={styles.tabBar}
-            >
+            <View style={[styles.tabBar, short && { paddingVertical: 6 }]}>
               {tabs.map((tab) => (
                 <Pressable
                   key={tab.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: activeTab === tab.key }}
                   style={[
                     styles.tabButton,
+                    compactTabs && styles.compactTab,
+                    short && { minHeight: 38, paddingVertical: 4 },
                     // The selected tab is chrome, so it wears the accent — web's
                     // .public-profile-nav-item.active does the same with
                     // var(--gradGreenBtn). The GLOW comes too: it spreads
@@ -571,33 +678,43 @@ export default function ProfileView({
                     activeTab === tab.key && [
                       styles.tabButtonActive,
                       {
-                        backgroundColor: accent.primary,
                         borderColor: accent.primary,
                         shadowColor: accent.primaryTransparent,
                       },
                     ],
                   ]}
                   onPress={() => {
+                    setScrollEnabled(true);
+                    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
                     setActiveTab(tab.key);
                     onTabChange?.(tab.key);
                   }}
                 >
+                  <TabHighlight active={activeTab === tab.key} color={accent.primary} />
                   <Text style={styles.tabIcon}>{tab.icon}</Text>
-                  <Text style={[styles.tabLabel, activeTab === tab.key && styles.tabLabelActive]}>
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.tabLabel, activeTab === tab.key && styles.tabLabelActive]}>
                     {t(tab.labelKey)}
                   </Text>
                 </Pressable>
               ))}
-            </ScrollView>
+            </View>
 
             {/* Scrollable Tab Content */}
             <ScrollView
               ref={scrollViewRef}
+              keyboardShouldPersistTaps={activeTab === 'history' ? 'handled' : 'never'}
+              onLayout={e => setBodyHeight(e.nativeEvent.layout.height)}
               style={styles.tabContent}
               contentContainerStyle={styles.bodyContent}
               showsVerticalScrollIndicator={false}
             >
-              {renderTabContent()}
+              <DashboardHeight.Provider value={bodyHeight}>
+                {tabs.map(({ key }) => (
+                  <TabPanel key={key} tab={key} active={activeTab === key}>
+                    {renderTabContent(key)}
+                  </TabPanel>
+                ))}
+              </DashboardHeight.Provider>
             </ScrollView>
           </View>
         )}
@@ -615,7 +732,7 @@ export default function ProfileView({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -632,12 +749,9 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   backButton: {
-    position: 'absolute',
-    left: 12,
-    top: 12,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(220, 53, 69, 0.85)',
     justifyContent: 'center',
     alignItems: 'center',
@@ -715,34 +829,17 @@ const styles = StyleSheet.create({
   },
   profileContainer: {
     flex: 1,
-    marginHorizontal: 12,
-    marginTop: 8,
-    marginBottom: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    overflow: 'visible',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 32,
-    elevation: 8,
+    marginHorizontal: 10,
+    marginTop: 4,
   },
-  header: {
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
+  header: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingTop: 4 },
+  wallet: {
+    flexDirection: 'row', gap: 5, alignItems: 'center', paddingHorizontal: 7,
+    height: 40, backgroundColor: '#134320cc', borderWidth: 1, borderRadius: 13,
   },
-  usernameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-  },
+  balance: { fontFamily: 'Lexend-Bold', fontSize: 16, color: 'white' },
+  unit: { fontFamily: 'Lexend-SemiBold', fontSize: 15, color: '#d0e0da' },
+  usernameRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   usernameText: {
     fontSize: 22,
     fontFamily: 'Lexend-Bold',
@@ -759,23 +856,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  tabBarScroll: {
-    flexGrow: 0,
-  },
+  compactTab: { flexDirection: 'column', gap: 3, paddingHorizontal: 2 },
   tabBar: {
     flexDirection: 'row',
     gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingVertical: 12,
   },
   tabButton: {
+    flex: 1, justifyContent: 'center', minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 20,
+    paddingHorizontal: 4,
+    backgroundColor: 'rgba(48, 85, 75, .6)',
+    borderRadius: 15,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.2)',
   },
@@ -792,6 +887,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   tabLabel: {
+    flexShrink: 1,
     fontSize: 12,
     fontFamily: 'Lexend-Medium',
     color: '#fff',
@@ -799,11 +895,11 @@ const styles = StyleSheet.create({
   tabLabelActive: {
     fontFamily: 'Lexend-SemiBold',
   },
+  outgoingTab: { position: 'absolute', top: 0, left: 0, right: 0 },
   tabContent: {
     flex: 1,
   },
   bodyContent: {
-    padding: 14,
-    paddingBottom: 30,
+    paddingBottom: 10,
   },
 });

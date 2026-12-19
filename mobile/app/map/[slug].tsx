@@ -36,12 +36,12 @@ export default function MapDetailScreen() {
 
   return (
     <View style={styles.container}>
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       <LinearGradient
         colors={['rgba(0,0,0,0.9)', 'rgba(0,30,15,0.8)', 'rgba(0,0,0,0.9)']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <MapDetailView

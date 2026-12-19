@@ -1,7 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   View,
+  type ViewInstance,
   Text,
+  TextInput,
+  Keyboard,
+  Modal,
+  ScrollView,
+  useWindowDimensions,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
@@ -10,7 +16,10 @@ import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { api } from '../../services/api';
 import { GlassCard, formatTimeAgo, formatTime, sharedStyles } from './shared';
-import { t } from '../../shared';
+import { getCurrentLanguage, t } from '../../shared';
+import { nameFromCode } from '../../shared/data/countryHelpers';
+import { GAME_TYPES, historyFilters, historyType, canOpenHistory, raceHistory, type RaceResult } from '@shared/modes/history';
+import { MODE_LABEL_KEYS, quizOf } from '@shared/modes/client';
 
 interface GameHistoryTabProps {
   secret: string;
@@ -26,13 +35,18 @@ interface Game {
     countryGuessrSubMode?: 'country' | 'continent' | null;
     /** Intra-party team mode (never set for matchmade 2v2 — gameType '2v2'). */
     teamGame?: boolean;
+    /** Quiz mode id (shared/modes/catalog.js); 'classic' for Street View games. */
+    mode?: string;
+    region?: string | null;
+    rounds: number;
   };
   endedAt: string;
   userStats: {
+    race?: RaceResult;
     totalPoints: number;
     totalXp: number;
     finalRank?: number;
-    elo?: { change: number };
+    elo?: { change: number | null };
     /** Team assignment in team modes ('a' | 'b'); null on solo modes. */
     team?: 'a' | 'b' | null;
   };
@@ -58,18 +72,94 @@ interface Pagination {
   hasPrevPage: boolean;
 }
 
-// labelKey holds the i18n key (NOT a t() call) so the label is resolved at
-// render time and updates on language switch — never call t() at module scope.
-const GAME_TYPES: Record<string, { labelKey: string; icon: string; color: string }> = {
-  singleplayer: { labelKey: 'singleplayer', icon: '👤', color: '#4CAF50' },
-  ranked_duel: { labelKey: 'rankedDuel', icon: '⚔️', color: '#FF5722' },
-  '2v2': { labelKey: 'twovtwo', icon: '🛡️', color: '#e91e63' },
-  unranked_multiplayer: { labelKey: 'multiplayer', icon: '👥', color: '#2196F3' },
-  private_multiplayer: { labelKey: 'privateGame', icon: '🔒', color: '#9C27B0' },
-  daily_challenge: { labelKey: 'dailyChallenge', icon: '📅', color: '#FFC107' },
-};
+export default function GameHistoryTab(props: GameHistoryTabProps) {
+  const [gameType, setGameType] = useState('');
+  const [counts, setCounts] = useState<Record<string, number> | null>(null);
+  const filters = historyFilters(counts || {});
+  const totalGames = filters.find(filter => filter.value === gameType)?.count;
+  const button = useRef<ViewInstance>(null);
+  const [anchor, setAnchor] = useState<{ right: number; top: number } | null>(null);
+  const { width, height } = useWindowDimensions();
+  const [search, setSearch] = useState('');
+  const [player, setPlayer] = useState('');
 
-export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistoryTabProps) {
+  useEffect(() => {
+    const timer = setTimeout(() => setPlayer(search.trim()), search.trim() ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={styles.historyHeader}>
+        <Text accessibilityRole="header" style={styles.historyTitle}>{t('gameHistory')}</Text>
+        {counts && <Text style={styles.historyCount}>{t('totalGames', { count: totalGames })}</Text>}
+      </View>
+      <View style={styles.controls}>
+        <View style={[styles.control, { flex: 1 }]}>
+          {width > 400 && <Ionicons name="search" size={18} color="#b9d6c8" />}
+          <TextInput
+            style={[styles.playerSearch, width <= 400 && { fontSize: 14 }]}
+            accessibilityLabel={t('historySearchOpponent')}
+            placeholder={t('historySearchOpponent')}
+            placeholderTextColor="rgba(255,255,255,0.7)"
+            value={search}
+            onChangeText={setSearch}
+            maxLength={64}
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearButtonMode="while-editing"
+            returnKeyType="search"
+          />
+        </View>
+        <Pressable
+          ref={button}
+          accessibilityRole="button"
+          accessibilityLabel={t('gameType') + ', ' + t(GAME_TYPES[gameType]?.labelKey || 'historyAllGames')}
+          accessibilityState={{ expanded: !!anchor }}
+          style={[styles.control, { maxWidth: '52%' }, gameType ? styles.selected : null]}
+          onPress={() => {
+            Keyboard.dismiss();
+            button.current?.measureInWindow((x, y, w, h) => {
+              setAnchor({ right: width - x - w, top: y + h + 6 });
+            });
+          }}
+        >
+          {width > 360 && <Ionicons name="options-outline" size={18} color="#a7efca" />}
+          <Text style={styles.filterText} numberOfLines={1}>{t(GAME_TYPES[gameType]?.labelKey || 'historyAllGames')}</Text>
+          <Ionicons name="chevron-down" size={14} color="#fff" />
+        </Pressable>
+      </View>
+      {anchor && (
+        <Modal transparent visible animationType="fade" onRequestClose={() => setAnchor(null)}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setAnchor(null)} sfx="none" />
+          <View style={[styles.menu, { right: anchor.right, top: Math.min(anchor.top, Math.max(32, height - 370)), maxHeight: height - 80 }]}>
+            <ScrollView>
+              {filters.map(({ value, labelKey, count }) => (
+                <Pressable
+                  key={value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: gameType === value }}
+                  style={[styles.option, gameType === value && styles.selected]}
+                  onPress={() => { setGameType(value); setAnchor(null); }}
+                >
+                  <Text style={styles.filterText}>{t(labelKey)}</Text>
+                  <Text style={styles.count}>{count.toLocaleString()}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </Modal>
+      )}
+      <HistoryResults key={gameType + ':' + player} {...props} player={player} gameType={gameType} onCounts={setCounts} />
+    </View>
+  );
+}
+
+function HistoryResults({ secret, onNavigateToUser, player, gameType, onCounts }: GameHistoryTabProps & {
+  player: string;
+  gameType: string;
+  onCounts: (counts: Record<string, number>) => void;
+}) {
   const router = useRouter();
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState(true);
@@ -82,23 +172,23 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
     hasPrevPage: false,
   });
 
-  const fetchGames = async (p: number) => {
+  useEffect(() => {
+    let active = true;
     setLoading(true);
-    try {
-      const data = await api.gameHistory(secret, p, 10);
+    api.gameHistory(secret, page, 10, player, gameType).then(data => {
+      if (!active) return;
       setGames(data.games || []);
       setPagination(data.pagination);
-    } catch (error) {
+      onCounts(data.typeCounts || {});
+    }).catch(error => {
+      if (!active) return;
       console.error('Error fetching game history:', error);
       setGames([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchGames(page);
-  }, [page, secret]);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [page, secret, player, gameType, onCounts]);
 
   const getGameType = (gameType: string) =>
     GAME_TYPES[gameType] || { labelKey: null, icon: '🎮', color: '#757575' };
@@ -126,6 +216,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
   );
 
   const getLocationDisplay = (settings: Game['settings']) => {
+    if (settings.mode && quizOf(settings.mode)) return t(MODE_LABEL_KEYS[settings.mode]);
     if (settings.countryGuesser) {
       return t(settings.countryGuessrSubMode === 'continent'
         ? 'continentGuesser'
@@ -151,6 +242,16 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
     );
   }
 
+  if (games.length === 0 && (player || gameType)) {
+    return (
+      <GlassCard>
+        <Text style={{ color: '#fff', fontFamily: 'Lexend', textAlign: 'center' }}>
+          {t('noResultsFound')}
+        </Text>
+      </GlassCard>
+    );
+  }
+
   if (games.length === 0) {
     return (
       <GlassCard>
@@ -172,16 +273,19 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
 
       {/* Game Cards */}
       {games.map((game) => {
-        const typeInfo = getGameType(game.gameType);
+        const typeInfo = getGameType(historyType(game));
         const isRankedDuel = game.gameType === 'ranked_duel';
         // Team games — BOTH kinds: party team mode (settings.teamGame) and
         // matchmade 2v2 (gameType '2v2', which never sets the party-only flag).
         const isTeamGame = !!(game.settings?.teamGame || game.gameType === '2v2');
         const isVictory = game.userStats?.finalRank === 1;
+        const canOpen = canOpenHistory(game);
+        const race = raceHistory(game, t, code => nameFromCode(code, getCurrentLanguage()));
 
         return (
           <Pressable
             key={game.gameId}
+            disabled={!canOpen}
             onPress={() => router.push({
               pathname: '/game/results',
               params: { gameId: game.gameId, fromHistory: 'true' },
@@ -199,7 +303,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={styles.gameDate}>{formatTimeAgo(game.endedAt)}</Text>
-                <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.4)" />
+                {canOpen && <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.4)" />}
               </View>
             </View>
 
@@ -261,6 +365,16 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
                       </Text>
                     </Text>
                   </View>
+                  {typeof game.userStats?.elo?.change === 'number' && (
+                    <View style={[styles.gameStat, styles.teamStatTile]}>
+                      <Text style={styles.gameStatLabel}>{t('elo')}</Text>
+                      <Text style={[styles.gameStatValue, {
+                        color: game.userStats.elo.change >= 0 ? '#4CAF50' : '#F44336'
+                      }]}>
+                        {game.userStats.elo.change > 0 ? '+' : ''}{game.userStats.elo.change}
+                      </Text>
+                    </View>
+                  )}
                   {game.userStats.totalXp > 0 && (
                     <View style={[styles.gameStat, styles.teamStatTile]}>
                       <Text style={styles.gameStatLabel}>{t('xp')}</Text>
@@ -275,7 +389,12 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
               </View>
             ) : (
             <View style={styles.gameStatsRow}>
-              {isRankedDuel ? (
+              {race ? race.stats.map(([label, value]) => (
+                <View key={label} style={styles.gameStat}>
+                  <Text style={styles.gameStatLabel}>{label}</Text>
+                  <Text style={styles.gameStatValue}>{value}</Text>
+                </View>
+              )) : isRankedDuel ? (
                 <>
                   <View style={styles.gameStat}>
                     <Text style={styles.gameStatLabel}>{t('result')}</Text>
@@ -332,7 +451,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
                 </View>
               )}
 
-              {!isRankedDuel && (
+              {!race && !isRankedDuel && (
                 <View style={styles.gameStat}>
                   <Text style={styles.gameStatLabel}>{t('duration')}</Text>
                   <Text style={styles.gameStatValue}>{formatTime(game.totalDuration * 1000)}</Text>
@@ -343,9 +462,19 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
 
             {/* Details row */}
             <View style={styles.gameDetailsRow}>
+              {race ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, flex: 1 }}>
+                  {race.details.map(([label, value]) => (
+                    <View key={label} style={{ gap: 2 }}>
+                      <Text style={styles.gameDetailLabel}>{label}</Text>
+                      <Text style={styles.gameDetailValue}>{value}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : <>
               <View style={{ flexDirection: 'row', gap: 16, flex: 1 }}>
                 <View style={styles.gameDetail}>
-                  <Text style={styles.gameDetailLabel}>{t('map')}</Text>
+                  <Text style={styles.gameDetailLabel}>{t(quizOf(game.settings.mode) ? 'gameMode' : 'map')}</Text>
                   <Text style={styles.gameDetailValue}>{getLocationDisplay(game.settings)}</Text>
                 </View>
                 <View style={styles.gameDetail}>
@@ -360,6 +489,7 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
                 )}
               </View>
               <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.3)" />
+              </>}
             </View>
           </GlassCard>
           </Pressable>
@@ -399,6 +529,45 @@ export default function GameHistoryTab({ secret, onNavigateToUser }: GameHistory
 }
 
 const styles = StyleSheet.create({
+  historyHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.15)',
+  },
+  historyTitle: { fontFamily: 'Lexend-SemiBold', fontSize: 20, color: '#fff' },
+  historyCount: { fontFamily: 'Lexend', fontSize: 13, color: 'rgba(255,255,255,0.7)' },
+  controls: { flexDirection: 'row', gap: 8 },
+  control: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 46,
+    paddingHorizontal: 12,
+    backgroundColor: 'rgba(0, 0, 0, 0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    borderRadius: 14,
+  },
+  playerSearch: { flex: 1, height: 44, padding: 0, color: '#fff', fontSize: 16, fontFamily: 'Lexend' },
+  filterText: { flexShrink: 1, color: '#fff', fontSize: 14, fontFamily: 'Lexend-Medium' },
+  selected: { backgroundColor: 'rgba(78,208,145,0.22)', borderColor: '#83e9b6' },
+  menu: {
+    position: 'absolute',
+    width: 252,
+    maxWidth: '90%',
+    padding: 6,
+    borderRadius: 16,
+    backgroundColor: '#123b30',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  option: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12, borderRadius: 10 },
+  count: { color: '#a7efca', fontFamily: 'Lexend-Medium', fontSize: 14, fontVariant: ['tabular-nums'] },
   gameHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -443,7 +612,8 @@ const styles = StyleSheet.create({
   },
   gameStat: {
     flexGrow: 1,
-    flexBasis: '28%',
+    // Yoga can reuse a percentage basis from landscape after rotation.
+    flexBasis: 120,
     backgroundColor: 'rgba(255,255,255,0.05)',
     borderRadius: 10,
     padding: 10,

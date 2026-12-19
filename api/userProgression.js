@@ -318,10 +318,14 @@ export default async function handler(req, res) {
     // and convert pre-migration ratings onto the v2 scale as they are shaped.
     const conversion = getConversionContext();
     const sanitizedProgression = sanitizeProgression(progression, isPublicRequest, conversion);
+    const progression2v2 = await UserStatsService.get2v2Progression(user._id);
 
     // Build response
     const response = {
       progression: sanitizedProgression,
+      // Ranked 2v2 history as { timestamp, elo, eloRank, eloChange }, already
+      // on the v2 scale. Empty until the account plays a rated 2v2.
+      progression2v2,
       username: user.username,
       // True only when EVERY point in this payload is on the v2 scale (100..1600).
       // False means the payload is untouched Season 0 data, or a mix of both

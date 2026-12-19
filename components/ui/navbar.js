@@ -4,6 +4,7 @@ import AccountBtn from "./accountBtn";
 import { FaPencil } from "react-icons/fa6";
 import { useTranslation } from '@/components/useTranslations'
 import { asset } from '@/lib/basePath';
+import { usesPanorama } from "@/shared/modes/catalog.js";
 import WsIcon from "../wsIcon";
 import SoundModal from "../soundModal";
 import { subscribeVolumes, getMusicVolume, getSfxVolume } from "../utils/audio";
@@ -11,7 +12,7 @@ import { HIDE_ACCOUNT_UI } from "../utils/accountUi";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { useChinaLandingUp } from "../china/landingState"; // ChinaGuessr (temporary)
 
-export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGameDistribution, inGame, openAccountModal, shown, backBtnPressed, reloadBtnPressed, setGameOptionsModalShown, onNavbarPress, onFriendsPress, gameOptions, session, screen, multiplayerState, loading, gameOptionsModalShown, accountModalOpen, selectCountryModalShown, partyModalShown, dailyPhase, mapModalOpen, loginModalOpen, onConnectionError, loginQueued, setLoginQueued, countryGuessrMode, latLong }) {
+export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGameDistribution, inGame, openAccountModal, shown, backBtnPressed, reloadBtnPressed, setGameOptionsModalShown, onNavbarPress, onFriendsPress, onPartyLogin, gameOptions, session, screen, multiplayerState, loading, gameOptionsModalShown, accountModalOpen, selectCountryModalShown, partyModalShown, dailyPhase, mapModalOpen, loginModalOpen, onConnectionError, loginQueued, setLoginQueued, countryGuessrMode, latLong, modeLabel, onModeLabelPress, hideFriends }) {
     const { t: text, lang } = useTranslation("common");
 
     // SP/CG entry: round 1's load only starts from GameUI's post-paint mount
@@ -35,7 +36,8 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
     // street view to reload.
     const chinaLandingUp = useChinaLandingUp();
     const menuStyleBack = screen === 'onboarding' || chinaLandingUp;
-    const reloadBtnContext = !chinaLandingUp && (((multiplayerState?.inGame) || screen === 'singleplayer' || screen === 'countryGuesser' || (screen === 'daily' && dailyPhase === 'game'))) && !(multiplayerState?.inGame && multiplayerState?.gameData?.state === "waiting") && !(multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === "getready");
+    const panorama = usesPanorama(multiplayerState?.gameData?.mode);
+    const reloadBtnContext = !chinaLandingUp && panorama && (((multiplayerState?.inGame) || screen === 'singleplayer' || screen === 'countryGuesser' || (screen === 'daily' && dailyPhase === 'game'))) && !(multiplayerState?.inGame && multiplayerState?.gameData?.state === "waiting") && !(multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === "getready");
     const reloadBtnDisabled = loading || ((screen === 'singleplayer' || screen === 'countryGuesser') && !spRoundUp);
 
     const [showAccBtn, setShowAccBtn] = useState(true);
@@ -78,7 +80,7 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
 
     return (
         <>
-            <div className={`navbar ${shown ? "" : "hidden"} ${screen == "home" ? "": "navbarColor"} ${screen === "onboarding" ? "onboarding" : ""}`}>
+            <div inert={!shown || undefined} className={`navbar ${shown ? "" : "hidden"} ${screen == "home" ? "": "navbarColor"} ${screen === "onboarding" ? "onboarding" : ""}`}>
                 <div className={`nonHome ${screen === 'home' ? '' : 'shown'}`}>
                     {!mapModalOpen && <h1 className="navbar__title desktop" onClick={onNavbarPress}>WorldGuessr</h1>}
                     {!mapModalOpen && <h1 className="navbar__title mobile" onClick={onNavbarPress}>WG</h1>}
@@ -122,12 +124,12 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                 <WsIcon
                     connected={multiplayerState?.connected}
                     connecting={multiplayerState?.connecting}
-                    shown={screen !== 'onboarding'}
+                    shown={!!multiplayerState && screen !== 'onboarding'}
                     onClick={!multiplayerState?.connected ? onConnectionError : undefined}
                 />
 
 
-                {screen === 'multiplayer' && multiplayerState?.inGame && multiplayerState?.gameData?.players.length > 0 && (
+                {screen === 'multiplayer' && multiplayerState?.inGame && (inPartyLobby || panorama) && multiplayerState?.gameData?.players.length > 0 && (
                     <span id="playerCnt" className="bigSpan" style={{ visibility: (gameOptionsModalShown || accountModalOpen || selectCountryModalShown || partyModalShown) ? 'hidden' : 'visible' }}>
                         &nbsp; <FaUser /> {multiplayerState.gameData.players.length}
                     </span>
@@ -141,14 +143,25 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                         the lobby is a real transition. */}
                     {inPartyLobby && (
                         <div style={{ display: 'contents', visibility: (accountModalOpen || partyModalShown) ? 'hidden' : 'visible' }}>
-                        <button className="gameBtn friendBtn" onClick={() => setSoundModalOpen(true)} aria-label={text("audioSettings")}>
+                        <button className="gameBtn friendBtn partySoundBtn" onClick={() => setSoundModalOpen(true)} aria-label={text("audioSettings")}>
                             {allMuted
                                 ? <FaVolumeMute size={40} className="friendBtnIcon" />
                                 : <FaVolumeUp size={40} className="friendBtnIcon" />}
                         </button>
+                        {onPartyLogin && (
+                            <AccountBtn session={session} onLogin={onPartyLogin} loginQueued={loginQueued} />
+                        )}
                         </div>
                     )}
 
+                    {/* A mode screen that has its own (e.g. a quiz run): its
+                        label as a pill; a press goes where the screen says (a
+                        quiz run: back to the hub, to pick another quiz). */}
+                    {modeLabel && !accountModalOpen && (
+                        onModeLabelPress
+                            ? <button className="gameBtn navBtn g2_green_button g2_lexend navModeLabel" onClick={onModeLabelPress}><span>{modeLabel}</span></button>
+                            : <span className="gameBtn navBtn g2_green_button g2_lexend navModeLabel" style={{ pointerEvents: 'none' }}><span>{modeLabel}</span></span>
+                    )}
                     {(screen === 'singleplayer' || screen === 'countryGuesser') && !accountModalOpen && (
                         <button className="gameBtn navBtn g2_green_button g2_lexend" disabled={loading} onClick={() => setGameOptionsModalShown(true)}>
                             {screen === 'countryGuesser'
@@ -195,7 +208,7 @@ export default function Navbar({ maintenance, joinCodePress, inCrazyGames, inGam
                         keeps it for exactly that reason. Stats while queueing
                         are covered by the PlayerCard, which home.js now mounts
                         on this screen. */}
-                    {session?.token?.secret && !inQueueScreen && screen !== "home" && screen !== "onboarding" && !["getready", "guess"].includes(multiplayerState?.gameData?.state) && screen !== 'singleplayer' && screen !== 'countryGuesser' && screen !== 'daily' && (
+                    {session?.token?.secret && !hideFriends && !inQueueScreen && screen !== "home" && screen !== "onboarding" && !["getready", "guess"].includes(multiplayerState?.gameData?.state) && screen !== 'singleplayer' && screen !== 'countryGuesser' && screen !== 'daily' && (
                         <div style={{ display: 'contents', visibility: (accountModalOpen || gameOptionsModalShown || mapModalOpen || partyModalShown) ? 'hidden' : 'visible' }}>
                         <button className="gameBtn friendBtn" onClick={onFriendsPress} disabled={!multiplayerState?.connected} aria-label="Friends">
                             <FaUserFriends size={40} className="friendBtnIcon" />

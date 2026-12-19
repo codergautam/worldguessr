@@ -1399,6 +1399,9 @@ const RevealController = memo(function RevealController({
   useLayoutEffect(() => {
     if (!answerShown || !map || !((bandFraction > 0 && bandFraction < 1) || isMobile)) return;
     try {
+      // A pending inertia frame writes the old band’s absolute pane position,
+      // undoing the resize compensation just before the reveal flight starts.
+      map._stop();
       const s0 = map.getSize();
       const anchor = map.containerPointToLatLng([s0.x / 2, s0.y]);
       map.invalidateSize({ animate: false });
@@ -2446,6 +2449,7 @@ const MapComponent = ({
       <div className="mapAttr">
         <img
           width="60"
+          height="35"
           src="https://lh3.googleusercontent.com/d_S5gxu_S1P6NR1gXeMthZeBzkrQMHdI5uvXrpn3nfJuXpCjlqhLQKH_hbOxTHxFhp5WugVOEcl4WDrv9rmKBDOMExhKU5KmmLFQVg"
           alt="Google"
         />

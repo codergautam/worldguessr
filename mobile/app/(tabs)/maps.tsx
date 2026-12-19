@@ -9,6 +9,7 @@ import {
   RefreshControl,
   useWindowDimensions,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import SiteBackground from '../../src/components/SiteBackground';
 import { Pressable } from '../../src/components/ui/SfxPressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -37,7 +38,7 @@ export default function MapsScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState(false);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const scrollOffsetRef = useRef(0);
 
   const isLandscape = width > 600;
@@ -224,7 +225,7 @@ export default function MapsScreen() {
   return (
     <View style={styles.container}>
       {/* Background */}
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       {/* The shared plate wash, so this screen follows an equipped background
           like every other menu. The middle stop used to be rgba(20, 26, 57) — a
           navy that appears nowhere else in the app, picked as a neutral back
@@ -236,7 +237,7 @@ export default function MapsScreen() {
         colors={accent.modalWash}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
 
       <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -413,7 +414,7 @@ export default function MapsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a1a0c',
+    backgroundColor: 'transparent',
   },
   safeArea: {
     flex: 1,

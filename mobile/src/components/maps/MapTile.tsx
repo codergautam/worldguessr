@@ -47,14 +47,14 @@ export default function MapTile({
         <>
           <Image
             source={{ uri: flagUrl }}
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
             resizeMode="cover"
           />
           <LinearGradient
             colors={['rgba(0,0,0,0.7)', 'rgba(0,0,0,0.4)']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
           />
         </>
       )}

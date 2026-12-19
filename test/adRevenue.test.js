@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   createRevenueTracker,
   latestAuctionCpm,
+  placementOf,
+  sizeLabel,
   usdCpm,
   REVENUE_SCALE,
   MATCH_MS,
@@ -25,7 +27,25 @@ describe('createRevenueTracker', () => {
     expect(sent).toEqual([{
       ad_revenue: 0.0025, value: 0.0025, currency: 'USD', impressions: 1,
       prebid_value: 0.0025, estimated_value: 0, ad_platform: 'playwire',
+      ad_placement: 'unknown', ad_size: 'unknown',
     }]);
+  });
+
+  it('sends one event per placement and size, each with its own totals', () => {
+    const { tr, sent } = tracker();
+    tr.render('a', 2, { placement: 'pw-game-ad', size: '728x90' });
+    tr.render('b', 1, { placement: 'pw-game-ad', size: '320x50' });
+    tr.render('c', 1, { placement: 'pw-game-ad', size: '320x50' });
+    tr.render('d', 3, { placement: 'pw-home-ad', size: '320x50' });
+    tr.flush(true);
+    expect(sent).toHaveLength(3);
+    expect(sent).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ad_placement: 'pw-game-ad', ad_size: '728x90', impressions: 1, value: 0.002 }),
+      expect.objectContaining({ ad_placement: 'pw-game-ad', ad_size: '320x50', impressions: 2, value: 0.002 }),
+      expect.objectContaining({ ad_placement: 'pw-home-ad', ad_size: '320x50', impressions: 1, value: 0.003 }),
+    ]));
+    tr.flush(true);
+    expect(sent).toHaveLength(3);
   });
 
   it('a Prebid win that arrives before its render still matches', () => {
@@ -174,10 +194,12 @@ function fakePage({ withGpt = true, withPrebid = true, bids = {} } = {}) {
   win.self = win;
   win.top = win;
   const addGpt = () => {
+    const queued = win.googletag?.cmd || [];
     win.googletag = {
       cmd: { push: (fn) => fn() },
       pubads: () => ({ addEventListener: (t, fn) => { handlers[t] = fn; } }),
     };
+    for (const fn of queued) fn();
   };
   const addPrebid = () => {
     win.__pwpbjs__ = {
@@ -236,6 +258,100 @@ describe('startAdRevenueTracking', () => {
     expect(page.events()).toEqual([expect.objectContaining({
       ad_revenue: 0.0023, value: 0.0023, currency: 'USD', impressions: 2,
       prebid_value: 0.0015, estimated_value: 0.0008, ad_platform: 'playwire', platform: 'worldguessr',
+    })]);
+  });
+
+  it('labels each event with the Playwire slot and the rendered size', async () => {
+    vi.useFakeTimers();
+    const page = fakePage();
+    await start();
+    const slotDiv = { id: 'pw-game-ad-7', parentElement: null };
+    const gptDiv = { id: 'gpt_unit_head1_0', parentElement: { id: '', parentElement: slotDiv } };
+    document.getElementById = (id) => (id === 'gpt_unit_head1_0' ? gptDiv : null);
+    page.handlers.slotRenderEnded({ isEmpty: false, size: [320, 50], slot: slot('gpt_unit_head1_0') });
+    page.handlers.slotRenderEnded({ isEmpty: false, size: [728, 90], slot: slot('elsewhere') });
+    page.hide();
+    expect(page.events()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ad_placement: 'pw-game-ad', ad_size: '320x50', impressions: 1 }),
+      expect.objectContaining({ ad_placement: 'unknown', ad_size: '728x90', impressions: 1 }),
+    ]));
+    expect(page.events()).toHaveLength(2);
+  });
+
+  it('captures the first render even when a queued slot fires during RAMP startup', async () => {
+    vi.useFakeTimers();
+    const page = fakePage({ withGpt: false });
+    vi.resetModules();
+    const { rampQue, loadRampScript } = await import('../components/utils/playwire');
+    document.getElementById = () => null;
+    document.createElement = () => ({});
+    document.head = { appendChild: () => setTimeout(() => {
+      for (const fn of window.ramp.que) fn();
+    }, 0) };
+    rampQue(() => {
+      page.addGpt();
+      page.handlers.slotRenderEnded?.({ slot: slot('first') });
+    });
+    loadRampScript();
+    vi.advanceTimersByTime(1);
+    page.hide();
+    expect(page.events()).toEqual([expect.objectContaining({ impressions: 1 })]);
+  });
+
+  it('counts a fast first render before the first readiness poll', async () => {
+    vi.useFakeTimers();
+    const page = fakePage({ withGpt: false });
+    await start();
+    vi.advanceTimersByTime(100);
+    page.addGpt();
+    vi.advanceTimersByTime(500);
+    page.handlers.slotRenderEnded?.({ slot: slot('first') });
+    page.hide();
+    expect(page.events()).toEqual([expect.objectContaining({ impressions: 1 })]);
+  });
+
+  it('matches a fast win when Prebid becomes available just before the first render', async () => {
+    vi.useFakeTimers();
+    const page = fakePage({ withPrebid: false });
+    await start();
+    page.addPrebid();
+    page.handlers.slotRenderEnded({ slot: slot('first') });
+    page.handlers.bidWon?.({ adUnitCode: 'first', cpm: 2 });
+    page.hide();
+    expect(page.events()).toEqual([expect.objectContaining({ impressions: 1, prebid_value: 0.002 })]);
+  });
+
+  it('keeps the host GPT queue and attaches only once when the queue is drained', async () => {
+    vi.useFakeTimers();
+    const page = fakePage({ withGpt: false });
+    const host = vi.fn();
+    const cmd = [host];
+    page.win.googletag = { cmd };
+    await start();
+    expect(page.win.googletag.cmd).toBe(cmd);
+    const register = vi.fn();
+    page.win.googletag = { cmd: { push: (fn) => fn() }, pubads: () => ({ addEventListener: register }) };
+    for (const fn of cmd) fn();
+    vi.advanceTimersByTime(2500);
+    expect(host).toHaveBeenCalledOnce();
+    expect(register).toHaveBeenCalledExactlyOnceWith('slotRenderEnded', expect.any(Function));
+  });
+
+  it.each([false, true])('spends a path auction across remounts (empty=%s) and accepts a fresh bid', async (isEmpty) => {
+    vi.useFakeTimers();
+    const bids = { '/unit': [{ auctionId: 'old', cpm: 2, responseTimestamp: Date.now() - 100 }] };
+    const page = fakePage({ bids });
+    await start();
+    page.handlers.slotRenderEnded({ slot: slot('first', '/unit'), isEmpty });
+    if (!isEmpty) page.handlers.bidWon({ adUnitCode: '/unit', cpm: 2 });
+    vi.advanceTimersByTime(30_000);
+    page.handlers.slotRenderEnded({ slot: slot('second', '/unit') });
+    vi.advanceTimersByTime(1000);
+    bids['/unit'].push({ auctionId: 'fresh', cpm: 1, responseTimestamp: Date.now() });
+    page.handlers.slotRenderEnded({ slot: slot('third', '/unit') });
+    page.hide();
+    expect(page.events()).toEqual([expect.objectContaining({
+      impressions: isEmpty ? 2 : 3, prebid_value: isEmpty ? 0 : 0.002, estimated_value: 0.001,
     })]);
   });
 
@@ -347,5 +463,23 @@ describe('startAdRevenueTracking', () => {
     page.win.__pwpbjs__.onEvent = () => { throw new Error('prebid broke'); };
     await expect(start()).resolves.toBeTruthy();
     expect(() => page.hide()).not.toThrow();
+  });
+});
+
+describe('placementOf / sizeLabel', () => {
+  const node = (id, parentElement = null) => ({ id, parentElement });
+  it('finds the per-declare slot id on the element or an ancestor', () => {
+    expect(placementOf(node('pw-game-ad-12'))).toBe('pw-game-ad');
+    const slot = node('pw-home-ad-3');
+    expect(placementOf(node('google_ads_iframe_x__container__', node('', slot)))).toBe('pw-home-ad');
+  });
+  it('is unknown outside a Playwire slot', () => {
+    expect(placementOf(node('div-gpt-ad-1', node('main')))).toBe('unknown');
+    expect(placementOf(null)).toBe('unknown');
+  });
+  it('labels GPT sizes', () => {
+    expect(sizeLabel([320, 50])).toBe('320x50');
+    expect(sizeLabel('fluid')).toBe('unknown');
+    expect(sizeLabel(undefined)).toBe('unknown');
   });
 });

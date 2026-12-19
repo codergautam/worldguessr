@@ -13,25 +13,27 @@ import PlayerList from "./playerList";
 import { FaExpand, FaMinimize, FaThumbtack, FaArrowDown } from "react-icons/fa6";
 import { useTranslation } from '@/components/useTranslations'
 import CountryBtns from "./countryButtons";
+import { blinkHidesInputs } from "@/shared/game/blink";
 import continentFromCode from "./utils/continentFromCode";
 import countryCoordinates from "../public/countryCoordinates.json";
 import ClueBanner from "./clueBanner";
 import ExplanationModal from "./explanationModal";
 import sendEvent from "./utils/sendEvent";
+import { recordAnsweredRound } from "./utils/attribution";
 import { duckAudio, playSfx, preloadSfx, stopSfx } from "./utils/audio";
 import BannerAd from "./bannerAd";
+import { inGameAdTypes } from "./bannerAdPlaywire";
 import { adSlotComing } from "./utils/adArm";
 import useAdFree from "@/lib/adFree";
 import CrazyGamesBanner from "./bannerAdCrazyGames";
 import GameDistributionBanner from "./bannerAdGameDistribution";
-import AnimatedCounter from "./AnimatedCounter";
 import gameStorage from "./utils/localStorage";
 import HealthBar from "./duelHealthbar";
 import TeamScorebar from "./teamScorebar";
 import deriveTeamEndFallback from "./utils/teamDuelEndFallback";
 import getMyTeam from "./utils/getMyTeam";
 import { DUEL_INTRO_EXIT_MS } from "./utils/duelIntroTiming";
-import Countdown, { DIGIT_SLOT } from "./roundTimer";
+import RoundChip from "./RoundChip";
 import usePlaygamaPause from "./usePlaygamaPause";
 import { getPlaygamaPaused, sendPlaygamaMessage } from "./utils/playgamaBridge";
 import { isCrazyGamesHost } from "./utils/getPlatform";
@@ -125,7 +127,7 @@ const MapWidget = dynamic(() => import("../components/Map"), { ssr: false });
 // import RoundOverScreen from "./roundOverScreen";
 const RoundOverScreen = dynamic(() => import("./roundOverScreen"), { ssr: false });
 
-export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapShown, setMiniMapShown, singlePlayerRound, setSinglePlayerRound, showDiscordModal, setShowDiscordModal, inCrazyGames, countryGuesserCorrect, setCountryGuesserCorrect, otherOptions, onboarding, setOnboarding, countryGuesser, options, timeOffset, ws, multiplayerState, backBtnPressed, setMultiplayerState, countryStreak, setCountryStreak, loading, setLoading, session, gameOptionsModalShown, setGameOptionsModalShown, mapModal, latLong, loadLocation, gameOptions, setGameOptions, showAnswer, setShowAnswer, pinPoint, setPinPoint, hintShown, setHintShown, showCountryButtons, setShowCountryButtons, welcomeOverlayShown, countryGuessrMode, dailyMode, dailyMetas, onRoundsComplete, mapSwitchMaskShown }) {
+export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapShown, setMiniMapShown, singlePlayerRound, setSinglePlayerRound, showDiscordModal, setShowDiscordModal, inCrazyGames, countryGuesserCorrect, setCountryGuesserCorrect, otherOptions, onboarding, setOnboarding, countryGuesser, options, timeOffset, ws, multiplayerState, backBtnPressed, setMultiplayerState, countryStreak, setCountryStreak, loading, setLoading, session, gameOptionsModalShown, setGameOptionsModalShown, mapModal, latLong, loadLocation, gameOptions, setGameOptions, showAnswer, setShowAnswer, pinPoint, setPinPoint, hintShown, setHintShown, showCountryButtons, setShowCountryButtons, welcomeOverlayShown, loginModalOpen, countryGuessrMode, dailyMode, dailyMetas, onRoundsComplete, mapSwitchMaskShown, blink }) {
   const { t: text } = useTranslation("common");
   // A running ad-free pass, read straight off the session so a purchase made in
   // the shop modal takes this slot down on the same tick it is charged. See
@@ -291,7 +293,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       const loadTime = window.gameOpen;
       const lastDiscordShown = gameStorage.getItem("shownDiscordModal");
       if(lastDiscordShown) return console.log("Discord modal already shown");
-      if(Date.now() - loadTime > 600000 && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X) {
+      if(Date.now() - loadTime > 600000 && window.innerWidth >= 768 && !process.env.NEXT_PUBLIC_COOLMATH && !process.env.NEXT_PUBLIC_GAMEDISTRIBUTION && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X) {
         setShowDiscordModal(true)
         sendEvent('discord_modal_shown')
       } else console.log("Not showing discord modal, waiting for "+(600000 - (Date.now() - loadTime))+"ms")
@@ -480,6 +482,9 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   };
   const playgamaPaused = usePlaygamaPause(resumeClocks) || hintPending;
   const [lostCountryStreak, setLostCountryStreak] = useState(0);
+  // Blink round (home.js owns the phase): the timer value was the reveal
+  // length, so there is no round clock; the guess is untimed.
+  const blinkRound = !!blink;
   const [countryGuessrStreak, setCgStreak] = useState(() => {
     try { return parseInt(gameStorage.getItem("countryGuessrStreak")) || 0; } catch(e) { return 0; }
   });
@@ -531,7 +536,10 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // (below) and the duel VS intro both key off sub-second values, so it stays a
   // live number — but ONLY while state === 'getready', a 5s window with no pano
   // movement. It is 0 the rest of the round.
-  const [mpFinal5, setMpFinal5] = useState(false);   // MP remaining in (0, 5]
+  // The digits switch deadlines before the next 100ms tick. Never carry a
+  // previous countdown's red warning or ticking sound into the new round.
+  const [mpFinal5Deadline, setMpFinal5Deadline] = useState(null);
+  const mpFinal5 = mpFinal5Deadline != null && mpFinal5Deadline === multiplayerState?.gameData?.nextEvtTime;
   const [mpOver120, setMpOver120] = useState(false); // MP remaining > 120 (no-timer sentinel gate)
   const [getreadyCountdown, setGetreadyCountdown] = useState(0);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
@@ -687,7 +695,12 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // Whole seconds: the VS chrome counts 5 down to 1, and it used to paint the
   // raw float ("4.7"). Ceil, not floor — a "starting in" number should never
   // read 0 while the intro is still on screen.
-  if (isStartingDuel) introCountdownRef.current = Math.ceil(getreadyCountdown);
+  if (isStartingDuel) {
+    // The first frame arrives before the 100ms clock tick. Read the deadline
+    // directly so an instant match never flashes 0 before the countdown.
+    const remaining = (multiplayerState.gameData.nextEvtTime ?? 0) - Date.now() - (timeOffset ?? 0);
+    introCountdownRef.current = Math.max(0, Math.ceil(remaining / 1000));
+  }
   const vsChromeCountdown = introCountdownRef.current;
 
   useEffect(() => {
@@ -728,7 +741,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       // to the old — so this interval costs a few comparisons, not a commit.
       // That is the whole point: the displayed digits went to <Countdown>, and
       // what is left here only has to be correct, not fast.
-      setMpFinal5(next > 0 && next <= 5);
+      setMpFinal5Deadline(!getready && next > 0 && next <= 5 ? nextEvtTime : null);
       setMpOver120(next > 120);
       // Sub-second only inside getready (5s, static screen). Parked at 0
       // otherwise so the guess phase never re-renders GameUI from the clock.
@@ -807,9 +820,10 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       singlePlayerTimerRef.current = null;
     }
 
-    const modalOpen = gameOptionsModalShown || mapModal;
+    // The Discord invite pops up at a round start; the round clock waits for it.
+    const modalOpen = gameOptionsModalShown || mapModal || showDiscordModal;
 
-    if (!singlePlayerRound || singlePlayerRound.done || !gameOptions.timePerRound || showAnswer || loading || !roundStartTime || modalOpen || playgamaPaused) {
+    if (!singlePlayerRound || singlePlayerRound.done || !gameOptions.timePerRound || showAnswer || loading || blinkRound || !roundStartTime || modalOpen || playgamaPaused) {
       setSpFinal5(false);
       setSpHasTime(false);
       if (modalOpen) modalWasOpenRef.current = true;
@@ -888,7 +902,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
         singlePlayerTimerRef.current = null;
       }
     };
-  }, [roundStartTime, singlePlayerRound?.done, gameOptions.timePerRound, showAnswer, loading, gameOptionsModalShown, mapModal, playgamaPaused])
+  }, [roundStartTime, singlePlayerRound?.done, gameOptions.timePerRound, showAnswer, loading, blinkRound, gameOptionsModalShown, mapModal, showDiscordModal, playgamaPaused])
 
   useEffect(() => {
     if(multiplayerState?.inGame) return;
@@ -1017,6 +1031,35 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // fully painted map — un-gated it slid in mid-tile-fetch, flashing white.
   const [miniMapTilesLoaded, setMiniMapTilesLoaded] = useState(false);
   const onboardingActive = !!(onboarding && !onboarding.completed);
+  // Keep the same slot through answer reveals and subsequent panorama loads.
+  const playwireAdScreenW = Math.max(400, width-450);
+  const playwireAdTypes = inGameAdTypes(playwireAdScreenW, height);
+  const [bannerWidth, bannerHeight] = playwireAdTypes[0];
+  const canShowPlaywire = !multiplayerState && !adFree && !singlePlayerRound?.done
+    && !inCrazyGames && !inCoolMathGames && !inGameDistribution
+    && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X && !process.env.NEXT_PUBLIC_SCHOOLGUESSR;
+  const tutorialSlotEligible = canShowPlaywire && onboardingActive && !welcomeOverlayShown
+    && width >= bannerWidth + 450 && height * 0.3 >= bannerHeight
+    && (onboarding.round > 1 || (!loading && !!latLong?.country));
+  const [tutorialBannerFits, setTutorialBannerFits] = useState(false);
+  useEffect(() => {
+    if (!tutorialSlotEligible) {
+      setTutorialBannerFits(false);
+      return;
+    }
+    // Login removes the controls. Keep an existing slot, but don't start one
+    // until the player has dismissed login and the controls can be measured.
+    if (loginModalOpen) return;
+    const controls = document.querySelector(".onboardingTopRightBtns");
+    if (!controls) return;
+    // The translated Join Party and Login buttons can be wider than the timer.
+    const measure = () => setTutorialBannerFits((width - bannerWidth) / 2 >= controls.offsetWidth + 20);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(controls);
+    return () => observer.disconnect();
+  }, [tutorialSlotEligible, loginModalOpen, width, bannerWidth]);
   const onboardingMapWhileLoading = onboardingActive && miniMapTilesLoaded;
   // Stable identity: this is the only callback prop <MapWidget> takes, and Map
   // is memoized — an inline arrow here would break the memo on every one of
@@ -1221,7 +1264,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   const ghMates = ghMyTeam ? (ghPlayers || []).filter(p => p.id !== ghMyId && p.team === ghMyTeam) : [];
   const matesWaiting = ghMates.filter(p => !p.final && !p.disconnected).length;
   const waitingLabel = ghMyTeam == null
-    ? (notFinalCount > 0 ? `${text("waitingForPlayers", { p: notFinalCount })}...` : `${text("waiting")}...`)
+    ? (notFinalCount > 0 ? `${notFinalCount === 1 ? text("waitingForPlayer") : text("waitingForPlayers", { p: notFinalCount })}...` : `${text("waiting")}...`)
     : matesWaiting > 0
       ? `${matesWaiting === 1 ? text("waitingForTeammate") : text("waitingForTeammates", { p: matesWaiting })}...`
       : notFinalCount > 0 ? `${text("waitingForOpponents")}...` : `${text("waiting")}...`;
@@ -1295,6 +1338,17 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // between-rounds answer, 'end' shows the final-round answer. (Round-1
   // getready is unreachable here — prev state is never 'guess' before it.)
   const mpStateForSfx = multiplayerState?.inGame ? multiplayerState?.gameData?.state : null;
+  // Count only the transition to an answered reveal, never a restored
+  // answer screen, repeated button press or unanswered timeout.
+  const phase = multiplayerState?.inGame ? mpStateForSfx : (showAnswer ? 'soloReveal' : 'soloPlay');
+  const answered = !!(countryGuesser ? guessedCountryCode : pinPoint);
+  const previousPhase = useRef(phase);
+  useEffect(() => {
+    const prev = previousPhase.current;
+    previousPhase.current = phase;
+    recordAnsweredRound(prev, phase, answered);
+  }, [phase, answered]);
+
   const prevMpStateForSfxRef = useRef(null);
   useEffect(() => {
     const prev = prevMpStateForSfxRef.current;
@@ -1338,6 +1392,14 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   useEffect(() => {
     if (tickingPossible) preloadSfx('ticking');
   }, [tickingPossible]);
+
+  // Country Guesser mounts its map only at the answer, so the first answer
+  // waited on this code. Fetch it while the player looks at the street.
+  useEffect(() => {
+    if (!countryGuesser || welcomeOverlayShown) return;
+    import("../components/Map").catch(() => {});
+    import("./roundOverScreen").catch(() => {});
+  }, [countryGuesser, welcomeOverlayShown]);
 
   // Borders preload for the pin→country lookups at reveal time (world-map
   // streak verdict in guess(), wrong-country headline in EndBanner). With the
@@ -1402,8 +1464,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     setShowAnswer(true)
     if(showCountryButtons || setShowCountryButtons)setShowCountryButtons(false);
     if(onboarding) {
-      // The tutorial shows no ads; start the ad stack now so it is ready for
-      // the first slot after it.
+      // Warm the next slot if the tutorial leaderboard did not fit.
       adSlotComing();
       // Arm-neutral bounce signal for the onboarding A/B: a submitted guess
       // takes identical intent in both variants (session_engaged is
@@ -1565,6 +1626,11 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
   // map, and the points counter ticking up on reveal is half the fun) — only
   // the completion screens retire it.
   const onboardingTimerShown = !!onboarding && !onboarding.completed;
+  // A multiplayer rejoin can mount directly into a live first round. Only
+  // play the entrance for players who saw the opening countdown.
+  const [startedInCountdown] = useState(() => multiplayerState?.gameData?.state === 'getready');
+  const timerOpening = platformLevel === 1 && !welcomeOverlayShown
+    && (!multiplayerState || startedInCountdown);
   // The multiplayer reveal-exit no longer fades, so there is no fade to bridge:
   // `.answerShown` is meant to drop on the very frame the state flips to
   // 'guess', which is what starts the container shrinking. (This used to hold
@@ -1689,7 +1755,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
         ? `single:${gameOptions?.location || 'all'}:${singlePlayerRound?.round || ''}:${singlePlayerRound?.done ? 'done' : 'playing'}`
         : `free:${gameOptions?.location || 'all'}:${latLong?.lat ?? ''}:${latLong?.long ?? ''}`;
   return (
-    <div className="gameUI">
+    <div className="gameUI" data-timer-opening={timerOpening || undefined}>
 
 {/* Main-site non-multiplayer in-game banner — Playwire (head2 728x90 via the
     size map), Nitro-style lifecycle: mounts with gameUI, unmounts with it,
@@ -1702,20 +1768,17 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     player cannot see is an impression we should not be counting. RAMP reclaims
     the old unit on the next spaAds declare (manual teardown is forbidden, see
     bannerAdPlaywire.js header rules). */}
-{/* !onboarding — no ads during the tutorial (Aug 17 ruling, reversing the
-    Aug 3 show-during-onboarding call); !onboarding?.completed additionally
-    hides it on the tutorial completion screen. */}
 {/* !singlePlayerRound?.done — `done` flips ONCE per game, at the final round
     (see the idempotent completion above), so this gate means "no banner over
     the end-of-game summary", NOT a per-round remount. An Aug 16 perf pass
     briefly removed it on the wrong belief that it churned an ad auction every
     round; it does not — the slot stays mounted across all rounds and answer
     screens and tears down once per game. Keep the gate. */}
-{ !multiplayerState && !adFree && !onboarding && !inCrazyGames && !inCoolMathGames && !inGameDistribution && !process.env.NEXT_PUBLIC_POKI && !process.env.NEXT_PUBLIC_6X && !singlePlayerRound?.done && !onboarding?.completed && (
+{ canShowPlaywire && (!onboarding || (tutorialSlotEligible && tutorialBannerFits)) && (
     <div className={`topAdFixed ${(multiplayerTimerShown || onboardingTimerShown || singlePlayerRound)?'moreDown':''}`}>
       <BannerAd
         selectorId="pw-game-ad"
-        showAdvertisementText={false} screenH={height} types={AD_TYPES_LEADERBOARD} screenW={Math.max(400, width-450)} vertThresh={0.3} />
+        showAdvertisementText={false} screenH={height} types={playwireAdTypes} screenW={playwireAdScreenW} vertThresh={0.3} />
     </div>
 )}
 
@@ -1936,7 +1999,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
       )}
 
       { countryGuesser && otherOptions?.length > 0 && (
-        <CountryBtns countries={otherOptions} shown={!loading && showCountryButtons && !showAnswer && !!latLong?.country} mode={onboarding?.mode || countryGuessrMode?.subMode || "country"} compact={!onboarding}
+        <CountryBtns countries={otherOptions} shown={!loading && showCountryButtons && !showAnswer && !!latLong?.country && !blinkHidesInputs(blink)} mode={onboarding?.mode || countryGuessrMode?.subMode || "country"} compact={!onboarding}
 
          onCountryPress={submitCountryGuess}/>
       )}
@@ -1950,29 +2013,16 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
           the bars carry the real state here, so the round is a footnote and
           the clock is the hero. */}
       {multiplayerState?.gameData?.duel && multiplayerState?.gameData?.public && (
-      <span className={`timer duel timer--two-line ${!multiplayerTimerShown ? '' : 'shown'} ${mpFinal5 && !showAnswer && !pinPoint && multiplayerState?.gameData?.state === 'guess' ? 'critical' : ''}`}>
-        <span className="timer__round-label">{text("round", {r:multiplayerState?.gameData?.curRound, mr: multiplayerState?.gameData?.rounds})}</span>
-        <span className="timer__main-row">
-          {!(multiplayerState?.gameData?.timePerRound === 86400000 && mpOver120)
-            ? <span className="timer__countdown">
-                {/* deadline=null PAUSES the rAF loop entirely (roundTimer.js
-                    bails and renders null). While the pill is hidden it is
-                    opacity:0 but stays mounted, so the timer was burning a
-                    frame callback per frame through the entire answer reveal
-                    and end screen. Full pause is the cadence the roundTimer
-                    header ruling permits; re-show restarts the effect on the
-                    deadline change and useLayoutEffect writes digits before
-                    paint, so there is no blank frame. */}
-                <Countdown
-                  deadline={multiplayerTimerShown ? multiplayerState?.gameData?.nextEvtTime : null}
-                  timeOffset={timeOffset}
-                  template={`${DIGIT_SLOT}s`}
-                />
-              </span>
-            : null
-          }
-        </span>
-      </span>
+      // deadline=null pauses the countdown while the pill is hidden (it stays
+      // mounted at opacity 0); re-showing restarts it on the deadline change.
+      <RoundChip
+        className={`timer duel timer--two-line ${!multiplayerTimerShown ? '' : 'shown'}`}
+        critical={mpFinal5 && !showAnswer && !pinPoint && multiplayerState?.gameData?.state === 'guess'}
+        label={text("round", {r:multiplayerState?.gameData?.curRound, mr: multiplayerState?.gameData?.rounds})}
+        clock={!(multiplayerState?.gameData?.timePerRound === 86400000 && mpOver120)}
+        deadline={multiplayerTimerShown ? multiplayerState?.gameData?.nextEvtTime : null}
+        timeOffset={timeOffset}
+      />
       )}
 
       {/* Non-duel multiplayer timer — two line style. timer--with-scorebar:
@@ -1985,21 +2035,14 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
           top:100 on narrow screens, which is exactly where the centered
           stacked timer would land — CG keeps the right-anchored spot. */}
       {!(multiplayerState?.gameData?.duel && multiplayerState?.gameData?.public) && (
-      <span className={`timer timer--two-line ${multiplayerState?.gameData?.teamGame && !leaderboardVisible && !inCrazyGames ? 'timer--with-scorebar' : ''} ${!multiplayerTimerShown ? '' : 'shown'} ${mpFinal5 && !showAnswer && !pinPoint && multiplayerState?.gameData?.state === 'guess' ? 'critical' : ''}`}>
-        <span className="timer__round-label">{text("round", {r:multiplayerState?.gameData?.curRound, mr: multiplayerState?.gameData?.rounds})}</span>
-        <span className="timer__main-row">
-          {!(multiplayerState?.gameData?.timePerRound === 86400000 && mpOver120)
-            ? <span className="timer__countdown">
-                {/* deadline=null pauses the rAF — same note as the duel pill. */}
-                <Countdown
-                  deadline={multiplayerTimerShown ? multiplayerState?.gameData?.nextEvtTime : null}
-                  timeOffset={timeOffset}
-                  template={`${DIGIT_SLOT}s`}
-                />
-              </span>
-            : null
-          }
-        </span>
+      <RoundChip
+        className={`timer timer--two-line ${multiplayerState?.gameData?.teamGame && !leaderboardVisible && !inCrazyGames ? 'timer--with-scorebar' : ''} ${!multiplayerTimerShown ? '' : 'shown'}`}
+        critical={mpFinal5 && !showAnswer && !pinPoint && multiplayerState?.gameData?.state === 'guess'}
+        label={text("round", {r:multiplayerState?.gameData?.curRound, mr: multiplayerState?.gameData?.rounds})}
+        clock={!(multiplayerState?.gameData?.timePerRound === 86400000 && mpOver120)}
+        deadline={multiplayerTimerShown ? multiplayerState?.gameData?.nextEvtTime : null}
+        timeOffset={timeOffset}
+      >
         {/* Host stall-relief: with the timer disabled, idle players hold the
             round open forever — one tap collapses it to ~1s (server re-checks
             host + private). Gated on the same >120s condition that hides the
@@ -2011,46 +2054,48 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
           && mpOver120 && (
           <button
             className="timer__force-end"
-            onClick={() => { try { ws.send(JSON.stringify({ type: 'forceEndRound' })); } catch (e) {} }}
+            onClick={() => {
+              const { gameId, runId, curRound, state } = multiplayerState.gameData;
+              try {
+                ws.send(JSON.stringify({ type: 'forceEndRound', gameId, runId, round: curRound, expectedPhase: state }));
+              } catch (e) {}
+            }}
           >{text("endRound")}</button>
         )}
-      </span>
+      </RoundChip>
       )}
 
-      <span className={`timer timer--two-line ${!onboardingTimerShown ? '' : 'shown'} ${obFinal5 && !showAnswer && !pinPoint && onboarding ? 'critical' : ''}`}>
-        <span className="timer__round-label">{onboarding ? text("tutorialRound", {round: onboarding.round, total: onboarding.locations?.length || 3}) : text("round", {r:onboarding?.round, mr: 5})}</span>
-        <span className="timer__main-row">
-          {obHasTime
-            ? <><span className="timer__countdown">
-                {/* deadline=null pauses the rAF — same note as the duel pill. */}
-                <Countdown deadline={onboardingTimerShown && !playgamaPaused ? onboarding?.nextRoundTime : null} template={`${DIGIT_SLOT}s`} />
-              </span> &middot; </>
-            : null
-          }
-          <AnimatedCounter value={onboarding?.points || 0} showIncrement={false} /> {text("points")}
-        </span>
-      </span>
+      <RoundChip
+        className={`timer timer--two-line ${!onboardingTimerShown ? '' : 'shown'}`}
+        critical={!!(obFinal5 && !showAnswer && !pinPoint && onboarding)}
+        label={onboarding ? text("tutorialRound", {round: onboarding.round, total: onboarding.locations?.length || 3}) : text("round", {r:onboarding?.round, mr: 5})}
+        scoreWidth={`00,000 ${text("points")}`}
+        clock={!!obHasTime}
+        deadline={onboardingTimerShown && !playgamaPaused ? onboarding?.nextRoundTime : null}
+        points={onboarding?.points || 0}
+        pointsLabel={text("points")}
+      />
 
         {
           singlePlayerRound && !singlePlayerRound?.done && (
-            <span className={`timer timer--two-line shown ${dailyMode ? 'onTop' : ''} ${spFinal5 && gameOptions.timePerRound > 0 && !showAnswer && !pinPoint ? 'critical' : ''}`}>
-              <span className="timer__round-label">{text("round", {r: singlePlayerRound.round, mr: singlePlayerRound.totalRounds})}</span>
-              <span className="timer__main-row">
-                {gameOptions.timePerRound > 0 && !showAnswer && spHasTime
-                  ? <><span className="timer__countdown">
-                      <Countdown deadline={roundStartTime && !playgamaPaused ? roundStartTime + gameOptions.timePerRound * 1000 : null} template={`${DIGIT_SLOT}s`} />
-                    </span> &middot; </>
-                  : null
-                }
-                <AnimatedCounter value={singlePlayerRound.locations.reduce((acc, cur) => acc + cur.points, 0)} showIncrement={false} /> {text("points")}
-              </span>
-            </span>
+            <RoundChip
+              className={`timer timer--two-line shown ${dailyMode ? 'onTop' : ''}`}
+              critical={!!(spFinal5 && gameOptions.timePerRound > 0 && !showAnswer && !pinPoint)}
+              label={text("round", {r: singlePlayerRound.round, mr: singlePlayerRound.totalRounds})}
+              scoreWidth={`${gameOptions.timePerRound > 0 && !blinkRound ? '000s · ' : ''}00,000 ${text("points")}`}
+              clock={!!(gameOptions.timePerRound > 0 && !showAnswer && spHasTime)}
+              deadline={roundStartTime && !playgamaPaused ? roundStartTime + gameOptions.timePerRound * 1000 : null}
+              points={singlePlayerRound.locations.reduce((acc, cur) => acc + cur.points, 0)}
+              pointsLabel={text("points")}
+            />
           )
         }
 
         {multiplayerState && multiplayerState.inGame && !multiplayerState?.gameData?.duel && multiplayerState?.gameData?.state === 'getready' && multiplayerState?.gameData?.curRound === 1 && (
           <BannerText text={
-            text("gameStartingIn", {t:Math.ceil(getreadyCountdown)})
+            text("gameStartingIn", {
+              t: Math.max(1, Math.ceil((multiplayerState.gameData.nextEvtTime - Date.now() - timeOffset) / 1000)),
+            })
           } shown={true} />
         )}
 

@@ -51,8 +51,9 @@ const fabricCheck = hook.slice(hook.indexOf('function isFabricInstance('));
 function frameFor(instance, node) {
   return evaluate(`${fabricCheck}\nmodule.exports = ${frameSource}`, {
     instance, node, process: { env: { NODE_ENV: 'production' } },
-    isFabricPublicInstance: fabric.isPublicInstance, useNativePropsInFabric: true,
-    ReactNativeFeatureFlags: { cxxNativeAnimatedEnabled: () => false },
+    isFabricPublicInstance: fabric.isPublicInstance,
+    ReactNativeFeatureFlags: { cxxNativeAnimatedEnabled: () => false, shouldUseSetNativePropsInFabric: () => true },
+    NativeAnimatedHelper: { isNativeDriverForced: () => false }, warnOnce: () => {},
     scheduleUpdate: vi.fn(), timerRef: { current: null }, setTimeout: () => 1, clearTimeout: () => {},
   });
 }
@@ -66,10 +67,13 @@ class Scalar {
 function resolve(value) {
   if (value instanceof Scalar) return value.value;
   if (value?.scalar instanceof Scalar) {
-    const { inputRange: input, outputRange: output } = value.config;
+    const { inputRange: input, outputRange: output, extrapolate } = value.config;
+    const x = extrapolate === 'clamp'
+      ? Math.min(Math.max(value.scalar.value, input[0]), input[input.length - 1])
+      : value.scalar.value;
     let i = 0;
-    while (i < input.length - 2 && value.scalar.value > input[i + 1]) i++;
-    const ratio = (value.scalar.value - input[i]) / (input[i + 1] - input[i]);
+    while (i < input.length - 2 && x > input[i + 1]) i++;
+    const ratio = (x - input[i]) / (input[i + 1] - input[i]);
     const result = parseFloat(output[i]) + (parseFloat(output[i + 1]) - parseFloat(output[i])) * ratio;
     return typeof output[i] === 'string' ? `${result}deg` : result;
   }
@@ -179,8 +183,19 @@ describe('mobile results stars', () => {
     h.entrances.forEach((value) => { value.value = 0.5; });
     h.progress.value = 1;
     for (const star of children(h.tree)) {
-      expect(styleOf(star).transform).toEqual([{ scale: 0.5 }, { rotate: '-90deg' }]);
-      expect(styleOf(star).opacity).toBe(0.5);
+      expect(styleOf(star).transform).toEqual([{ scale: 0.5 }, { rotate: '-60deg' }]);
+      expect(styleOf(star).opacity).toBe(1);
+    }
+  });
+
+  it('lets the entrance overshoot scale the star without dimming or swinging it', () => {
+    const h = fixture();
+    for (const value of [1.12, 1.05, 1]) {
+      h.entrances.forEach((entrance) => { entrance.value = value; });
+      for (const star of children(h.tree)) {
+        expect(styleOf(star).transform).toEqual([{ scale: value }, { rotate: '0deg' }]);
+        expect(styleOf(star).opacity).toBe(1);
+      }
     }
   });
 

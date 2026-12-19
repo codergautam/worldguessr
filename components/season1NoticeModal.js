@@ -68,20 +68,10 @@ const GIFT_COUNT_MS = 900;
 /** Ease-out cubic, the same curve roundOverScreen.js counts points with. */
 const easeOutCubic = (p) => 1 - Math.pow(1 - p, 3);
 
-const prefersReducedMotion = () => {
-  try {
-    return typeof window !== "undefined"
-      && window.matchMedia
-      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch (e) {
-    return false;
-  }
-};
-
 /**
  * House count-up: a 33ms interval (30Hz), not per-frame rAF. Copied in spirit
  * from roundOverScreen.js — nobody can read digits changing faster than this and
- * every tick re-renders the whole card. Snaps instantly under reduced motion.
+ * every tick re-renders the whole card.
  */
 function useCountUp(from, to, durationMs, active) {
   const [value, setValue] = useState(from);
@@ -91,7 +81,7 @@ function useCountUp(from, to, durationMs, active) {
       setValue(from);
       return;
     }
-    if (from === to || prefersReducedMotion()) {
+    if (from === to) {
       setValue(to);
       return;
     }
@@ -182,15 +172,9 @@ export default function Season1NoticeModal({ session, eloNotice, onDismissed }) 
     if (!hasNotice) return;
 
     const timers = [];
-    const reduced = prefersReducedMotion();
 
     timers.push(setTimeout(() => {
       setOpen(true);
-      if (reduced) {
-        // No staging under reduced motion: everything is present immediately.
-        setBeat(5);
-        return;
-      }
       setBeat(1);
       timers.push(setTimeout(() => setBeat(2), BEAT_PEAK_MS));
       timers.push(setTimeout(() => setBeat(3), BEAT_RATING_MS));

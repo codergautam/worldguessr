@@ -125,6 +125,21 @@ export function placementSeed(avgRoundPoints) {
   return Math.round(Math.min(SEED_MAX, Math.max(SEED_BASE, SEED_BASE + SEED_SLOPE * avg)));
 }
 
+// Shared finishing rules for every rated delta (see calculateTransfer for why
+// the order matters): floor, then decay, then the loss cap from THIS player's
+// own rating, then rounding.
+function finishDelta(raw, rating, outcome, decay) {
+  let mag = Math.abs(raw);
+  if (outcome !== 0.5) mag = Math.max(mag, WIN_FLOOR); // draws are NEVER floored
+  mag *= decay;
+  if (raw < 0) mag = Math.min(mag, Math.max(0, rating - RATING_FLOOR));
+
+  const rounded = Math.round(mag);
+  // Normalise -0 away: Object.is(-0, 0) is false and would break strict
+  // assertions and can leak ugly values into persisted delta fields.
+  return raw === 0 || rounded === 0 ? 0 : Math.sign(raw) * rounded;
+}
+
 /**
  * The one and only rating calculation for a v2 game, from A's perspective.
  *
@@ -153,21 +168,9 @@ export function calculateTransfer({
   const rawA = kUsedA * (outcome - eA);
   const rawB = kUsedB * ((1 - outcome) - eB);
 
-  const finishDelta = (raw, rating) => {
-    let mag = Math.abs(raw);
-    if (outcome !== 0.5) mag = Math.max(mag, WIN_FLOOR); // draws are NEVER floored
-    mag *= decay;
-    if (raw < 0) mag = Math.min(mag, Math.max(0, rating - RATING_FLOOR));
-
-    const rounded = Math.round(mag);
-    // Normalise -0 away: Object.is(-0, 0) is false and would break strict
-    // assertions and can leak ugly values into persisted delta fields.
-    return raw === 0 || rounded === 0 ? 0 : Math.sign(raw) * rounded;
-  };
-
   return {
-    deltaA: finishDelta(rawA, ratingA),
-    deltaB: finishDelta(rawB, ratingB),
+    deltaA: finishDelta(rawA, ratingA, outcome, decay),
+    deltaB: finishDelta(rawB, ratingB, outcome, decay),
     kA: kUsedA,
     kB: kUsedB,
     expectedA: eA,
@@ -175,3 +178,28 @@ export function calculateTransfer({
   };
 }
 
+/**
+ * Rating calculation for a team game (ranked 2v2), from team A's perspective.
+ *
+ * teamA/teamB: [{ id, rating, ratedGames }]. The expectation compares the two
+ * team MEANS; each player then moves by their OWN K-factor and is finished
+ * with the same rules as calculateTransfer, so the loss cap uses that
+ * player's own rating rather than the team's.
+ *
+ * outcome: 1 = team A won, 0 = team A lost, 0.5 = draw.
+ * Returns { deltas: { [id]: delta }, expectedA }.
+ */
+export function calculateTeamTransfer({ teamA, teamB, outcome, decay = 1 }) {
+  const mean = (team) => team.reduce((sum, p) => sum + p.rating, 0) / team.length;
+  const eA = expectedScore(mean(teamA), mean(teamB));
+  const deltas = {};
+  const settle = (team, score, expected) => {
+    for (const p of team) {
+      const raw = kFactor(p.ratedGames, p.rating) * (score - expected);
+      deltas[p.id] = finishDelta(raw, p.rating, outcome, decay);
+    }
+  };
+  settle(teamA, outcome, eA);
+  settle(teamB, 1 - outcome, 1 - eA);
+  return { deltas, expectedA: eA };
+}

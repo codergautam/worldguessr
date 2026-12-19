@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -8,7 +9,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, t } from '../../shared';
 import { borderRadius, fontSizes, spacing } from '../../styles/theme';
-import WgWordmark from '../ui/WgWordmark';
 import MatchCountdown from '../ui/MatchCountdown';
 import BackButton from '../ui/BackButton';
 
@@ -33,27 +33,15 @@ interface Props {
   /** When set, render the branded match-start ring countdown instead of the
    *  spinner row (casual multiplayer round 1). Fractional seconds remaining. */
   countdown?: number | null;
+  /** Local-clock deadline of `countdown`. When set, the cover ticks the
+   *  countdown itself every 100ms so its parent screen does not re-render. */
+  countdownEndsAt?: number;
   /** When set, the spinner is replaced with an error block + retry. */
   error?: string | null;
   onRetry?: () => void;
   retryLabel?: string;
-  /**
-   * When set, render a back/leave button in the top-left corner WHILE the spinner
-   * is showing — an escape hatch so a slow (or hung) load isn't a dead end. Only
-   * pass it for modes where bailing mid-load is harmless (singleplayer / UNRANKED
-   * multiplayer); omit it for committed runs (ranked / daily) where leaving has
-   * consequences. The error state already offers its own retry/back button, so by
-   * default this is spinner-only (see `backDuringCountdown`).
-   */
+  /** The multiplayer route owns its Back button above all covers. */
   onBack?: () => void;
-  /**
-   * Normally the back button is suppressed during the match-start countdown
-   * (a committed round). Set this for UNRANKED multiplayer, where the "Get Ready!"
-   * countdown is still bailable — it surfaces the back button alongside the
-   * wordmark (mirroring the queue screen). Ranked never passes this (it uses the
-   * separate GetReadyOverlay), so ranked stays back-button-free.
-   */
-  backDuringCountdown?: boolean;
 }
 
 
@@ -65,25 +53,28 @@ export default function GameLoadingOverlay({
   interactive = true,
   message = t('loading'),
   countdown,
+  countdownEndsAt,
   error,
   onRetry,
   retryLabel = t('back'),
   onBack,
-  backDuringCountdown = false,
 }: Props) {
-  const showCountdown = countdown != null && !error;
-  // Escape hatch: a back button in the corner whenever we're loading OR showing an
-  // error — so neither a slow load nor a failed one is a dead end. Suppressed during
-  // the match-start countdown (a committed round) UNLESS the caller opts in via
-  // `backDuringCountdown` (unranked, where leaving is harmless). On the error screen
-  // this pairs with the center Retry button: corner = leave, center = try again.
-  const showBack = !!onBack && (!showCountdown || backDuringCountdown);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (countdownEndsAt == null) return undefined;
+    const interval = setInterval(() => setTick((tick) => tick + 1), 100);
+    return () => clearInterval(interval);
+  }, [countdownEndsAt]);
+  const seconds = countdownEndsAt != null && countdown != null
+    ? Math.max(0, Math.floor((countdownEndsAt - Date.now()) / 100) / 10)
+    : countdown;
+  const showCountdown = seconds != null && !error;
   return (
     <Animated.View
       style={[styles.overlay, showCountdown && styles.overlayOnRoot, { opacity }]}
       pointerEvents={interactive ? 'auto' : 'none'}
     >
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       {/* Countdown mode is a CONTINUATION OF THE QUEUE SCREEN, so it wears the
           queue's exact veil (shared constant — identical pixels are what make
           the 300ms route cross-fade invisible). Plain loading/error modes are
@@ -91,34 +82,20 @@ export default function GameLoadingOverlay({
       {showCountdown ? (
         <LinearGradient
           colors={MATCHMAKING_VEIL_COLORS}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
       ) : (
         <View style={styles.dim} />
       )}
-      {showCountdown ? (
-        // During the countdown the wordmark sits top-left; when the round is
-        // bailable (unranked) the back button shares that row, mirroring the
-        // queue screen's [back] [wordmark].
-        showBack ? (
-          <SafeAreaView style={styles.countdownTopBar} edges={['top']} pointerEvents="box-none">
-            <BackButton onPress={onBack!} />
-            <WgWordmark size="sm" style={styles.countdownWordmark} />
-          </SafeAreaView>
-        ) : (
-          <SafeAreaView style={styles.brandBar} edges={['top']} pointerEvents="none">
-            <WgWordmark size="sm" />
-          </SafeAreaView>
-        )
-      ) : showBack ? (
+      {onBack && (
         <SafeAreaView edges={['top']} style={styles.backSlot} pointerEvents="box-none">
-          <BackButton onPress={onBack!} />
+          <BackButton onPress={onBack} />
         </SafeAreaView>
-      ) : null}
+      )}
       <View style={styles.center}>
         {showCountdown ? (
           <MatchCountdown
-            seconds={countdown as number}
+            seconds={seconds as number}
             label={t('getReady')}
           />
         ) : error ? (
@@ -149,7 +126,7 @@ export default function GameLoadingOverlay({
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 2000,
     backgroundColor: colors.background,
   },
@@ -165,32 +142,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   dim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)',
-  },
-  brandBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingLeft: spacing.xl,
-    paddingTop: spacing.sm,
-  },
-  // [back] [wordmark] row for a bailable (unranked) countdown — matches the
-  // queue screen's topBar so the control reads as the same back button.
-  countdownTopBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingLeft: spacing.lg,
-    paddingTop: spacing.sm,
-  },
-  countdownWordmark: {
-    marginTop: 2,
   },
   // Mirrors GameSurface's `topLeft` so the loading back button sits exactly where
   // the in-game back button does — the overlay's button reads as the same control.

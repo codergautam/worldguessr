@@ -69,15 +69,8 @@ export default function HeadContent({ text, inCoolMathGames, inCrazyGames = fals
 // RAMP boots in passive mode (see utils/playwire.js): no auto units, no video
 // player — slots are declared explicitly by bannerAdPlaywire.js only.
 
-      // Load the ad stack on the first real user interaction instead of at
-      // page load (July perf overhaul). New players see no ads during
-      // onboarding anyway, and returning players interact within moments
-      // (mousemove counts), so this costs ~no impressions — but it keeps the
-      // ad stack + everything it drags in (GPT, prebid, id syncs) entirely
-      // off the initial load. Idle-until-interaction visitors never fetch ads
-      // at all. requestIdleCallback keeps the fetch off the triggering
-      // interaction's own critical path (INP). Playwire's stock eager <head>
-      // snippet would regress all of this — never "simplify" back to it.
+      // Desktop waits for interaction even when a tutorial slot is ready.
+      // Schedule startup outside the input handler to protect responsiveness.
       const INTERACTION_EVENTS = ['pointerdown', 'mousemove', 'touchstart', 'keydown', 'wheel'];
       const listenerOpts = { passive: true, capture: true };
       const onFirstInteraction = () => {
@@ -311,9 +304,9 @@ ads.js"></script>*/
 {/* No height=device-height here. On iOS Safari it pins the layout height to the
     full screen, taller than the toolbar-visible area, so the document becomes
     scrollable by the difference. A fast switch from a scrolled tab then leaves the
-    page panned down: top cut off, black bar at the bottom, until reload. Zoom
-    prevention comes from maximum-scale and user-scalable, not from height. */}
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, viewport-fit=cover, user-scalable=no"/>
+    page panned down: top cut off, black bar at the bottom, until reload.
+    The html/body touch-action rule guards against accidental page pinches. */}
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
     <link rel="icon" type={isSchoolGuessr ? "image/png" : "image/x-icon"} href={asset(isSchoolGuessr ? "/schoolguessrlogo.png" : "/icon.ico")} />
 <meta name="google-site-verification" content="7s9wNJJCXTQqp6yr1GiQxREhloXKjtlbOIPTHZhtY04" />
 <meta name="yandex-verification" content="2eb7e8ef6fb55e24" />
@@ -393,7 +386,9 @@ ads.js"></script>*/
             }),
           }}
         />}
-        <script
+        {/* Only where the panel shows questions: a FAQPage with none is
+            invalid markup (a quiz landing page has no FAQ). */}
+        {aboutContent.faq?.length > 0 && <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({
@@ -406,7 +401,7 @@ ads.js"></script>*/
               })),
             }),
           }}
-        />
+        />}
       </>
     )}
 </Head>

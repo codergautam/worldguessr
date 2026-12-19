@@ -92,7 +92,7 @@ export default function WelcomeOverlay({ onModeSelected, onSkip, autoSelect, act
     // description. Keeps the text indexed, just out of snippets.
     <div className={`welcome-modal-backdrop ${leaving ? '' : 'visible'} ${active ? (prepainted ? 'welcome-modal-backdrop--prepainted' : '') : 'welcome-modal-backdrop--prepaint'}`} data-nosnippet="">
       <div className={`welcome-modal ${visible ? 'visible' : ''}`}>
-        <h1 className="welcome-modal__title">
+        <h1 className={isSchoolGuessr ? "welcome-modal__title" : "welcome-modal__title welcome-modal__title--worldguessr"}>
           {isSchoolGuessr ? "Welcome to SchoolGuessr!" : text("welcomeTitle")}
         </h1>
         {isSchoolGuessr ? (

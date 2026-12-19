@@ -12,7 +12,10 @@ import lookup from "coordinate_to_country";
 import calcPoints from "../../components/calcPoints.js";
 import { boundingExtent } from "ol/extent.js";
 import { fromLonLat } from "ol/proj.js";
-import { setElo, applyPlacementSeed, duelCounterIncs } from "../../api/eloRank.js";
+import { setElo, setElo2v2, applyPlacementSeed, duelCounterIncs } from "../../api/eloRank.js";
+import PairWins from "../../models/PairWins.js";
+import { duoResults, recordDuoResults } from "../../serverUtils/duos.js";
+import { bumpPairWins, pairWins2v2Id } from "../matchmakingV2.js";
 import { RATING_FLOOR, clampRating, placementSeed } from "../../components/utils/eloSystem.js";
 import { getLeague } from "../../components/utils/leagues.js";
 
@@ -22,17 +25,65 @@ import { getLeague } from "../../components/utils/leagues.js";
 // immediately; the bound exists so a database stall delays a result screen by a
 // blink instead of holding the game open.
 const RATING_DECAY_WAIT_MS = 750;
+// How long a ranked 2v2 end waits for its rating writes to report the stored
+// ratings before showing results from the match's start ratings.
+const RATING_WRITE_WAIT_MS = 1000;
+
+// Result work (rating writes, game saves) of finished matches still in
+// flight. Shutdown waits on it before snapshotting, because the snapshot
+// records those matches as finished and a restore never redoes the work.
+export const pendingResults = new Set();
+function trackResult(promise) {
+  const settled = promise.then(() => {}, (e) => console.error('[RESULT] match result work failed:', e?.message || e));
+  pendingResults.add(settled);
+  settled.then(() => pendingResults.delete(settled));
+  return promise;
+}
 import GameModel from "../../models/Game.js";
 import User from "../../models/User.js";
 import StampQuests from "../../models/StampQuests.js";
 import { STAMPS_ENABLED } from "../../serverUtils/stamps/config.js";
 import { dayKeyUTC } from "../../serverUtils/stamps/periods.js";
 import { grantStamps } from "../../serverUtils/stamps/grantStamps.js";
+import { checkAutoBan } from "../../serverUtils/autoBan5k.js";
 import UserStatsService from "../../components/utils/userStatsService.js";
 import shuffle from "../../utils/shuffle.js";
 import { DEFAULT_POST_GUESS_SECONDS, postGuessSecondsFor } from "../roundTimer.js";
 import { sampleDistinct } from "../../shared/locations/repeatGuard.js";
 import continentMapping from '../../public/continentMapping.json' with {type: "json"};
+// Quiz modes (flags / shapes / languages...): the registry, the shared scorer
+// and the shared round generator. Country targets are scored against the
+// SAME polygons the quiz globe draws (Natural Earth, public/modes/
+// countries.json), never genBorders: a click is scored against exactly the
+// shape that was clicked.
+import borders from '../../public/modes/countries.json' with {type: "json"};
+import { buildCountryIndex } from '../../shared/country/findCountry.js';
+import { DEFAULT_MODE, getMode, isQuizMode } from '../../shared/modes/catalog.js';
+import { scoreGuess, scoreGuessDetailed } from '../../shared/modes/score.js';
+import { generateRounds, choicePoint } from '../../shared/modes/rounds.js';
+import { generatePartyRaceOrder, PARTY_QUIZ_VERSION, QUIZ_GATE_SENTENCE } from '../partyOptions.js';
+import { acceptPick, awayChanged, createRace, depart, expire, finalStandings, hasQuorum, raceSnapshot, resumeRace, standings } from '../partyRace.js';
+const COUNTRY_INDEX = buildCountryIndex(borders);
+
+// The quiz fields a round location may carry, for the saved Game doc. Returns
+// {} for classic rounds so the persisted shape does not change.
+function quizLocationFields(loc) {
+  if (!loc || !isQuizMode(loc.mode)) return {};
+  const out = { mode: loc.mode };
+  if (loc.lang) out.lang = loc.lang;
+  if (loc.text) out.text = loc.text;
+  if (Array.isArray(loc.choices)) out.choices = loc.choices;
+  if (loc.label) out.label = loc.label;
+  if (loc.image?.url) {
+    out.image = {
+      url: loc.image.url,
+      credit: loc.image.credit ?? null,
+      license: loc.image.license ?? null,
+      sourceUrl: loc.image.sourceUrl ?? null,
+    };
+  }
+  return out;
+}
 
 // ---- Stamps payout table (game-finish earns) --------------------------------
 // The AMOUNTS live here; the CEILINGS live in serverUtils/stamps/reasons.js and
@@ -111,6 +162,33 @@ export default class Game {
     this.nextEvtTime = null;
     this.locations = [];
     this.location = location;
+    // Solo-style quiz settings apply only to private parties.
+    this.mode = DEFAULT_MODE;
+    this.region = 'all';
+    this.islands = false;
+    this.lengthChoice = null;
+    this.raceCount = null;
+    this.configRevision = 0;
+    this.partyPreferences = {};
+    this.classicTeams = null;
+    this.partyMapUnavailable = false;
+    this.createRequestId = null;
+    this.createRequesterId = null;
+    this.runId = null;
+    this.pendingPartyReset = null;
+    this.raceOrder = null;
+    this.race = null;
+    this.raceSeq = 0;
+    this.racePublished = null;
+    this.raceTimer = null;
+    // Quiz modes only: { round, points: {playerId: pts} } stamped by
+    // saveRoundToHistory so clients show the server's number at reveal
+    // instead of re-deriving a speed bonus their clock cannot reproduce.
+    this.lastRoundPoints = null;
+    // Bumped on every generateLocations call; a slow fetch that resolves after
+    // the host changed map/mode must not push stale rounds (that leaves
+    // rounds !== locations.length and Start never enables).
+    this.locGenToken = 0;
     this.rounds = rounds;
     this.curRound = 0; // 1 = 1st round
     this.maxPlayers = maxPlayers ?? (is2v2Lobby ? 2 : (teamDuel ? 4 : 200));
@@ -168,6 +246,23 @@ export default class Game {
       nextEvtTime: this.nextEvtTime,
       locations: this.locations,
       location: this.location,
+      mode: this.mode,
+      region: this.region,
+      islands: this.islands,
+      lengthChoice: this.lengthChoice,
+      raceCount: this.raceCount,
+      configRevision: this.configRevision,
+      partyPreferences: this.partyPreferences,
+      classicTeams: this.classicTeams,
+      partyMapUnavailable: this.partyMapUnavailable,
+      createRequestId: this.createRequestId,
+      createRequesterId: this.createRequesterId,
+      runId: this.runId,
+      pendingPartyReset: this.pendingPartyReset,
+      raceOrder: this.raceOrder,
+      race: this.race,
+      raceSeq: this.raceSeq,
+      lastRoundPoints: this.lastRoundPoints,
       rounds: this.rounds,
       curRound: this.curRound,
       maxPlayers: this.maxPlayers,
@@ -193,6 +288,7 @@ export default class Game {
       // path — or, worse, drops a placement match's placement semantics and
       // lets the normal apply overwrite a brand-new account's rating.
       ratingV2: this.ratingV2,
+      ratingTeam: this.ratingTeam,
       isPlacement: this.isPlacement,
       gameCount: this.gameCount,
       saveInProgress: this.saveInProgress,
@@ -222,6 +318,10 @@ export default class Game {
       is2v2Lobby: json.is2v2Lobby,
     });
     Object.assign(gObj, json);
+    // Older guest hosts could disable guests before the server restarted.
+    if (gObj.allowGuests === false && Object.values(gObj.players).some(p => p.host && !p.accountId)) {
+      gObj.allowGuests = true;
+    }
     // Re-derive renamed fields in case an old snapshot's `team2v2` was just
     // Object.assign'd over the constructor-set values.
     gObj.teamDuel = json.teamDuel ?? json.team2v2 ?? false;
@@ -235,7 +335,7 @@ export default class Game {
       && !Array.isArray(json.persistentPlayerData)
       ? { ...json.persistentPlayerData }
       : {};
-    if (gObj.duel || gObj.teamDuel || gObj.teamGame) {
+    if (gObj.duel || gObj.teamDuel || gObj.teamGame || gObj.race) {
       for (const [id, player] of Object.entries(gObj.players || {})) {
         if (gObj.persistentPlayerData[id]) continue;
         const score = Number.isFinite(player.score) ? player.score : 0;
@@ -262,7 +362,7 @@ export default class Game {
   }
 
 
-  addPlayer(player, host=false, tag, team) {
+  addPlayer(player, host=false, tag, team, requestId) {
     if(Object.keys(this.players).length >= this.maxPlayers) {
       return;
     }
@@ -270,6 +370,9 @@ export default class Game {
     // BEFORE playerObj so the `player add` broadcast already carries the team
     // (covers lobby joins, mid-game joins, and end-state joins alike).
     if (this.teamGame && team !== 'a' && team !== 'b') team = this.autoAssignTeam();
+    // The 2v2 lobby and match show the same rating. A first-time player is
+    // seeded from its 1v1 rating, so that is what it shows.
+    const shownElo = (this.is2v2Lobby || this.teamDuel) && Number.isFinite(player.elo2v2) ? player.elo2v2 : player.elo;
     const playerObj = {
       username: player.username,
       accountId: player.accountId,
@@ -277,7 +380,7 @@ export default class Game {
       id: player.id,
       score: this.teamDuel ? (this.teamScores?.[team] ?? 5000) : (this.duel ? 5000 : 0),
       host: host && !this.public,
-      elo: player.elo,
+      elo: shownElo,
       // THE TIER NAME, RESOLVED SERVER-SIDE. Clients must not derive this from
       // `elo` themselves: the browser and app bundles only ever hold the
       // hardcoded tier table, so a seasonal re-anchor (RatingConfig, loaded by
@@ -286,7 +389,7 @@ export default class Game {
       // a web deploy AND a store release. Sending the name makes the HUD agree
       // with the leaderboard for free. resolveLeague() on both clients prefers
       // this and falls back to the local table for old payloads.
-      league: player.elo != null ? getLeague(player.elo).name : null,
+      league: shownElo != null ? getLeague(shownElo).name : null,
       tag,
       team, // 'a' | 'b' for team duels, undefined otherwise
       // COSMETICS TRAVEL WITH THE ROSTER. This object — not the Player
@@ -330,7 +433,9 @@ export default class Game {
       };
     }
 
-    player.send(this.getInitialSendState(player));
+    const initial = this.getInitialSendState(player);
+    if (requestId) initial.requestId = requestId;
+    player.send(initial);
   }
 
   getInitialSendState(player) {
@@ -367,12 +472,13 @@ export default class Game {
       allowGuests: this.allowGuests !== false,
       hostGuest: (() => { const h = Object.values(this.players).find((p) => p.host); return !!h && !h.accountId; })(),
       teamRoundScores: this.lastRoundTeamScores ?? null,
-      players: Object.values(this.players),
+      players: this.publicPlayers(player.id),
       host: this.players[player.id].host,
       maxDist: this.maxDist,
       code: this.code,
       extent: this.extent,
-      generated: this.locations.length,
+      generated: this.raceOrder?.length ?? this.locations.length,
+      map: this.location,
       displayLocation: this.displayLocation,
       roundHistory: this.roundHistory,
       // Remaining ms until this 2v2 staging lobby auto-queues (the client's
@@ -386,11 +492,34 @@ export default class Game {
       nm: this.nm,
       npz: this.npz,
       showRoadName: this.showRoadName,
+      // Quiz mode. Always present (additive: old bundles ignore it, new ones
+      // treat a missing value as classic). roundPoints only for quiz modes.
+      mode: this.mode,
+      region: this.region,
+      ...this.partyState(),
     }
   }
 
   resetGame(allLocations) {
     this.state = 'waiting';
+    this.configRevision++;
+    this.runId = null;
+    this.pendingPartyReset = null;
+    this.curRound = 0;
+    this.startTime = null;
+    this.endTime = null;
+    this.nextEvtTime = null;
+    this.roundEndedAt = null;
+    this.readyToEnd = false;
+    this.roundStartTimes = {};
+    this.persistentPlayerData = {};
+    this.race = null;
+    this.raceOrder = null;
+    this.raceSeq = 0;
+    this.racePublished = null;
+    clearTimeout(this.raceTimer);
+    this.raceTimer = null;
+    this.clearGuesses();
     // clear locations
     this.locations = [];
     // clear round history
@@ -398,6 +527,7 @@ export default class Game {
     // Team parties: fresh totals, but assignments + config survive play-again.
     if (this.teamGame) this.teamScores = { a: 0, b: 0 };
     this.lastRoundTeamScores = null;
+    this.lastRoundPoints = null;
     this.lastTeamEnd = null;
     // finishTeamParty's re-entrancy guard must re-arm for the next game in
     // this lobby (duel finishers never replay — parties do).
@@ -405,8 +535,8 @@ export default class Game {
     // increment game count for party games
     this.gameCount++;
     // start generating new locations
-    this.generateLocations(allLocations);
-    this.sendStateUpdate();
+    this.refreshPartyLocations(allLocations);
+    this.sendStateUpdate(true);
   }
 
 
@@ -432,20 +562,24 @@ export default class Game {
       this.removePlayer(player);
     } else {
       try {
-    player.ws.send(JSON.stringify(this.getInitialSendState(player)));
+        this.flushPartyRace();
+        player.ws.send(JSON.stringify(this.getInitialSendState(player)));
+        if (this.race) player.send({ type: 'raceSnapshot', ...raceSnapshot(this.race, this.raceSeq) });
       } catch(e) {
         console.error('Error sending game state to rejoining player', e);
       }
       // Undim for the OTHERS only — the rejoiner's snapshot above was
       // serialized after the flag cleared, so it already shows them live.
       if (wasDisconnected) {
-        const undim = this.getSendableState();
+        const lobbyUpdate = this.state === 'waiting' && !this.public && !this.duel && !this.is2v2Lobby
+          ? { type: 'player', action: 'update', id: player.id, patch: { disconnected: false } }
+          : null;
         for (const playerId of Object.keys(this.players)) {
           if (playerId === player.id) continue;
           const p = players.get(playerId);
           if (!p) continue;
           try {
-            p.send(undim);
+            p.send(lobbyUpdate ?? this.getSendableState(false, playerId));
           } catch (e) {
             console.error('rejoinGame undim: send failed for', playerId, e?.message);
           }
@@ -465,6 +599,7 @@ export default class Game {
               }
             : { teamGame: true, teamScoring: this.teamScoring }),
           ...this.lastTeamEnd,
+          ...(this.lastTeamEnd.ratingResults?.[player.id] || {}),
           winner: !this.lastTeamEnd.draw && mine?.team === this.lastTeamEnd.winningTeam
         });
         if (this.teamDuel && mine?.team) this.sendPlayAgainState(mine.team);
@@ -516,16 +651,50 @@ export default class Game {
     let best = 0;
     for (const p of this.teamMembers(team)) {
       if (!p.guess) continue;
-      best = Math.max(best, calcPoints({
-        lat: loc.lat,
-        lon: loc.long,
-        guessLat: p.guess[0],
-        guessLon: p.guess[1],
-        usedHint: false,
-        maxDist: this.maxDist
-      }));
+      best = Math.max(best, this.scoreFor(p, loc));
     }
     return best;
+  }
+
+  // THE scoring entry point for a player's current guess. Classic keeps the
+  // literal calcPoints call it always had; quiz modes go through the shared
+  // scorer (polygon hit for country targets, speed bonus for choice modes).
+  // Every team / duel / history path calls this, so a new mode never needs a
+  // second formula anywhere in this file.
+  scoreFor(player, loc, detailed = false) {
+    if (!player?.guess || !loc) return 0;
+    if (!isQuizMode(this.mode)) {
+      return calcPoints({
+        lat: loc.lat,
+        lon: loc.long,
+        guessLat: player.guess[0],
+        guessLon: player.guess[1],
+        usedHint: false,
+        maxDist: this.maxDist
+      });
+    }
+    return (detailed ? scoreGuessDetailed : scoreGuess)({
+      mode: this.mode,
+      location: loc,
+      guess: { lat: player.guess[0], lng: player.guess[1] },
+      choice: player.choice ?? null,
+      maxDist: this.maxDist,
+      timeTakenMs: player.roundTimeTakenMs,
+      timePerRoundMs: this.timePerRound,
+      usedHint: !!player.usedHint,
+      countryIndex: COUNTRY_INDEX,
+    });
+  }
+
+  // A quiz mode's Hint button: allowed while the player's guess is still open
+  // this round; the round then pays half (shared scorer). Shown client-side
+  // from the round's own data, so nothing is sent back.
+  useHint(playerId, round) {
+    if (this.state !== 'guess' || this.race || !getMode(this.mode)?.hint) return;
+    if (round !== undefined && round !== null && round !== this.curRound) return;
+    const player = this.players[playerId];
+    if (!player || player.final || player.usedHint) return;
+    player.usedHint = true;
   }
 
   // Team-party 'average' scoring: mean over the team's roster AT SCORING TIME.
@@ -537,14 +706,7 @@ export default class Game {
     let sum = 0;
     for (const p of members) {
       if (!p.guess) continue;
-      sum += calcPoints({
-        lat: loc.lat,
-        lon: loc.long,
-        guessLat: p.guess[0],
-        guessLon: p.guess[1],
-        usedHint: false,
-        maxDist: this.maxDist
-      });
+      sum += this.scoreFor(p, loc);
     }
     return Math.round(sum / members.length);
   }
@@ -652,14 +814,7 @@ export default class Game {
 
       const loc = this.locations[this.curRound - 1];
       if(loc) {
-      player.score += calcPoints({
-        lat: loc.lat,
-        lon: loc.long,
-        guessLat: player.guess[0],
-        guessLon: player.guess[1],
-        usedHint: false,
-        maxDist: this.maxDist
-      })
+      player.score += this.scoreFor(player, loc);
     } else {
       console.error('No location found for round', this.curRound, this.locations);
     }
@@ -697,25 +852,11 @@ export default class Game {
 
     const mult = 1;
     if(p1.guess ) {
-    p1score = calcPoints({
-      lat: loc.lat,
-      lon: loc.long,
-      guessLat: p1.guess[0],
-      guessLon: p1.guess[1],
-      usedHint: false,
-      maxDist: this.maxDist
-    })*mult;
+    p1score = this.scoreFor(p1, loc)*mult;
   }
 
   if(p2.guess) {
-    p2score = calcPoints({
-      lat: loc.lat,
-      lon: loc.long,
-      guessLat: p2.guess[0],
-      guessLon: p2.guess[1],
-      usedHint: false,
-      maxDist: this.maxDist
-    })*mult;
+    p2score = this.scoreFor(p2, loc)*mult;
 
   }
 
@@ -780,35 +921,17 @@ export default class Game {
       }
 
       // Save each player's guess and calculated points for this round
+      const quiz = isQuizMode(this.mode);
+      const quizPoints = {};
+      const quizCorrect = {};
       for (const playerId of Object.keys(this.players)) {
         const player = this.players[playerId];
 
         if (player.guess) {
-          // Player made a guess
+          // Player made a guess. Raw round points for duels too (the health
+          // system is applied in givePoints, never here).
           const loc = this.locations[this.curRound - 1];
-          let points = 0;
-
-          if (this.duel) {
-            // For duels, calculate raw points without the health system
-            points = calcPoints({
-              lat: loc.lat,
-              lon: loc.long,
-              guessLat: player.guess[0],
-              guessLon: player.guess[1],
-              usedHint: false,
-              maxDist: this.maxDist
-            });
-          } else {
-            // For regular games, use standard points calculation
-            points = calcPoints({
-              lat: loc.lat,
-              lon: loc.long,
-              guessLat: player.guess[0],
-              guessLon: player.guess[1],
-              usedHint: false,
-              maxDist: this.maxDist
-            });
-          }
+          const points = this.scoreFor(player, loc);
 
           roundData.players[playerId] = {
             username: player.username,
@@ -817,8 +940,21 @@ export default class Game {
             long: player.guess[1],
             points: points,
             final: player.final,
-            timeTaken: player.roundTimeTaken || this.timePerRound / 1000 // Use actual time or default
+            // ?? not ||: a guess inside the first second is 0, and must not be
+            // saved as the full round time (autoBan5k reads this as speed).
+            timeTaken: player.roundTimeTaken ?? this.timePerRound / 1000
           };
+          if (quiz) {
+            // Choice modes: which option they picked. Sub-second answers are
+            // real in quiz modes, so the ms clock replaces the floored-seconds
+            // one (`0 || full time` would record an instant answer as slowest).
+            if (player.choice != null) roundData.players[playerId].choice = player.choice;
+            if (Number.isFinite(player.roundTimeTakenMs)) {
+              roundData.players[playerId].timeTaken = player.roundTimeTakenMs / 1000;
+            }
+            quizPoints[playerId] = points;
+            quizCorrect[playerId] = this.scoreFor(player, loc, true).correct;
+          }
         } else {
           // Player didn't make a guess - still record them with null values
           roundData.players[playerId] = {
@@ -830,8 +966,17 @@ export default class Game {
             final: false,
             timeTaken: this.timePerRound / 1000 // Full time since they didn't guess
           };
+          if (quiz) {
+            quizPoints[playerId] = 0;
+            quizCorrect[playerId] = false;
+          }
         }
+        if (quiz && player.usedHint) roundData.players[playerId].usedHint = true;
       }
+
+      // Quiz modes: the server's per-player round points, sent with the next
+      // state update (getSendableState.roundPoints) for the reveal banner.
+      if (quiz) this.lastRoundPoints = { round: this.curRound, points: quizPoints, correct: quizCorrect };
 
       this.roundHistory.push(roundData);
     }
@@ -843,6 +988,10 @@ export default class Game {
       player.guess = null;
       player.final = false;
       player.roundTimeTaken = null; // Reset time for new round
+      // Quiz modes (no-ops for classic, so the roster shape never changes).
+      if (player.choice !== undefined) player.choice = null;
+      if (player.roundTimeTakenMs !== undefined) player.roundTimeTakenMs = null;
+      if (player.usedHint !== undefined) player.usedHint = false;
     }
     this.roundEndedAt = null; // Reset late guess buffer
     // Track when this round's guessing phase starts for time calculation
@@ -850,7 +999,55 @@ export default class Game {
   }
 
 
-  getSendableState(includeLocations=false) {
+  isEditableParty() {
+    return !this.public && !this.duel && !this.is2v2Lobby && this.state === 'waiting'
+      && !Object.keys(this.players).some(id => players.get(id)?.inQueue || playersInQueue.has(id));
+  }
+
+  partyQuizBlocked() {
+    return Object.keys(this.players).some(id => players.get(id)?.partyQuizVersion !== PARTY_QUIZ_VERSION);
+  }
+
+  partyReady() {
+    if (this.raceCount !== null) return this.raceOrder?.length === this.raceCount;
+    return this.locations.length === this.rounds;
+  }
+
+  getRoundRevealMs() {
+    const finalRound = this.curRound >= this.rounds;
+    if (this.mode === 'capitals' && !finalRound) return 6000;
+    // Team reveals have a second more for the verdict, credit and damage.
+    return this.waitBetweenRounds - (finalRound && !this.duel ? 5000 : 0)
+      + (this.teamDuel || this.teamGame ? 1000 : 0);
+  }
+
+  partyState() {
+    if (this.public || this.duel || this.is2v2Lobby) return {};
+    const { enabled, scoring, allowPick } = this.classicTeams ?? {};
+    return {
+      islands: this.islands,
+      lengthChoice: this.lengthChoice,
+      raceCount: this.raceCount,
+      configRevision: this.configRevision,
+      runId: this.runId,
+      ready: this.partyReady(),
+      partyMapUnavailable: this.partyMapUnavailable,
+      partyQuizBlocked: isQuizMode(this.mode) && this.partyQuizBlocked(),
+      partyPreferences: this.partyPreferences,
+      classicTeam: this.mode !== DEFAULT_MODE && this.classicTeams ? { enabled, scoring, allowPick } : null,
+      ...(isQuizMode(this.mode) || this.classicTeams ? { roundPoints: this.lastRoundPoints } : {}),
+      race: this.race ? raceSnapshot(this.race, this.raceSeq) : null,
+    };
+  }
+
+  publicPlayers(playerId) {
+    const hidePicks = this.runId && isQuizMode(this.mode) && !this.race && this.state === 'guess';
+    return Object.values(this.players).map(player => hidePicks && player.id !== playerId
+      ? { ...player, guess: null, choice: null, usedHint: false, roundTimeTaken: null, roundTimeTakenMs: null }
+      : player);
+  }
+
+  getSendableState(includeLocations=false, playerId) {
     const state = {
       type: 'game',
       // THE ROOM IDENTITY, ON EVERY GAME PAYLOAD. Clients clear per-room state
@@ -882,8 +1079,8 @@ export default class Game {
       // surface off this flag (roster entries carry accountId).
       hostGuest: (() => { const h = Object.values(this.players).find((p) => p.host); return !!h && !h.accountId; })(),
       teamRoundScores: this.lastRoundTeamScores ?? null,
-      players: Object.values(this.players),
-      generated: this.locations?.length || 0,
+      players: this.publicPlayers(playerId),
+      generated: this.raceOrder?.length ?? this.locations.length,
       map: this.location,
       extent: this.extent,
       // Include maxDist in every game payload. It's also broadcast as a standalone
@@ -897,7 +1094,12 @@ export default class Game {
       npz: !!this.npz,
       // Same cold-reconnect reasoning as maxDist above: a reconnect only
       // replays this state, and the placement HUD tag must survive it.
-      isPlacement: !!this.isPlacement
+      isPlacement: !!this.isPlacement,
+      // Quiz mode, same reasoning again. roundPoints rides the getready delta
+      // right after scoring, which is exactly when the reveal banner reads it.
+      mode: this.mode,
+      region: this.region,
+      ...this.partyState(),
     };
     if (includeLocations) {
       state.locations = this.locations;
@@ -916,6 +1118,15 @@ export default class Game {
 
   sendStateUpdate(includeLocations=false) {
     const state = this.getSendableState(includeLocations);
+    if (this.runId && isQuizMode(this.mode) && !this.race && this.state === 'guess') {
+      for (const id of Object.keys(this.players)) {
+        players.get(id)?.send({
+          ...state,
+          players: state.players.map(player => player.id === id ? this.players[id] : player),
+        });
+      }
+      return;
+    }
     this.sendAllPlayers(state);
   }
 
@@ -965,6 +1176,7 @@ export default class Game {
       this.persistentPlayerData[player.id].markerSkin = this.players[player.id].markerSkin ?? null;
     }
 
+    if (this.race && this.state === 'getready' && !this.cleanupInProgress) this.stepPartyRace(Date.now());
     delete this.players[player.id];
     player.gameId = null;
     player.inQueue = false;
@@ -982,14 +1194,29 @@ export default class Game {
     // matchmade flag dissolve their team on cancel.
     if (this.is2v2Lobby) this.autoPaired = false;
 
+    // A real departure removes a seat. A connection drop keeps it for rejoin.
+    // Send the lobby snapshot directly, without a one-player live quiz in between.
+    if (this.runId && isQuizMode(this.mode) && !isPlayerHost && !this.cleanupInProgress &&
+        ['getready', 'guess'].includes(this.state) && Object.keys(this.players).length === 1) {
+      // Races have zero rounds. Keep earned times and let an expired race score normally.
+      const unfinished = this.race
+        ? Date.now() < this.race.deadlineAt && !this.race.seats.some(seat => seat.elapsedMs !== null)
+        : !matchDecided;
+      if (unfinished) {
+        this.resetGame();
+        this.sendAllPlayers({ type: 'toast', key: 'quizOpponentLeft', toastType: 'info' });
+        return;
+      }
+    }
+
     this.sendAllPlayers({
       type: 'player',
       id: player.id,
       action: 'remove'
     });
 
-    this.checkRemaining();
-
+    if (this.race && !isPlayerHost && !this.cleanupInProgress) this.stepPartyRace(Date.now(), player.id);
+    else this.checkRemaining();
     // self destruct if no players or it is a Party and host left.
     // 2v2 staging lobbies are exempt from the host rule: they must survive
     // host loss (disconnect purge, code-hop) while members sit in the 2v2
@@ -1131,7 +1358,10 @@ export default class Game {
       return;
     }
 
-    if (Object.keys(this.players).length < 2) {
+    const ids = Object.keys(this.players);
+    const isQuiz = isQuizMode(this.mode);
+    const starters = !this.public && !this.duel ? this.connectedPartyIds() : ids;
+    if (starters.length < 2) {
       console.log('Cannot start game: not enough players', Object.keys(this.players).length);
       if (hostPlayer) {
         hostPlayer.send({
@@ -1143,7 +1373,12 @@ export default class Game {
       return;
     }
 
-    if (this.rounds !== this.locations.length) {
+    if (isQuiz && (!getMode(this.mode)?.enabled || this.partyQuizBlocked())) {
+      if (hostPlayer) hostPlayer.send({ type: 'toast', key: QUIZ_GATE_SENTENCE, toastType: 'error' });
+      return;
+    }
+
+    if (!this.partyReady()) {
       console.log('Cannot start game: locations not loaded', this.rounds, this.locations.length);
       if (hostPlayer) {
         hostPlayer.send({
@@ -1161,7 +1396,7 @@ export default class Game {
       for (const p of Object.values(this.players)) {
         if (p.team !== 'a' && p.team !== 'b') p.team = this.autoAssignTeam();
       }
-      if (!this.teamMembers('a').length || !this.teamMembers('b').length) {
+      if (!starters.some(id => this.players[id].team === 'a') || !starters.some(id => this.players[id].team === 'b')) {
         if (hostPlayer) {
           hostPlayer.send({
             type: 'toast',
@@ -1174,8 +1409,10 @@ export default class Game {
       this.teamScores = { a: 0, b: 0 };
       this.lastRoundTeamScores = null;
       this.lastTeamEnd = null;
-      // Freeze the roster for leaver-inclusive results + persistence (teams
-      // are locked once started — setPlayerTeam guards state==='waiting').
+    }
+    if (this.teamGame || this.raceCount !== null) {
+      // Preserve account IDs for leavers, including racers who leave after
+      // finishing but before the rest of the party.
       // RESET first: replayed parties (gameCount++) must not resurrect
       // leavers from the previous game in this lobby.
       this.persistentPlayerData = {};
@@ -1196,6 +1433,16 @@ export default class Game {
     this.startTime = Date.now();
     this.nextEvtTime = this.startTime + 5000;
     this.curRound = 1;
+    if (!this.public && !this.duel && !this.is2v2Lobby) this.runId = uuidv4();
+    if (isQuiz) this.clearGuesses();
+    if (this.raceCount !== null) {
+      const race = createRace({ runId: this.runId, order: this.raceOrder, starterIds: ids, startAt: this.nextEvtTime });
+      this.race = {
+        ...race,
+        seats: race.seats.map(seat => ({ ...seat, username: this.players[seat.id].username })),
+      };
+      this.racePublished = this.race;
+    }
 
 
     // reset everyones score to 0
@@ -1207,9 +1454,144 @@ export default class Game {
 
 
     this.sendStateUpdate(true);
+    if (this.race) this.sendAllPlayers({ type: 'raceSnapshot', ...raceSnapshot(this.race, this.raceSeq) });
   }
-  setGuess(playerId, latLong, final, round) {
-    if(this.state !== 'guess') {
+
+  connectedPartyIds() {
+    return Object.keys(this.players).filter(id => {
+      const player = players.get(id);
+      return player?.ws && !player.disconnected;
+    });
+  }
+
+  // A quiz party keeps a dropped player's seat for the rest of its run while
+  // anyone else is still connected. The run ends on its own clock; then the
+  // disconnect purge removes the seat as usual (a host's disbands the party).
+  keepsDroppedQuizSeat(playerId) {
+    return !!this.runId && isQuizMode(this.mode) && ['getready', 'guess'].includes(this.state) && !!this.players[playerId] &&
+      Object.keys(this.players).some(id => id !== playerId && players.get(id) && !players.get(id).disconnected);
+  }
+
+  // Seats whose player is connected or still in the reconnect grace (the
+  // disconnect purge deletes the Player when that ends).
+  heldPartyIds() {
+    return Object.keys(this.players).filter(id => players.has(id));
+  }
+
+  // A dropped seat counts at the start: its player gets the run back on
+  // rejoin, and a reset would end the run for everyone.
+  confirmQuizStart(starterIds = Object.keys(this.players)) {
+    if (hasQuorum(starterIds, this.heldPartyIds())) return true;
+    this.resetGame();
+    this.sendAllPlayers({ type: 'toast', key: 'needMorePlayers', toastType: 'error' });
+    return false;
+  }
+
+  stepPartyRace(now, playerId, pick) {
+    if (!this.race || this.race.endedAt !== null) return;
+    if (this.state === 'getready') {
+      if (now < this.race.startAt) return;
+      const seats = this.race.seats
+        .filter(seat => this.players[seat.id])
+        .map(seat => ({ ...seat, username: this.players[seat.id].username }));
+      if (!this.confirmQuizStart(seats.map(seat => seat.id))) return;
+      this.race = { ...this.race, seats };
+      this.racePublished = this.race;
+      this.state = 'guess';
+      this.nextEvtTime = this.race.deadlineAt;
+      this.sendStateUpdate();
+    }
+    if (this.state !== 'guess') return;
+
+    const previous = this.race;
+    const away = this.awayRacers(now);
+    let next = expire(previous, now);
+    if (next === previous) {
+      if (!playerId) next = awayChanged(previous, now, away);
+      else next = pick ? acceptPick(previous, playerId, pick, now, away) : depart(previous, playerId, now, away);
+    }
+    if (next === previous) {
+      if (pick) this.resyncPartyRace(playerId, now);
+      return;
+    }
+
+    this.race = next;
+    if (next.endedAt !== null) {
+      this.state = 'end';
+      this.endTime = next.endedAt;
+      this.nextEvtTime = now + 7_200_000;
+      this.flushPartyRace();
+      const results = standings(next);
+      this.sendAllPlayers({ type: 'raceFinish', runId: this.runId, seq: ++this.raceSeq, standings: finalStandings(next) });
+      this.sendStateUpdate(true);
+      this.finishCasual(results);
+    } else if (next.deadlineAt !== previous.deadlineAt) {
+      this.nextEvtTime = next.deadlineAt;
+      this.flushPartyRace();
+    } else if (!this.raceTimer) {
+      this.raceTimer = setTimeout(() => {
+        try {
+          this.flushPartyRace();
+        } catch (error) {
+          console.error('Error publishing race progress', error);
+        }
+      }, 100);
+    }
+  }
+
+  // Race seats whose player has been gone past the 30s reconnect grace.
+  awayRacers(now) {
+    return new Set(this.race.seats.filter(seat => {
+      const player = players.get(seat.id);
+      return !player || (player.disconnected && now - player.disconnectTime > 30000);
+    }).map(seat => seat.id));
+  }
+
+  flushPartyRace() {
+    clearTimeout(this.raceTimer);
+    this.raceTimer = null;
+    if (!this.race || this.race === this.racePublished) return;
+
+    const changes = this.race.seats.filter((seat, index) => seat !== this.racePublished?.seats[index]);
+    const deadlineChanged = this.race.deadlineAt !== this.racePublished?.deadlineAt;
+    this.racePublished = this.race;
+    if (changes.length || deadlineChanged) {
+      this.sendAllPlayers({
+        type: 'raceProgress', runId: this.runId, seq: ++this.raceSeq,
+        deadlineAt: this.race.deadlineAt, changes,
+      });
+    }
+  }
+
+  resyncPartyRace(playerId, now) {
+    const player = players.get(playerId);
+    if (!this.race || !this.players[playerId] || !player || now - (player.lastRaceResync ?? 0) < 250) return;
+    player.lastRaceResync = now;
+    this.flushPartyRace();
+    player.send({ type: 'raceSnapshot', ...raceSnapshot(this.race, this.raceSeq) });
+  }
+
+  resumePartyRace(downtime) {
+    if (!this.race) return;
+    this.race = resumeRace(this.race, downtime);
+    this.racePublished = this.race;
+  }
+
+  // Choice-input quiz modes (languages): the pick is validated against this
+  // round's options and lands as a normal [lat, lng] guess at the chosen
+  // language's country, so every reader of player.guess (teams, history,
+  // reveal pins) keeps working. The id itself travels as player.choice.
+  setChoice(playerId, choice, final, round) {
+    if (getMode(this.mode)?.input !== 'choice') return;
+    const loc = this.locations[this.curRound - 1];
+    if (!loc?.choices?.includes(choice)) return;
+    const pt = choicePoint(this.mode, choice);
+    if (!pt) return;
+    this.setGuess(playerId, [pt.lat, pt.long], final, round, choice);
+  }
+
+  setGuess(playerId, latLong, final, round, choice = null) {
+    if(this.state !== 'guess' || this.race) {
       return;
     }
 
@@ -1234,13 +1616,15 @@ export default class Game {
       // recent interim placement (final:false) — those come directly from the
       // Leaflet click event and are always accurate.  The final:true message's
       // coordinates can be stale due to React closure timing, so only use them
-      // as a fallback when no interim guess exists.
-      if (!player.guess) {
+      // as a fallback when no interim guess exists. A choice always carries
+      // its own derived point, so it overrides.
+      if (!player.guess || choice !== null) {
         player.guess = latLong;
       }
     } else {
       player.guess = latLong;
     }
+    if (choice !== null) player.choice = choice;
 
     // Team duels: stream interim (non-final) guesses to teammates ONLY, so
     // partners can coordinate before locking in without leaking to opponents.
@@ -1250,6 +1634,7 @@ export default class Game {
         id: playerId,
         final: false,
         latLong: player.guess,
+        ...(player.choice != null ? { choice: player.choice } : {}),
         teammate: true
       }, playerId);
     }
@@ -1258,15 +1643,21 @@ export default class Game {
     if(final && this.roundStartTimes[this.curRound]) {
       const timeTaken = Date.now() - this.roundStartTimes[this.curRound];
       player.roundTimeTaken = Math.floor(timeTaken / 1000); // Convert to seconds
+      // Quiz modes score speed, and a flags answer can land inside a second.
+      if (isQuizMode(this.mode)) player.roundTimeTakenMs = timeTaken;
     }
 
     if(final) {
-      this.sendAllPlayers({
-        type: 'place',
-        id: playerId,
-        final: true,
-        latLong: player.guess
-      });
+      const place = { type: 'place', id: playerId, final: true };
+      const coords = { latLong: player.guess, ...(player.choice != null ? { choice: player.choice } : {}) };
+      if (this.runId && isQuizMode(this.mode)) {
+        Object.assign(place, { runId: this.runId, round: this.curRound });
+        for (const id of Object.keys(this.players)) {
+          players.get(id)?.send(id === playerId ? { ...place, ...coords } : place);
+        }
+      } else {
+        this.sendAllPlayers({ ...place, ...coords });
+      }
 
       this.checkRemaining();
 
@@ -1274,6 +1665,7 @@ export default class Game {
 
   }
   checkRemaining() {
+          if (this.race) return;
           // Round-timer logic only. removePlayer calls this in EVERY state,
           // and .final flags are never cleared after the last round — without
           // this guard, any departure from an ended game collapsed the 2-hour
@@ -1282,14 +1674,14 @@ export default class Game {
           // buttons dead-clicked for everyone left). Same stale-final issue
           // would collapse the getready breather.
           if (this.state !== 'guess') return;
-          // Team modes (2v2 duels AND team parties): exclude LONG-disconnected
-          // members from the timer rules below. Within the 30s reconnect grace
-          // a dropout still holds the round open (they may be back any
-          // second); past it they are only kept for late rejoin (the purge's
-          // team rejoin exception) and must not force full-length rounds on
-          // the live players.
+          // Team modes (2v2 duels AND team parties) and quiz parties: exclude
+          // LONG-disconnected members from the timer rules below. Within the
+          // 30s reconnect grace a dropout still holds the round open (they may
+          // be back any second); past it they are only kept for late rejoin
+          // (the purge's team and quiz holds) and must not force full-length
+          // rounds on the live players.
           const holdsRounds = (p) => {
-            if (!this.teamDuel && !this.teamGame) return true;
+            if (!this.teamDuel && !this.teamGame && !(this.runId && isQuizMode(this.mode))) return true;
             const sock = players.get(p.id);
             return !(sock?.disconnected && Date.now() - sock.disconnectTime > 30000);
           };
@@ -1349,7 +1741,7 @@ export default class Game {
           // other non-team multiplayer modes keep the existing 20s window.
           let remainingCount = 0;
           let finalPlayer = null;
-          for (const p of Object.values(this.players)) {
+          for (const p of counted) {
             if (!p.final) {
               remainingCount++;
               finalPlayer = p;
@@ -1367,7 +1759,7 @@ export default class Game {
           // LEFT. The roster guard prevents that false signal.
           const postGuessSeconds = postGuessSecondsFor(this);
           const postGuessMs = postGuessSeconds * 1000;
-          if(remainingCount === 1 && Object.keys(this.players).length > 1 && (this.nextEvtTime - Date.now()) > postGuessMs) {
+          if(remainingCount === 1 && counted.length > 1 && (this.nextEvtTime - Date.now()) > postGuessMs) {
             this.nextEvtTime = Date.now() + postGuessMs;
             this.sendStateUpdate();
 
@@ -1378,8 +1770,10 @@ export default class Game {
             // they keep lastGuesser along with parties — the crowd wording is
             // literally correct there. Team duels never reach this branch
             // (the team arm above returns).
+            // Quiz parties skip it: the round chip already counts down, and
+            // the toast would cover it.
             const pObj = players.get(finalPlayer.id);
-            pObj.send({
+            if (!(this.runId && isQuizMode(this.mode))) pObj.send({
               type: 'toast',
               key: this.public && this.duel ? 'opponentLocked' : 'lastGuesser',
               s: postGuessSeconds,
@@ -1389,17 +1783,54 @@ export default class Game {
             });
           }
   }
+  async refreshPartyLocations(allLocations) {
+    this.partyMapUnavailable = false;
+    const generation = this.locGenToken + 1;
+    const locations = this.generateLocations(allLocations);
+    const alreadyReady = this.partyReady();
+    try {
+      await locations;
+    } catch (error) {
+      console.error('Error preparing party map', error);
+    }
+    if (this.cleanupInProgress || this.state !== 'waiting' || this.locGenToken !== generation) return;
+    this.partyMapUnavailable = this.mode === DEFAULT_MODE && !this.partyReady();
+    if (!alreadyReady) this.sendStateUpdate(true);
+  }
+
   async generateLocations(allLocations) {
+    const gen = ++this.locGenToken;
     this.sendAllPlayers({
       type: 'generating',
       generated: this.locations.length,
     })
 
+    if (isQuizMode(this.mode)) {
+      this.maxDist = 20000;
+      this.extent = null;
+      try {
+        if (this.raceCount !== null) {
+          this.raceOrder = generatePartyRaceOrder(this);
+        } else {
+          this.locations = generateRounds({ mode: this.mode, count: this.rounds, region: this.region });
+        }
+      } catch (e) {
+        console.error('Error generating quiz rounds', e);
+        this.locations = [];
+        this.raceOrder = null;
+        this.sendAllPlayers({ type: 'toast', key: 'notEnoughLocationsInMap' });
+      }
+      this.sendAllPlayers({ type: 'generating', generated: this.raceOrder?.length ?? this.locations.length });
+      this.sendAllPlayers({ type: 'maxDist', maxDist: this.maxDist });
+      return;
+    }
+
     if(this.location !== "all" && !countries.includes(this.location)) {
       // community map
       const slug = this.location;
       const map = await MapModel.findOne({ slug });
-      if (!map) {
+      if (gen !== this.locGenToken) return; // host changed options meanwhile
+      if (!map?.data?.length) {
         return;
       }
 
@@ -1501,12 +1932,14 @@ export default class Game {
         },
       });
      data = await data.json();
+     if (gen !== this.locGenToken) return; // host changed options meanwhile
      for(let i = 0; i < this.rounds; i++) {
       if(data.ready && data.locations) {
         loc = data.locations[Math.floor(Math.random() * data.locations.length)];
         data.locations = data.locations.filter((l) => l !== loc);
       } else {
   loc = await findLatLongRandom({ location: this.location }, getRandomPointInCountry, lookup);
+  if (gen !== this.locGenToken) return;
 
       }
 
@@ -1577,9 +2010,9 @@ export default class Game {
     this.nextEvtTime = this.endTime + 7200000; // 2 hours (2 * 60 * 60 * 1000)
 
     if (this.teamDuel) {
-      this.finishTeamDuel(forfeitedTeam);
+      await trackResult(this.finishTeamDuel(forfeitedTeam));
     } else if (this.duel) {
-      await this.finishSoloDuel(leftUser, decided);
+      await trackResult(this.finishSoloDuel(leftUser, decided));
     } else if (this.teamGame) {
       this.finishTeamParty(forfeitedTeam);
     } else {
@@ -1650,19 +2083,36 @@ export default class Game {
     }).catch(error => {
       console.error('Error saving team party game to MongoDB:', error);
       this.saveInProgress = false;
-    });
+    }).finally(() => this.sendStatsSaved());
   }
 
   // Casual (public unranked lobby + private party) finisher: fire-and-forget save.
-  finishCasual() {
+  finishCasual(raceResults) {
     if (!Object.keys(this.players).length) return;
     this.saveInProgress = true; // Mark save as in progress
-    this.saveUnrankedMultiplayerToMongoDB().then(() => {
+    this.saveUnrankedMultiplayerToMongoDB(raceResults).then(() => {
       this.saveInProgress = false; // Mark save as complete
     }).catch(error => {
       console.error('❌ Error saving multiplayer game to MongoDB:', error);
       this.saveInProgress = false; // Mark save as complete even on error
-    });
+    }).finally(() => this.sendStatsSaved());
+  }
+
+  // Tells each signed-in player that this game's profile history is written.
+  // Results go out before the save, so a profile opened in between waits for
+  // this message (components/utils/progressionCache.js) instead of drawing
+  // its graphs without the game. Sent after failed saves too, so nothing waits
+  // on a save that will not land. Uses the final roster so a player who has
+  // already left the results screen is still told.
+  sendStatsSaved() {
+    for (const player of this.getFinalRoster()) {
+      if (!player.accountId) continue;
+      const sock = players.get(player.id);
+      if (sock?.accountId !== player.accountId) continue;
+      try {
+        sock.send({ type: 'statsSaved' });
+      } catch (e) {}
+    }
   }
 
   // Union of the persistent snapshot and current players, keyed by id,
@@ -1691,9 +2141,70 @@ export default class Game {
     return Object.values(byId);
   }
 
-  // Team-duel finisher: no ELO. A fully-quit team always loses (forfeit is
-  // never a draw); otherwise the winner is decided by shared team health.
-  finishTeamDuel(forfeitedTeam) {
+  // Ranked 2v2: apply the outcome ws.js stampTeamRating precomputed. Every
+  // seat in the stamp takes its team's result, mid-game leavers included.
+  // Returns { [playerId]: { oldElo, newElo } }, or null for an unrated game.
+  async applyTeamRating(winningTeam, draw) {
+    if (!this.ratingTeam || (!draw && !winningTeam)) return null;
+    if (this.ratingTeamReady) {
+      try {
+        await Promise.race([
+          this.ratingTeamReady,
+          new Promise((resolve) => setTimeout(resolve, RATING_DECAY_WAIT_MS)),
+        ]);
+      } catch (e) {}
+    }
+    const rt = this.ratingTeam;
+    const outcome = draw ? rt.outcomes.draw : rt.outcomes[winningTeam];
+    const results = {};
+    // The end screen, history and graph show the stored rating each write
+    // moved between: the stamp's start rating can predate another result
+    // (an overlapping match, a refund, a second device). The stamp's own
+    // numbers stand in when a write fails or the database is too slow to
+    // hold the results screen for; those writes finish in the background.
+    const seats = Object.entries(rt.old);
+    const writes = Promise.all(seats.map(([playerId, oldElo]) => {
+      const accountId = rt.accountIds[playerId];
+      return accountId ? setElo2v2(accountId, Number(outcome?.[playerId]) || 0, oldElo) : null;
+    }));
+    trackResult(writes);
+    const written = await Promise.race([
+      writes,
+      new Promise((resolve) => setTimeout(() => resolve([]), RATING_WRITE_WAIT_MS)),
+    ]);
+    seats.forEach(([playerId, oldElo], i) => {
+      const accountId = rt.accountIds[playerId];
+      const stored = written[i];
+      results[playerId] = stored
+        ? { oldElo: stored.oldElo, newElo: stored.newElo }
+        : { oldElo, newElo: clampRating(oldElo + (Number(outcome?.[playerId]) || 0)) };
+      const sock = players.get(playerId);
+      if (sock && sock.accountId === accountId) {
+        sock.elo2v2 = results[playerId].newElo;
+        sock.ratedGames2v2 = stored ? stored.ratedGames : (Number(sock.ratedGames2v2) || 0) + 1;
+      }
+    });
+    // Anti-farm: one directional win per cross-team account pair, read back
+    // by stampTeamRating at the next match.
+    if (!draw && !this.isBotGame) {
+      const day = dayKeyUTC();
+      const teamOf = (id) => this.persistentPlayerData[id]?.team ?? this.players[id]?.team;
+      const ids = Object.keys(rt.old);
+      for (const w of ids.filter((id) => teamOf(id) === winningTeam)) {
+        for (const l of ids.filter((id) => teamOf(id) && teamOf(id) !== winningTeam)) {
+          bumpPairWins(PairWins, day, pairWins2v2Id(rt.accountIds[w]), pairWins2v2Id(rt.accountIds[l])).catch((e) => {
+            console.error('[RATING_2V2] bumpPairWins failed:', e?.message || e);
+          });
+        }
+      }
+    }
+    return results;
+  }
+
+  // Team-duel finisher. A fully-quit team always loses (forfeit is never a
+  // draw); otherwise the winner is decided by shared team health. Ranked
+  // games then apply their precomputed rating (applyTeamRating).
+  async finishTeamDuel(forfeitedTeam) {
     if (this.calculationDone) return;
     this.calculationDone = true;
 
@@ -1705,6 +2216,8 @@ export default class Game {
     else if (a > b) winningTeam = 'a';
     else if (b > a) winningTeam = 'b';
     else draw = true;
+
+    const ratingResults = await this.applyTeamRating(winningTeam, draw);
 
     // Stable roster snapshot for the end screen: the client's live players
     // array shrinks as others leave the finished game, which flipped teammate
@@ -1729,13 +2242,15 @@ export default class Game {
       players: rosterSnapshot,
       draw,
       timeElapsed: this.endTime - this.startTime,
-      historyGameId: `2v2_${this.id}`
+      historyGameId: `2v2_${this.id}`,
+      ratingResults
     };
     // Post-game Play Again consensus (see livingTeamPlayAgain).
     this.playAgainAcks = { a: {}, b: {} };
 
-    // Notify each player using the duelEnd shape (no elo fields → the
-    // round-over ELO animation stays hidden by its typeof-number guards).
+    // Notify each player using the duelEnd shape. Ranked games add this
+    // player's oldElo/newElo; unrated ones leave them out, so the round-over
+    // ELO animation stays hidden by its typeof-number guards.
     // autoPaired/teamHostId drive the results screen's Back/Play Again roles:
     // auto-paired members are symmetric; chosen duos gate Back to the host.
     for (const player of Object.values(this.players)) {
@@ -1745,6 +2260,7 @@ export default class Game {
         sock.send({
           type: 'duelEnd',
           ...this.lastTeamEnd,
+          ...(ratingResults?.[player.id] || {}),
           autoPaired: !!this.autoPairedTeams?.[player.team],
           teamHostId: this.teamHostIds?.[player.team] || null,
           ...(this.stampsExpected ? { stampsPending: true } : {}),
@@ -1761,12 +2277,13 @@ export default class Game {
     // from the persistent snapshot too, so mid-game leavers are recorded.
     if (Object.keys(this.players).length || Object.keys(this.persistentPlayerData).length) {
       this.saveInProgress = true;
-      this.saveTeamDuelToMongoDB(winningTeam, draw)
+      trackResult(this.saveTeamDuelToMongoDB(winningTeam, draw)
         .then(() => { this.saveInProgress = false; })
         .catch(error => {
           console.error('Error saving team duel game to MongoDB:', error);
           this.saveInProgress = false;
-        });
+        })
+        .finally(() => this.sendStatsSaved()));
     }
   }
 
@@ -2081,10 +2598,8 @@ export default class Game {
         // (K schedule) and lastRankedAt (leaderboard inactivity).
         const p1Data = { winner: winner?.tag === 'p1', draw, oldElo: p1OldElo, rated: true };
         const p2Data = { winner: winner?.tag === 'p2', draw, oldElo: p2OldElo, rated: true };
-        if (p1obj) p1obj.setElo(p1NewElo, p1Data);
-        else setElo(this.accountIds.p1, p1NewElo, p1Data);
-        if (p2obj) p2obj.setElo(p2NewElo, p2Data);
-        else setElo(this.accountIds.p2, p2NewElo, p2Data);
+        trackResult(Promise.resolve(p1obj ? p1obj.setElo(p1NewElo, p1Data) : setElo(this.accountIds.p1, p1NewElo, p1Data)));
+        trackResult(Promise.resolve(p2obj ? p2obj.setElo(p2NewElo, p2Data) : setElo(this.accountIds.p2, p2NewElo, p2Data)));
       }
 
       // Report plumbing on the end screen: the saved history doc's id (the
@@ -2178,13 +2693,14 @@ export default class Game {
       console.log(`Player 1 XP: ${p1Xp}, Player 2 XP: ${p2Xp}`);
 
       // Run sequentially: save first (updates User.totalXp), then record stats (reads updated value)
-      this.saveDuelToMongoDB(p1, p2, winner, draw, p1OldElo, p2OldElo, p1NewElo, p2NewElo, p1Xp, p2Xp)
+      trackResult(this.saveDuelToMongoDB(p1, p2, winner, draw, p1OldElo, p2OldElo, p1NewElo, p2NewElo, p1Xp, p2Xp)
         .then(() => this.createDuelUserStats(p1, p2, winner, draw, p1OldElo, p2OldElo, p1NewElo, p2NewElo, ratedRow))
         .then(() => { this.saveInProgress = false; })
         .catch(error => {
           console.error('Error saving duel game to MongoDB:', error);
           this.saveInProgress = false;
-        });
+        })
+        .finally(() => this.sendStatsSaved()));
     }
   }
 
@@ -2210,7 +2726,20 @@ export default class Game {
     }
   }
 
-  shutdown() {
+  shutdown(matchedIds = []) {
+    clearTimeout(this.raceTimer);
+    this.raceTimer = null;
+    // The whole duo is moving together. Removing the host as a leaver would
+    // promote the partner and send them a one-player lobby just before VS.
+    for (const id of matchedIds) {
+      if (!this.players[id]) continue;
+      delete this.players[id];
+      const player = players.get(id);
+      if (player?.gameId === this.id) {
+        player.gameId = null;
+        player.inQueue = false;
+      }
+    }
     for(const playerId of Object.keys(this.players)) {
       const p = players.get(playerId);
       if(p) {
@@ -2271,7 +2800,10 @@ export default class Game {
         long: roundData.location.long,
         panoId: roundData.location.panoId || null,
         country: roundData.location.country || null,
-        place: roundData.location.place || null
+        place: roundData.location.place || null,
+        // Quiz rounds: what was shown, so history can replay the stimulus.
+        // Only when present, so classic round docs are byte-identical.
+        ...quizLocationFields(roundData.location),
       },
       // Includes null lat/long entries for participants who didn't guess.
       playerGuesses: participants.map((p) => ({
@@ -2279,13 +2811,14 @@ export default class Game {
         username: p.username || 'Player',
         countryCode: p.countryCode || null,
         accountId: p.accountId || null,
-        guessLat: roundData.players[p.id]?.lat || null,
-        guessLong: roundData.players[p.id]?.long || null,
+        guessLat: roundData.players[p.id]?.lat ?? null,
+        guessLong: roundData.players[p.id]?.long ?? null,
+        ...(roundData.players[p.id]?.choice != null ? { choice: roundData.players[p.id].choice } : {}),
         points: roundData.players[p.id]?.points || 0,
-        timeTaken: roundData.players[p.id]?.timeTaken || this.timePerRound / 1000,
+        timeTaken: roundData.players[p.id]?.timeTaken ?? this.timePerRound / 1000,
         xpEarned: 0, // XP is aggregated on the player summary, never per round
         guessedAt: new Date(this.startTime + (index * this.timePerRound)),
-        usedHint: false
+        usedHint: !!roundData.players[p.id]?.usedHint
       })),
       startedAt: new Date(this.startTime + (index * this.timePerRound)),
       endedAt: new Date(this.startTime + ((index + 1) * this.timePerRound))
@@ -2293,11 +2826,17 @@ export default class Game {
   }
 
   buildSettingsDoc(official) {
+    const quiz = isQuizMode(this.mode);
     return {
-      location: this.location || 'all',
-      rounds: this.roundHistory.length, // actual completed rounds, not original setting
+      // A quiz party's rounds never came from a map, so a stale community slug
+      // left in `location` must not be recorded as if they had.
+      location: quiz ? 'all' : (this.location || 'all'),
+      mode: this.mode || DEFAULT_MODE,
+      region: quiz && getMode(this.mode)?.supportsRegion ? this.region : null,
+      rounds: this.race?.order.length ?? this.roundHistory.length,
+      ...(this.race && { islands: this.islands, raceOrder: this.race.order }),
       maxDist: this.maxDist || 20000,
-      timePerRound: this.timePerRound || (this.duel ? 60000 : 30000),
+      timePerRound: this.race ? null : this.timePerRound || (this.duel ? 60000 : 30000),
       official,
       showRoadName: this.showRoadName || false,
       noMove: this.nm || false,
@@ -2316,9 +2855,9 @@ export default class Game {
       gameId,
       gameType,
       settings: this.buildSettingsDoc(official),
-      startedAt: new Date(this.startTime),
+      startedAt: new Date(this.race?.startAt ?? this.startTime),
       endedAt: new Date(this.endTime),
-      totalDuration: Math.floor((this.endTime - this.startTime) / 1000),
+      totalDuration: this.race ? (this.endTime - this.race.startAt) / 1000 : Math.floor((this.endTime - this.startTime) / 1000),
       rounds: this.buildRoundDocs(participants),
       players: playerSummaries,
       result,
@@ -2571,7 +3110,7 @@ export default class Game {
         queueWaitMs: this.queueWaitMs?.[tag] ?? null
       });
 
-      await this.persistGame({
+      const gameDoc = await this.persistGame({
         gameId: `duel_${this.id}`,
         gameType: 'ranked_duel',
         official: true,
@@ -2650,22 +3189,44 @@ export default class Game {
 
       console.log(`Saved duel game duel_${this.id} between ${user1.username} and ${user2?.username ?? `${player2Data.username} [bot]`} (XP: ${p1Xp}, ${p2Xp})`);
 
+      // Automatic cheat ban. Own try/catch: it may never fail the game save.
+      for (const accountId of [this.accountIds.p1, this.accountIds.p2]) {
+        if (!accountId) continue;
+        try {
+          await checkAutoBan(accountId, gameDoc.toObject());
+        } catch (error) {
+          console.error('[autoBan5k] check failed:', error?.message || error);
+        }
+      }
+
     } catch (error) {
       console.error('Error saving duel game to MongoDB:', error);
     }
   }
 
-  async saveUnrankedMultiplayerToMongoDB() {
+  async saveUnrankedMultiplayerToMongoDB(raceResults) {
     try {
       // ALL players (registered and guests) are saved; only registered users
       // get counter updates and stats snapshots. getFinalRoster unions the
       // frozen snapshot with live players: for team parties this records
       // mid-game leavers (their rounds are in the team totals); for plain FFA
       // parties the snapshot is empty, so it's identical to the live roster.
-      const allPlayers = this.getFinalRoster();
+      const roster = this.getFinalRoster();
+      // Only seats still present at GO ran the race. Keep the server's
+      // standings order, including tied ranks and unfinished players.
+      let allPlayers = roster;
+      if (raceResults) {
+        const byId = new Map(roster.map(p => [p.id, p]));
+        allPlayers = raceResults.map(row => byId.get(row.id) ?? row);
+      }
       const playersWithAccounts = allPlayers.filter(p => p.accountId);
-      const users = await Promise.all(playersWithAccounts.map(p => User.findOne({ _id: p.accountId })));
-      const validPlayersWithAccounts = playersWithAccounts.filter((p, index) => users[index] !== null);
+      if (raceResults && !playersWithAccounts.length) return;
+      // Snapshot the race before a host can reset the room for Play Again.
+      let validPlayersWithAccounts = playersWithAccounts;
+      if (!raceResults) {
+        const users = await Promise.all(playersWithAccounts.map(p => User.findOne({ _id: p.accountId })));
+        validPlayersWithAccounts = playersWithAccounts.filter((p, index) => users[index] !== null);
+      }
 
       const awardXp = this.public; // parties don't award XP
       // gameCount suffix keeps replayed parties from colliding on gameId.
@@ -2673,7 +3234,7 @@ export default class Game {
       const gameType = this.public ? 'unranked_multiplayer' : 'private_multiplayer';
 
       const playerSummaries = allPlayers
-        .map(player => ({
+        .map((player, index) => ({
           playerId: player.id,
           username: player.username || 'Player',
           countryCode: player.countryCode || null,
@@ -2682,21 +3243,34 @@ export default class Game {
           markerSkin: player.markerSkin ?? null,
           totalPoints: player.score || 0,
           totalXp: (awardXp && player.accountId) ? this.calculatePlayerXp(player.id) : 0,
-          averageTimePerRound: this.calculateAverageTime(player.id),
-          finalRank: 0,
+          averageTimePerRound: raceResults ? 0 : this.calculateAverageTime(player.id),
+          finalRank: raceResults?.[index].rank ?? 0,
+          ...(raceResults && { race: {
+            count: raceResults[index].count,
+            elapsedMs: raceResults[index].elapsedMs,
+            findMs: this.race.findMs?.[player.id],
+            left: raceResults[index].rank === null,
+          } }),
           team: player.team || null,
           elo: { before: null, after: null, change: null }
-        }))
-        .sort((a, b) => b.totalPoints - a.totalPoints)
+        }));
+      const quiz = isQuizMode(this.mode);
+      if (!raceResults) {
+        playerSummaries.sort((a, b) => b.totalPoints - a.totalPoints);
         // INDIVIDUAL point rank — even in teamGame parties (a winning-team
         // member can rank below a losing-team member). Team W/L lives in
         // result.winningTeam; see the finalRank caution in models/Game.js.
-        .map((player, index) => ({ ...player, finalRank: index + 1 }));
+        playerSummaries.forEach((player, index) => {
+          const previous = playerSummaries[index - 1];
+          player.finalRank = quiz && previous?.totalPoints === player.totalPoints ? previous.finalRank : index + 1;
+        });
+      }
 
       const summaryFor = (player) => playerSummaries.find(p => p.accountId === player.accountId);
 
       // Team parties resolve win/loss by team, not by personal rank.
       const teamEnd = this.teamGame ? this.lastTeamEnd : null;
+      const quizDraw = quiz && playerSummaries[1]?.finalRank === 1;
       const teamResultFor = (player) =>
         teamEnd?.draw ? 'draw' : (player.team === teamEnd?.winningTeam ? 'win' : 'loss');
 
@@ -2707,8 +3281,8 @@ export default class Game {
         participants: allPlayers,
         playerSummaries,
         result: {
-          winner: playerSummaries.length > 0 ? playerSummaries[0].accountId : null,
-          isDraw: teamEnd
+          winner: quizDraw ? null : playerSummaries[0]?.accountId ?? null,
+          isDraw: quiz ? quizDraw : teamEnd
             ? teamEnd.draw
             : playerSummaries.length >= 2 && playerSummaries[0].totalPoints === playerSummaries[1].totalPoints,
           ...(teamEnd ? { winningTeam: teamEnd.winningTeam, teamScores: teamEnd.teamScores } : {}),
@@ -2717,7 +3291,7 @@ export default class Game {
         multiplayer: {
           isPublic: this.public,
           gameCode: this.code,
-          hostPlayerId: allPlayers[0]?.id || null,
+          hostPlayerId: roster[0]?.id || null,
           maxPlayers: this.maxPlayers,
           playerCount: allPlayers.length
         },
@@ -2731,9 +3305,9 @@ export default class Game {
             accountId: player.accountId,
             payload: {
               gameType,
-              result: teamEnd ? teamResultFor(player) : (summaryFor(player).finalRank === 1 ? 'win' : 'loss'),
+              result: teamEnd ? teamResultFor(player) : (summaryFor(player).finalRank === 1 ? (quizDraw ? 'draw' : 'win') : 'loss'),
               finalScore: summaryFor(player).totalPoints || 0,
-              duration: this.endTime - this.startTime,
+              duration: this.endTime - (this.race?.startAt ?? this.startTime),
               playerCount: playerSummaries.length
             }
           }))
@@ -2766,6 +3340,13 @@ export default class Game {
       // Per-player "totalPoints" is each player's OWN summed round points —
       // not the shared team HP the in-game score field mirrors.
       const personalPoints = (id) => this.roundHistory.reduce((s, r) => s + (r.players[id]?.points || 0), 0);
+      // Ranked 2v2 rating change per player; nulls for an unrated game.
+      const ratingFor = (player) => {
+        const r = this.lastTeamEnd?.ratingResults?.[player.id];
+        return r
+          ? { before: r.oldElo, after: r.newElo, change: r.newElo - r.oldElo }
+          : { before: null, after: null, change: null };
+      };
 
       const playerSummaries = allPlayers.map(player => {
         const isWinner = draw || player.team === winningTeam;
@@ -2783,7 +3364,7 @@ export default class Game {
           // draw → all 1) — see the finalRank caution in models/Game.js.
           finalRank: isWinner ? 1 : 2,
           team: player.team || null,
-          elo: { before: null, after: null, change: null }
+          elo: ratingFor(player)
         };
       });
 
@@ -2830,7 +3411,8 @@ export default class Game {
               result: draw ? 'draw' : (player.team === winningTeam ? 'win' : 'loss'),
               finalScore: summaryFor(player).totalPoints || 0,
               duration: this.endTime - this.startTime,
-              playerCount: allPlayers.length
+              playerCount: allPlayers.length,
+              newElo2v2: summaryFor(player).elo.after
             }
           }))
       }, {
@@ -2842,7 +3424,7 @@ export default class Game {
         // the capped bot trickle instead of the real payout.
         isBot: !!this.isBotGame,
         gameId: `2v2_${this.id}`,
-        // 2v2 has no individual rating, so no ELO metadata is attached.
+        // Stamps are not scaled by the 2v2 rating, so no ELO metadata is attached.
         entries: validPlayersWithAccounts.map(player => ({
           accountId: player.accountId,
           won: !draw && player.team === winningTeam,
@@ -2851,6 +3433,16 @@ export default class Game {
           opponentElo: null
         }))
       });
+
+      // Own try/catch: the game is already saved, and a failed duo write must
+      // not be logged as a failed save.
+      try {
+        const results = this.isBotGame ? [] : duoResults(playerSummaries, { winningTeam, isDraw: draw });
+        const countryById = new Map(playersWithAccounts.map((p, i) => [String(p.accountId), users[i]?.countryCode || null]));
+        await recordDuoResults(results, countryById);
+      } catch (e) {
+        console.error('Error recording 2v2 duo results:', e?.message || e);
+      }
 
       console.log(`✅ Saved 2v2 game 2v2_${this.id} (${validPlayersWithAccounts.length} registered / ${allPlayers.length} total, winner: ${draw ? 'draw' : winningTeam})`);
     } catch (error) {

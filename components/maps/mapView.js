@@ -8,12 +8,17 @@ import { useMapSearch } from "../hooks/useMapSearch";
 import { asset } from '@/lib/basePath';
 import nameFromCode from "../utils/nameFromCode";
 import { useTranslation } from '@/components/useTranslations';
+import { timerStops, timerForMode, nearestTimerStopIndex, isBlinkTimer } from '@/shared/game/blink';
+import { CHINA_SLUG } from '@/components/china/chinaMode';
 
 export default function MapView({
     gameOptions,
     setGameOptions,
     showOptions,
     showTimerOption,
+    // Blink stops (0.1-5s) only where blink rounds run (singleplayer: classic
+    // and country/continent guesser).
+    allowBlink = false,
     close,
     closeLabel,
     session,
@@ -31,6 +36,8 @@ export default function MapView({
     setSearchResults
 }) {
     const { lang } = useTranslation();
+    // Set by the WorldGuessr Addons extension's page script (extension/).
+    const addonsInstalled = typeof document !== 'undefined' && document.documentElement.dataset.wgAddons === '1';
     const [mapHome, setMapHome] = useState({
         message: text("loading") + "...",
     });
@@ -427,6 +434,23 @@ export default function MapView({
                             </select>
                         </div>
 
+                        {/* Only the WorldGuessr Addons extension can hide labels on
+                            Google's embed, so the toggle exists only when it marked
+                            the page. No Move / NMPZ and ChinaGuessr don't use the
+                            embed. hideRoadLabels is singleplayer-only (showTimerOption
+                            is the singleplayer picker; the party's picker would show
+                            a switch that does nothing): multiplayer stamps
+                            showRoadName, which must not reach this. */}
+                        {addonsInstalled && showTimerOption && !gameOptions.nm && gameOptions.location !== CHINA_SLUG && (
+                        <div className="map-option-roads">
+                            <label htmlFor="showRoadName">{text('showRoadName')}</label>
+                            <input id="showRoadName"
+                            type="checkbox" checked={!gameOptions.hideRoadLabels} onChange={(e) => {
+                                setGameOptions({ ...gameOptions, hideRoadLabels: !e.target.checked })
+                            }} />
+                        </div>
+                        )}
+
                         {showTimerOption && (
                         <div className="map-option-timer">
                             <label htmlFor="enableTimer">{text('enableTimer')}&nbsp;</label>
@@ -435,19 +459,35 @@ export default function MapView({
                             type="checkbox" checked={gameOptions.timePerRound > 0} onChange={(e) => {
                                 setGameOptions({ ...gameOptions, timePerRound: e.target.checked ? 30 : 0 })
                             }} />
-                            {gameOptions.timePerRound > 0 && (
+                            {gameOptions.timePerRound > 0 && (() => {
+                                // Stops, not a linear range: the low end (0.1-5s)
+                                // is a Blink round, see shared/game/blink.js. Shows
+                                // the clock this screen actually runs; the stored
+                                // value only changes when the slider is moved.
+                                const stops = timerStops(allowBlink);
+                                const secs = timerForMode(gameOptions.timePerRound, allowBlink);
+                                return (
                                 <div className="timer-slider">
                                     <input
                                         type="range"
-                                        min="10"
-                                        max="300"
-                                        step="10"
-                                        value={gameOptions.timePerRound}
-                                        onChange={(e) => setGameOptions({ ...gameOptions, timePerRound: parseInt(e.target.value) })}
+                                        min="0"
+                                        max={stops.length - 1}
+                                        step="1"
+                                        value={nearestTimerStopIndex(stops, secs)}
+                                        onChange={(e) => setGameOptions({ ...gameOptions, timePerRound: stops[parseInt(e.target.value)] })}
                                     />
-                                    <span className="timer-slider-value">{gameOptions.timePerRound}s</span>
+                                    <span className="timer-slider-value">
+                                        {/* The number sits over a hidden copy of the widest stop, so "0.3s" vs "300s" never changes the row's width (it is centered, so any change shifts it). */}
+                                        <span className="timer-slider-num">
+                                            <span aria-hidden="true">{stops[stops.length - 1]}s</span>
+                                            <span>{secs}s</span>
+                                        </span>
+                                        {/* Always laid out: a width that changes with the value made the slider reflow and flicker. */}
+                                        <span style={{ visibility: allowBlink && isBlinkTimer(secs) ? 'visible' : 'hidden' }}> ({text('blink')})</span>
+                                    </span>
                                 </div>
-                            )}
+                                );
+                            })()}
                         </div>
                         )}
                     </div>

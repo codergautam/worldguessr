@@ -56,6 +56,12 @@ export function useTranslation() {
   // URL path takes priority, then localStorage, then "en"
   const language = pathLang || storedLang || "en";
 
+  // The page says its language (screen readers, and the quiz globe's
+  // country names, which read it): the chosen one, not only a /de path's.
+  useEffect(() => {
+    if (document.documentElement.lang !== language) document.documentElement.lang = language;
+  }, [language]);
+
   return {
     lang: language,
     t: (key, vars) => {

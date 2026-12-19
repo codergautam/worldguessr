@@ -4,8 +4,12 @@ import formatTime from '../utils/formatTime';
 import { timeAgo } from '@/shared/time/timeAgo';
 import styles from '../styles/gameHistory.module.css';
 import Link from 'next/link';
+import { FiChevronDown, FiSearch, FiSliders } from 'react-icons/fi';
 import CountryFlag from './utils/countryFlag';
 import { cachedNameGlowProps } from './utils/usernameWithFlag';
+import { quizOf, MODE_LABEL_KEYS } from './modes/quizClient';
+import { GAME_TYPES, historyFilters, historyType, canOpenHistory, raceHistory } from '../shared/modes/history.js';
+import nameFromCode from './utils/nameFromCode';
 
 /**
  * A name in the history list, wearing its owner's CURRENT glow.
@@ -25,134 +29,20 @@ function HistoryName({ name, glow }) {
   return <span className={props.className} style={props.style}>{name}</span>;
 }
 
-export default function GameHistory({ session, onGameClick, targetUserId = null, targetUserData = null, page = null, setPage = null, selectable = false, selectedGameIds = [], onToggleGame = null }) {
+export default function GameHistory(props) {
   const { t: text } = useTranslation("common");
-  const [games, setGames] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  // Use external page state if provided, otherwise use internal state
-  const [internalPage, setInternalPage] = useState(1);
-  const currentPage = page !== null ? page : internalPage;
-  const setCurrentPage = setPage !== null ? setPage : setInternalPage;
-
-  const [pagination, setPagination] = useState({
-    currentPage: 1,
-    totalPages: 1,
-    totalGames: 0,
-    hasNextPage: false,
-    hasPrevPage: false
-  });
-
-  const fetchGames = async (page = 1) => {
-    if(typeof window === 'undefined' || !session?.token?.secret || !window.cConfig?.apiUrl) return;
-    setLoading(true);
-    try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/gameHistory', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          secret: session?.token?.secret,
-          ...(targetUserId && { targetUserId }),
-          page,
-          limit: 10
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setGames(data.games);
-        setPagination(data.pagination);
-      } else {
-        console.error('Failed to fetch game history');
-        setGames([]);
-      }
-    } catch (error) {
-      console.error('Error fetching game history:', error);
-      setGames([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [gameType, setGameType] = useState('');
+  const { targetUserData } = props;
+  const [counts, setCounts] = useState(null);
+  const filters = historyFilters(counts || {});
+  const totalGames = filters.find(filter => filter.value === gameType)?.count;
+  const [search, setSearch] = useState('');
+  const [player, setPlayer] = useState('');
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && session?.token?.secret && window.cConfig?.apiUrl) {
-      fetchGames(currentPage);
-    }
-  }, [session?.token?.secret, targetUserId, currentPage]);
-
-  const getGameTypeDisplay = (gameType) => {
-    const types = {
-      'singleplayer': { label: text('singleplayer'), icon: '👤', color: '#4CAF50' },
-      'ranked_duel': { label: text('rankedDuel'), icon: '⚔️', color: '#FF5722' },
-      '2v2': { label: text('twovtwo'), icon: '🛡️', color: '#e91e63' },
-      'unranked_multiplayer': { label: text('multiplayer'), icon: '👥', color: '#2196F3' },
-      'private_multiplayer': { label: text('privateGame'), icon: '🔒', color: '#9C27B0' },
-      'daily_challenge': { label: text('dailyChallenge'), icon: '🗓', color: '#ffd700' }
-    };
-    return types[gameType] || { label: gameType, icon: '🎮', color: '#757575' };
-  };
-
-  const formatDate = (dateString) => timeAgo(text, dateString);
-
-  // Roster names for team games: profile link for account-bearing players
-  // (bots/guests render as plain text — same convention as the ranked
-  // opponent cell), flag when set.
-  const renderRoster = (roster) => roster.map((p, i) => (
-    <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-      {p.accountId ? (
-        <Link
-          href={`/user?u=${encodeURIComponent(p.username)}`}
-          onClick={(e) => e.stopPropagation()}
-          target="_blank"
-          style={{ color: 'cyan', textDecoration: 'underline', cursor: 'pointer' }}
-        >
-          <HistoryName name={p.username} glow={p.nameGlow} />
-        </Link>
-      ) : (
-        <span><HistoryName name={p.username} glow={p.nameGlow} /></span>
-      )}
-      {p.countryCode && <CountryFlag countryCode={p.countryCode} style={{ fontSize: '0.9em' }} />}
-    </span>
-  ));
-
-  const getLocationDisplay = (location, settings) => {
-    if (settings?.countryGuesser) {
-      if (settings.countryGuessrSubMode === 'continent') return text('continentGuesser') || 'Continent Guesser';
-      return text('countryGuesser') || 'Country Guesser';
-    }
-    if (location === 'all') return text('worldwide');
-    // Handle country codes (2-letter uppercase codes)
-    if (location && location.length === 2 && location === location.toUpperCase()) {
-      // This could be enhanced to return actual country names
-      return location;
-    }
-    // For community maps and other custom locations, return the name as-is
-    return location || text('unknown');
-  };
-
-
-  if (loading) {
-    return (
-      <div className={styles.gameHistoryLoading}>
-        <div className={styles.loadingSpinner}></div>
-        <p>{text('loadingGameHistory')}</p>
-      </div>
-    );
-  }
-
-  if (games.length === 0) {
-    return (
-      <div className={styles.gameHistoryEmpty}>
-        <div className={styles.emptyState}>
-          <span className={styles.emptyIcon}>🎮</span>
-          <h3>{text('noGamesPlayed')}</h3>
-          <p>{text('startPlayingToSeeHistory')}</p>
-        </div>
-      </div>
-    );
-  }
+    const timer = setTimeout(() => setPlayer(search.trim()), search.trim() ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   return (
     <div className={styles.gameHistory}>
@@ -183,13 +73,181 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
           </div>
         )}
         <span className={styles.totalGames}>
-          {text('totalGames', { count: pagination.totalGames })}
+          {counts && text('totalGames', { count: totalGames })}
         </span>
       </div>
+      {!props.targetUserId && (
+        <div className={styles.controls}>
+          <label className={styles.searchBox}>
+            <FiSearch aria-hidden />
+            <input
+              className={styles.playerSearch}
+              type="search"
+              aria-label={text('historySearchOpponent')}
+              placeholder={text('historySearchOpponent')}
+              value={search}
+              maxLength={64}
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={event => setSearch(event.target.value)}
+            />
+          </label>
+          <label className={styles.typeFilter} data-active={!!gameType}>
+            <FiSliders aria-hidden />
+            <span>{text(GAME_TYPES[gameType]?.labelKey || 'historyAllGames')}</span>
+            <FiChevronDown aria-hidden />
+            <select aria-label={text('gameType')} value={gameType} onChange={event => setGameType(event.target.value)}>
+              {filters.map(({ value, labelKey, count }) => (
+                <option key={value} value={value}>{text(labelKey)} ({count.toLocaleString()})</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      <HistoryResults key={gameType + ':' + player} {...props} player={player} gameType={gameType} onCounts={setCounts} />
+    </div>
+  );
+}
 
+function HistoryResults({ player, gameType, onCounts, session, onGameClick, targetUserId = null, page = null, setPage = null, selectable = false, selectedGameIds = [], onToggleGame = null }) {
+  const { t: text, lang } = useTranslation("common");
+  const [games, setGames] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Use external page state if provided, otherwise use internal state
+  const [internalPage, setInternalPage] = useState(1);
+  const currentPage = page !== null ? page : internalPage;
+  const setCurrentPage = setPage !== null ? setPage : setInternalPage;
+
+  const [pagination, setPagination] = useState({
+    currentPage: 1,
+    totalPages: 1,
+    totalGames: 0,
+    hasNextPage: false,
+    hasPrevPage: false
+  });
+
+  const secret = session?.token?.secret;
+  useEffect(() => {
+    if (!secret || !window.cConfig?.apiUrl) return;
+    const controller = new AbortController();
+    const fetchGames = async () => {
+      setLoading(true);
+      try {
+        const response = await fetch(window.cConfig.apiUrl + '/api/gameHistory', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            secret,
+            ...(targetUserId && { targetUserId }),
+            player,
+            gameType,
+            page: currentPage,
+            limit: 10
+          }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (controller.signal.aborted) return;
+          onCounts(data.typeCounts || {});
+          setGames(data.games);
+          setPagination(data.pagination);
+        } else {
+          console.error('Failed to fetch game history');
+          setGames([]);
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        console.error('Error fetching game history:', error);
+        setGames([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchGames();
+    return () => controller.abort();
+  }, [secret, targetUserId, currentPage, player, gameType, onCounts]);
+
+  // targetUserId is the staff-only mod dashboard path: moderators need the
+  // exact timestamp, players keep the relative "3 hours ago".
+  const formatDate = (dateString) => targetUserId
+    ? new Date(dateString).toLocaleString()
+    : timeAgo(text, dateString);
+
+  // Roster names for team games: profile link for account-bearing players
+  // (bots/guests render as plain text — same convention as the ranked
+  // opponent cell), flag when set.
+  const renderRoster = (roster) => roster.map((p, i) => (
+    <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+      {p.accountId ? (
+        <Link
+          href={`/user?u=${encodeURIComponent(p.username)}`}
+          onClick={(e) => e.stopPropagation()}
+          target="_blank"
+          style={{ color: 'cyan', textDecoration: 'underline', cursor: 'pointer' }}
+        >
+          <HistoryName name={p.username} glow={p.nameGlow} />
+        </Link>
+      ) : (
+        <span><HistoryName name={p.username} glow={p.nameGlow} /></span>
+      )}
+      {p.countryCode && <CountryFlag countryCode={p.countryCode} style={{ fontSize: '0.9em' }} />}
+    </span>
+  ));
+
+  const getLocationDisplay = (location, settings) => {
+    if (quizOf(settings?.mode)) return text(MODE_LABEL_KEYS[settings.mode]);
+    if (settings?.countryGuesser) {
+      if (settings.countryGuessrSubMode === 'continent') return text('continentGuesser') || 'Continent Guesser';
+      return text('countryGuesser') || 'Country Guesser';
+    }
+    if (location === 'all') return text('worldwide');
+    // Handle country codes (2-letter uppercase codes)
+    if (location && location.length === 2 && location === location.toUpperCase()) {
+      // This could be enhanced to return actual country names
+      return location;
+    }
+    // For community maps and other custom locations, return the name as-is
+    return location || text('unknown');
+  };
+
+
+  if (loading) {
+    return (
+      <div className={styles.gameHistoryLoading}>
+        <div className={styles.loadingSpinner}></div>
+        <p>{text('loadingGameHistory')}</p>
+      </div>
+    );
+  }
+
+  if (games.length === 0 && (player || gameType)) {
+    return <div className={styles.gameHistoryEmpty}>{text('noResultsFound')}</div>;
+  }
+
+  if (games.length === 0) {
+    return (
+      <div className={styles.gameHistoryEmpty}>
+        <div className={styles.emptyState}>
+          <span className={styles.emptyIcon}>🎮</span>
+          <h3>{text('noGamesPlayed')}</h3>
+          <p>{text('startPlayingToSeeHistory')}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
       <div className={styles.gamesList}>
         {games.map((game) => {
-          const gameTypeInfo = getGameTypeDisplay(game.gameType);
+          const gameTypeInfo = GAME_TYPES[historyType(game)] || { icon: '🎮', color: '#757575' };
+          const canOpen = canOpenHistory(game) && !(targetUserId && game.userStats?.race);
+          const race = raceHistory(game, text, code => nameFromCode(code, lang));
           // Team games — BOTH kinds: party team mode (settings.teamGame) and
           // matchmade 2v2 duels (gameType '2v2', which never sets the
           // party-only flag).
@@ -198,8 +256,8 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
           return (
             <div
               key={game.gameId}
-              className={styles.gameItem}
-              onClick={() => onGameClick(game)}
+              className={!canOpen ? `${styles.gameItem} ${styles.race}` : styles.gameItem}
+              onClick={canOpen ? () => onGameClick(game) : undefined}
             >
               {/* Mod-only: flag this game as suspicious evidence for a ban (ranked duels and 2v2) */}
               {selectable && (game.gameType === 'ranked_duel' || game.gameType === '2v2') && (
@@ -227,7 +285,7 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                   >
                     {gameTypeInfo.icon}
                   </span>
-                  <span className={styles.gameTypeLabel}>{gameTypeInfo.label}</span>
+                  <span className={styles.gameTypeLabel}>{gameTypeInfo.labelKey ? text(gameTypeInfo.labelKey) : game.gameType}</span>
                 </div>
                 <div className={styles.gameDate}>
                   {formatDate(game.endedAt)}
@@ -281,6 +339,14 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                         </span>
                       </span>
                     </div>
+                    {typeof game.userStats?.elo?.change === 'number' && (
+                      <div className={styles.statItem}>
+                        <span className={styles.statLabel}>{text('elo')}</span>
+                        <span className={styles.statValue} style={{ color: game.userStats.elo.change >= 0 ? '#4CAF50' : '#F44336' }}>
+                          {game.userStats.elo.change > 0 ? '+' : ''}{game.userStats.elo.change}
+                        </span>
+                      </div>
+                    )}
                     {game.userStats.totalXp > 0 && (
                       <div className={styles.statItem}>
                         <span className={styles.statLabel}>XP</span>
@@ -297,7 +363,12 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                 </div>
               ) : (
               <div className={styles.gameStats}>
-                {game.gameType === 'ranked_duel' ? (
+                {race ? race.stats.map(([label, value]) => (
+                  <div className={styles.statItem} key={label}>
+                    <span className={styles.statLabel}>{label}</span>
+                    <span className={styles.statValue}>{value}</span>
+                  </div>
+                )) : game.gameType === 'ranked_duel' ? (
                   <>
                     <div className={styles.statItem}>
                       <span className={styles.statLabel}>{text('result')}</span>
@@ -368,7 +439,7 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                   </div>
                 )}
 
-                {game.gameType !== 'ranked_duel' && (
+                {!race && game.gameType !== 'ranked_duel' && (
                   <div className={styles.statItem}>
                     <span className={styles.statLabel}>{text('duration')}</span>
                     <span className={styles.statValue}>
@@ -380,8 +451,14 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
               )}
 
               <div className={styles.gameDetails}>
+                {race ? race.details.map(([label, value]) => (
+                  <div className={styles.detailItem} key={label}>
+                    <span className={styles.detailLabel}>{label}</span>
+                    <span className={styles.detailValue}>{value}</span>
+                  </div>
+                )) : <>
                 <div className={styles.detailItem}>
-                  <span className={styles.detailLabel}>{text('map')}</span>
+                  <span className={styles.detailLabel}>{text(quizOf(game.settings.mode) ? 'gameMode' : 'map')}</span>
                   <span className={styles.detailValue}>
                     {getLocationDisplay(game.settings.location, game.settings)}
                   </span>
@@ -399,9 +476,10 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
                   </div>
                 )}
 
+                </>}
               </div>
 
-              <div className={styles.gameArrow}>→</div>
+              {canOpen && <div className={styles.gameArrow}>→</div>}
             </div>
           );
         })}
@@ -449,6 +527,6 @@ export default function GameHistory({ session, onGameClick, targetUserId = null,
           </button>
         </div>
       )}
-    </div>
+    </>
   );
 }

@@ -398,7 +398,10 @@ export default function ResultsMap({
                   <div>
                     <strong>{text("roundNo", { r: index + 1 })}</strong><br />
                     {text("actualLocation")}
-                    {!isPokiBuild && <div style={{ marginTop: '8px' }}>
+                    {/* A quiz round has no pano to open; the host sets noPano
+                        (usesPanorama, shared/modes/catalog.js). */}
+                    {!isPokiBuild && !round.noPano && (
+                    <div style={{ marginTop: '8px' }}>
                       <button
                         onClick={() => openMaps(round.lat, round.long, round.panoId)}
                         style={{
@@ -413,7 +416,8 @@ export default function ResultsMap({
                       >
                         🗺️ {text("openInMaps")}
                       </button>
-                    </div>}
+                    </div>
+                    )}
                   </div>
                 </Popup>
               </Marker>

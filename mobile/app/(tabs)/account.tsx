@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { Pressable } from '../../src/components/ui/SfxPressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,54 +23,61 @@ export default function AccountScreen() {
     ? (tab as AccountTabParam)
     : undefined;
 
-  const handleLogout = async () => {
+  // Stable callbacks keep the memoized ProfileView from rebuilding on every
+  // route update.
+  const handleLogout = useCallback(async () => {
     await logout();
     router.navigate('/(tabs)/home');
-  };
+  }, [logout, router]);
+  const goHome = useCallback(() => router.navigate('/(tabs)/home'), [router]);
+  const openUser = useCallback((username: string) => router.push(`/user/${username}`), [router]);
+  const setTabParam = useCallback((nextTab: string) => router.setParams({ tab: nextTab }), [router]);
 
   // Both platforms: the sign-in sheet (email + code, Apple, Google).
   const handleLogin = useLoginPrompt(() => setAccountSheetVisible(true));
 
-  if (!user) {
-    return (
-      <SafeAreaView style={commonStyles.container} edges={['top']}>
-        <View style={commonStyles.centered}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.loginButton,
-              pressed && { opacity: 0.8 },
-              authLoading && { opacity: 0.6 },
-            ]}
-            onPress={handleLogin}
-            disabled={authLoading}
-          >
-            {authLoading ? (
-              <ActivityIndicator color={colors.white} />
-            ) : (
-              <View style={styles.loginButtonContent}>
-                <Ionicons name="person-circle" size={20} color={colors.white} />
-                <Text style={styles.loginButtonText}>{t('signIn')}</Text>
-              </View>
-            )}
-          </Pressable>
-          <AccountSelectSheet visible={accountSheetVisible} onClose={() => setAccountSheetVisible(false)} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  return (
+  const content = !user ? (
+    <SafeAreaView style={commonStyles.container} edges={['top']}>
+      <View style={commonStyles.centered}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.loginButton,
+            pressed && { opacity: 0.8 },
+            authLoading && { opacity: 0.6 },
+          ]}
+          onPress={handleLogin}
+          disabled={authLoading}
+        >
+          {authLoading ? (
+            <ActivityIndicator color={colors.white} />
+          ) : (
+            <View style={styles.loginButtonContent}>
+              <Ionicons name="person-circle" size={20} color={colors.white} />
+              <Text style={styles.loginButtonText}>{t('signIn')}</Text>
+            </View>
+          )}
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  ) : (
     <ProfileView
       isOwnProfile
       secret={secret!}
       user={user}
       onLogout={handleLogout}
-      onBack={() => router.navigate('/(tabs)/home')}
+      onBack={goHome}
       onRefreshUser={loadSession}
-      onNavigateToUser={(username) => router.push(`/user/${username}`)}
-      onTabChange={(nextTab) => router.setParams({ tab: nextTab })}
+      onNavigateToUser={openUser}
+      onTabChange={setTabParam}
       initialTab={initialTab}
     />
+  );
+
+  return (
+    <>
+      {content}
+      <AccountSelectSheet visible={accountSheetVisible} onClose={() => setAccountSheetVisible(false)} />
+    </>
   );
 }
 

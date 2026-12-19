@@ -1,0 +1,42 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -3575,7 +3575,10 @@
+     setRecap({ ...b, elapsedMs, first: count("first"), few: count("few"), hinted: count("missed"), mistakes, all, detail: raceDetail(all, b.codes), newBest, best: newBest ? elapsedMs : prev });
+     setShownTier(null);
+     if (!b.fixing && !props.hideAccountUi) {
+-      props.postRun?.({ spec, region, history: [], race: { elapsedMs: Math.round(elapsedMs), count: run.length, first: count("first"), islands: !!b.islands } });
++      // Each find in the order it was made, with the ms since the one before,
++      // so the run can be replayed from history.
++      const finds = run.map((f) => ({ code: f.code, tier: f.tier, took: Math.round(f.took) }));
++      props.postRun?.({ spec, region, history: [], race: { elapsedMs: Math.round(elapsedMs), count: run.length, first: count("first"), islands: !!b.islands, finds } });
+     }
+     onRunEnd?.({ mode, region, level: lv, board, scored: !!b.scored, history: [], total: Math.round(elapsedMs), best: newBest ? Math.round(elapsedMs) : prev });
+     setPhase("recap");
+@@ -5540,6 +5543,7 @@
+   QuizRace,
+   QuizRail,
+   QuizRoundTag,
++  raceSecs,
+   QuizSummary,
+   REGIONS,
+   REGION_VIEW,
+--- a/package/dist/index.d.ts
++++ b/package/dist/index.d.ts
+@@ -474,7 +474,7 @@
+         spec: ModeSpec;
+         region: string;
+         history: RoundRow[];
+-        race?: { elapsedMs: number; count: number; first: number; islands: boolean };
++        race?: { elapsedMs: number; count: number; first: number; islands: boolean; finds: { code: string; tier: "first" | "few" | "missed"; took: number }[] };
+     }) => void;
+     onRoundEnd?: (row: RoundRow, index: number) => void;
+     renderResults?: (result: { play: () => void } & ({
+@@ -673,4 +673,7 @@
+     onAllRounds?: () => void;
+ }): react.JSX.Element;
+ 
+-export { type Basemap, Bounds, CRITICAL_MS, ChoiceButtons, type CircleShape, type CityIntel, type CityIntelProvider, Clock, ClothFlag, CountryData, DOCK_QUERY, GlobeEngine, type GlobeEngineHandle, type GlobeEngineProps, type GlobeRing, HINT_PULSE_MS, HINT_SETTLE_MS, type Insets, LABEL_SOURCE, Linger, MetricsCache, ModeSpec, ModeStimulus, type MpGameData, NO_INSETS, Outline, type PinRenderer, type PolygonsBasemap, type QuizAssets, QuizCapitals, QuizChip, QuizFind, QuizGame, type QuizGameProps, QuizGlobe, type QuizGlobeProps, type QuizHint, type QuizLabel, type QuizMarkTip, type QuizMp, type QuizPin, QuizRace, QuizRail, type QuizReveal, QuizRound, QuizRoundTag, type QuizScreenProps, QuizSummary, REGION_VIEW, RING_LAYER, RING_SOURCE, type RailState, ResultPoints, type RoundRow, type RoundTier, type RunEnd, SATELLITE_STYLE, type ScreenPoint, type Sfx, Swap, TONES, type Tier, type Tones, type Translate, bumpChip, choiceState, clockSeconds, countUpValue, createConfetti, createIdSet, deadlineState, defaultCountryName, dockedInsets, easeInOutCubic, easeOutCubic, easeOutQuart, flagPalette, guessRate, hintPulse, insetsChanged, isHit, isSubmitted, languageName, latScale, loadShapes, metricsKey, mpCorrect, mpStreak, nextDigitMs, pitchForZoom, polygonsStyle, popPoints, preloadRound, railState, revealFlightMs, ringCardinals, roundRow, sideInsets, streakBurst, styleFor, tierOfAttempt, tierOfResult, tierOfRow, topInsets, trailingHits, useCountUp, usePresence, useTones };
++/** A find's time as the results card shows it: "4.2s", "38s", then "1:04". */
++declare function raceSecs(ms: number): string;
++
++export { type Basemap, Bounds, CRITICAL_MS, ChoiceButtons, type CircleShape, type CityIntel, type CityIntelProvider, Clock, ClothFlag, CountryData, DOCK_QUERY, GlobeEngine, type GlobeEngineHandle, type GlobeEngineProps, type GlobeRing, HINT_PULSE_MS, HINT_SETTLE_MS, type Insets, LABEL_SOURCE, Linger, MetricsCache, ModeSpec, ModeStimulus, type MpGameData, NO_INSETS, Outline, type PinRenderer, type PolygonsBasemap, type QuizAssets, QuizCapitals, QuizChip, QuizFind, QuizGame, type QuizGameProps, QuizGlobe, type QuizGlobeProps, type QuizHint, type QuizLabel, type QuizMarkTip, type QuizMp, type QuizPin, QuizRace, QuizRail, type QuizReveal, QuizRound, QuizRoundTag, type QuizScreenProps, QuizSummary, REGION_VIEW, RING_LAYER, RING_SOURCE, type RailState, ResultPoints, type RoundRow, type RoundTier, type RunEnd, SATELLITE_STYLE, type ScreenPoint, type Sfx, Swap, TONES, type Tier, type Tones, type Translate, bumpChip, choiceState, clockSeconds, countUpValue, createConfetti, createIdSet, deadlineState, defaultCountryName, dockedInsets, easeInOutCubic, easeOutCubic, easeOutQuart, flagPalette, guessRate, hintPulse, insetsChanged, isHit, isSubmitted, languageName, latScale, loadShapes, metricsKey, mpCorrect, mpStreak, nextDigitMs, pitchForZoom, polygonsStyle, popPoints, preloadRound, railState, revealFlightMs, ringCardinals, roundRow, sideInsets, streakBurst, styleFor, tierOfAttempt, tierOfResult, tierOfRow, topInsets, trailingHits, useCountUp, usePresence, useTones, raceSecs };

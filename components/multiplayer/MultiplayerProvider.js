@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { signOut } from "@/components/auth/auth";
 import initWebsocket from "@/components/utils/initWebsocket";
+import { usesPanorama } from "../../shared/modes/catalog.js";
 import clientConfig from "@/clientConfig";
 import gameStorage from "@/components/utils/localStorage";
 import sendEvent from "@/components/utils/sendEvent";
@@ -28,6 +29,10 @@ export const initialMultiplayerState = {
     timePerRound: 30,
     location: "all",
     displayLocation: "All countries",
+    // Quiz mode + region (shared/modes/catalog.js). Always sent explicitly:
+    // the server keeps its current value for a missing field.
+    mode: "classic",
+    region: "all",
     progress: false,
   },
   joinOptions: {
@@ -36,6 +41,14 @@ export const initialMultiplayerState = {
     error: false,
   },
 };
+
+// A drop in a game or lobby keeps that screen for a short time, so a network
+// blip that the server's rejoin heals does not tear the game down and build
+// it again. The screen is reset only when the rejoin fails.
+// The server keeps a dropped seat for 30s (ws/ws.js disconnect purge). Giving up
+// sooner throws away a game the rejoin would still have restored.
+const HOLD_MS = 30000; // no socket by then: show "Connecting" as before
+const REPLAY_WAIT_MS = 2000; // verified, and the server sent no game: it is gone
 
 const MultiplayerCtx = createContext(null);
 
@@ -47,16 +60,30 @@ const NOOP_CTX = {
   subscribeMessages: () => () => {},
   sendMessage: () => false,
   ensureConnected: () => {},
+  rejoinPending: () => false,
+  socketOpen: () => false,
+  leaveHeldGame: () => {},
 };
 
-function sendVerify(ws) {
+export function partyLinkCode(search) {
+  const code = new URLSearchParams(search).get("party");
+  return /^[1-9]\d{5}$/.test(code) ? Number(code) : null;
+}
+
+// skipRejoin: the player left the game while the socket was down, so the
+// server must drop the seat, not replay the game.
+function sendVerify(ws, skipRejoin, partyLoginResume) {
   if (typeof window === "undefined" || !ws || ws.readyState !== 1) return;
   const inCrazyGames = isCrazyGamesHost();
 
   if (inCrazyGames) {
     if (window.verifyPayload) {
       try {
-        ws.send(window.verifyPayload);
+        // The payload was built once; a guest's rejoin code may be newer.
+        const payload = JSON.parse(window.verifyPayload);
+        payload.rejoinCode = gameStorage.getItem("rejoinCode");
+        if (skipRejoin) payload.skipRejoin = true;
+        ws.send(JSON.stringify(payload));
       } catch (e) {}
     }
     return;
@@ -69,29 +96,36 @@ function sendVerify(ws) {
     if (s) secret = s;
   } catch (e) {}
 
-  if (secret !== "not_logged_in") {
+  if (secret !== "not_logged_in" && !partyLoginResume) {
     window.verified = true;
   }
 
-  const hasPartyLink = new URLSearchParams(window.location.search).has("party");
+  const hasPartyLink = !!partyLinkCode(window.location.search);
   try {
     ws.send(
       JSON.stringify({
         type: "verify",
-        secret,
+        secret: partyLoginResume ? "not_logged_in" : secret,
+        partyLoginResume: partyLoginResume || undefined,
         tz,
         rejoinCode: gameStorage.getItem("rejoinCode"),
-        skipRejoin: hasPartyLink || undefined,
+        skipRejoin: skipRejoin || (!partyLoginResume && hasPartyLink) || undefined,
         platform: getPlatform(),
         // This bundle can render team parties / 2v2 duels; the server locks
         // team surfaces to clients that announce this (rollout gate).
         teamSupport: true,
+        // Same gate for the quiz modes (flags / shapes / languages).
+        quizModes: true,
+        partyQuizVersion: 2,
       })
     );
   } catch (e) {}
 }
 
 export function MultiplayerProvider({ children }) {
+  const [partyLoginSupported, setPartyLoginSupported] = useState(false);
+  const pendingPartyLogin = useRef(null);
+  const [partyQuizVersion, setPartyQuizVersion] = useState(0);
   const [ws, setWs] = useState(null);
   const [multiplayerState, setMultiplayerState] = useState(initialMultiplayerState);
   // Lazy-connect gate: provider lives in _app.js (so the connection survives
@@ -110,6 +144,106 @@ export function MultiplayerProvider({ children }) {
   useEffect(() => {
     wsRef.current = ws;
   }, [ws]);
+  const stateRef = useRef(multiplayerState);
+  useEffect(() => {
+    stateRef.current = multiplayerState;
+  }, [multiplayerState]);
+  // { held, deadline, replay } from a drop in a game until its rejoin is
+  // settled; `held` is true while the game is still on screen.
+  const holdRef = useRef(null);
+  // The player left a held game: the next verify says so (see sendVerify).
+  const skipRejoinRef = useRef(false);
+
+  // The connection fields stay; everything about the game goes.
+  const dropGame = () => setMultiplayerState((prev) => ({
+    ...initialMultiplayerState,
+    connected: prev.connected,
+    connecting: prev.connecting,
+    verified: prev.verified,
+    guestName: prev.guestName,
+    playerCount: prev.playerCount,
+    friendRequestCount: prev.friendRequestCount,
+    maxRetries: prev.maxRetries,
+    currentRetry: prev.currentRetry,
+  }));
+  const tellRejoinFailed = (lost) => messageHandlersRef.current.forEach((handler) => {
+    try {
+      handler({ type: "rejoinFailed", lost });
+    } catch (e) {}
+  });
+  const clearHold = () => {
+    const hold = holdRef.current;
+    if (!hold) return null;
+    clearTimeout(hold.deadline);
+    clearTimeout(hold.replay);
+    holdRef.current = null;
+    return hold;
+  };
+  // True from a drop in a held game until its rejoin is settled. A message
+  // for the game cannot reach the server before that.
+  const rejoinPending = useCallback(() => !!holdRef.current, []);
+  // Back during the hold. The caller clears the game state.
+  const leaveHeldGame = useCallback(() => {
+    clearHold();
+    skipRejoinRef.current = true;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // No socket by the deadline: the game comes off the screen.
+  const armDeadline = (hold) => {
+    hold.deadline = setTimeout(() => {
+      if (holdRef.current !== hold || !hold.held) return;
+      hold.held = false;
+      // The game already went another way (the player's own exit).
+      if (!stateRef.current.inGame) return;
+      dropGame();
+      tellRejoinFailed(true);
+    }, HOLD_MS);
+  };
+  // For a caller that cannot wait for the `ws` state to render.
+  const socketOpen = useCallback(() => !!wsRef.current, []);
+  const socketDropped = () => {
+    if (typeof window !== "undefined" && !window.isPageClosing) {
+      try {
+        sendEvent("multiplayer_disconnect");
+      } catch (e) {}
+    }
+    setWs(null);
+    setPartyQuizVersion(0);
+    setPartyLoginSupported(false);
+    wsRef.current = null;
+    const st = stateRef.current;
+    const canHold = typeof window !== "undefined" && !window.dontReconnect && !window.isPageClosing;
+    // `connecting` from this same update when the connect loop will run, so
+    // the status icon does not show "disconnected" for one frame first.
+    const reset = (prev) => ({
+      ...initialMultiplayerState,
+      connecting: canHold,
+      maxRetries: prev.maxRetries,
+      currentRetry: prev.currentRetry,
+    });
+    // Held quizzes block input until the server replays the room.
+    const canResume = st.inGame && st.gameData && (usesPanorama(st.gameData.mode) || st.gameData.runId || st.gameData.state === 'waiting');
+    if (!canHold || !(holdRef.current || canResume)) {
+      clearHold();
+      setMultiplayerState(reset);
+      return;
+    }
+    if (holdRef.current) {
+      // A second drop before the rejoin was settled. The first deadline
+      // stands, unless a verify reply had stopped it.
+      const hold = holdRef.current;
+      clearTimeout(hold.replay);
+      hold.replay = null;
+      if (hold.held && !hold.deadline) armDeadline(hold);
+    } else {
+      const hold = { held: true, replay: null };
+      armDeadline(hold);
+      holdRef.current = hold;
+    }
+    const held = holdRef.current.held;
+    setMultiplayerState((prev) => (held && prev.inGame
+      ? { ...prev, connected: false, connecting: true, verified: false }
+      : reset(prev)));
+  };
 
   const ensureConnected = useCallback(() => {
     // Self-embed guard: if this page is running inside an iframe of ITSELF
@@ -163,6 +297,18 @@ export function MultiplayerProvider({ children }) {
     return false;
   }, []);
 
+  // Measure the visible session across routes, including menus and queues.
+  useEffect(() => {
+    if (!ws || !multiplayerState.verified) return;
+    const report = () => sendMessage({ type: "pong", visible: document.visibilityState === "visible" });
+    const timer = setInterval(() => { if (!document.hidden) report(); }, 30000);
+    document.addEventListener("visibilitychange", report);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", report);
+    };
+  }, [ws, multiplayerState.verified, sendMessage]);
+
   // Connect / reconnect loop. Runs whenever ws is null and we're not already
   // connecting (which mirrors the prior in-Home logic). Lives in the provider
   // so route changes between pages don't tear down the connection.
@@ -170,7 +316,9 @@ export function MultiplayerProvider({ children }) {
     if (typeof window === "undefined") return;
     if (!connectionEnabled) return;
     if (ws) return;
-    if (multiplayerState.connecting || multiplayerState.connected) return;
+    // No `connecting` check: a drop sets it itself (see socketDropped), and
+    // a loop that is already running never sees `ws` change under it.
+    if (multiplayerState.connected) return;
     if (window.dontReconnect) return;
 
     let cancelled = false;
@@ -193,8 +341,8 @@ export function MultiplayerProvider({ children }) {
             newWs = await initWebsocket(clientConfig().websocketUrl, null, 5000, 0);
             break;
           } catch (error) {
-            console.log(`Connection attempt ${currentAttempt}/${maxAttempts} failed`);
             if (currentAttempt < maxAttempts) {
+              console.warn(`Connection attempt ${currentAttempt}/${maxAttempts} failed`, error.message);
               currentAttempt++;
               await new Promise((resolve) => setTimeout(resolve, 5000));
             } else {
@@ -218,6 +366,8 @@ export function MultiplayerProvider({ children }) {
           // wiring up its own subscriber.
           attachWsHandlers(newWs);
 
+          // Now, not after the render: a reply can arrive first.
+          wsRef.current = newWs;
           setWs(newWs);
           setMultiplayerState((prev) => ({
             ...prev,
@@ -227,7 +377,7 @@ export function MultiplayerProvider({ children }) {
             error: false,
           }));
 
-          sendVerify(newWs);
+          sendVerify(newWs, skipRejoinRef.current, pendingPartyLogin.current);
         } else {
           console.error("WebSocket connection failed after all retries");
           setMultiplayerState((prev) => ({
@@ -275,7 +425,48 @@ export function MultiplayerProvider({ children }) {
         return;
       }
 
+      const hold = holdRef.current;
+      if (hold && data.type === "verify") {
+        // The server replays the game right after this when the seat is kept.
+        // The socket is back, so the replay wait decides now, not the deadline.
+        if (hold.held) {
+          clearTimeout(hold.deadline);
+          hold.deadline = null;
+        }
+        clearTimeout(hold.replay);
+        hold.replay = setTimeout(() => {
+          if (holdRef.current !== hold) return;
+          clearHold();
+          // After the deadline the player was already told and sent home.
+          if (!hold.held || !stateRef.current.inGame) return;
+          dropGame();
+          tellRejoinFailed(false);
+        }, REPLAY_WAIT_MS);
+      } else if (hold && data.type === "game") {
+        clearHold();
+        // The same round carries on in place. Anything else (the game moved
+        // on while we were away) goes through the fresh-rejoin path.
+        const was = stateRef.current.gameData;
+        const loc = (gd) => gd?.locations?.[data.curRound - 1];
+        if (hold.held && (!was || was.state !== data.state || was.curRound !== data.curRound || was.code !== data.code || was.mode !== data.mode || was.runId !== data.runId
+          || loc(was)?.lat !== loc(data)?.lat || loc(was)?.long !== loc(data)?.long)) {
+          data.rejoinFresh = true;
+        } else if (hold.held) {
+          // The same round, kept through the drop: home sends its pin again.
+          data.afterDrop = true;
+        }
+      } else if (hold && data.type === "gameShutdown") {
+        clearHold();
+        // The game on screen ended while we were away: home says so.
+        if (hold.held) data.afterDrop = true;
+      }
+
       if (data.type === "verify") {
+        // A guest can log in on the same socket without verified changing.
+        if (socket === wsRef.current) sendMessage({ type: "pong", visible: document.visibilityState === "visible" });
+        setPartyLoginSupported(data.partyLoginSupported === true);
+        setPartyQuizVersion(data.partyQuizVersion ?? 0);
+        skipRejoinRef.current = false;
         setMultiplayerState((prev) => ({
           ...prev,
           connected: true,
@@ -337,33 +528,16 @@ export function MultiplayerProvider({ children }) {
       });
     };
 
-    socket.onclose = () => {
-      if (typeof window !== "undefined" && !window.isPageClosing) {
-        try {
-          sendEvent("multiplayer_disconnect");
-        } catch (e) {}
-      }
-      setWs(null);
-      setMultiplayerState((prev) => ({
-        ...initialMultiplayerState,
-        maxRetries: prev.maxRetries,
-        currentRetry: prev.currentRetry,
-      }));
+    // Once per socket: an error is followed by a close.
+    let dropped = false;
+    const onDrop = () => {
+      if (dropped) return;
+      dropped = true;
+      socketDropped();
     };
+    socket.onclose = onDrop;
 
-    socket.onerror = () => {
-      if (typeof window !== "undefined" && !window.isPageClosing) {
-        try {
-          sendEvent("multiplayer_disconnect");
-        } catch (e) {}
-      }
-      setWs(null);
-      setMultiplayerState((prev) => ({
-        ...initialMultiplayerState,
-        maxRetries: prev.maxRetries,
-        currentRetry: prev.currentRetry,
-      }));
-    };
+    socket.onerror = onDrop;
   }
 
   // Memoized: this provider is mounted in _app.js above the entire app, so a
@@ -371,13 +545,19 @@ export function MultiplayerProvider({ children }) {
   // provider render and defeats any memo boundary that reads the context.
   const value = useMemo(() => ({
     ws,
+    partyQuizVersion,
+    partyLoginSupported,
+    pendingPartyLogin,
     setWs,
     multiplayerState,
     setMultiplayerState,
     subscribeMessages,
     sendMessage,
     ensureConnected,
-  }), [ws, setWs, multiplayerState, setMultiplayerState, subscribeMessages, sendMessage, ensureConnected]);
+    rejoinPending,
+    socketOpen,
+    leaveHeldGame,
+  }), [ws, partyQuizVersion, partyLoginSupported, setWs, multiplayerState, setMultiplayerState, subscribeMessages, sendMessage, ensureConnected, rejoinPending, socketOpen, leaveHeldGame]);
 
   return <MultiplayerCtx.Provider value={value}>{children}</MultiplayerCtx.Provider>;
 }

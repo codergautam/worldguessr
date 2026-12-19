@@ -436,20 +436,6 @@ export default function DailyChallengeScreen({
   // effect above driving latLong, nothing for us to do here.
   const loadLocation = useCallback(() => {}, []);
 
-  const handleStart = useCallback(() => {
-    // DQ from an earlier attempt today locks the date — surface the same
-    // modal we show mid-game rather than letting them queue a new run.
-    if (results?.user?.disqualifiedToday) {
-      setShowDisqualifiedModal(true);
-      return;
-    }
-    if (results?.user?.playedToday) {
-      setPhase('results');
-      return;
-    }
-    setPhase('confirming');
-  }, [results]);
-
   const handleConfirmStart = useCallback(() => {
     // Defensive reset — if this component instance somehow plays again, we
     // don't want yesterday's prefetched submit shorting out today's results.
@@ -470,6 +456,25 @@ export default function DailyChallengeScreen({
       setPhase('loading');
     }
   }, [locationData]);
+
+  const dailyUser = results?.user || landingBootstrap?.userData;
+  const handleStart = useCallback(() => {
+    // DQ from an earlier attempt today locks the date — surface the same
+    // modal we show mid-game rather than letting them queue a new run.
+    if (dailyUser?.disqualifiedToday) {
+      setShowDisqualifiedModal(true);
+      return;
+    }
+    if (dailyUser?.playedToday) {
+      setPhase('results');
+      return;
+    }
+    if (dailyUser?.daysPlayed || dailyUser?.history?.length) {
+      handleConfirmStart();
+      return;
+    }
+    setPhase('confirming');
+  }, [dailyUser, handleConfirmStart]);
 
   const handleRoundsComplete = useCallback(async (completedLocations) => {
     // Fast path: the background prefetch already submitted with the matching
@@ -607,7 +612,7 @@ export default function DailyChallengeScreen({
       <DailyLanding
         today={today}
         distribution={results?.distribution || null}
-        userData={results?.user || landingBootstrap?.userData}
+        userData={dailyUser}
         isLoggedIn={!!session?.token?.secret}
         // Read off the session rather than added to the daily results payload:
         // the top-100 rows carry their own sku from the leaderboard endpoint,

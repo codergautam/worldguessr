@@ -64,6 +64,7 @@ public/wiki
 /.claude
 vali-data/*
 mapgens/*.txt
+mapgens/aeuw.json
 mapgens/*-locations.json
 mapgens/*/*-locations.json
 mapgens/*/*.txt

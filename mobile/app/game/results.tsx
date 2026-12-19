@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Animated,
+  Easing,
   Linking,
   Platform,
   useWindowDimensions,
@@ -40,11 +41,16 @@ import StampsEarnedDisplay from '../../src/components/multiplayer/StampsEarnedDi
 import EmoteReactions from '../../src/components/multiplayer/EmoteReactions';
 import GameChat from '../../src/components/multiplayer/GameChat';
 import TeamScoreline from '../../src/components/multiplayer/TeamScoreline';
+import { savedPartyQuiz, type SavedQuizParty } from '@shared/modes/history';
 import BackButton from '../../src/components/ui/BackButton';
 import ReviewPromptModal from '../../src/components/ReviewPromptModal';
+import QuizRoundTag, { type QuizRoundInfo } from '../../src/components/quiz/QuizRoundTag';
+import { quizOf } from '@shared/modes/client';
+import { usesPanorama } from '@shared/modes/catalog';
 import { useReviewPrompt } from '../../src/hooks/useReviewPrompt';
 
 import { spacing, fontSizes, borderRadius } from '../../src/styles/theme';
+import useCountUp from '../../src/hooks/useCountUp';
 
 // The sheet head compacts as the panel opens (smaller type, tighter padding).
 // The gradient's bottom padding also rides panelAnim, so it needs an
@@ -159,11 +165,16 @@ interface RoundResult {
   teamRoundScores?: { a: number; b: number } | null;
   teamDamage?: number | null;
   teamDamageMultiplier?: number | null;
+  /** Quiz rounds: what the round showed, for QuizRoundTag. Unset on Street View rounds. */
+  mode?: string;
+  country?: string;
+  lang?: string;
+  text?: string;
 }
 
 interface LiveRoundHistoryEntry {
   round: number;
-  location: {
+  location: QuizRoundInfo & {
     lat: number;
     long: number;
     panoId?: string;
@@ -205,6 +216,22 @@ function getStars(percentage: number): StarColor[] {
   return [STAR_PLATINUM, STAR_PLATINUM, STAR_PLATINUM];
 }
 
+
+const SCORE_COUNT_MS = 1200;
+const STAR_STAGGER_MS = 300;
+const STAR_ENTRANCE_MS = 520;
+
+// Counter ticks stay inside these leaves so the results screen itself renders
+// once instead of on every frame of the count-up.
+function ScoreCountText({ target, style }: { target: number; style: any }) {
+  const value = useCountUp(target, true, SCORE_COUNT_MS);
+  return <Animated.Text style={style}>{value.toLocaleString()}</Animated.Text>;
+}
+
+function XpEarnedText({ target, style }: { target: number; style: any }) {
+  const value = useCountUp(target, true, SCORE_COUNT_MS);
+  return <Text style={style}>{t('xpEarnedBadge', { xp: value })}</Text>;
+}
 
 // Same thresholds as web's getPointsColor (3000/1500) so the points text
 // colour stays consistent with the embedded results map across platforms.
@@ -280,6 +307,10 @@ function transformLiveRounds(history: LiveRoundHistoryEntry[], myId: string): Ro
       actualLat: round.location.lat,
       actualLong: round.location.long,
       panoId: round.location.panoId,
+      mode: round.location.mode,
+      country: round.location.country,
+      lang: round.location.lang,
+      text: round.location.text,
       points: mine?.points ?? 0,
       distance,
       timeTaken: mine?.timeTaken,
@@ -406,6 +437,10 @@ export default function GameResultsScreen() {
   // state stay readable here.
   const mpHost = useMultiplayerStore((s) => s.gameData?.host);
   const mpState = useMultiplayerStore((s) => s.gameData?.state);
+  const mpRoomId = useMultiplayerStore((s) => s.gameData?.gameId);
+  const mpRunId = useMultiplayerStore((s) => s.gameData?.runId);
+  const mpMode = useMultiplayerStore((s) => s.gameData?.mode);
+  const resultIdentity = useRef({ room: mpRoomId, run: mpRunId, mode: mpMode });
 
   // Stamps receipt — SUBSCRIBED, for the same reason the league is: it lands
   // after this screen mounts (the grants sit behind the game save), so a
@@ -453,6 +488,8 @@ export default function GameResultsScreen() {
       || soloRequeue2v2);
 
   // History mode: fetch game details and transform into RoundResult[]
+  const [quizHistory, setQuizHistory] = useState<SavedQuizParty | null>(null);
+  const closeQuizLayer = useRef<(() => boolean) | null>(null);
   const [historyLoading, setHistoryLoading] = useState(!!gameId && !rounds);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyData, setHistoryData] = useState<{ score: number; rounds: RoundResult[] } | null>(null);
@@ -467,7 +504,7 @@ export default function GameResultsScreen() {
     total: number;
     lines: Array<{ reason: string; amount: number }>;
   } | null>(null);
-  const [multiplayerInfo, setMultiplayerInfo] = useState<MultiplayerInfo | null>(null);
+  const [historyMultiplayerInfo, setHistoryMultiplayerInfo] = useState<MultiplayerInfo | null>(null);
 
   useEffect(() => {
     if (!gameId || rounds) return;
@@ -476,6 +513,11 @@ export default function GameResultsScreen() {
         const secret = useAuthStore.getState().secret;
         if (!secret) { setHistoryError(t('notAuthenticated')); setHistoryLoading(false); return; }
         const data = await api.gameDetails(secret, gameId);
+        const party = isHistoryView && savedPartyQuiz(data.game);
+        if (party) {
+          setQuizHistory(party);
+          return;
+        }
         const game = data.game as any;
         const myId: string = game.currentUserId;
         const myPlayer = game.players.find((p: any) => p.accountId === myId);
@@ -560,6 +602,10 @@ export default function GameResultsScreen() {
               teamRoundScores: round.teamRoundScores ?? null,
               teamDamage: round.teamDamage ?? null,
               teamDamageMultiplier: round.teamDamageMultiplier ?? null,
+              mode: round.location.mode,
+              country: round.location.country,
+              lang: round.location.lang,
+              text: round.location.text,
             };
           });
 
@@ -592,7 +638,7 @@ export default function GameResultsScreen() {
             game.result?.winningTeam === 'a' || game.result?.winningTeam === 'b'
               ? game.result.winningTeam
               : null;
-          setMultiplayerInfo({
+          setHistoryMultiplayerInfo({
             gameType: game.gameType,
             // playerId MUST be the API's remapped id (accountId for logged-in,
             // raw connection id for bots/guests) — the SAME id-space keying
@@ -644,11 +690,12 @@ export default function GameResultsScreen() {
       }
     };
     fetchHistory();
-  }, [gameId]);
+  }, [gameId, isHistoryView, rounds]);
 
-  // Build multiplayer info from live game params
-  useEffect(() => {
-    if (!isLiveMultiplayer || !playersParam) return;
+  // Built during render, not in an effect, so a duel's first frame already
+  // shows its Victory/Defeat header instead of the solo stars and score.
+  const liveMultiplayerInfo = useMemo<MultiplayerInfo | null>(() => {
+    if (!isLiveMultiplayer || !playersParam) return null;
     try {
       const players = JSON.parse(playersParam);
       const duelEnd = liveDuelEnd;
@@ -674,7 +721,7 @@ export default function GameResultsScreen() {
         : players;
       const myTeam = isTeam ? (teamOf(myId) ?? null) : null;
 
-      setMultiplayerInfo({
+      return {
         // The duel:true trap — a team2v2 duelEnd must NEVER classify as
         // ranked_duel: that made Play Again requeue 1v1 RANKED and rendered
         // the end screen as you-vs-one-arbitrary-player.
@@ -694,7 +741,9 @@ export default function GameResultsScreen() {
           // teamGame duelEnd players carry score; the 2v2 shape doesn't —
           // backfill from the params roster.
           totalPoints: p.score ?? players.find((lp: any) => lp.id === p.id)?.score ?? 0,
-          elo: duelEnd && !isTeam && p.id === myId
+          // 1v1 duels and ranked 2v2 carry oldElo/newElo; unrated team games
+          // leave them out.
+          elo: duelEnd && p.id === myId && (!isTeam || typeof duelEnd.oldElo === 'number')
             ? {
                 before: duelEnd.oldElo,
                 after: duelEnd.newElo,
@@ -735,9 +784,12 @@ export default function GameResultsScreen() {
         myTeam,
         autoPaired: duelEnd?.autoPaired,
         teamHostId: duelEnd?.teamHostId ?? null,
-      });
-    } catch {}
+      };
+    } catch {
+      return null;
+    }
   }, [isLiveMultiplayer, playersParam, liveDuelEnd, rounds, liveMyIdParam, duelParam]);
+  const multiplayerInfo = liveMultiplayerInfo ?? historyMultiplayerInfo;
 
   // Team pin coloring for the results map (embed `teams` prop): playerId →
   // 'a'|'b' from the FROZEN duelEnd roster (the server's end-of-game
@@ -859,6 +911,8 @@ export default function GameResultsScreen() {
         guessLong: r.guessLong,
         points: r.points,
         panoId: r.panoId,
+        // Quiz rounds have no pano: the map popup drops Open in Maps.
+        noPano: !usesPanorama(r.mode),
         players: (r.opponents ?? []).reduce(
           (acc, o) => {
             acc[o.playerId] = {
@@ -939,75 +993,41 @@ export default function GameResultsScreen() {
   // Animated panel height for smooth expand/collapse
   const panelAnim = useRef(new Animated.Value(0)).current; // 0 = collapsed, 1 = expanded
 
-  // Animated score counter
-  const animatedValue = useRef(new Animated.Value(0)).current;
-  const [displayScore, setDisplayScore] = useState(0);
-  const animatedXpValue = useRef(new Animated.Value(0)).current;
-  const [displayXp, setDisplayXp] = useState(0);
-
+  // Score-graded celebration once the headline count-up lands. Normalize the
+  // multi-round total to the per-guess 0–5000 scale (average per round) so it
+  // maps onto the same intensity tiers as a single guess.
   useEffect(() => {
-    animatedValue.setValue(0);
-    const listener = animatedValue.addListener(({ value }) => {
-      setDisplayScore(Math.round(value));
-    });
-
-    Animated.timing(animatedValue, {
-      toValue: score,
-      duration: 1200,
-      easing: (t: number) => 1 - Math.pow(1 - t, 3),
-      useNativeDriver: false,
-    }).start(({ finished }) => {
-      // Score-graded celebration once the headline total lands. Normalize the
-      // multi-round total to the per-guess 0–5000 scale (average per round) so
-      // it maps onto the same intensity tiers as a single guess.
-      if (finished && score > 0) {
-        hapticForScore(score / Math.max(1, parsedRounds.length));
-      }
-    });
-
-    return () => {
-      animatedValue.removeListener(listener);
-    };
+    if (score <= 0) return undefined;
+    const timer = setTimeout(
+      () => hapticForScore(score / Math.max(1, parsedRounds.length)),
+      SCORE_COUNT_MS,
+    );
+    return () => clearTimeout(timer);
   }, [score]);
 
-  useEffect(() => {
-    animatedXpValue.setValue(0);
-    const listener = animatedXpValue.addListener(({ value }) => {
-      setDisplayXp(Math.round(value));
-    });
-
-    Animated.timing(animatedXpValue, {
-      toValue: totalXpEarned,
-      duration: 1200,
-      easing: (t: number) => 1 - Math.pow(1 - t, 3),
-      useNativeDriver: false,
-    }).start();
-
-    return () => {
-      animatedXpValue.removeListener(listener);
-    };
-  }, [totalXpEarned]);
-
-  // Star entrance animations
-  const starAnims = useRef(stars.map(() => new Animated.Value(0))).current;
+  // Star entrance. Sized for the most stars a result can show: a history
+  // replay learns its score after mount, and the row only renders (and so
+  // only starts its entrance) once the details have loaded. Opacity and
+  // rotation are clamped below, so the back-out overshoot only scales the
+  // star and never dims or swings it after it lands.
+  const starAnims = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
   const [starGlyphHeight, setStarGlyphHeight] = useState(0);
 
   useEffect(() => {
-    starAnims.forEach((anim, i) => {
-      anim.setValue(0);
-    });
-    Animated.stagger(
-      300,
-      starAnims.map((anim) =>
-        Animated.spring(anim, {
+    if (historyLoading) return;
+    starAnims.forEach((anim) => anim.setValue(0));
+    Animated.parallel(
+      starAnims.map((anim, i) =>
+        Animated.timing(anim, {
           toValue: 1,
-          friction: 4,
-          tension: 80,
+          duration: STAR_ENTRANCE_MS,
+          delay: i * STAR_STAGGER_MS,
+          easing: Easing.out(Easing.back(1.6)),
           useNativeDriver: true,
         }),
       ),
     ).start();
-  }, []);
+  }, [historyLoading]);
 
   // Round item slide-in animations
   const roundAnims = useRef(parsedRounds.map(() => new Animated.Value(0))).current;
@@ -1027,12 +1047,6 @@ export default function GameResultsScreen() {
     ).start();
   }, []);
 
-  const handleRoundPress = useCallback((index: number) => {
-    // Toggle round focus. The embedded results map watches `activeRound` and
-    // does its own camera fit/zoom, so there's nothing to drive from here.
-    setActiveRound((prev) => (prev === index ? null : index));
-  }, []);
-
   const settlePanel = useCallback((expanding: boolean) => {
     setDetailsExpanded(expanding);
     Animated.spring(panelAnim, {
@@ -1042,6 +1056,11 @@ export default function GameResultsScreen() {
       useNativeDriver: false,
     }).start();
   }, [panelAnim]);
+
+  const handleRoundPress = (index: number) => {
+    setActiveRound((prev) => (prev === index ? null : index));
+    if (!isLandscape) settlePanel(false);
+  };
 
   const toggleDetails = useCallback(() => {
     haptics.light();
@@ -1208,7 +1227,7 @@ export default function GameResultsScreen() {
     // cannot save the replace either: expo-router 6's Stack applies
     // filterSingular only to PUSH/NAVIGATE actions (StackClient.js), so on
     // REPLACE it is silently ignored. Safe for SP: no unmount path calls
-    // leaveGame, beforeRemove passes through unfocused, and the location pool
+    // leaveGame, the removal guard passes unfocused removals through, and the location pool
     // is module-level.
     if (resetRootStackTo(rootNavRef, 'game/[id]', replayParams)) return;
     // Fallback (stack not in the expected shape): DISMISS-THEN-PUSH.
@@ -1226,7 +1245,10 @@ export default function GameResultsScreen() {
   // to the MultiplayerLobby (TransitionCurtain masks it). Pop THIS results route
   // (one level — never dismissAllSafe, which would go home) so the 300ms 'fade'
   // crossfades results→lobby on the shared backdrop. Ref-guarded against double
-  // dismiss; host-gated so non-hosts keep their current behavior.
+  // dismiss. Every member, not only the host: a member left on this screen
+  // sees none of the lobby or the next game under it, and the only exit
+  // offered is to leave the party. A member who missed 'waiting' (the game
+  // already runs again) is popped too.
   //
   // The SAME mechanic serves the 2v2 "Back" (teamDuelBack): the server restages
   // us in a fresh 'waiting' staging lobby, [id].tsx beneath re-renders as the
@@ -1235,12 +1257,15 @@ export default function GameResultsScreen() {
   // nav owner handles its navigation (dismissAll + push /queue).
   const partyLobbyDismissed = useRef(false);
   useEffect(() => {
-    if (!isPartyHost && !is2v2Game) return;
-    if (mpState === 'waiting' && !partyLobbyDismissed.current) {
+    if (!isPrivateParty && !is2v2Game) return;
+    const saved = resultIdentity.current;
+    const changed = !!mpRoomId && (mpRoomId !== saved.room || mpRunId !== saved.run || mpMode !== saved.mode);
+    const movedOn = isPrivateParty ? !!mpState && (mpState !== 'end' || changed) : mpState === 'waiting';
+    if (movedOn && !partyLobbyDismissed.current) {
       partyLobbyDismissed.current = true;
       router.canGoBack() ? router.back() : dismissAllSafe();
     }
-  }, [isPartyHost, is2v2Game, mpState, router]);
+  }, [isPrivateParty, is2v2Game, mpState, mpRoomId, mpRunId, mpMode, router]);
 
   // 2v2 Back → fresh staging lobby. Send-only: the lobby snapshot drives the
   // dismissal above (dead-game senders get restaged too — never a dead click).
@@ -1262,13 +1287,10 @@ export default function GameResultsScreen() {
     // No haptic here: the back button taps fire it via the shared BackButton, and
     // the standalone Home CTA fires it inline — keeping it out avoids a double buzz.
     //
-    // Private parties confirm the exit (ruling: member confirm in ALL states
-    // INCLUDING results; the host's exit from here disbands the party for
-    // everyone, so it gets the disband confirm). Matchmade games (1v1/2v2)
-    // are over — leaving costs nothing, no confirm.
+    // Confirm only when leaving could affect another party member.
     if (isLiveMultiplayer && isPrivateParty) {
-      const stillInParty = !!useMultiplayerStore.getState().gameData;
-      if (stillInParty) {
+      const party = useMultiplayerStore.getState().gameData;
+      if (party && !(party.state === 'end' && party.players?.length === 1)) {
         Alert.alert(
           t('areYouSure'),
           isPartyHost
@@ -1282,6 +1304,10 @@ export default function GameResultsScreen() {
                 : t('leaveParty'),
               style: 'destructive',
               onPress: () => {
+                // A host reset can dismiss results while this alert is open.
+                const live = useMultiplayerStore.getState().gameData;
+                if (!live || live.gameId !== party.gameId || live.runId !== party.runId
+                  || live.state !== 'end' || live.host !== isPartyHost) return;
                 useMultiplayerStore.getState().leaveGame();
                 dismissAllSafe();
               },
@@ -1311,6 +1337,7 @@ export default function GameResultsScreen() {
   }, [isLiveMultiplayer, isPrivateParty, isPartyHost]);
   const handleBackPress = useCallback(() => {
     if (isHistoryView) {
+      if (closeQuizLayer.current?.()) return;
       router.back();
       return;
     }
@@ -1353,7 +1380,7 @@ export default function GameResultsScreen() {
 
   // ── Helper: find my ELO data for duel header ─────────────
   const myEloData = useMemo(() => {
-    if (!multiplayerInfo?.isDuel) return null;
+    if (!multiplayerInfo?.isDuel && !multiplayerInfo?.team2v2) return null;
     const me = multiplayerInfo.players.find(p => p.playerId === multiplayerInfo.myId);
     return me?.elo ?? null;
   }, [multiplayerInfo]);
@@ -1495,7 +1522,7 @@ export default function GameResultsScreen() {
         } catch (err) {
           console.log('Error submitting report for', target.username, err);
           failures.push({
-            name: target.username || 'Player',
+            name: target.username || t('player'),
             message:
               err instanceof Error && err.message
                 ? err.message
@@ -1516,7 +1543,7 @@ export default function GameResultsScreen() {
       if (succeeded.size > 0) {
         const names = realTargets
           .filter((p) => succeeded.has(p.playerId))
-          .map((p) => p.username || 'Player')
+          .map((p) => p.username || t('player'))
           .join(', ');
         feedback.push({
           type: 'success',
@@ -1554,6 +1581,16 @@ export default function GameResultsScreen() {
         <Pressable onPress={() => router.back()} style={{ marginTop: 16 }}>
           <Text style={{ color: '#4CAF50', fontFamily: 'Lexend-SemiBold' }}>{t('back')}</Text>
         </Pressable>
+      </View>
+    );
+  }
+  if (quizHistory) {
+    // Keep the embedded globe out of the Street View results startup path.
+    const QuizWebView = require('../../src/components/quiz/QuizWebView').default as typeof import('../../src/components/quiz/QuizWebView').default;
+    return (
+      <View style={styles.root}>
+        <QuizWebView party={quizHistory} closeLayerRef={closeQuizLayer} onPartyIntent={() => {}} onExit={handleBackPress} />
+        <BackButton style={{ position: 'absolute', top: insets.top + 8, left: insets.left + 12 }} onPress={handleBackPress} />
       </View>
     );
   }
@@ -1619,7 +1656,7 @@ export default function GameResultsScreen() {
               myTeam={multiplayerInfo.myTeam ?? null}
             />
           )}
-          {multiplayerInfo.isDuel && myEloData && typeof myEloData.before === 'number' && typeof myEloData.after === 'number' && (
+          {(multiplayerInfo.isDuel || multiplayerInfo.team2v2) && myEloData && typeof myEloData.before === 'number' && typeof myEloData.after === 'number' && (
             <EloChangeDisplay
               oldElo={myEloData.before}
               newElo={myEloData.after}
@@ -1628,8 +1665,10 @@ export default function GameResultsScreen() {
               placement={myEloData.placement}
               // Server-computed league beats the local cutoff table. The ws
               // `elo` message stamps it into authStore right before this
-              // screen mounts, so it is the freshest tier we have.
-              serverLeague={myLeague}
+              // screen mounts, so it is the freshest tier we have. It is the
+              // 1v1 league, so ranked 2v2 resolves its own from the table.
+              serverLeague={multiplayerInfo.team2v2 ? undefined : myLeague}
+              label={multiplayerInfo.team2v2 ? t('elo2v2Rating') : undefined}
             />
           )}
           {/* Stamps receipt. Hidden during placement so the first ranked result
@@ -1666,24 +1705,20 @@ export default function GameResultsScreen() {
                 key={i}
                 style={{
                   transform: [
+                    { scale: starAnims[i] },
                     {
-                      scale: starAnims[i]
-                        ? starAnims[i].interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0, 1],
-                          })
-                        : 1,
-                    },
-                    {
-                      rotate: starAnims[i]
-                        ? starAnims[i].interpolate({
-                            inputRange: [0, 0.5, 1],
-                            outputRange: ['-180deg', '-90deg', '0deg'],
-                          })
-                        : '0deg',
+                      rotate: starAnims[i].interpolate({
+                        inputRange: [0, 1],
+                        outputRange: ['-120deg', '0deg'],
+                        extrapolate: 'clamp',
+                      }),
                     },
                   ],
-                  opacity: starAnims[i] || 1,
+                  opacity: starAnims[i].interpolate({
+                    inputRange: [0, 0.5],
+                    outputRange: [0, 1],
+                    extrapolate: 'clamp',
+                  }),
                 }}
               >
                 {/* Expo's icon ref cannot accept JS-driven setNativeProps.
@@ -1731,7 +1766,7 @@ export default function GameResultsScreen() {
                 { top: lerp(spacing.lg, spacing.sm), right: lerp(spacing.lg, spacing.md) },
               ]}
             >
-              <Text style={styles.totalXpBadgeText}>{t('xpEarnedBadge', { xp: displayXp })}</Text>
+              <XpEarnedText target={totalXpEarned} style={styles.totalXpBadgeText} />
             </Animated.View>
           )}
           {/* Multiplayer rank */}
@@ -1748,9 +1783,10 @@ export default function GameResultsScreen() {
           scoreline) — no personal "out of N points" in any of them. */}
       {!multiplayerInfo?.isDuel && !multiplayerInfo?.team2v2 && !multiplayerInfo?.teamGame && (
         <>
-          <Animated.Text style={[styles.scoreValue, { fontSize: lerp(styles.scoreValue.fontSize, 30) }]}>
-            {displayScore.toLocaleString()}
-          </Animated.Text>
+          <ScoreCountText
+            target={score}
+            style={[styles.scoreValue, { fontSize: lerp(styles.scoreValue.fontSize, 30) }]}
+          />
           <Animated.Text
             style={[
               styles.scoreSubtitle,
@@ -2084,7 +2120,7 @@ export default function GameResultsScreen() {
               <Text style={[styles.modalTitle, { flex: 1, marginBottom: 0 }]} numberOfLines={2}>
                 {inPickerStep
                   ? t('reportAPlayer')
-                  : `${t('report')} ${selectedNames || 'Player'}`}
+                  : t('reportPlayersTitle', { names: selectedNames || t('player') })}
               </Text>
               <Pressable onPress={closeReportModal} hitSlop={8} accessibilityLabel={t('cancel')}>
                 <Ionicons name="close" size={22} color="rgba(255,255,255,0.7)" />
@@ -2394,7 +2430,9 @@ export default function GameResultsScreen() {
                     {round.timeTaken != null && round.timeTaken > 0 && (
                       <Text style={styles.roundTimeText}>⏱️ {formatTime(round.timeTaken)}</Text>
                     )}
-                    {round.actualLat != null && round.actualLong != null && (
+                    <QuizRoundTag round={round} lang={language} />
+                    {/* Quiz rounds have no pano to open. */}
+                    {!quizOf(round.mode) && round.actualLat != null && round.actualLong != null && (
                       <Pressable
                         onPress={() => openInGoogleMaps(round.actualLat!, round.actualLong!, round.panoId)}
                         style={({ pressed }) => [
@@ -2409,9 +2447,12 @@ export default function GameResultsScreen() {
                     )}
                   </View>
                 ) : (
-                  <Text style={[styles.roundPts, { color: getPointsColor(round.points) }]}>
-                    {t('ptsCount', { points: round.points.toLocaleString() })}
-                  </Text>
+                  <View style={styles.roundHeaderRight}>
+                    <QuizRoundTag round={round} lang={language} />
+                    <Text style={[styles.roundPts, { color: getPointsColor(round.points) }]}>
+                      {t('ptsCount', { points: round.points.toLocaleString() })}
+                    </Text>
+                  </View>
                 )}
               </View>
 
@@ -2603,7 +2644,7 @@ export default function GameResultsScreen() {
               mapType={mapType}
               lang={language}
               onOpenMaps={({ lat, lng, panoId }) => openInGoogleMaps(lat, lng, panoId)}
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
               rounds={resultsRounds}
               activeRound={activeRound}
               isDuel={!!multiplayerInfo?.isDuel}
@@ -2666,7 +2707,7 @@ export default function GameResultsScreen() {
   const collapsedHeight = collapsedContentHeight > 0
     ? collapsedContentHeight + COLLAPSED_SHEET_BOTTOM_PAD
     : Math.min(height * 0.35, 240 + COLLAPSED_SHEET_BOTTOM_PAD);
-  const expandedHeight = height * 0.68;
+  const expandedHeight = height - insets.top - 72; // Leave the map's top controls accessible.
   panelTravelRef.current = Math.max(1, expandedHeight - collapsedHeight);
 
   const animatedPanelHeight = panelAnim.interpolate({
@@ -2676,13 +2717,14 @@ export default function GameResultsScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Full-screen map */}
+      {/* Fit pins above the resting sheet, extending under its rounded corners.
+          Keep this viewport fixed during the slide so the camera can fly smoothly. */}
       <EmbeddedMap
         route="results"
         mapType={mapType}
         lang={language}
         onOpenMaps={({ lat, lng, panoId }) => openInGoogleMaps(lat, lng, panoId)}
-        style={StyleSheet.absoluteFillObject}
+        style={[StyleSheet.absoluteFill, { bottom: collapsedHeight - styles.portraitPanel.borderTopLeftRadius }]}
         rounds={resultsRounds}
         activeRound={activeRound}
         isDuel={!!multiplayerInfo?.isDuel}
@@ -3022,6 +3064,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 1,
   },
   // Web shows the time using `.round-points` (bold white) — mirror it.
   roundTimeText: {

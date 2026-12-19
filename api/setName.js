@@ -10,6 +10,7 @@ import UserStatsService from "../components/utils/userStatsService.js";
 import ModerationLog from "../models/ModerationLog.js";
 import Report from "../models/Report.js";
 import NameChangeRequest from "../models/NameChangeRequest.js";
+import { sanitizeAcquisition } from "../components/utils/attribution.js";
 
 export default async function handler(req, res) {
   // Only allow POST requests
@@ -35,6 +36,17 @@ export default async function handler(req, res) {
   // Make sure the username is unique (case-insensitive)
   // Uses collation index for fast O(log n) lookup instead of slow regex scan
   if (await isUsernameTaken(username)) {
+    // The client's own retry: retryFetch re-sends to the fallback host when
+    // the first request takes over 4s, and that first request already saved
+    // this exact name. Answer success instead of "taken" (which pushed the
+    // player into an unwanted rename). Never renamed = this was its first
+    // name, which the client's one sign_up depends on.
+    // (lastNameChange defaults to the epoch: a Date object, so test its time.)
+    const self = await User.findOne({ secret: token }).select("username lastNameChange pendingNameChange").lean();
+    if (self && self.username === username && !self.pendingNameChange) {
+      const renamedAt = self.lastNameChange ? new Date(self.lastNameChange).getTime() : 0;
+      return res.status(200).json({ success: true, firstUsername: !(renamedAt > 0) });
+    }
     return res
       .status(400)
       .json({ message: "Username already taken, please select a new one" });
@@ -126,6 +138,13 @@ export default async function handler(req, res) {
     const isFirstTimeSettingUsername = !user.username;
     const oldUsername = user.username; // Store old name before changing
     user.username = username;
+    // A Google / Apple account is complete with its first name: keep its
+    // first-touch campaign record (components/utils/attribution.js), only
+    // if the account has none yet. Renames never write it.
+    if (isFirstTimeSettingUsername && !user.acquisition) {
+      const acquisition = sanitizeAcquisition(req.body.acquisition);
+      if (acquisition) user.acquisition = acquisition;
+    }
     await user.save();
 
     // Push the new name to the forum instantly (fire-and-forget)
@@ -192,7 +211,9 @@ export default async function handler(req, res) {
     //   console.error('Discord webhook failed', error);
     // }
 
-    res.status(200).json({ success: true });
+    // firstUsername: the client's sign_up rule (components/auth/signInEvent.js)
+    // counts an account once, on its first name, never on a rename.
+    res.status(200).json({ success: true, firstUsername: isFirstTimeSettingUsername });
   } catch (error) {
     res
       .status(500)

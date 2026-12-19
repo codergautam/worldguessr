@@ -13,9 +13,10 @@
  *  - Handle disconnect: reset state, navigate home, show toast (home.js:1882-1927)
  */
 
-import { useEffect, useRef } from 'react';
-import { usePathname } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
+import { useFocusEffect, usePathname } from 'expo-router';
 import { wsService } from '../services/websocket';
+import { holdGame, holdMessage, rejoinPending } from '../services/rejoinHold';
 import { useMultiplayerStore, queueTeardownState } from '../store/multiplayerStore';
 import { useAuthStore } from '../store/authStore';
 
@@ -34,16 +35,23 @@ function pathnameToScreen(pathname: string): 'home' | 'singleplayer' | 'multipla
   ) {
     return 'multiplayer';
   }
-  // Singleplayer: SP game (/game/singleplayer), daily challenge, onboarding play.
+  // Daily and quizzes share a route with their menus and results.
   if (
     pathname.startsWith('/game/singleplayer') ||
-    pathname.startsWith('/daily') ||
     pathname.startsWith('/onboarding')
   ) {
     return 'singleplayer';
   }
   // Everything else (tabs, settings, map detail, results, user) is "home".
   return 'home';
+}
+
+export function useSoloPresence(playing: boolean) {
+  useFocusEffect(useCallback(() => {
+    if (!playing) return;
+    useMultiplayerStore.setState({ soloPlaying: true });
+    return () => useMultiplayerStore.setState({ soloPlaying: false });
+  }, [playing]));
 }
 
 /**
@@ -88,6 +96,7 @@ export function useWebSocket() {
   const isLoading = useAuthStore((s) => s.isLoading);
   const handleMessage = useMultiplayerStore((s) => s.handleMessage);
   const verified = useMultiplayerStore((s) => s.verified);
+  const soloPlaying = useMultiplayerStore((s) => s.soloPlaying);
   // Are we currently in a multiplayer game / party / matchmaking queue? Drives the
   // service's shortened in-game reconnect budget.
   const inMultiplayer = useMultiplayerStore(
@@ -104,7 +113,14 @@ export function useWebSocket() {
 
   // Subscribe WS messages → multiplayerStore
   useEffect(() => {
-    const unsub = wsService.onMessage(handleMessage);
+    // A game held through a drop (rejoinHold.ts) reads each message first: it
+    // settles the hold, and gives back the pin to send once the same round is
+    // on screen again.
+    const unsub = wsService.onMessage((data) => {
+      const toSend = holdMessage(data);
+      handleMessage(data);
+      toSend.forEach((place) => wsService.send(place));
+    });
     return unsub;
   }, [handleMessage]);
 
@@ -151,6 +167,10 @@ export function useWebSocket() {
         state.pushToast({ key: 'connectionLostRecov', toastType: 'error' });
         return;
       }
+
+      // A Street View game stays on screen while the rejoin is tried (web
+      // parity); rejoinHold tears it down, with the toast, if that fails.
+      if (holdGame()) return;
 
       // Active game/party drop → leave and go home. setInGame(false) must run
       // BEFORE the service reads its reconnect budget (synchronous here, like
@@ -216,6 +236,13 @@ export function useWebSocket() {
       // game — exactly like web restores its screen from the server payload.
       // tearDownPhantomQueue also clears a matchmaking queue (never restored on a drop).
       tearDownPhantomQueue();
+      // A Street View game on screen stays there while the rejoin is tried
+      // (web parity). rejoinHold bounds the wait with timers: it tears the game
+      // down itself when no replay comes, so nobody is left on a dead screen.
+      if (!pathnameRef.current.startsWith('/game/results') && holdGame()) {
+        useMultiplayerStore.setState({ connected: false, verified: false, connecting: true });
+        return;
+      }
       useMultiplayerStore.setState({
         connected: false,
         verified: false,
@@ -246,6 +273,9 @@ export function useWebSocket() {
     const unsub = wsService.onReconnected(() => {
       const state = useMultiplayerStore.getState();
       if (!state.inGame && !state.gameData && !state.gameQueued) return;
+      // A held game is not back until the server replays it; its own
+      // 'reconnected' toast says so then (and "rejoinFailed" if it never does).
+      if (rejoinPending()) return;
       state.pushReconnectedToast();
     });
     return unsub;
@@ -266,8 +296,8 @@ export function useWebSocket() {
   // freshly-(re)connected player's screen to 'home'.
   useEffect(() => {
     if (!verified) return;
-    wsService.send({ type: 'screen', screen: pathnameToScreen(pathname) });
-  }, [pathname, verified]);
+    wsService.send({ type: 'screen', screen: soloPlaying ? 'singleplayer' : pathnameToScreen(pathname) });
+  }, [pathname, verified, soloPlaying]);
 
   // Connect / reconnect when auth state changes
   useEffect(() => {

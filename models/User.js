@@ -148,6 +148,10 @@ const userSchema = new mongoose.Schema({
     type: Number,
     default: 0,
   },
+  // Saved games before playTimeSince supply the historical baseline.
+  playTimeSince: Date,
+  playTimeUntil: Date,
+  playTimeMs: Number,
   lastLogin: {
     type: Date,
     default: Date.now
@@ -188,6 +192,12 @@ const userSchema = new mongoose.Schema({
     default: {},
   },
   staff: {
+    type: Boolean,
+    default: false
+  },
+  // Approves mod payouts and edits mod pay settings. Set by hand in the DB.
+  // Admins never earn mod pay themselves.
+  admin: {
     type: Boolean,
     default: false
   },
@@ -356,7 +366,24 @@ const userSchema = new mongoose.Schema({
   },
   // ===== END RANKED SEASON / ECONOMY FIELDS =====
 
-  // 2v2 team mode stats (unranked, no ELO). Defaults keep all existing docs valid.
+  // Ranked 2v2 rating, separate from the 1v1 `elo`. null until the account's
+  // first rated 2v2, which seeds it from `elo` (ws.js stampTeamRating).
+  elo2v2: {
+    type: Number,
+    default: null,
+  },
+  // Rated 2v2 games only; drives the 2v2 K-factor schedule.
+  ratedGames2v2: {
+    type: Number,
+    default: 0,
+  },
+  // 2v2 ladder activity, for the 2v2 leaderboard's inactivity filter.
+  lastRanked2v2At: {
+    type: Date,
+    default: null,
+  },
+
+  // 2v2 team mode W/L. Defaults keep all existing docs valid.
   team2v2_wins: {
     type: Number,
     default: 0,
@@ -394,6 +421,27 @@ const userSchema = new mongoose.Schema({
   deletionRequestedAt: {
     type: Date,
     default: null
+  },
+
+  // First-touch campaign record, written once when the account is complete
+  // (api/emailVerify.js on creation, api/setName.js on the first name of a
+  // Google / Apple account) and never overwritten. Shape and sanitising:
+  // components/utils/attribution.js. Unset on accounts from before it existed.
+  acquisition: {
+    type: new mongoose.Schema({
+      utm_source: String,
+      utm_medium: String,
+      utm_campaign: String,
+      utm_term: String,
+      utm_content: String,
+      gclid: String,
+      gbraid: String,
+      wbraid: String,
+      referrer: String,     // host name only
+      landing_path: String, // no query string
+      landed_at: Date,
+    }, { _id: false }),
+    default: undefined,
   }
 });
 
@@ -437,6 +485,14 @@ userSchema.index({ banned: 1, pendingNameChange: 1, totalXp: -1 });
 // is served identically by this one; drop the old index from the DB manually
 // (mongoose never auto-drops).
 userSchema.index({ banned: 1, pendingNameChange: 1, elo: -1, lastRankedAt: 1 });
+// Same shape for the ranked 2v2 board (api/leaderboard.js mode=elo2v2).
+userSchema.index({ banned: 1, pendingNameChange: 1, elo2v2: -1, lastRanked2v2At: 1 });
+// The same three boards filtered to one flag (api/leaderboard.js `country`).
+// Without countryCode first, a small country's top 100 walks the global index
+// until it has found 100 of its players.
+userSchema.index({ countryCode: 1, banned: 1, pendingNameChange: 1, totalXp: -1 });
+userSchema.index({ countryCode: 1, banned: 1, pendingNameChange: 1, elo: -1, lastRankedAt: 1 });
+userSchema.index({ countryCode: 1, banned: 1, pendingNameChange: 1, elo2v2: -1, lastRanked2v2At: 1 });
 
 // ===== ACCOUNT DELETION INDEXES =====
 // Background purge query: { scheduledDeletionAt: { $ne: null, $lte: now } }

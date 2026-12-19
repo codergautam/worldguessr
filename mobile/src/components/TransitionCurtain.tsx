@@ -41,9 +41,9 @@ export default function TransitionCurtain({ sceneKey }: { sceneKey: string }) {
   return (
     <Animated.View
       pointerEvents="none"
-      style={[StyleSheet.absoluteFillObject, styles.curtain, { opacity }]}
+      style={[StyleSheet.absoluteFill, styles.curtain, { opacity }]}
     >
-      <SiteBackground style={StyleSheet.absoluteFillObject}/>
+      <SiteBackground style={StyleSheet.absoluteFill}/>
       <View style={styles.dim} />
     </Animated.View>
   );
@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
   // Matches GameLoadingOverlay's dim so the curtain and the loading state that
   // often follows it are visually identical (no brightness jump between them).
   dim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)',
   },
 });

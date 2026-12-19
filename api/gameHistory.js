@@ -1,5 +1,6 @@
 import Game from '../models/Game.js';
 import User from '../models/User.js';
+import { MODES, isQuizMode } from '../shared/modes/catalog.js';
 // THE one live-cosmetics join, shared with api/gameDetails.js and
 // api/mod/gameDetails.js. It used to live here privately, which is precisely
 // why the two DETAIL endpoints never got it: this list glowed, opening a row
@@ -9,17 +10,66 @@ import User from '../models/User.js';
 // serverUtils/userCosmetics.js.
 import { cosmeticsForGames, cosmeticsReader } from '../serverUtils/userCosmetics.js';
 
+// Solo quizzes keep their stored gameType for replay, but have their own History filter.
+const quizModes = Object.keys(MODES).filter(isQuizMode);
+
+// Counts for the History filters. Games older than SETTLE_MS are counted once per
+// account and search and kept here; newer games are counted on every request, so
+// a game just played is counted at once. A request then reads only recent games,
+// through the { players.accountId, createdAt } index.
+const SETTLE_MS = 10 * 60 * 1000;
+const REBUILD_MS = 60 * 60 * 1000; // a full recount drops deleted games
+const MAX_ENTRIES = 20000;
+const settled = new Map();
+
+async function countGames(filter, into) {
+  const rows = await Game.aggregate([
+    { $match: filter },
+    { $group: { _id: { type: '$gameType', quiz: { $in: ['$settings.mode', quizModes] } }, count: { $sum: 1 } } }
+  ]);
+  for (const { _id, count } of rows) {
+    const key = `${_id.type}:${_id.quiz}`;
+    into[key] = (into[key] || 0) + count;
+  }
+  return into;
+}
+
+async function historyCounts(key, filter, now = Date.now()) {
+  const cutoff = new Date(now - SETTLE_MS);
+  let entry = settled.get(key);
+  if (!entry || now - entry.builtAt > REBUILD_MS) {
+    entry = { builtAt: now, cutoff, counts: await countGames({ ...filter, createdAt: { $not: { $gt: cutoff } } }, {}) };
+  } else if (cutoff > entry.cutoff) {
+    const counts = await countGames({ ...filter, createdAt: { $gt: entry.cutoff, $lte: cutoff } }, { ...entry.counts });
+    entry = { ...entry, cutoff, counts };
+  }
+  settled.delete(key);
+  settled.set(key, entry);
+  if (settled.size > MAX_ENTRIES) settled.delete(settled.keys().next().value);
+  return countGames({ ...filter, createdAt: { $gt: entry.cutoff } }, { ...entry.counts });
+}
+
+function historyFilter(gameType) {
+  if (gameType === 'quiz') return { gameType: 'singleplayer', 'settings.mode': { $in: quizModes } };
+  if (gameType === 'singleplayer') return { gameType, 'settings.mode': { $nin: quizModes } };
+  return gameType ? { gameType } : {};
+}
+
 export default async function handler(req, res) {
   // Only allow POST requests
   if (req.method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed' });
   }
 
-  const { secret, targetUserId, page = 1, limit = 10 } = req.body;
+  const { secret, targetUserId, player, gameType, page = 1, limit = 10 } = req.body;
 
   // Validate secret
   if (!secret || typeof secret !== 'string') {
     return res.status(400).json({ message: 'Invalid secret' });
+  }
+
+  if (gameType && gameType !== 'quiz' && !Game.schema.path('gameType').enumValues.includes(gameType)) {
+    return res.status(400).json({ message: 'Invalid game type' });
   }
 
   try {
@@ -48,19 +98,45 @@ export default async function handler(req, res) {
     const limitNum = Math.min(50, Math.max(1, parseInt(limit))); // Max 50 games per page
     const skip = (pageNum - 1) * limitNum;
 
-    // Fetch user's games with pagination
-    const games = await Game.find({
-      'players.accountId': user._id
-    })
-    .sort({ endedAt: -1 }) // Most recent first
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
+    const filter = { 'players.accountId': user._id.toString() };
+    const name = typeof player === 'string' ? player.trim().slice(0, 64) : '';
+    if (name) {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      // Match the name and the non-owner account on the same roster entry.
+      filter.players = {
+        $elemMatch: {
+          accountId: { $ne: user._id.toString() },
+          username: new RegExp([...name].length >= 3 ? escaped : '^' + escaped + '$', 'i')
+        }
+      };
+    }
 
-    // Get total count for pagination
-    const totalGames = await Game.countDocuments({
-      'players.accountId': user._id
-    });
+    // Pre-2.6 clients omit gameType and open every result as Street View.
+    // Quiz-aware clients send '' for All games, including party quizzes.
+    const legacy = gameType === undefined;
+    // Sorted by createdAt, which the history index covers: endedAt would read every game to sort them.
+    const [games, counts] = await Promise.all([
+      Game.find({ ...filter, ...(legacy && { 'settings.mode': { $nin: quizModes } }), ...historyFilter(gameType) },
+        { 'settings.raceOrder': 0, 'players.race.findMs': 0 })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+      // Count across the username search so switching types keeps the other counts visible.
+      historyCounts(`${user._id}\n${name}`, filter)
+    ]);
+    const typeCounts = {};
+    let legacyTotal = 0;
+    for (const [key, count] of Object.entries(counts)) {
+      const [type, quiz] = key.split(':');
+      if (quiz === 'false') legacyTotal += count;
+      else if (legacy) continue;
+      const filterType = quiz === 'true' && type === 'singleplayer' ? 'quiz' : type;
+      typeCounts[filterType] = (typeCounts[filterType] || 0) + count;
+    }
+    const totalGames = legacy ? legacyTotal
+      : gameType ? typeCounts[gameType] || 0
+      : Object.values(typeCounts).reduce((sum, n) => sum + n, 0);
 
     // Calculate pagination info
     const totalPages = Math.ceil(totalGames / limitNum);
@@ -117,7 +193,9 @@ export default async function handler(req, res) {
           totalPoints: userPlayer?.totalPoints || 0,
           totalXp: userPlayer?.totalXp || 0,
           averageTimePerRound: userPlayer?.averageTimePerRound || 0,
-          finalRank: userPlayer?.finalRank || 1,
+          finalRank: userPlayer?.finalRank ?? 1,
+          // A solo race with saved finds can be replayed; the finds themselves stay out of the list.
+          ...(userPlayer?.race && { race: (({ tiers, findMs, ...race }) => (tiers ? { ...race, replay: true } : race))(userPlayer.race) }),
           elo: userPlayer?.elo || null,
           team: userPlayer?.team || null
         },
@@ -134,7 +212,12 @@ export default async function handler(req, res) {
           countryGuesser: game.settings?.countryGuesser || false,
           countryGuessrSubMode: game.settings?.countryGuessrSubMode || null,
           teamGame: game.settings?.teamGame || false,
-          teamScoring: game.settings?.teamScoring || null
+          teamScoring: game.settings?.teamScoring || null,
+          // Quiz mode (shared/modes/catalog.js); docs saved before the field
+          // existed are Street View games.
+          mode: game.settings?.mode ?? 'classic',
+          ...(userPlayer?.race && { islands: game.settings.islands }),
+          region: game.settings?.region ?? null
         },
 
         // Game result
@@ -174,12 +257,13 @@ export default async function handler(req, res) {
         opponents: teamOpponents,
 
         // Round count for display
-        roundsPlayed: game.rounds?.length || 0
+        roundsPlayed: userPlayer?.race?.count ?? game.rounds?.length ?? 0
       };
     });
 
     return res.status(200).json({
       games: formattedGames,
+      typeCounts,
       pagination: {
         currentPage: pageNum,
         totalPages,

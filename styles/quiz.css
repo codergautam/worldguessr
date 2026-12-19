@@ -1,0 +1,4344 @@
+/* Quiz modes: what WG still draws itself, the Quizzes page and the round
+   stimulus (ModeStimulus / ClothFlag) its previews and round rows reuse.
+   The round screens are @mapfinder/quiz-kit (its CSS and WG theme are
+   imported from pages/_app.js, as is this file). */
+
+/* Use the same surfaces for the solo HUD, party standings and instructions.
+   The globe and its map markers keep the kit's own colours. */
+.wg-quiz-stage,
+.quizInstructions {
+    --mf-font-body: "Lexend", "Lexend Fallback", sans-serif;
+    --mf-font-display: var(--mf-font-body);
+    --mf-text: #fff;
+    --mf-text-muted: rgba(255, 255, 255, 0.76);
+    --mf-plate-bg: #0d2013;
+    --mf-plate-shadow: 0 3px 10px rgba(0, 0, 0, 0.26);
+    --mf-radius-card: 16px;
+    --mf-chip-radius: 14px;
+}
+.wg-quiz-stage { --wg-quiz-round-chip-bg: #183d25; }
+/* A cached board can arrive in a single frame. */
+.wg-quiz-loading { animation: quizHubFadeIn 0.2s ease 0.5s backwards; }
+.mf-banner.wg-quiz-load-error {
+    display: grid;
+    justify-items: center;
+    gap: 16px;
+    width: min(90vw, 460px);
+    color: white;
+    font: 600 20px/1.3 var(--mf-font-body);
+    white-space: normal;
+    text-align: center;
+}
+.mf-quiz {
+    --mf-corner-w: 11.5rem;
+    --mf-target: #4ade80;
+    --mf-bar: #22c55e;
+    --mf-action-bg: #327a49;
+    --mf-action-hover: #3b9a5a;
+    --mf-action-text: #fff;
+    --mf-action-edge: var(--primaryDark, #112b18);
+    --mf-focus: rgba(74, 222, 128, 0.7);
+}
+.mf-quiz .mf-card { --mf-plate-bg: #112f1d; }
+/* Quiz rounds draw the game's round chip (styles/roundChip.css) in the
+   quizzes' flat dark green, framed like the kit's plates. */
+:where(.wg-quiz-stage) .round-chip {
+    background: var(--wg-quiz-round-chip-bg);
+    border: var(--mf-frame-width, 0px) solid var(--mf-frame-color, transparent);
+    border-radius: var(--mf-chip-radius);
+    box-shadow: var(--mf-plate-shadow);
+    text-shadow: var(--mf-text-shadow, none);
+}
+:where(.wg-quiz-stage) .round-chip::before { inset: calc(-1 * var(--mf-frame-width, 0px)); }
+/* The race's own chip (count and stopwatch) keeps the same green. */
+.mf-quiz .mf-quiz-chip { --mf-plate-bg: #183d25; }
+.mf-quiz .mf-quiz-chip__count { color: #bce7bf; }
+/* Undo the site's global span rule without outranking any kit classes. */
+:where(.wg-quiz-stage) span { color: inherit; font-weight: inherit; }
+/* A board mode (Languages) has no globe, so MapFinder's space would be a
+   black screen: WG's own backdrop stays, dimmed, as behind the menus. */
+.mf-quiz--board .mf-space--board {
+    background: rgba(0, 0, 0, 0.5);
+}
+.mf-quiz--board .mf-space--board .mf-stars {
+    display: none;
+}
+/* The round's stage (useQuizScreens): mounted on Play, under the hub's
+   launch, and kept while the placeholder and then the kit render inside it.
+   It plays the one entrance fade; the kit's own .mf-quiz fade would restart
+   on every swap inside it (black, then gone, then black again). Same layer
+   as .mf-quiz, so nothing inside changes order against the page. */
+.wg-quiz-stage {
+    position: fixed;
+    inset: 0;
+    z-index: var(--mf-quiz-z, 100);
+    animation: wgQuizStageIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.wg-quiz-stage .mf-quiz,
+.wg-quiz-party-stage,
+.wg-quiz-stage--instant {
+    animation: none;
+}
+.wg-quiz-stage--out {
+    z-index: 101;
+    animation: wgQuizStageOut 180ms ease-in-out forwards;
+}
+/* The map's credit, which the imagery and label licences require. Inside the
+   globe, so the cards, sheets and end screens drawn over the globe cover it.
+   The imagery is NASA's Blue Marble (GIBS), with Sentinel-2 cloudless by EOX
+   and Mapzen terrain when zoomed in; the Capitals names are OpenFreeMap's
+   OpenMapTiles tiles. */
+.mf-globe--satellite.mf-globe--in::after {
+    content: "NASA\00A0\00B7  Sentinel-2 by EOX\00A0\00B7  \00A9\00A0 OpenStreetMap";
+    position: absolute;
+    right: max(8px, env(safe-area-inset-right, 0px), var(--wg-inset-right, 0px));
+    bottom: max(4px, env(safe-area-inset-bottom, 0px), var(--wg-inset-bottom, 0px));
+    max-width: calc(100% - 16px);
+    font-family: lexend, "Lexend Fallback", sans-serif;
+    font-size: 10px;
+    line-height: 1.3;
+    text-align: right;
+    text-wrap: balance;
+    color: rgba(255, 255, 255, .55);
+    text-shadow: 0 0 3px rgba(0, 0, 0, .8);
+    pointer-events: none;
+    user-select: none;
+}
+@media (pointer: coarse), (max-width: 639.98px), (max-height: 500px) and (orientation: landscape) {
+    .mf-globe--satellite.mf-globe--in::after {
+        content: "NASA · Sentinel-2/EOX · © OpenStreetMap";
+        right: 6px;
+        bottom: 2px;
+        font-size: 9px;
+        letter-spacing: -.2px;
+    }
+}
+/* Match the lobby dim until the map loads. The app already dims its photo. */
+.mainBody .wg-quiz-party-stage { background: rgba(0, 0, 0, .45); }
+/* The next round has begun: the facts card leaves as it does in a solo run. */
+.wg-quiz-party-stage[data-facts-exit] .mf-facts__card {
+    pointer-events: none;
+    animation: mfFactsOut .42s ease-in-out forwards;
+}
+/* During the kit's 1.8s final reveal, fade the last answer and its score
+   together before the standings take their place. Keep the globe live. */
+.wg-quiz-party-stage[data-ended] :is(.mf-facts, .mf-quiz__chip) {
+    animation: wgQuizFinalOut .36s ease-in-out 1.4s forwards;
+}
+@keyframes wgQuizFinalOut { to { opacity: 0; } }
+.wg-quiz-party-stage[data-race-exit] :is(.mf-card.mf-find, .wg-quiz-companions--race, .wg-quiz-closing) {
+    animation: wgQuizFinalOut .18s ease-out forwards;
+}
+.wg-quiz-party-results .mf-recap {
+    animation: wgQuizStandingsIn .48s cubic-bezier(.22, .7, .25, 1) backwards;
+}
+@keyframes wgQuizStandingsIn {
+    from { opacity: 0; transform: translateY(12px); }
+}
+/* A sheet rises from just below the screen: the hub's picker, and on a phone
+   every end card docked along the bottom (solo results and the party's),
+   which clears the dock's bottom gap (--wg-sheet-gap) too. */
+@keyframes quizSheetIn {
+    from { transform: translateY(calc(100% + var(--wg-sheet-gap, 0px))); }
+}
+@media (max-width: 639.98px) {
+    .mf-quiz .mf-recapdock > .mf-recap,
+    .mf-quiz:not(.mf-quiz--board) .mf-summary > .mf-summary__card {
+        --wg-sheet-gap: max(16px, env(safe-area-inset-bottom, 0px));
+        /* The app's native sheets' curve (Easing.out(Easing.cubic)): a sharper
+           ease-out puts nearly all the travel in the first frames and reads as a pop. */
+        animation: quizSheetIn 420ms cubic-bezier(0.33, 1, 0.68, 1) backwards;
+    }
+    /* Across a phone, but no wider than 26rem in a wider window: the globe
+       still frames itself above a card at least 60% of the window's width. */
+    .mf-quiz .mf-recapdock > .mf-recap { max-width: 26rem; }
+}
+/* On a wider screen the same cards dock at the left (a picked round's card
+   at the right when there is room) and slide in from that edge, clearing the
+   dock's side gap, on the phone sheet's curve. */
+@keyframes quizDockIn {
+    from { transform: translateX(var(--wg-dock-from)); }
+}
+@media (min-width: 640px) {
+    .mf-quiz .mf-recapdock > .mf-recap {
+        --wg-dock-from: calc(-100% - max(32px, env(safe-area-inset-left, 0px)));
+        animation: quizDockIn 420ms cubic-bezier(0.33, 1, 0.68, 1) backwards;
+    }
+}
+@media (min-width: 640px) and (min-height: 521px) {
+    .mf-quiz .wg-quiz-review[data-right] > .mf-recap {
+        --wg-dock-from: calc(100% + 32px);
+    }
+}
+/* Back to the lobby: the last frame fades out over the lobby's entrance. */
+.wg-quiz-party-stage[data-leaving] {
+    opacity: 0;
+    transition: opacity 300ms ease-out;
+}
+.wg-quiz-party-stage .mf-quiz:has(.wg-quiz-countdown) > .mf-quiz__chip { visibility: hidden; }
+/* Bring the sky and planet in together on the map's first ready frame. */
+:is(.wg-quiz-party-stage, .wg-quiz-native) .mf-globe {
+    opacity: 0;
+    transition: opacity .52s ease-in-out;
+}
+:is(.wg-quiz-party-stage, .wg-quiz-native) .mf-globe--in { opacity: 1; }
+:is(.wg-quiz-party-stage, .wg-quiz-native) .mf-globe .mf-globe__map {
+    animation: none;
+    opacity: 1;
+    transition: opacity .35s ease-out;
+}
+.wg-quiz-party-stage .mf-quiz:has(.wg-quiz-countdown) .mf-globe__map {
+    opacity: .46;
+}
+.wg-quiz-countdown {
+    position: absolute;
+    z-index: 5;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .3em;
+    padding: 0 16px;
+    color: white;
+    font: 700 clamp(1.3rem, 6.3vw, 3.125rem)/1.15 var(--mf-font-body);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    text-shadow: 0 3px 14px #0009;
+    pointer-events: none;
+    animation: wgQuizCountdownIn .46s ease-out;
+}
+@keyframes wgQuizCountdownIn {
+    from { opacity: 0; transform: translateY(12px); }
+}
+.wg-quiz-countdown span {
+    flex: none;
+    width: 2em;
+    height: 2em;
+    background: center / contain no-repeat;
+}
+.wg-quiz-roster {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.wg-quiz-roster li {
+    display: grid;
+    grid-template-columns: minmax(1.25em, auto) minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: baseline;
+    padding: 7px 9px;
+    border-radius: 8px;
+    font-size: .875rem;
+    font-weight: 500;
+}
+.wg-quiz-roster li.is-me {
+    background: rgba(74, 222, 128, .14);
+}
+.wg-quiz-roster__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wg-quiz-roster__name small { color: var(--mf-target, #4ade80); }
+/* "3 found", "Left early": a row's values never break; the name gives way. */
+.wg-quiz-roster :is(li, .wg-quiz-roster__row) > .mf-num { white-space: nowrap; }
+/* Rows that open in place (a race card once this player is done). */
+.wg-quiz-roster--details li { display: block; padding: 0; }
+.wg-quiz-roster__row {
+    display: grid;
+    grid-template-columns: minmax(1.25em, auto) minmax(0, 1fr) auto 10px;
+    gap: 8px;
+    align-items: baseline;
+    width: 100%;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color .15s ease;
+}
+.wg-quiz-roster__row:hover { background: rgba(255, 255, 255, .06); }
+.wg-quiz-roster__row:focus-visible { outline: 2px solid var(--mf-target, #4ade80); outline-offset: -2px; }
+.wg-quiz-roster__row .wg-quiz-roster__chevron {
+    align-self: center;
+    justify-self: end;
+    transform: translateY(-2px) rotate(135deg);
+    transition: transform .28s cubic-bezier(.22, .7, .25, 1);
+}
+li.is-open > .wg-quiz-roster__row .wg-quiz-roster__chevron { transform: translateY(1px) rotate(-45deg); }
+.wg-quiz-roster__more {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows .28s cubic-bezier(.22, .7, .25, 1), opacity .2s ease;
+}
+li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
+.wg-quiz-roster__more > div { min-height: 0; overflow: hidden; }
+.wg-quiz-race-detail {
+    display: grid;
+    gap: 10px;
+    padding: 2px 9px 11px calc(1.25em + 17px);
+    font-size: .8125rem;
+    font-weight: 500;
+}
+.wg-quiz-race-detail p { margin: 0; color: rgba(255, 255, 255, .62); }
+.wg-quiz-race-detail dl { display: grid; gap: 6px; margin: 0; }
+.wg-quiz-race-detail dl > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; }
+.wg-quiz-race-detail dt { color: rgba(255, 255, 255, .62); white-space: nowrap; }
+.wg-quiz-race-detail dd { display: flex; align-items: flex-start; justify-content: flex-end; gap: 8px; min-width: 0; margin: 0; font-weight: 600; text-align: end; }
+.wg-quiz-race-detail dd > .mf-num { flex: none; }
+/* A long name wraps rather than being cut. */
+.wg-quiz-race-target { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.wg-quiz-race-target span { overflow-wrap: anywhere; }
+.wg-quiz-race-target img { margin-top: 2px; }
+.wg-quiz-race-detail img { flex: none; width: 20px; height: 14px; border-radius: 2px; object-fit: cover; box-shadow: 0 0 0 1px rgba(255, 255, 255, .12); }
+.wg-quiz-race-found { display: grid; gap: 6px; color: rgba(255, 255, 255, .62); }
+.wg-quiz-race-found__flags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.wg-quiz-race-found__flags small { margin-inline-end: 2px; font-size: .75rem; }
+/* The party end card docks where the solo results card does (the kit's
+   recapdock): left of the globe from 640px, along the bottom on phones. It
+   leads with this player's place and one sentence, then everyone. */
+.wg-quiz-party-results h2 {
+    margin: 0;
+    font: 500 14px/1.3 var(--mf-font-body);
+    color: rgba(255, 255, 255, 0.72);
+}
+.wg-quiz-party-results__place {
+    margin: 2px 0 0;
+    font: 800 clamp(40px, 12vw, 52px)/1.05 var(--mf-font-body);
+    letter-spacing: -0.03em;
+    color: var(--mf-gold, #ffce56);
+}
+.wg-quiz-party-results__detail {
+    margin: 4px 0 14px;
+    font: 500 15px/1.35 var(--mf-font-body);
+    color: #fff;
+}
+.wg-quiz-party-results h2 + .wg-quiz-party-results__detail { margin-top: 6px; }
+/* A finisher's card: the closing countdown sits in the top right. */
+.wg-quiz-party-results__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.wg-quiz-party-results__note {
+    flex: none;
+    margin: 0;
+    font: 500 14px/1.3 var(--mf-font-body);
+    color: rgba(255, 255, 255, 0.72);
+}
+.wg-quiz-race-standings__dialog h2 {
+    margin: 0 0 10px;
+    font-size: 1.3rem;
+    font-weight: 700;
+}
+.wg-quiz-roster li[data-medal="gold"] > .mf-num:first-child, .wg-quiz-roster li[data-medal="gold"] > .wg-quiz-roster__row > .mf-num:first-child { color: var(--mf-gold, #ffce56); }
+.wg-quiz-roster li[data-medal="silver"] > .mf-num:first-child, .wg-quiz-roster li[data-medal="silver"] > .wg-quiz-roster__row > .mf-num:first-child { color: #d6dde2; }
+.wg-quiz-roster li[data-medal="bronze"] > .mf-num:first-child, .wg-quiz-roster li[data-medal="bronze"] > .wg-quiz-roster__row > .mf-num:first-child { color: #d9a066; }
+.wg-quiz-party-results .mf-recap__actions {
+    flex-flow: row wrap;
+    gap: 8px;
+}
+.wg-quiz-party-results .mf-recap__actions .mf-btn {
+    flex: 1 0 auto;
+    max-width: 100%;
+    padding-inline: 12px;
+}
+.wg-quiz-race-standings__dialog .mf-btn { margin-top: 14px; }
+/* A fresh reconnect can land directly on standings. The globe cannot
+   play a camera flight until its first load event. Reserve the buttons'
+   space and fade them in together once it can. */
+.wg-quiz-party-results .mf-recap__actions { transition: opacity .3s ease-out; }
+.mf-quiz:has(.mf-globe:not(.mf-globe--in)) .wg-quiz-party-results .mf-recap__actions:has(.wg-quiz-review-open) { visibility: hidden; opacity: 0; }
+/* A race finisher's card gains its sentence and buttons when the race ends:
+   the row slides open and they fade up. */
+.wg-quiz-party-results .mf-recap__actions.wg-quiz-party-results__late {
+    animation: wgQuizActionsOpen .42s cubic-bezier(.4, 0, .2, 1) backwards;
+}
+.wg-quiz-party-results__detail.wg-quiz-party-results__late,
+.wg-quiz-party-results__late .mf-btn {
+    animation: wgQuizStandingsIn .36s cubic-bezier(.22, .7, .25, 1) .16s backwards;
+}
+@keyframes wgQuizActionsOpen {
+    from { max-height: 20px; margin-top: 0; padding-top: 0; overflow: hidden; }
+    to { max-height: var(--wg-actions-h, 160px); overflow: hidden; }
+}
+.wg-quiz-review .mf-recap {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation-duration: .25s;
+}
+@media (min-width: 640px) and (min-height: 521px) {
+    .wg-quiz-review[data-right] { justify-content: flex-end; }
+}
+.wg-quiz-party-stage[data-ended] .mf-mission { visibility: hidden; }
+.wg-quiz-review .mf-summary__step {
+    justify-content: space-between;
+    font-weight: 600;
+}
+.wg-quiz-review__round {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    animation: wgQuizStandingsIn .22s ease-out;
+}
+.wg-quiz-review h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 10px;
+    font-size: 18px;
+    font-weight: 700;
+    color: #fff;
+}
+.wg-quiz-review h2 img { width: 28px; max-height: 24px; object-fit: contain; }
+.wg-quiz-review .wg-quiz-roster { overflow-y: auto; overscroll-behavior: contain; }
+.wg-quiz-review .wg-quiz-roster li:has(.wg-quiz-review__distance) { grid-template-columns: 1.25em minmax(0, 1fr) auto 3.25em; }
+.wg-quiz-review__distance { color: rgba(255,255,255,.68); font-size: .8125rem; }
+.wg-quiz-review .wg-quiz-roster .mf-num:last-child { text-align: right; }
+@media (max-width: 639px) {
+    .wg-quiz-review .mf-recap { max-height: min(46dvh, 400px); }
+}
+@media (max-width: 999.98px) {
+    body:has(.wg-quiz-party-stage :is(.mf-facts, .mf-panel__players, .wg-quiz-party-results)) :is(.emoteReactionsParent, .gameChatParent) {
+        visibility: hidden;
+        opacity: 0;
+    }
+}
+.wg-quiz-party-stage .wg-quiz-party-end-round {
+    flex: none;
+    align-self: center;
+    min-height: 38px;
+    padding: 5px 10px;
+    font-size: .8rem;
+}
+.wg-quiz-party-stage .mf-quiz--mp .mf-panel__text { min-height: 2.5em; }
+.wg-quiz-companions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+}
+.mf-quiz .mf-mission__country .mf-facts__flag {
+    vertical-align: -0.12em;
+}
+/* "Tap where you think it is!" is its own sentence: a wide gap sets it apart
+   from the flag, and "The capital of" pulls back to the usual word gap. A
+   flex gap vanishes where the line wraps, so wrapped lines stay centred. */
+.mf-quiz .mf-mission__sub {
+    column-gap: 14px;
+}
+.mf-quiz .mf-mission__sub > span:first-child {
+    margin-inline-end: -8px;
+}
+/* Capitals keeps the question above one row of party controls. */
+.wg-quiz-party-stage .mf-quiz--capitals .mf-card.mf-mission {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(34%, auto);
+    align-items: center;
+    column-gap: 8px;
+    padding: 10px 14px;
+}
+.wg-quiz-party-stage .mf-mission__ask,
+.wg-quiz-party-stage .mf-mission__sub,
+.wg-quiz-party-stage .mf-mission:has(.wg-quiz-party-end-round) > * {
+    grid-column: 1 / -1;
+}
+.wg-quiz-party-stage .mf-mission__sub {
+    margin: 6px 0 8px;
+    font-size: .875rem;
+    font-weight: 400;
+}
+.wg-quiz-party-stage .mf-mission:not(.mf-mission--first) .mf-mission__sub > span:last-child {
+    display: none;
+}
+/* Leave room for the punctuation after a wrapping city name. */
+.wg-quiz-party-stage .mf-mission__ask .mf-find__target { max-width: calc(100% - 1em); }
+.mf-mission .wg-quiz-companions { grid-area: 3 / 1; }
+.mf-mission .wg-quiz-companions:has(.wg-quiz-party-end-round) { margin-bottom: 6px; }
+.mf-mission .mf-panel__waiting {
+    line-height: 1.25;
+    animation: mfRise .2s ease-out backwards;
+}
+.wg-quiz-party-stage[data-prompt-exit] .mf-quiz--capitals .mf-card.mf-mission {
+    animation: wgCapitalPromptOut .24s ease-in both;
+}
+@keyframes wgCapitalPromptOut {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: translateY(-12px); }
+}
+.wg-quiz-party-stage .mf-quiz--capitals .mf-card.mf-mission--out {
+    animation: none;
+    transition: none;
+}
+.mf-mission .wg-quiz-race-standings__button {
+    padding-inline: 4px;
+    justify-content: center;
+    background: transparent;
+    box-shadow: none;
+    min-height: 44px;
+}
+.wg-quiz-party-stage .mf-mission .wg-quiz-party-guess {
+    min-height: 44px;
+    padding-inline: 12px;
+    font-size: 1rem;
+}
+.wg-quiz-companions:not(.wg-quiz-companions--race, .wg-quiz-companions--scores) { flex-wrap: wrap; }
+.wg-quiz-companions:not(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-race-standings__button {
+    flex: 1 1 8rem;
+    min-width: min(100%, 8rem);
+}
+/* Give the name first claim on the space beside End Round. */
+@media (max-width: 350px), (max-height: 500px) and (max-width: 700px) {
+    .wg-quiz-companions:has(.wg-quiz-party-end-round) .wg-quiz-companions__people { display: none; }
+}
+/* Keep the party actions clear of the timer and the centre of the globe. */
+@media (max-height: 500px) and (min-width: 480px) {
+    .wg-quiz-party-stage .mf-quiz--capitals {
+        --party-left: max(10px, env(safe-area-inset-left, 0px), var(--wg-inset-left, 0px));
+        --party-width: min(48vw, 20rem);
+        --party-top: calc(max(8px, env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 56px);
+    }
+    .wg-quiz-party-stage .mf-quiz--capitals .mf-card.mf-mission {
+        left: var(--party-left);
+        top: var(--party-top);
+        right: auto;
+        width: var(--party-width);
+        max-height: calc(100% - var(--party-top) - max(12px, env(safe-area-inset-bottom, 0px), var(--wg-inset-bottom, 0px)));
+        overflow-y: auto;
+        padding-inline: 8px;
+    }
+    /* Centre the camera in the space beside the card while keeping the
+       map behind it when the camera flies to the answer. */
+    .wg-quiz-party-stage .mf-quiz--capitals .mf-globe__map {
+        width: calc(100% + var(--party-width) + var(--party-left));
+    }
+    .wg-quiz-party-stage .mf-mission .mf-mission__sub { display: block; }
+    .wg-quiz-party-stage .mf-mission .mf-mission__sub > span:first-child { margin-inline-end: 0; }
+}
+@media (max-height: 500px) and (max-width: 639px) {
+    .wg-quiz-party-stage .mf-quiz--mp .mf-panel {
+        display: grid;
+        grid-template-columns: 21% minmax(0, 1fr);
+        align-items: center;
+        gap: 4px 12px;
+        padding-block: 8px;
+    }
+    .wg-quiz-party-stage .mf-panel__stim { grid-row: 1 / 4; }
+    .wg-quiz-party-stage .mf-panel__players { grid-column: 1 / -1; }
+    .wg-quiz-party-stage .mf-quiz--mp .mf-panel__text,
+    .wg-quiz-party-stage .mf-quiz--mp .mf-panel__action { min-height: 0; }
+    .wg-quiz-party-stage .mf-panel .mf-button { min-height: 40px; font-size: .9375rem; }
+}
+.wg-quiz-party-stage .mf-quiz--race {
+    --race-table-width: clamp(236px, 24vw, 294px);
+    --race-right: max(16px, env(safe-area-inset-right, 0px), var(--wg-inset-right, 0px));
+    --race-top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
+}
+.wg-quiz-companions--race {
+    position: absolute;
+    z-index: 4;
+    right: var(--race-right);
+    top: var(--race-top);
+}
+.wg-quiz-race-standings__button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    max-width: min(100%, 245px);
+    min-height: 38px;
+    padding: 5px 11px;
+    cursor: pointer;
+    color: var(--mf-text, #fff);
+    font: 600 .8125rem/1.15 var(--mf-font-body);
+    text-align: start;
+}
+
+.wg-quiz-companions__people { flex: none; opacity: .7; }
+.wg-quiz-companions__entries { display: flex; min-width: 0; gap: 11px; }
+.wg-quiz-companions__entry { display: flex; align-items: baseline; min-width: 0; gap: 6px; }
+.wg-quiz-companions__entry + .wg-quiz-companions__entry { border-left: 1px solid var(--mf-tone-3); padding-left: 11px; }
+.wg-quiz-companions__rank { flex: none; opacity: .6; }
+.wg-quiz-companions__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-quiz-companions__chevron {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    border-top: 1.5px solid currentColor;
+    border-right: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    opacity: .55;
+}
+.wg-quiz-race-standings__button .mf-num { flex: none; white-space: nowrap; }
+.wg-quiz-companions__progress { position: relative; margin-left: auto; }
+.wg-quiz-race-standings__button .is-advanced { animation: wgQuizCompanionAdvance .5s ease-out both; }
+.wg-quiz-companions__delta {
+    position: absolute;
+    inset: auto 0 65% auto;
+    color: var(--mf-target, #4ade80);
+    text-shadow: 0 1px 4px #000, 0 1px 8px #000;
+    pointer-events: none;
+    animation: wgQuizCompanionDelta .8s ease-out both;
+}
+/* Standings that count up and reorder (PartyQuizRenderer: Roll, Place, useRankFlip). */
+.wg-quiz-roll { display: inline-grid; }
+.wg-quiz-roll > * { grid-area: 1 / 1; justify-self: end; }
+.wg-quiz-roll > :first-child { visibility: hidden; }
+/* The "+N" floats above the number, inside the row's right edge. */
+.wg-quiz-roll .increment-indicator {
+    left: auto;
+    right: 0;
+    top: auto;
+    bottom: 65%;
+    margin-left: 0;
+    text-shadow: 0 1px 4px #000, 0 1px 8px #000;
+}
+.wg-quiz-place { display: inline-block; }
+.wg-quiz-place[data-move="up"] { animation: wgQuizPlaceUp .9s cubic-bezier(.3, 1.4, .5, 1) both; }
+.wg-quiz-place[data-move="down"] { animation: wgQuizPlaceDown .6s ease-out both; }
+@keyframes wgQuizPlaceUp {
+    0% { transform: scale(1); color: inherit; }
+    30% { transform: scale(1.55) translateY(-2px); color: var(--mf-target, #4ade80); text-shadow: 0 0 12px rgba(74, 222, 128, .8); }
+    70% { color: var(--mf-target, #4ade80); }
+    100% { transform: none; color: inherit; text-shadow: none; }
+}
+@keyframes wgQuizPlaceDown {
+    0%, 100% { transform: none; color: inherit; }
+    20% { transform: translateX(-3px); color: #ff7a7a; }
+    40% { transform: translateX(3px); }
+    60% { transform: translateX(-2px); color: #ff7a7a; }
+}
+[data-flip] { position: relative; }
+[data-flip][data-move="up"] { z-index: 1; animation: wgQuizRowUp 1.2s ease-out both; }
+[data-flip][data-move="down"] { animation: wgQuizRowDown .9s ease-out both; }
+[data-flip][data-gain]::after {
+    content: attr(data-gain);
+    position: absolute;
+    top: 0;
+    left: 3px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--mf-target, #4ade80);
+    color: #0b2a17;
+    font: 700 .6875rem/1.2 var(--mf-font-body);
+    pointer-events: none;
+    animation: wgQuizGain 1.2s ease-out both;
+}
+@keyframes wgQuizRowUp {
+    0% { box-shadow: inset 0 0 0 1.5px rgba(74, 222, 128, 0); background-color: rgba(74, 222, 128, 0); }
+    20% { box-shadow: inset 0 0 0 1.5px rgba(74, 222, 128, .9), 0 0 18px rgba(74, 222, 128, .55); background-color: rgba(74, 222, 128, .32); }
+    100% { box-shadow: inset 0 0 0 1.5px rgba(74, 222, 128, 0); }
+}
+@keyframes wgQuizRowDown {
+    0% { background-color: rgba(255, 90, 90, 0); }
+    25% { background-color: rgba(255, 90, 90, .2); }
+}
+@keyframes wgQuizGain {
+    0% { opacity: 0; transform: translateY(-20%) scale(.4); }
+    18% { opacity: 1; transform: translateY(-55%) scale(1.15); }
+    30% { transform: translateY(-55%) scale(1); }
+    75% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-110%) scale(1); }
+}
+@keyframes wgQuizCompanionAdvance {
+    0% { color: var(--mf-target, #4ade80); transform: scale(1.1); }
+    100% { color: var(--mf-text, #fff); transform: scale(1); }
+}
+@keyframes wgQuizCompanionDelta {
+    from { opacity: 1; transform: translateY(-3px); }
+    70% { opacity: 1; }
+    to { opacity: 0; transform: translateY(-13px); }
+}
+.wg-quiz-party-stage .wg-quiz-race-standings__dialog {
+    /* Some WebViews leave the top layer before the exit fade finishes. */
+    position: fixed;
+    inset: 0;
+    height: fit-content;
+    width: min(26rem, calc(100% - 36px));
+    max-height: min(72dvh, 31rem);
+    margin: auto;
+    padding: 0;
+    color: var(--mf-text, #fff);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    opacity: 0;
+    transform: translateY(10px) scale(.96);
+    transition: opacity .16s ease-in, transform .16s ease-in,
+        display .16s allow-discrete, overlay .16s allow-discrete;
+}
+.wg-quiz-party-stage .wg-quiz-race-standings__dialog[open] {
+    opacity: 1;
+    transform: none;
+    transition: opacity .2s ease-out, transform .3s cubic-bezier(.22, 1, .36, 1);
+}
+.wg-quiz-race-standings__dialog::backdrop {
+    background: rgba(0, 0, 0, .58);
+    opacity: 0;
+    transition: opacity .16s ease-out, display .16s allow-discrete, overlay .16s allow-discrete;
+}
+.wg-quiz-race-standings__dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+    .wg-quiz-party-stage .wg-quiz-race-standings__dialog[open] {
+        opacity: 0;
+        transform: translateY(10px) scale(.96);
+    }
+    .wg-quiz-race-standings__dialog[open]::backdrop { opacity: 0; }
+}
+.wg-quiz-race-standings__dialog > section { padding: 16px; }
+.wg-quiz-closing {
+    position: absolute;
+    z-index: 3;
+    inset: auto auto max(40px, calc(var(--wg-inset-bottom, 0px) + 24px)) 50%;
+    transform: translateX(-50%);
+    max-width: min(75vw, 22rem);
+    box-sizing: border-box;
+    padding: 8px 12px;
+    text-align: center;
+    pointer-events: none;
+}
+/* The timer and standings share one button at every width. */
+.wg-quiz-race-compact, .wg-quiz-race-head small { display: none; }
+.wg-quiz-companions--race .wg-quiz-race-standings__button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: var(--race-table-width);
+    max-width: none;
+    padding: .4375em;
+    gap: .3125em;
+    font-size: clamp(.875rem, 1.32vw, 1rem);
+    background: var(--mf-plate-bg);
+}
+.wg-quiz-race-head {
+    display: flex;
+    align-items: center;
+    gap: .75em;
+    padding: .375em .625em .5em;
+    color: var(--mf-text-muted);
+}
+.wg-quiz-race-head > .mf-num { margin-left: auto; color: white; font-size: 1.125em; }
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__entries {
+    flex-direction: column;
+    gap: 2px;
+}
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__entry {
+    align-items: center;
+    padding: .38em .625em;
+    gap: .5em;
+    border: 0;
+    border-radius: 10px;
+}
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__entry.is-me { background: #235b37; }
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__entry small { color: #b4f6be; font-size: .8em; }
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__rank { min-width: 2.3ch; opacity: .78; }
+:is(.wg-quiz-companions--race, .wg-quiz-companions--scores) .wg-quiz-companions__progress { font-size: .94em; }
+@media (560px <= width < 768px), (min-width: 560px) and (max-height: 500px) {
+    .wg-quiz-party-stage .mf-quiz--race { --race-table-width: clamp(204px, 30vw, 224px); }
+    .wg-quiz-companions--race .wg-quiz-race-standings__button {
+        font-size: .8125rem;
+        padding: 4px;
+        gap: 2px;
+    }
+    .wg-quiz-race-head,
+    .wg-quiz-companions--race .wg-quiz-companions__entry {
+        padding: 4px 6px;
+        gap: 5px;
+    }
+    .wg-quiz-race-head > .mf-num { font-size: 1em; }
+    .wg-quiz-companions--race .wg-quiz-companions__entry small { display: none; }
+}
+@media (width < 560px) {
+    .wg-quiz-companions--race .wg-quiz-race-standings__button {
+        width: auto;
+        padding: 0;
+        border-radius: 14px;
+    }
+    .wg-quiz-race-head {
+        gap: clamp(10px, 4vw, 18px);
+        padding: 7px 13px;
+    }
+    .wg-quiz-race-title { position: absolute; clip-path: inset(50%); }
+    .wg-quiz-race-head .wg-quiz-time-label,
+    .wg-quiz-companions--race .wg-quiz-companions__entries { display: none; }
+    .wg-quiz-race-compact,
+    .wg-quiz-race-head > .mf-num {
+        display: grid;
+        justify-items: center;
+        gap: 2px;
+        color: white;
+        white-space: nowrap;
+        font-size: .9375rem;
+    }
+    .wg-quiz-race-head small {
+        display: block;
+        font-size: .75rem;
+        color: var(--mf-text-muted);
+    }
+    .wg-quiz-race-head .wg-quiz-companions__chevron { margin-left: -5px; }
+}
+@media (max-width: 359px) {
+    .wg-quiz-race-head { gap: 8px; padding-inline: 8px; }
+    .wg-quiz-race-compact, .wg-quiz-race-head > .mf-num { font-size: .875rem; }
+}
+/* One corner for the Capitals clock and scores. Phones show rank beside
+   the clock, so the question can start immediately below the navbar. */
+.wg-quiz-party-stage .mf-quiz--capitals {
+    --capitals-hud-width: clamp(218px, 23vw, 266px);
+}
+.wg-quiz-capitals-hud {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: var(--capitals-hud-width);
+    background: var(--wg-quiz-round-chip-bg);
+    border-radius: var(--mf-chip-radius);
+    box-shadow: var(--mf-plate-shadow);
+}
+.wg-quiz-stage .mf-quiz .wg-quiz-capitals-hud .round-chip {
+    width: 100%;
+    padding: 8px 6px;
+    font-size: clamp(1rem, 1.55vw, 1.2rem);
+    box-shadow: none;
+}
+.wg-quiz-capitals-hud .wg-quiz-race-standings__button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    max-width: none;
+    padding: 4px 7px 7px;
+    background: var(--wg-quiz-round-chip-bg);
+    border-radius: var(--mf-chip-radius);
+    box-shadow: none;
+    font-size: .875rem;
+    gap: 4px;
+}
+.wg-quiz-scores-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 .625em;
+    color: var(--mf-text-muted);
+}
+.wg-quiz-scores-rank { display: none; }
+@media (width < 860px), (max-height: 500px) {
+    .wg-quiz-capitals-hud {
+        width: min(17rem, calc(100vw - 82px));
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .wg-quiz-stage .mf-quiz .wg-quiz-capitals-hud .round-chip {
+        padding: 6px 4px;
+        font-size: clamp(.8125rem, 4vw, .9375rem);
+    }
+    .wg-quiz-capitals-hud .wg-quiz-race-standings__button {
+        padding: 4px 11px 4px 3px;
+        min-width: 0;
+        min-height: 44px;
+    }
+    .wg-quiz-scores-head { padding: 0; gap: 7px; }
+    .wg-quiz-scores-title, .wg-quiz-companions--scores .wg-quiz-companions__entries { display: none; }
+    .wg-quiz-scores-rank {
+        display: grid;
+        justify-items: center;
+        gap: 2px;
+        color: white;
+        white-space: nowrap;
+    }
+    .wg-quiz-scores-rank small { color: var(--mf-text-muted); }
+}
+/* Keep the globe's centre clear on short phones. */
+@media (width < 720px) and (max-height: 500px) and (orientation: landscape) {
+    .wg-quiz-party-stage .mf-quiz--race .mf-card.mf-find:has(.mf-find__outline) {
+        left: max(10px, env(safe-area-inset-left, 0px), var(--wg-inset-left, 0px));
+        right: auto;
+        width: clamp(110px, 22vw, 190px);
+        padding: 8px 8px 18px;
+    }
+    .wg-quiz-party-stage .mf-quiz--race:has(.mf-find__outline) .mf-find__ask { font-size: .94rem; }
+}
+@keyframes wgQuizStageOut {
+    to { opacity: 0; }
+}
+@keyframes wgQuizStageIn {
+    from { opacity: 0; }
+}
+
+/* The dim never fades in with the board: the hub brings it up on its way out
+   (quizHubDim) and the board holds it, so the bright page does not show in
+   between. Only the card fades in. On the way out the dim fades last.
+   The kit's CSS loads after this file (_app.js), so the selector must
+   outrank its `.mf-quiz` rule; a single class loses to it. */
+.mf-quiz.mf-quiz--board {
+    animation: none;
+}
+.mf-quiz--board:not(.mf-quiz--leaving) > .mf-card:not(.mf-card--gone) {
+    animation: mfQuizEnter 0.52s var(--mf-ease-out) backwards;
+}
+.mf-quiz--board.mf-quiz--leaving .mf-space--board {
+    animation: mfFadeOut 0.3s var(--mf-ease-in) 0.2s forwards;
+}
+.quizzesPage--toboard {
+    animation: quizHubDim 0.4s var(--qh-ease-in) 0.1s forwards;
+}
+@keyframes quizHubDim {
+    to { background-color: rgba(0, 0, 0, 0.5); }
+}
+/* The chip and the question card under 1000px wide (solo rounds: a party
+   has its player list in that corner). The kit puts the chip in a row of
+   its own under the navbar and the card under the chip, which cost a phone
+   45 to 60px of globe. The navbar's right corner is empty in a round, so the
+   chip sits there, level with the wordmark and Back (in the app: level with
+   the native Back button, under the status bar). Where the card fits
+   between the two corners (860px and wider) it sits in that row too;
+   narrower windows start it right under the row at its full width. */
+/* at every size and in every mode the chip is in that corner: the kit's
+   place, a navbar's height lower, left the corner above it empty */
+.wg-quiz-stage .mf-quiz__chip {
+    top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
+}
+/* The round chip's phone size from the kit (its own chip had it). */
+@media (max-width: 999px), (max-height: 500px) {
+    .wg-quiz-stage .mf-quiz--find .round-chip,
+    .wg-quiz-stage .mf-quiz--capitals .round-chip {
+        padding: 8px 14px;
+        font-size: 1rem;
+    }
+}
+/* Short phones also need the stacked layout when the space between the
+   two corners would squeeze the question down to a few letters. */
+@media (max-width: 999px) and (min-height: 500.02px), (max-width: 540px) {
+    /* The kit's small chip, in every mode (the kit keeps the Languages
+       board's large), with a little less padding: its two lines fit the
+       row's height, and it never reaches Back on a 320px phone. */
+    .wg-quiz-stage .mf-quiz .mf-quiz__chip {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 4px);
+    }
+    .wg-quiz-stage .mf-quiz .round-chip {
+        padding: 5px 14px;
+        font-size: 1rem;
+    }
+    /* Solo rounds grow with the window like the Street View timer, from
+       1rem on phones to 1.1rem from 880px, and stay in the navbar's row. */
+    .wg-quiz-stage:not(.wg-quiz-party-stage) .mf-quiz .round-chip {
+        font-size: clamp(1rem, 2vw, 1.1rem);
+    }
+    .wg-quiz-stage .mf-quiz--find .mf-card.mf-find,
+    .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + var(--mf-band, 56px));
+    }
+    /* the race's one-line chip is shorter: its card starts 4px higher */
+    .wg-quiz-stage .mf-quiz--race .mf-card.mf-find {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + var(--mf-band, 56px) - 4px);
+    }
+    .wg-quiz-stage .mf-quiz--find .mf-card.mf-find--named,
+    .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
+        width: min(94vw, 34rem);
+    }
+}
+/* The race's chip is one line at every size: the count and the clock in one
+   size, the count the quieter by its colour alone. (A scored round's chip
+   keeps two lines: "Round #3 / 10" and the points on one line would be long
+   and hard to read.) It is centred on the wordmark and Back, whose row is
+   centred 25px under the safe area. */
+.wg-quiz-stage .mf-quiz--race .mf-quiz__chip {
+    top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 25px);
+    translate: 0 -50%;
+}
+.wg-quiz-stage .mf-quiz--race .mf-quiz-chip {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-width: 0;
+    padding-block: 8px;
+}
+.wg-quiz-stage .mf-quiz--race .mf-quiz-chip__count {
+    font-size: 1em;
+}
+@media (min-width: 1000px) {
+    .wg-quiz-stage .mf-quiz--race .mf-quiz-chip { font-size: 1.25rem; }
+    .wg-quiz-stage:not(.wg-quiz-party-stage, .wg-quiz-native) .mf-quiz--race .mf-quiz__chip {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 32px);
+    }
+    .wg-quiz-stage:not(.wg-quiz-party-stage, .wg-quiz-native) .mf-quiz--race .mf-quiz-chip {
+        font-size: clamp(1.375rem, 2.1vw, 1.625rem);
+        padding-block: 10px;
+        gap: 14px;
+    }
+}
+/* In the app the native X (44px tall, 8px under the safe area) is the
+   chip's neighbour at every size: the chip is centred on it, whatever its
+   height. */
+.wg-quiz-native .mf-quiz .mf-quiz__chip {
+    top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 30px);
+    translate: 0 -50%;
+}
+/* Align the question with the timer when both corners fit beside it: the
+   card narrows to the room between them rather than taking a row of its own
+   under them. Leave room for the wordmark and a translated Back button on
+   either side. */
+@media (min-width: 860px) and (min-height: 500.02px) {
+    .wg-quiz-stage .mf-quiz--find .mf-card.mf-find,
+    .wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission {
+        top: calc(max(env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + 8px);
+        max-width: calc(100% - 496px);
+    }
+    .wg-quiz-party-stage .mf-quiz--capitals .mf-card.mf-mission {
+        max-width: calc(100% - 2 * (var(--capitals-hud-width) + max(16px, env(safe-area-inset-right, 0px), var(--wg-inset-right, 0px)) + 12px));
+    }
+}
+/* Reserve the same space on both sides of the party question, even if the
+   translated Back button is narrower than the standings. */
+@media (min-width: 720px) {
+    .wg-quiz-party-stage .mf-quiz--race.mf-quiz--find .mf-card.mf-find {
+        top: var(--race-top);
+        max-width: calc(100% - 2 * (var(--race-table-width) + var(--race-right) + 12px));
+    }
+    .wg-quiz-party-stage .mf-quiz--race .mf-card.mf-find--named {
+        container-type: inline-size;
+        padding-inline: clamp(12px, 6vw - 34px, 28px);
+    }
+    .wg-quiz-party-stage .mf-quiz--race .mf-find--named .mf-find__heading {
+        font-size: clamp(1.125rem, 9cqw, 2.1rem);
+    }
+}
+@media (width < 720px) {
+    .wg-quiz-party-stage .mf-quiz--race.mf-quiz--find .mf-card.mf-find {
+        top: calc(var(--race-top) + 58px);
+    }
+}
+@media (560px <= width < 720px) {
+    .wg-quiz-party-stage .mf-quiz--race .mf-card.mf-find {
+        right: calc(var(--race-table-width) + var(--race-right));
+        max-width: calc(100% - var(--race-table-width) - var(--race-right) - 24px);
+    }
+}
+/* The Hint pill. The kit hangs it half over the card's bottom edge, where
+   it covered the end of a long fact. It sits just under the card instead,
+   centred under the question (the card's words are centred too) and close
+   to it, and the feedback line ("Not quite. Try again.") sits under the
+   pill: a card can be as narrow as its question, so the two would meet. */
+.mf-quiz.mf-quiz--find .mf-find > .mf-tag--hint {
+    top: calc(100% + 6px);
+    bottom: auto;
+    left: 0;
+    right: 0;
+    width: fit-content;
+    margin-inline: auto;
+}
+/* Keep wrong-answer guidance, but skip praise and streak pop-ups. */
+.mf-quiz .mf-praise:not(.mf-praise--note) {
+    display: none;
+}
+.mf-quiz.mf-quiz--find .mf-find .mf-praise--note {
+    top: calc(100% + 52px);
+}
+/* "Did you know?" is never cut off. The kit clamps the fact to two lines
+   (and, in the race, fixes its slot at two lines). More than half of the
+   country facts need a third line on a phone, and the long ones a third on
+   a desktop. The card is as tall as its fact, with no reserved lines: a
+   reserved third line left an empty band under a short fact and pushed the
+   Hint pill down. (Not on a short landscape screen: the kit hides the fact
+   there.) */
+@media (min-height: 500.02px) {
+    .mf-quiz .mf-find__fact,
+    .mf-quiz .mf-find__fact.mf-find__fact--slot {
+        display: block;
+        -webkit-line-clamp: unset;
+        overflow: visible;
+        height: auto;
+    }
+}
+/* Keep fading markers out of normal flow so they cannot push the next tap
+   down by one pole height. */
+.mf-quiz .wg-globe-marker {
+    position: absolute;
+}
+/* The planted flag reads from across the globe: 76px on an 87px pole (the
+   kit's is 54px on 62px). The marker is anchored bottom-left, so the pole's
+   foot stays on the answer point. */
+.mf-quiz .mf-pole { width: 80px; height: 87px; }
+.mf-quiz .mf-pole__stick { width: 4px; height: 87px; }
+.mf-quiz .mf-pole__flag { left: 4px; width: 76px; }
+/* Start unfurling while the pole finishes rising on a correct tap. */
+.mf-quiz .mf-pole--hit .mf-pole__stick {
+    animation-duration: 220ms;
+}
+.mf-quiz .mf-pole--hit .mf-pole__flag {
+    animation-delay: 120ms, 720ms;
+}
+.mf-quiz .mf-pole--hit .mf-pole__dust {
+    animation-delay: 180ms;
+}
+/* Keep the card steady. Only the tails of the two fades overlap, so
+   the old fact is nearly gone when the new one starts to appear.
+   border-box: the kit eases this box's height to its measured offsetHeight,
+   which includes the padding. The app's page has no global border-box
+   reset, so content-box added the padding again and the card grew 8px too
+   tall, then snapped back when the kit cleared the height. */
+.mf-race-prompt {
+    box-sizing: border-box;
+    overflow: clip;
+    padding-bottom: 8px;
+    margin-bottom: -8px;
+}
+/* Race prompts omit the kit's underline. Leave room for the return stroke
+   above the fact or a flag that has wrapped to the next line. */
+.mf-race-prompt .mf-find__target { margin-bottom: .13em; }
+.mf-race-prompt .mf-find__target::before,
+.mf-race-prompt .mf-find__target::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: .28em;
+    background: currentColor;
+    --swoosh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6Q36 -1 98 2Q102 4 98 5Q43 3 3 10Q0 10 1 6Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    -webkit-mask: var(--swoosh);
+    mask: var(--swoosh);
+    animation: quizUnderline 310ms cubic-bezier(.6, 0, .23, 1) 160ms backwards;
+}
+.mf-race-prompt .mf-find__target::before {
+    left: 46%;
+    right: 1%;
+    transform: scaleX(-1);
+    --swoosh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 3Q2 2 100 10Q33 8 1 6Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    animation-duration: 170ms;
+    animation-delay: 445ms;
+}
+@keyframes quizUnderline {
+    from { clip-path: inset(0 100% 0 0); background-color: #c4ffa3; }
+    to { clip-path: inset(0); }
+}
+.mf-race-prompt .mf-swap__in > *,
+.mf-race-prompt .mf-find__target,
+.mf-race-prompt .mf-find__factin {
+    animation: none;
+}
+.mf-race-prompt .mf-swap__out {
+    animation: quizPromptOut 140ms ease-in both;
+}
+.mf-race-prompt .mf-swap__out + .mf-swap__in {
+    animation: quizPromptIn 275ms cubic-bezier(0.22, 0.7, 0.32, 1) 105ms both;
+}
+@keyframes quizPromptOut {
+    to { opacity: 0; transform: translateX(-10px); }
+}
+@keyframes quizPromptIn {
+    from { opacity: 0; transform: translateX(14px); }
+}
+/* The flag beside the country's name: the kit's is under one letter high,
+   which is too small to read on a phone. */
+.mf-quiz .mf-find__heading .mf-find__inlineflag {
+    width: 1.4em;
+    height: 0.94em;
+    margin-inline-start: 0.12em;
+    transform: translateY(0.1em);
+    border-radius: 2px;
+}
+/* A name that is one long word ("Zentralafrikanische", "Äquatorialguinea")
+   never runs past the card's edge: on the narrowest phones the heading is a
+   little smaller, so the longest one fits on a line, and a word that still
+   does not fit breaks inside the card. */
+.mf-quiz .mf-find__heading {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+.mf-quiz .mf-find__heading .mf-find__target { font-weight: 750; }
+@media (max-width: 340px) and (min-height: 500.02px) {
+    .mf-quiz .mf-find__heading {
+        font-size: 1.6rem;
+    }
+}
+/* The end cards (the summary, a picked round's card, the race recap) start
+   under the navbar, as a round's cards do. The kit pads them 12 to 32px from
+   the top, so a card as tall as the screen ran under the wordmark, Back and
+   the mode pill. They scroll in the room that is left. (--wg-inset-top is
+   the app's status bar, set by its page; on web it is not set.) */
+.mf-quiz .mf-summary,
+.mf-quiz .mf-recapdock {
+    padding-top: calc(max(8px, env(safe-area-inset-top, 0px), var(--wg-inset-top, 0px)) + var(--mf-band, 56px));
+}
+/* An end card taller than the screen (ten rounds on a phone, a race's list
+   on a phone on its side) scrolls inside itself. Its buttons stay at its foot
+   and the list scrolls under them, as the Capitals card's foot does, so Play
+   again is never out of sight and the card opens at its top, on the score
+   (the focused button used to pull it down to the bottom). At rest nothing
+   moves: the margin and padding add up to the kit's own spacing. */
+.mf-quiz .mf-summary__actions,
+.mf-quiz .mf-recap__actions {
+    position: sticky;
+    /* down to the card's own edge: it sticks inside the card's padding */
+    bottom: -20px;
+    z-index: 1;
+    margin: 6px -20px -20px;
+    padding: 12px 20px 20px;
+    background: linear-gradient(to bottom, transparent, var(--mf-plate-bg) 12px);
+}
+.mf-quiz .mf-recap__actions {
+    margin-top: 8px;
+}
+.mf-quiz .mf-recap__tile[aria-pressed="false"] { border-color: transparent; }
+.mf-quiz .quizResult { text-align: center; color: var(--mf-text); }
+.quizResult h2 { font: 500 14px/1.3 var(--mf-font-body); color: rgba(255, 255, 255, 0.72); margin: 0 0 4px; }
+.quizResultScore {
+    font: 800 clamp(36px, 12vw, 48px)/1.1 var(--mf-font-body);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+}
+.quizResultMax, .quizResult > p {
+    font: 500 16px/1.3 var(--mf-font-body);
+    letter-spacing: normal;
+    color: rgba(255, 255, 255, 0.78);
+    margin: 6px 0 0;
+}
+.quizResultMax { margin-left: 6px; }
+/* The value rolls up over a hidden copy of the final one, which holds its width. */
+.quizResultRoll { display: inline-grid; }
+.quizResultRoll > span { grid-area: 1 / 1; justify-self: end; }
+.quizResultRoll > span:first-child { visibility: hidden; }
+/* As the roll lands: the sentence rises in, then a new best pops. */
+.quizResult > .quizResultCheer {
+    margin-top: 8px;
+    font: 600 17px/1.35 var(--mf-font-body);
+    color: #fff;
+    animation: quizCheerIn .5s cubic-bezier(.22, .7, .25, 1) .85s backwards;
+}
+@keyframes quizCheerIn { from { opacity: 0; transform: translateY(8px); } }
+.quizResult > strong {
+    display: block;
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--mf-gold);
+    animation: quizBestIn .6s cubic-bezier(.34, 1.56, .64, 1) 1.05s backwards;
+}
+@keyframes quizBestIn { from { opacity: 0; transform: scale(.6); } }
+.quizResultButtons { position: relative; display: flex; gap: 10px; margin-top: 20px; }
+.mf-quiz .quizResult .mf-btn { padding-inline: 7px; flex: 1; white-space: normal; }
+.quizShareGroup { display: flex; flex: 1.15; }
+.mf-quiz .quizResult .quizShare { border-radius: var(--mf-radius-button) 0 0 var(--mf-radius-button); }
+.mf-quiz .quizResult .quizShareMore {
+    flex: 0 0 36px;
+    border-radius: 0 var(--mf-radius-button) var(--mf-radius-button) 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.25);
+    font-size: 12px;
+}
+.quizCopied {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    background: var(--mf-plate-bg);
+    color: white;
+    font-size: 14px;
+    padding: 4px;
+}
+.quizResultLinks { display: flex; gap: 12px; justify-content: space-around; margin: 6px auto -10px; }
+.quizResultLinks button, .quizReview button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+}
+.quizResult .quizResultLinks button {
+    justify-content: center;
+    padding: 0;
+    min-height: 40px;
+    font: 500 14px var(--mf-font-body);
+    color: rgba(255, 255, 255, 0.78);
+}
+.quizReviewToggle svg { width: 11px; transition: transform 180ms ease; }
+.quizReviewToggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.quizResult .quizResultLinks button:hover, .quizReview button:hover { color: #fff; }
+.quizResultLinks svg { flex-shrink: 0; }
+@media (max-width: 360px) {
+    .quizResult .quizResultLinks button { font-size: 13px; gap: 5px; }
+}
+/* Review slides open and closed: the panel's row grows from 0 to the list's height. */
+.quizReviewPanel {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 340ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
+}
+.quizReviewPanel.is-open { grid-template-rows: 1fr; opacity: 1; }
+.quizReviewPanel > div { min-height: 0; overflow: hidden; }
+.quizReviewKey {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 20px;
+    margin: 12px 0 4px;
+    font: 500 12px/1.3 var(--mf-font-body);
+    color: rgba(255, 255, 255, 0.62);
+}
+.quizReviewKey span { color: inherit; }
+.quizReviewKey > span { display: inline-flex; align-items: center; gap: 7px; }
+.quizReviewKey b { font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+.quizReviewDot {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--quiz-tier);
+}
+.quizReviewDot--first { --quiz-tier: #4ade80; }
+.quizReviewDot--few { --quiz-tier: #fbbf24; }
+.quizReviewDot--missed { --quiz-tier: #f43f5e; }
+.quizReview {
+    margin: 6px 0 0;
+    padding: 0;
+    max-height: 36dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font: 500 14px/1.35 var(--mf-font-body);
+    font-variant-numeric: tabular-nums;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+.quizReview li, .quizReview button {
+    display: flex;
+    width: 100%;
+    min-height: 38px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 8px;
+    text-align: left;
+}
+.quizReview li:has(> button) { padding: 0; }
+.quizReview .mf-roundtag, .quizReviewName { flex: 1; min-width: 0; }
+.quizReviewName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quizReviewFlag { flex: 0 0 auto; width: 22px; height: 15px; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15); }
+.quizReviewValue { flex: 0 0 auto; min-width: 3.5em; text-align: right; color: rgba(255, 255, 255, 0.7); }
+.quizReview button { border-radius: 8px; transition: background 150ms ease; }
+.quizReview button:hover { background: rgba(255, 255, 255, 0.06); }
+.quizReview button[aria-pressed=true] { background: rgba(255, 255, 255, 0.1); }
+/* Flags and outlines share one box, so every name starts on the same line. */
+.quizReview .mf-roundtag .mf-thumb:not(.mf-thumb--text) { width: 22px; height: 15px; }
+.quizReview .mf-roundtag svg.mf-thumb { height: 20px; color: rgba(255, 255, 255, 0.85); }
+.quizResultScore--fixed { font-size: clamp(28px, 9vw, 36px); }
+/* Docked across a phone's bottom, a shorter list leaves the globe room above the card. */
+@media (max-width: 639px) {
+    .quizReview { max-height: 26dvh; }
+}
+.quizReview .mf-thumb--text, .quizReview .mf-roundtag__answer { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+
+@media (max-height: 400px) {
+    .mf-quiz .mf-plate:has(> .quizResult) { padding-block: 10px; }
+    .quizResult h2 { margin-bottom: 4px; font-size: 16px; }
+    .quizResultScore { font-size: 34px; }
+    .quizResultButtons { margin-top: 10px; }
+    .quizResultLinks { margin-top: 0; }
+}
+
+.mf-quiz .quizShareDialog {
+    width: min(92vw, 560px);
+    max-height: 90dvh;
+    margin: auto;
+    border: 0;
+    border-radius: 18px;
+    padding: 0;
+    color: #fff;
+    background: #0c291b;
+    pointer-events: auto;
+}
+.quizShareDialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+.quizShareDialog canvas { display: block; width: 100%; }
+.quizShareClose {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 36px;
+    height: 36px;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+}
+.quizShareButtons { display: flex; gap: 10px; padding: 12px 16px 16px; }
+.quizShareButtons .mf-btn { text-decoration: none; flex: 1; }
+.quizShareDialog p { margin: 0; padding: 0 12px 14px; text-align: center; }
+.quizShareDialog textarea { display: block; margin: 0 auto 12px; width: 90%; height: 7em; user-select: text; }
+
+/* Leave the whole track visible, including the first find on a long board. */
+.mf-quiz.mf-quiz--find .mf-card.mf-find { padding-bottom: 24px; }
+.mf-quiz .mf-card.mf-find .mf-statbar {
+    --mf-tone-2: rgba(255, 255, 255, .19);
+    --mf-bar: var(--mf-target);
+    inset: auto 16px 7px;
+    width: auto;
+    height: 4px;
+    border-radius: 4px;
+}
+.mf-quiz .mf-find .mf-statbar .mf-statbar__fill { border-radius: inherit; }
+/* Keep the verdict, fact and score on one surface over the map. */
+.mf-quiz .mf-facts__verdict,
+.mf-quiz .mf-recap__badge {
+    background: none;
+    box-shadow: none;
+    padding: 0;
+    color: var(--mf-text-muted);
+    font-weight: 600;
+    line-height: 1.4;
+}
+.mf-quiz .mf-facts__verdict--perfect,
+.mf-quiz .mf-recap__badge { color: var(--mf-gold); }
+.mf-quiz .mf-facts__verdict--first { color: var(--mf-good); }
+.mf-quiz .mf-summary__round--few { --tone: #52715b; }
+.mf-quiz .mf-facts__fact,
+.mf-quiz .mf-facts__score {
+    background: none;
+    padding: 0;
+}
+.mf-quiz .mf-facts__run { color: var(--mf-text-muted); }
+.mf-quiz .mf-facts__foot {
+    background: linear-gradient(transparent, var(--mf-plate-bg) 10px);
+}
+.mf-quiz .mf-facts__country span,
+.mf-quiz .mf-facts__points span,
+.mf-quiz .mf-find__factin {
+    color: inherit;
+    font-weight: inherit;
+}
+.mf-quiz .mf-facts__title,
+.mf-quiz .mf-facts__points,
+.mf-quiz .mf-btn,
+.mf-quiz .mf-facts__next { font-weight: 700; }
+/* The Capitals facts card keeps under the navbar too. Beside the answer (the
+   kit places it, down to the navbar's band, or inside the limits the app's
+   page gives: --mf-float-top and --mf-float-bottom) it is never taller than
+   that room. On a landscape phone its sheet ends under the Round and Points
+   chip. */
+.mf-quiz .mf-facts--float .mf-facts__card {
+    max-height: calc(100dvh - var(--mf-float-top, calc(var(--mf-band, 56px) + 8px)) - var(--mf-float-bottom, 12px));
+}
+@media (max-height: 500px) {
+    .mf-quiz .mf-facts--sheet .mf-facts__card {
+        max-height: calc(100dvh - var(--mf-band, 56px) - 8px - max(12px, var(--wg-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)));
+    }
+}
+/* Keep the photo above the answer on short landscape screens. */
+@media (orientation: landscape) and (max-height: 700px) {
+    .mf-quiz--capitals .mf-facts__photo {
+        display: block;
+        height: clamp(44px, 34dvh - 62px, 112px);
+    }
+}
+.wg-quiz-party-stage .mf-quiz--capitals .mf-facts .mf-facts__body { padding-bottom: 14px; }
+.wg-quiz-party-stage .mf-quiz--capitals .mf-facts .mf-facts__points { font-size: 1.25rem; }
+/* Place the score beside the city to leave room for the fact and Next. */
+@media (min-width: 460px) and (max-height: 520px) {
+    .mf-quiz .mf-facts .mf-facts__body {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 16px;
+        padding: 10px 14px 0;
+        overflow-wrap: anywhere;
+    }
+    .mf-quiz .mf-facts .mf-facts__body > * { margin: 0; }
+    .mf-facts .mf-facts__verdict,
+    .mf-facts .mf-facts__fact { grid-column: 1 / -1; }
+    .mf-facts .mf-facts__score {
+        grid-area: 2 / 2 / 4;
+        align-self: center;
+    }
+    .mf-quiz .mf-facts .mf-facts__points { font-size: 1.5rem; }
+    .mf-quiz .mf-facts .mf-facts__foot { padding: 10px 14px 8px; }
+}
+@media (max-height: 520px) {
+    .mf-quiz .mf-facts--side { top: max(60px, var(--wg-inset-top, 0px) + 52px); }
+    .mf-facts--side .mf-facts__scoreRow { flex-direction: column; gap: 2px; }
+    .mf-facts--side .mf-facts__score .mf-statbar { margin-top: 4px; }
+}
+/* While the planet is dragged the facts card steps back (the kit's
+   .mf-facts--ghost). The kit eases that only for the card that floats
+   beside the answer; the phone's bottom sheet and the landscape side card
+   snapped to faint and back. Every placement fades the same way. */
+.mf-quiz .mf-facts {
+    transition: opacity 0.2s ease;
+}
+/* The primary action on an answer card, including the final See results. */
+.mf-quiz :is(.mf-facts__next, .mf-next) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 50px;
+    font-size: 1.0625rem;
+    line-height: 1.15;
+}
+.mf-quiz .mf-facts__next {
+    flex: 0 1 65%;
+    padding: 8px 12px;
+}
+.mf-quiz :is(.mf-facts__next, .mf-next)::after {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 3px 3px 0 0;
+    transform: rotate(45deg);
+}
+/* Keep the extra hit area on compact solo review cards. */
+.mf-quiz .mf-summary__arrow {
+    position: relative;
+}
+.wg-quiz-review .mf-summary__arrow {
+    width: 44px;
+    height: 44px;
+    font-size: 28px;
+}
+.mf-quiz .mf-summary__arrow::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+}
+/* A short window with a mouse (a desktop window, not a phone): the navbar
+   shows the whole wordmark and the word "Back", wider than a phone's "WG"
+   and arrow, so the card keeps more room at each side. */
+@media (max-height: 500px) and (min-width: 600.02px) and (pointer: fine) {
+    .mf-quiz {
+        --mf-corner-w: 14.5rem;
+    }
+}
+/* Buttons in a round. The kit draws a hard edge under each one (0 4px 0 0,
+   MapFinder's look) and sinks the button into it on a press. Beside the
+   rest of WorldGuessr that edge read as a glitchy outline. They get the
+   game's soft shadow, and a press scales. No grey flash on a tap either. */
+.mf-quiz,
+.quizLanding {
+    -webkit-tap-highlight-color: transparent;
+}
+.mf-quiz .mf-btn.mf-btn--primary,
+.mf-quiz .mf-facts__next,
+.mf-quiz.mf-quiz--board .mf-next {
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.mf-quiz .mf-btn.mf-btn--secondary {
+    box-shadow: none;
+}
+/* Hint is an action and stays distinct from the question above it. */
+.mf-quiz .mf-tag.mf-tag--hint {
+    background: var(--primary, #245734);
+    border: 0;
+    font-weight: 600;
+    color: var(--mf-text);
+    box-shadow: var(--mf-plate-shadow);
+    transition: opacity 0.2s ease, background-color 0.15s ease;
+}
+.mf-quiz .mf-tag.mf-tag--hint svg {
+    fill: #fbbf24;
+}
+@media (hover: hover) {
+    .mf-quiz .mf-tag.mf-tag--hint:not(:disabled):hover {
+        background: var(--mf-action-bg);
+    }
+}
+.mf-quiz .mf-btn.mf-btn--primary:not(:disabled):active,
+.mf-quiz .mf-facts__next:active,
+.mf-quiz.mf-quiz--board .mf-next:not(:disabled):active {
+    transform: scale(0.97);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.mf-quiz .mf-btn.mf-btn--secondary:not(:disabled):active {
+    transform: scale(0.97);
+    box-shadow: none;
+}
+.mf-quiz .mf-btn.mf-btn--primary:disabled,
+.mf-quiz .mf-btn.mf-btn--secondary:disabled {
+    box-shadow: none;
+}
+/* The globe engine sets the marker's inline opacity for globe occlusion.
+   Fade its contents before the marker is removed at 320ms. */
+.mf-label--out > span {
+    opacity: 0;
+    transition: opacity 280ms ease-in-out;
+}
+/* WebKit drops the arrow's shadow while its SVG animates. Move the painted
+   marker together, leaving the engine's inline transform intact. */
+.mf-label--aim .mf-label__text,
+.mf-label--aim .mf-label__arrow svg {
+    animation: none;
+}
+.mf-label--aim {
+    animation: wgQuizPickIn 120ms var(--mf-ease-out) backwards;
+}
+@keyframes wgQuizPickIn {
+    from { translate: 0 3px; }
+}
+/* Board motion. The kit cross-fades every slot of the card on every round
+   (sentence, question, all four answers): three fades at once. Here one
+   thing moves per step. A new round: only the sentence settles in; the
+   question (the same words every round) and the answers change in place.
+   A pick: the right key gives a small nod. Nothing moves sideways (the
+   card scrolls, so a sideways move shows a scrollbar). */
+.mf-quiz--board .mf-panel__stim .mf-swap__out,
+.mf-quiz--board .mf-panel__text .mf-swap__out,
+.mf-quiz--board .mf-panel__action .mf-swap__out {
+    display: none;
+}
+.mf-quiz--board .mf-panel__stim .mf-swap__in > * {
+    animation: mfRise 0.22s var(--mf-ease-out) backwards;
+}
+.mf-quiz--board .mf-panel__text .mf-swap__in > *,
+.mf-quiz--board .mf-panel__action .mf-swap__in > * {
+    animation: none;
+}
+.mf-quiz--board .mf-choice.mf-choice--correct {
+    animation: wgKeyHit 0.3s var(--mf-ease-out);
+}
+@keyframes wgKeyHit {
+    40% { transform: scale(1.04); }
+}
+
+.quizStimulus {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.quizStimulus__flag {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 6px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.quizCloth__base {
+    visibility: hidden;
+}
+.quizCloth,
+.quizCloth__plate {
+    position: absolute;
+    pointer-events: none;
+}
+.quizCloth__plate {
+    border-radius: 6px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.quizCloth {
+    --amp: 5px;
+}
+/* The cloth mounts only once the image has loaded, often after the slot's own
+   fade is over: it brings its own entrance so a slow flag never pops in. */
+.quizCloth__plate,
+.quizCloth--enter {
+    animation: quizFlagIn 0.4s var(--quiz-ease-out) backwards;
+}
+@keyframes quizFlagIn {
+    from { opacity: 0; transform: scale(0.96); }
+}
+.quizCloth__strip {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background-image: var(--flag);
+    background-size: var(--bw) var(--bh);
+    background-position: var(--bx) 0;
+    background-repeat: no-repeat;
+    animation: quizCloth 1.6s ease-in-out backwards;
+    animation-delay: calc(var(--d, 0ms) + var(--i) * 40ms);
+}
+.quizCloth__strip:first-child {
+    border-radius: 6px 0 0 6px;
+}
+.quizCloth__strip:last-child {
+    border-radius: 0 6px 6px 0;
+}
+/* A flat shade in step with the ripple, masked to the cloth so odd shapes
+   (Nepal) keep clean edges. */
+.quizCloth__strip::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: #000;
+    opacity: 0;
+    -webkit-mask: var(--flag) no-repeat;
+    mask: var(--flag) no-repeat;
+    -webkit-mask-size: var(--bw) var(--bh);
+    mask-size: var(--bw) var(--bh);
+    -webkit-mask-position: var(--bx) 0;
+    mask-position: var(--bx) 0;
+    animation: quizClothShade 1.6s ease-in-out backwards;
+    animation-delay: inherit;
+}
+.quizFadeImg {
+    opacity: 0;
+    transition: opacity 0.2s ease-out;
+}
+.quizFadeImg.is-ready {
+    opacity: 1;
+}
+.quizStimulus__outline {
+    width: 100%;
+    height: 100%;
+}
+.quizStimulus__outline path {
+    fill: white;
+}
+.quizStimulus__text {
+    margin: 0;
+    font-size: 1.1rem;
+    line-height: 1.5;
+    text-align: center;
+}
+.quizStimulus__image {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 8px;
+}
+.quizStimulus__credit {
+    position: absolute;
+    bottom: 0;
+    margin: 0;
+    font-size: 0.7rem;
+    opacity: 0.6;
+}
+.quizChoices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.quizChoice {
+    min-height: 46px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 2px solid transparent;
+    font-family: lexend, "Lexend Fallback", sans-serif;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: white;
+}
+.quizChoice:disabled {
+    cursor: default;
+    transform: none;
+}
+.quizChoice--picked {
+    border-color: var(--primary);
+}
+.quizChoice--correct {
+    border-color: #4ade80;
+}
+.quizChoice--wrong {
+    border-color: #ff6b6b;
+}
+.quizChoice--dim {
+    opacity: 0.5;
+}
+
+/* ---------- phones and portrait tablets: the card docks at the bottom ----------
+   (the kit's DOCK_QUERY is the same query) */
+@media screen and (max-width: 600px), screen and (max-width: 1024px) and (orientation: portrait) {
+    .quizStimulus {
+        align-items: safe center;
+    }
+    .quizStimulus__text {
+        font-size: 0.95rem;
+        line-height: 1.35;
+    }
+    .quizCloth {
+        --amp: 3px;
+    }
+}
+@keyframes quizCloth {
+    0%, 100% { transform: none; }
+    20% { transform: translateY(calc(var(--a) * var(--amp) * -1)); }
+    40% { transform: translateY(calc(var(--a) * var(--amp) * 0.8)); }
+    60% { transform: translateY(calc(var(--a) * var(--amp) * -0.5)); }
+    80% { transform: translateY(calc(var(--a) * var(--amp) * 0.25)); }
+}
+@keyframes quizClothShade {
+    0%, 100% { opacity: 0; }
+    20% { opacity: 0.18; }
+    40% { opacity: 0.04; }
+    60% { opacity: 0.12; }
+    80% { opacity: 0.03; }
+}
+/* ---------- round rows (roundOverScreen) ---------- */
+.quizRoundTag {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.quizRoundTag__answer {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---------- Quizzes page ----------
+   The home menu's own look. Wide screens: the modes are rows on the wash (a
+   plate slides to the shown one; past five modes they fall into groups and
+   QuizzesPage fits the row height to the screen), and the card on the right
+   shows that mode. Narrow screens: the list is the page and the card is a
+   bottom sheet. Play launches the card into the round within HUB_LAUNCH_MS. */
+.quizzesPage,
+.quizLanding {
+    --qh-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --qh-ease-spring: cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.quizzesPage {
+    --qh-list-in: quizHubSlideIn 550ms cubic-bezier(0.28, 0.42, 0.34, 1);
+    --qh-ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+    --qh-ease-card: cubic-bezier(0.22, 0.9, 0.28, 1);
+    /* The hub is a menu root (globals.scss accent list), so its plate and
+       greens come from the derived tokens and follow an equipped background.
+       Stock values match the round card's literal plate. */
+    --qh-plate: linear-gradient(165deg, rgba(var(--r), var(--g), var(--b), 0.3), rgba(var(--r), var(--g), var(--b), 0.08)),
+        linear-gradient(165deg, rgba(14, 18, 14, 0.97), rgba(8, 12, 8, 0.98));
+    --qh-green: linear-gradient(135deg, var(--primary) 0%, var(--primaryLight) 100%);
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    overflow: hidden auto;
+    color: white;
+    font-family: lexend, "Lexend Fallback", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+}
+/* The landing text under the hub (a visit that starts on /quizzes) is
+   reached by scrolling, with no scroll bar drawn beside the hub. */
+.quizzesPage {
+    scrollbar-width: none;
+}
+.quizzesPage::-webkit-scrollbar {
+    display: none;
+}
+.quizzesPage button {
+    font: inherit;
+    color: inherit;
+}
+/* No scrollbar while the page slides in or out (the moving card would count
+   as overflow for a moment; QuizzesPage sets --settled) or under the sheet. */
+.quizzesPage:not(.quizzesPage--settled),
+.quizzesPage--launch,
+.quizzesPage--sheet {
+    overflow: hidden;
+}
+.quizzesPage__wash {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: max(44vw, 560px);
+    background: linear-gradient(65deg, var(--gradTopBase)), linear-gradient(90deg, var(--gradBottomBase));
+    pointer-events: none;
+    animation: var(--qh-wash-in, none);
+}
+.quizzesPage__layout {
+    position: relative;
+    box-sizing: border-box;
+    height: 100%;
+    /* a very wide monitor: the rail and the panel stay near each other */
+    max-width: 1800px;
+    margin-inline: auto;
+    padding: 76px 5vw 40px;
+    display: grid;
+    grid-template-columns: minmax(300px, min(440px, 32vw)) minmax(0, 900px);
+    justify-content: space-between;
+    align-items: center;
+    column-gap: clamp(28px, 4vw, 80px);
+}
+/* Past 1920x1080 the hub grows as one piece, so a large monitor sees the
+   1920 layout scaled up rather than a small island in the photo.
+   tan(atan2(a, b)) is a / b as a plain number. */
+@media (min-width: 1921px) and (min-height: 1081px) {
+    .quizzesPage__layout {
+        zoom: max(1, min(tan(atan2(100vw, 1920px)), tan(atan2(100vh, 1080px))));
+    }
+}
+
+/* ---------- the rail ---------- */
+.quizzesPage__rail {
+    align-self: stretch;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 24px;
+}
+.quizzesPage--many .quizzesPage__rail {
+    gap: 12px;
+}
+.quizzesPage__title {
+    flex: none;
+    margin: 0 0 0 4px;
+    font-size: clamp(48px, 5.4vw, 84px);
+    font-weight: 600;
+    line-height: 1.08;
+    text-shadow: 2px 3px 6px rgba(0, 0, 0, 0.45);
+    animation: var(--qh-list-in) backwards;
+}
+.quizzesPage--many .quizzesPage__title {
+    font-size: clamp(38px, 3.7vw, 56px);
+}
+/* The row height comes from QuizzesPage (--qh-fit); type and tile follow. */
+.quizzesPage__modes {
+    --qh-row: var(--qh-fit, 96px);
+    container-type: inline-size;
+    --qh-tile: calc(var(--qh-row) * 0.56);
+    --qh-gap: 8px;
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--qh-gap);
+}
+.quizzesPage--many .quizzesPage__modes {
+    --qh-gap: 2px;
+}
+/* Twelve modes on a short screen: the list scrolls, its far end fades. */
+.quizzesPage__modes.is-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    margin: 0 -14px;
+    padding: 4px 14px 24px;
+    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 calc(100% - 36px), transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0, #000 calc(100% - 36px), transparent 100%);
+}
+.quizzesPage__modes.is-scroll::-webkit-scrollbar {
+    display: none;
+}
+.quizzesPage__modes.is-scroll .quizzesPage__marker {
+    left: 14px;
+    right: 14px;
+}
+.quizzesPage__group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--qh-gap);
+}
+.quizzesPage__group + .quizzesPage__group {
+    margin-top: 6px;
+}
+.quizzesPage__ghead {
+    flex: none;
+    height: 34px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 0 7px 20px;
+    display: flex;
+    align-items: flex-end;
+    font-size: 15px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.55);
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.45);
+    animation: var(--qh-list-in) calc(20ms + min(var(--i), 10) * 50ms) backwards;
+}
+/* QuizzesPage moves it to the shown row (offset and height). */
+.quizzesPage__marker {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--qh-row);
+    box-sizing: border-box;
+    border: 2px solid var(--primary);
+    border-radius: 18px;
+    background: var(--qh-plate);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+    transition: transform 0.5s var(--qh-ease-spring), height 0.3s var(--qh-ease-out), opacity 0.3s ease;
+    animation: quizHubFadeIn 0.3s var(--qh-ease-out) 0.06s backwards;
+}
+.quizzesPage--many .quizzesPage__marker {
+    border-radius: 14px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+}
+/* A row: hover or focus shows its mode in the card, a click plays it (with a
+   mouse). No hover tint: hover already selects, a tint would only flash. */
+.quizzesPage .quizzesPage__mode {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    width: 100%;
+    height: var(--qh-row);
+    display: flex;
+    align-items: center;
+    gap: calc(var(--qh-tile) * 0.34);
+    box-sizing: border-box;
+    padding: 0 22px 0 20px;
+    border: 0;
+    border-radius: 18px;
+    background: none;
+    cursor: pointer;
+    text-align: start;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: var(--qh-fs);
+    font-weight: 500;
+    line-height: 1;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+    transition: color 0.2s ease;
+    animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 50ms) backwards;
+    /* the record's size, and the height of the name's line: the name's own,
+       and never less than the record's two lines ("Best" over its number) */
+    --qh-fs: max(18px, min(36px, 10cqi, calc(var(--qh-row) * 0.42), calc((100cqi - var(--qh-tile) * 1.34 - 50px) / 6.6)));
+    --qh-meta-fs: max(13px, calc(var(--qh-fs) * 0.5));
+    --qh-line-h: max(calc(var(--qh-fs) * 1.25), calc(var(--qh-meta-fs) * 2.1 + 6px));
+}
+.quizzesPage--many .quizzesPage__mode {
+    padding-inline-end: 16px;
+}
+.quizzesPage .quizzesPage__mode--on {
+    color: white;
+}
+.quizzesPage__mode:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
+.quizzesPage__tile {
+    flex: none;
+    width: var(--qh-tile);
+    height: var(--qh-tile);
+    display: grid;
+    place-items: center;
+    color: inherit;
+    transition: transform 0.35s var(--qh-ease-spring);
+}
+.quizzesPage__mode--on .quizzesPage__tile {
+    transform: scale(1.08) rotate(-4deg);
+}
+.quizzesPage__tile img {
+    display: block;
+    width: calc(var(--qh-tile) - 2px);
+    border-radius: 5px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+.quizzesPage__tile .quizzesPage__shape {
+    width: auto;
+    height: calc(var(--qh-tile) * 0.88);
+    max-width: var(--qh-tile);
+    filter: drop-shadow(1px 2px 2px rgba(0, 0, 0, 0.5));
+}
+.quizzesPage__tile .quizzesPage__shape path {
+    fill: currentColor;
+    stroke: none;
+}
+.quizzesPage__tile > svg:not(.quizzesPage__shape) {
+    width: calc(var(--qh-tile) * 0.78);
+    height: calc(var(--qh-tile) * 0.78);
+}
+.quizzesPage__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    color: inherit;
+    transition: transform 0.4s var(--qh-ease-spring);
+}
+.quizzesPage__mode--on .quizzesPage__label {
+    transform: translateX(6px);
+}
+/* The name and the row's far end on one line that wraps and is one line
+   tall. While the whole name and the end fit, the end sits at the line's far
+   side. When they do not, the end wraps under the line, where it is cut
+   off: whatever is beside a name gives way, whole, before the name loses a
+   letter. Only a name wider than the row itself gets an ellipsis. */
+.quizzesPage__line {
+    min-width: 0;
+    height: var(--qh-line-h);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 12px;
+    overflow: hidden;
+    color: inherit;
+}
+.quizzesPage__name {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: inherit;
+    /* the line's height (room for descenders: the clip would cut a g or a y) */
+    line-height: var(--qh-line-h);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* The row's far end: your best, quiet; the shown row hands it to the card.
+   It asks the line for its narrowest content only (the number; flex-basis:
+   min-content) and then takes what the name leaves. So the maximum beside a
+   record is the first thing to go (see __metaNum), then the whole record
+   (the line's wrap), and the name's ellipsis is the last. */
+.quizzesPage__end {
+    flex: 1 1 auto;
+    flex-basis: min-content;
+    min-width: min-content;
+    height: var(--qh-line-h);
+    display: grid;
+    align-items: center;
+    justify-items: end;
+}
+.quizzesPage__end > * {
+    grid-area: 1 / 1;
+}
+.quizzesPage__meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+    max-width: 100%;
+    color: rgba(255, 215, 0, 0.8);
+    font-size: var(--qh-meta-fs);
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    transition: opacity 0.2s ease, transform 0.3s var(--qh-ease-out);
+}
+/* "Best", above the number it names */
+.quizzesPage__metaLabel {
+    font-size: max(12px, 0.72em);
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.62);
+}
+/* The number, then the maximum. One line tall: where the row has no room
+   for both, the maximum wraps under the number and is cut off there, so it
+   can never push into the name. (color: the global bare-span rule would
+   make the number white.) */
+.quizzesPage__metaNum {
+    max-width: 100%;
+    height: 1.2em;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-content: flex-start;
+    align-items: baseline;
+    overflow: hidden;
+    color: inherit;
+    font-weight: inherit;
+}
+.quizzesPage__metaNum .quizzesPage__of {
+    margin-inline-start: 0.35em;
+}
+/* " / 50,000": the most a run can score, beside a record */
+.quizzesPage .quizzesPage__of {
+    margin: 0;
+    font-size: max(12px, 0.72em);
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.55);
+    text-shadow: none;
+}
+/* a narrow list (a phone, a small rail) has no room for it in the rows, so
+   the names there keep the room it would have taken */
+@container (max-width: 400px) {
+    .quizzesPage__meta .quizzesPage__of {
+        display: none;
+    }
+}
+.quizzesPage__mode--on .quizzesPage__meta {
+    opacity: 0;
+    transform: translateX(8px);
+}
+/* "Play" (and where) on the shown row: a mouse plays from the list. */
+.quizzesPage__go {
+    display: none;
+    justify-items: end;
+    gap: 3px;
+    opacity: 0;
+    transform: translateX(-10px);
+    transition: opacity 0.22s ease, transform 0.35s var(--qh-ease-spring);
+}
+.quizzesPage__goPlay {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #4ade80;
+    font-size: max(15px, calc(var(--qh-fs) * 0.56));
+    font-weight: 600;
+}
+.quizzesPage__goPlay svg {
+    width: 0.8em;
+    height: 0.8em;
+}
+@media (hover: hover) and (pointer: fine) {
+    .quizzesPage__go {
+        display: grid;
+    }
+    /* Out of the row's sizing on every row but the shown one: a hidden hint
+       must not take room from a name. */
+    .quizzesPage__mode:not(.quizzesPage__mode--on) .quizzesPage__go {
+        position: absolute;
+        inset-inline-end: 22px;
+    }
+    .quizzesPage__mode--on .quizzesPage__go {
+        opacity: 1;
+        transform: none;
+    }
+}
+/* A slim rail (a compact window): the name keeps the row. The record and
+   "Play" on the shown row leave; both are in the panel beside it. (After
+   the hover rule above, which it must override.) */
+@container (max-width: 280px) {
+    .quizzesPage__go,
+    .quizzesPage__meta {
+        display: none;
+    }
+}
+.quizzesPage__chev {
+    display: none;
+}
+
+/* ---------- the shown mode (the sheet on narrow screens) ----------
+   Wide screens: the map page's look (styles/MapPage.module.css), no box.
+   The photo sits under that page's neutral black overlay; the carousel
+   leads (three pictures in a fan, the owner's choice over one picture);
+   under it the question in Lexend on the left and the one green Play
+   on the right; the regions are plain words. The overlay is neutral,
+   never green: a green one merged with the rail's wash and with Play. It is
+   fixed, so the landing text scrolls over it (.quizzesDim, below). The sheet
+   keeps its plate (the narrow rules below). */
+/* The overlay is its own layer under the hub and the round (useQuizScreens
+   renders it first), so it stays up from one to the other: a round that
+   ends fades out to the dimmed photo, never to the bright one. It fades in
+   with the first quiz screen and out with the hub's exit to home. */
+.quizzesDim {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.6) 100%);
+    pointer-events: none;
+    animation: quizHubFadeIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.quizzesPage__show {
+    position: relative;
+    box-sizing: border-box;
+    height: min(720px, calc(100vh - 124px));
+    height: min(720px, calc(100dvh - 124px));
+    min-height: 440px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    /* the middle row follows the shown words and Play's column, both eased,
+       so the regions and the picture slide into any room a line leaves */
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    column-gap: clamp(20px, 3vw, 48px);
+    /* the sheet is a flex column (narrow rules) */
+    flex-direction: column;
+    --qh-card-gap: 14px;
+    animation: quizHubCardIn 0.48s var(--qh-ease-card) 0.04s backwards;
+}
+.quizzesPage__show:focus {
+    outline: none;
+}
+.quizzesPage__grab,
+.quizzesPage__shead,
+.quizzesPage__scrim {
+    display: none;
+}
+.quizzesPage__stage {
+    --spread: 30cqw;
+    position: relative;
+    flex: 1 1 0;
+    grid-area: 1 / 1 / 2 / -1;
+    min-height: 0;
+    margin-bottom: 20px;
+    container-type: size;
+    isolation: isolate;
+}
+.quizzesPage__layer {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    transition: opacity 0.32s var(--qh-ease-out), transform 0.45s var(--qh-ease-out);
+}
+.quizzesPage__layer:not(.quizzesPage__layer--on) {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+    pointer-events: none;
+    transition-duration: 0.2s;
+}
+.quizzesPage__deck {
+    position: absolute;
+    inset: 0;
+}
+.quizzesPage__item {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transition: transform 0.75s var(--qh-ease-card), opacity 0.55s var(--qh-ease-out), filter 0.55s var(--qh-ease-out);
+    animation: quizHubDeal 0.6s var(--qh-ease-out) backwards;
+}
+.quizzesPage__item[data-pos="0"] { animation-delay: 0.07s; }
+.quizzesPage__item[data-pos="1"] { animation-delay: 0.14s; }
+
+/* flags: a fanned hand on a conveyor, lit from behind by the front flag's
+   own colours: one wide, faint haze (light on the photo, never a neon rim)
+   that crossfades as the cards turn. */
+.quizzesPage__ambient {
+    position: absolute;
+    left: 25%;
+    top: 25%;
+    width: 50%;
+    height: 50%;
+    z-index: -1;
+    object-fit: cover;
+    opacity: 0;
+    filter: blur(44px) saturate(1.4);
+    transform: scale(1.9);
+    transition: opacity 1.1s ease;
+    pointer-events: none;
+}
+.quizzesPage__ambient--on {
+    opacity: 0.24;
+    /* a light that arrives lit (the first, or a new region's) fades in too */
+    animation: quizAmbientIn 1.1s ease backwards;
+}
+@keyframes quizAmbientIn {
+    from { opacity: 0; }
+}
+/* The hand fits its stage: the side flags stay whole inside the column
+   (front half-width 23cqw + spread 23cqw + a side flag's half 14cqw).
+   Each flag drifts a little, out of step with its neighbours; the front
+   one waves once as it gets there (the round's own wave), and any of them
+   ripples under the mouse (components/ui/WavingFlag.js). */
+.quizzesPage__deck--flags {
+    /* In a short stage the flags are small (their height is the limit), so
+       the side ones move in with them: about the front flag's half-width
+       out, as in a tall stage. The hand stays a fan. */
+    --spread: min(23cqw, 62cqh);
+    --mf-flag-radius: 8px;
+}
+/* The wave runs along the flag a little faster than in a round, so it is
+   over before the card leaves the front (the carousel steps every 2.2s). */
+.quizzesPage__deck--flags .mf-cloth__strip {
+    animation-delay: calc(var(--i) * 24ms);
+}
+.quizzesPage__drift {
+    position: relative;
+    display: block;
+    animation: quizFlagDrift 6.5s ease-in-out infinite;
+    animation-delay: calc(var(--phase, 0) * -2.1s);
+}
+@keyframes quizFlagDrift {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-5px) rotate(0.7deg); }
+}
+.quizzesPage__flag {
+    display: block;
+    width: auto;
+    height: auto;
+    /* small enough that the two flags beside the front one stay whole
+       inside the column */
+    max-width: 46cqw;
+    max-height: 72cqh;
+    border-radius: 8px;
+}
+.quizzesPage__deck--flags .quizzesPage__item {
+    filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.5)) brightness(0.6);
+}
+.quizzesPage__deck--flags [data-pos="0"] {
+    z-index: 3;
+    transform: translate(-50%, -50%) rotate(-2deg);
+    filter: drop-shadow(0 22px 30px rgba(0, 0, 0, 0.6)) brightness(1);
+}
+.quizzesPage__deck--flags [data-pos="-1"] {
+    z-index: 2;
+    transform: translate(calc(-50% - var(--spread)), -46%) rotate(-10deg) scale(0.66);
+}
+.quizzesPage__deck--flags [data-pos="1"] {
+    z-index: 2;
+    transform: translate(calc(-50% + var(--spread)), -46%) rotate(10deg) scale(0.66);
+}
+.quizzesPage__deck--flags [data-pos="2"] {
+    z-index: 1;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(calc(-50% + var(--spread) * 1.7), -40%) rotate(18deg) scale(0.55);
+}
+.quizzesPage__deck--flags [data-pos="-2"] {
+    z-index: 1;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(calc(-50% - var(--spread) * 1.7), -40%) rotate(-18deg) scale(0.55);
+}
+
+/* shapes: an outline is still a mystery; the one in front fills in */
+.quizzesPage__shape {
+    display: block;
+    width: auto;
+    height: 66cqh;
+    max-width: 46cqw;
+    overflow: visible;
+}
+.quizzesPage__deck .quizzesPage__shape path {
+    fill: white;
+    fill-opacity: 0;
+    stroke: rgba(255, 255, 255, 0.85);
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+    transition: fill-opacity 0.55s var(--qh-ease-out) 0.2s, stroke 0.4s ease;
+}
+.quizzesPage__deck--shapes .quizzesPage__item {
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.6));
+}
+.quizzesPage__deck--shapes [data-pos="0"] {
+    z-index: 3;
+    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.55));
+}
+.quizzesPage__deck--shapes [data-pos="0"] path {
+    fill-opacity: 1;
+    stroke: white;
+}
+.quizzesPage__deck--shapes [data-pos="-1"] {
+    opacity: 0.7;
+    transform: translate(calc(-50% - var(--spread) * 1.2), -50%) scale(0.52);
+}
+.quizzesPage__deck--shapes [data-pos="1"] {
+    opacity: 0.7;
+    transform: translate(calc(-50% + var(--spread) * 1.2), -50%) scale(0.52);
+}
+.quizzesPage__deck--shapes [data-pos="2"] {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--spread) * 1.8), -50%) scale(0.35);
+}
+.quizzesPage__deck--shapes [data-pos="-2"] {
+    opacity: 0;
+    transform: translate(calc(-50% - var(--spread) * 1.8), -50%) scale(0.35);
+}
+
+/* capitals: each name under its country's flag */
+.quizzesPage__place {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5cqh;
+    width: max-content;
+    max-width: 56cqw;
+}
+.quizzesPage__placeFlag {
+    display: block;
+    height: 36cqh;
+    width: auto;
+    max-width: 44cqw;
+    border-radius: 6px;
+    filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.55));
+}
+.quizzesPage__placeName {
+    font-size: min(12cqh, 7cqw);
+    font-weight: 700;
+    line-height: 1.1;
+    text-align: center;
+    text-wrap: balance;
+    color: white;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+.quizzesPage__deck--capitals .quizzesPage__item {
+    opacity: 0.55;
+}
+.quizzesPage__deck--capitals [data-pos="0"] {
+    z-index: 3;
+    opacity: 1;
+    transform: translate(-50%, -50%);
+}
+.quizzesPage__deck--capitals [data-pos="-1"] {
+    transform: translate(calc(-50% - var(--spread) * 1.2), -50%) scale(0.5);
+}
+.quizzesPage__deck--capitals [data-pos="1"] {
+    transform: translate(calc(-50% + var(--spread) * 1.2), -50%) scale(0.5);
+}
+.quizzesPage__deck--capitals [data-pos="2"] {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--spread) * 1.8), -50%) scale(0.35);
+}
+.quizzesPage__deck--capitals [data-pos="-2"] {
+    opacity: 0;
+    transform: translate(calc(-50% - var(--spread) * 1.8), -50%) scale(0.35);
+}
+
+/* any other mode: its own rounds, drawn by the game's renderer, on cards */
+.quizzesPage__sample {
+    position: relative;
+    width: 52cqw;
+    height: 62cqh;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+.quizzesPage__sample .quizStimulus {
+    padding: 12px;
+}
+.quizzesPage__deck--rounds .quizzesPage__item {
+    filter: brightness(0.5);
+}
+.quizzesPage__deck--rounds [data-pos="0"] {
+    z-index: 3;
+    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.55)) brightness(1);
+}
+.quizzesPage__deck--rounds [data-pos="-1"] {
+    z-index: 2;
+    transform: translate(calc(-50% - var(--spread)), -48%) scale(0.7);
+}
+.quizzesPage__deck--rounds [data-pos="1"] {
+    z-index: 2;
+    transform: translate(calc(-50% + var(--spread)), -48%) scale(0.7);
+}
+.quizzesPage__deck--rounds [data-pos="2"] {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--spread) * 1.7), -46%) scale(0.55);
+}
+.quizzesPage__deck--rounds [data-pos="-2"] {
+    opacity: 0;
+    transform: translate(calc(-50% - var(--spread) * 1.7), -46%) scale(0.55);
+}
+
+/* languages: a group chat of the world; the newest message is the question.
+   The fade is for the chat only: Capitals is a text mode too, and a mask on
+   its layer cut the names beside the front one and faded its flags. */
+.quizzesPage__layer--text:has(.quizzesPage__thread) {
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 42%);
+    mask-image: linear-gradient(180deg, transparent 0, #000 42%);
+}
+.quizzesPage__thread {
+    position: absolute;
+    left: 50%;
+    bottom: 30px;
+    translate: -50% 0;
+    width: min(640px, 88%);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    transition: transform 0.6s var(--qh-ease-card);
+}
+.quizzesPage__bubble {
+    width: fit-content;
+    max-width: 80%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 14px 22px 16px;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.6);
+    font-size: clamp(15px, min(6.5cqh, 5.2cqw), 26px);
+    font-weight: 600;
+    line-height: 1.35;
+    transition: background-color 0.5s ease, color 0.5s ease, box-shadow 0.5s ease;
+}
+.quizzesPage__bubble--l {
+    align-self: flex-start;
+    border-bottom-left-radius: 6px;
+    transform-origin: 0 100%;
+}
+.quizzesPage__bubble--r {
+    align-self: flex-end;
+    border-bottom-right-radius: 6px;
+    transform-origin: 100% 100%;
+}
+.quizzesPage__bubble--new {
+    background: white;
+    color: #10200f;
+    box-shadow: 0 18px 34px rgba(0, 0, 0, 0.5);
+    animation: quizHubBubbleIn 0.55s var(--qh-ease-spring) backwards;
+}
+.quizzesPage__word {
+    color: inherit;
+    font-weight: inherit;
+}
+.quizzesPage__bubble--new .quizzesPage__word {
+    animation: quizHubFadeIn 0.4s var(--qh-ease-out) backwards;
+}
+/* Every mode's text sits in one grid cell; the shown one fades in after
+   the last one fades out. The cell is as tall as the shown mode's words
+   (QuizzesPage sets its height, which eases), so the regions and the
+   carousel slide into any room a line leaves. */
+.quizzesPage__about {
+    flex: none;
+    grid-area: 2 / 1;
+    align-self: center;
+    display: grid;
+    animation: quizHubRise 0.34s var(--qh-ease-out) 0.10s backwards;
+}
+.quizzesPage__words {
+    display: grid;
+    align-items: start;
+    min-width: 0;
+    /* height set to the shown mode's words (QuizzesPage) */
+    transition: height 0.32s var(--qh-ease-out);
+}
+.quizzesPage__aboutMode {
+    grid-area: 1 / 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: opacity 0.22s ease 0.1s, transform 0.35s var(--qh-ease-out) 0.1s, visibility 0s;
+}
+.quizzesPage__aboutMode:not(.is-on) {
+    opacity: 0;
+    transform: translateY(6px);
+    visibility: hidden;
+    transition: opacity 0.12s ease, transform 0.2s ease, visibility 0s 0.12s;
+}
+.quizzesPage__info {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+/* the map page's title */
+.quizzesPage__ask {
+    margin: 0;
+    min-width: 0;
+    font-size: clamp(1.6rem, 2.65vw, 2.9rem);
+    font-weight: 600;
+    line-height: 1.1;
+    text-wrap: balance;
+    text-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+}
+/* the map page's tagline */
+.quizzesPage__lede {
+    max-width: 34em;
+    margin: 2px 0 0;
+    font-size: clamp(1rem, 1.35vw, 1.25rem);
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.8);
+    text-wrap: pretty;
+}
+.quizzesPage .quizTopButton {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: rgba(255, 255, 255, 0.85);
+    font-size: clamp(.95rem, 1.25vw, 1.1rem);
+    font-weight: 500;
+    cursor: pointer;
+}
+.quizzesPage__shead .quizTopButton {
+    width: 36px;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 17px;
+}
+.quizzesPage__about .quizTopButton {
+    justify-self: start;
+    margin-top: 6px;
+}
+.quizzesPage .quizTopButton:hover { color: white; }
+/* The 24-hour board: the quiz's picture beside the title, medal ranks for
+   the top three, the player's own row in gold. */
+dialog.quizTop { width: min(400px, calc(100% - 32px)); }
+dialog.quizTop[open] { animation: quizTopIn 380ms var(--qh-ease-spring); }
+dialog.quizTop[open]::backdrop { animation: quizHubFadeIn 240ms ease-out; }
+dialog.quizTop > div { box-sizing: border-box; overflow: clip; }
+@keyframes quizTopIn {
+    from { opacity: 0; transform: translateY(32px) scale(.9); }
+}
+dialog.quizTop[open] .quizTop__list li {
+    animation: quizHubRise 340ms var(--qh-ease-out) calc(40ms + var(--i) * 32ms) backwards;
+}
+dialog.quizTop[open] .quizTop__empty,
+dialog.quizTop[open] .quizTop__error { animation: quizHubRise 300ms var(--qh-ease-out) backwards; }
+dialog.quizTop[open] .quizTop__cup { animation: quizHubBubbleIn 420ms var(--qh-ease-spring) 60ms backwards; }
+dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
+.quizTop__thumb { flex: none; width: 60px; height: 46px; border-radius: 10px; object-fit: cover; }
+.quizTop__title { flex: 1; min-width: 0; }
+.quizTop__title p { margin: 3px 0 0; font-size: 15px; line-height: 1.3; color: #ffffffb8; }
+@media (max-width: 399.98px) {
+    .quizTop__thumb { width: 52px; height: 40px; }
+    .quizTop__title h2 { font-size: 1.25rem; }
+}
+.quizTop__window {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 12px;
+    padding: 5px 11px 5px 9px;
+    border-radius: 999px;
+    background: #ffffff12;
+    font-size: 13px;
+    font-weight: 500;
+    color: #ffffffc4;
+}
+.quizTop__window svg { flex: none; font-size: 15px; }
+.quizTop__list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.quizTopRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 0 12px 0 8px;
+    border-radius: 14px;
+    background: #ffffff0a;
+    font-variant-numeric: tabular-nums;
+}
+.quizTopRow b {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    font-size: 14px;
+    font-weight: 600;
+    color: #ffffffa8;
+}
+.quizTop__list li:nth-child(1) b.is-medal { background: #ffce56; color: #4a3500; }
+.quizTop__list li:nth-child(2) b.is-medal { background: #d7dee4; color: #2f3a44; }
+.quizTop__list li:nth-child(3) b.is-medal { background: #dc955a; color: #4a2508; }
+.quizTopRow span { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; color: inherit; }
+.quizTopRow span img { width: 1.35em !important; height: 0.9em !important; }
+.quizTopRow em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-weight: 500; }
+.quizTopRow strong { flex: none; font-weight: 600; }
+.quizTop a.quizTopRow { color: inherit; text-decoration: none; transition: background-color .15s; }
+.quizTop a.quizTopRow:hover { background: #ffffff1a; }
+.quizTop a.quizTopRow:hover em { text-decoration: underline; text-underline-offset: 3px; }
+.quizTopRow.is-me { background: #ffce561f; box-shadow: inset 0 0 0 1px #ffce5652; }
+.quizTop a.quizTopRow.is-me:hover { background: #ffce562e; }
+.quizTopRow.is-me em, .quizTopRow.is-me strong { color: #ffce56; }
+.quizTop__list.is-loading .quizTopRow b,
+.quizTop__list.is-loading .quizTopRow span,
+.quizTop__list.is-loading .quizTopRow strong {
+    flex: none;
+    height: 12px;
+    border-radius: 6px;
+    background: #ffffff1c;
+    animation: quizTopPulse 1.1s ease-in-out infinite alternate;
+}
+.quizTop__list.is-loading .quizTopRow b { width: 28px; height: 28px; border-radius: 50%; }
+.quizTop__list.is-loading .quizTopRow span { flex: 0 1 46%; }
+.quizTop__list.is-loading .quizTopRow strong { width: 56px; margin-left: auto; }
+@keyframes quizTopPulse { from { opacity: .45; } to { opacity: 1; } }
+.quizTop__error { margin: 8px 0 4px; color: #ffffffb8; }
+.quizTop__empty { display: flex; flex-direction: column; align-items: center; padding: 10px 0 2px; text-align: center; }
+.quizTop__cup {
+    display: grid;
+    place-items: center;
+    width: 84px;
+    height: 84px;
+    margin-bottom: 14px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #ffce5638 0%, #ffce5612 70%);
+    color: #ffce56;
+    font-size: 42px;
+}
+.quizTop__empty h3 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.quizTop__empty p { margin: 6px 0 18px; font-size: 15px; color: #ffffffb8; }
+.quizzesPage__partyEntry .quizTop__play {
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 54px;
+    border: 2px solid #56d364;
+    border-radius: 18px;
+    background: #3fb950;
+    font-size: 1.2rem;
+    font-weight: 700;
+    box-shadow: 0 8px 24px #0005, inset 0 1px 0 #ffffff40;
+    transition: background-color .18s, transform .18s;
+}
+.quizzesPage__partyEntry .quizTop__play:enabled:hover { background: #46c759; }
+.quizzesPage__partyEntry .quizTop__play svg { font-size: 0.8em; }
+.quizzesPage__best {
+    margin: 0;
+    white-space: nowrap;
+    font-size: clamp(1rem, 1.3vw, 1.2rem);
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.78);
+}
+.quizzesPage__best b {
+    margin-inline: 6px 0;
+    font-size: 1.3em;
+    font-weight: 800;
+    color: #ffd700;
+    text-shadow: 0 0 18px rgba(255, 215, 0, 0.35);
+    font-variant-numeric: tabular-nums;
+}
+/* The region slot: as tall as its rows of words (--qh-option-h is one
+   row). A mode without regions folds it shut (its gap too), and the stage
+   above grows into the room; both ease, nothing jumps. */
+.quizzesPage__option {
+    --qh-option-h: 46px;
+    --qh-chip-pad: 14px;
+    position: relative;
+    flex: none;
+    grid-area: 3 / 1 / 4 / -1;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    margin-top: 4px;
+    transition: grid-template-rows 0.32s var(--qh-ease-out), margin 0.32s var(--qh-ease-out);
+    animation: quizHubRise 0.34s var(--qh-ease-out) 0.14s backwards;
+}
+.quizzesPage__option.is-folded {
+    grid-template-rows: minmax(0, 0fr);
+    margin-top: 0;
+}
+/* Fold the checkbox with the panel as the hovered mode changes. */
+.quizzesPage__boardOptions {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    justify-items: center;
+    overflow: hidden;
+    transition: grid-template-rows 0.32s var(--qh-ease-out), margin 0.32s var(--qh-ease-out);
+    grid-area: 4 / 1 / 5 / -1;
+    justify-self: start;
+    flex: none;
+    align-self: center;
+}
+.quizzesPage__boardOptions.is-folded {
+    grid-template-rows: minmax(0, 0fr);
+}
+.quizzesPage .quizzesPage__boardOptions > .quizzesPage__party {
+    grid-area: 1 / 1;
+    transition: opacity 0.25s ease, transform 0.3s var(--qh-ease-out), visibility 0.3s, filter 0.2s ease, background-color 0.2s ease;
+}
+.quizzesPage .quizzesPage__boardOptions > .quizzesPage__smallHelp {
+    grid-column: 2;
+    padding: 0 10px;
+}
+.quizzesPage__smallInfo {
+    display: grid;
+    gap: 12px;
+    margin: 0 0 8px;
+    font-size: 0.95rem;
+    font-weight: 400;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.85);
+}
+.quizzesPage__smallInfo p { margin: 0; }
+.quizzesPage__smallExamples {
+    display: flex;
+    justify-content: space-evenly;
+    color: white;
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-align: center;
+}
+.quizzesPage__smallExamples .quizzesPage__shape {
+    width: 106px;
+    max-width: 100%;
+    height: 56px;
+    margin: 0 auto 4px;
+    fill: #72e695;
+}
+.quizzesPage .quizzesPage__boardOptions > .quizzesPage__party.is-gone {
+    opacity: 0;
+    transform: translateY(6px);
+    visibility: hidden;
+    pointer-events: none;
+}
+/* The slot clips its buttons (it folds), so the keyboard's focus ring is
+   drawn inside the button, where the clip cannot take it. */
+.quizzesPage .quizzesPage__party:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -2px;
+}
+/* the best line fades in when it comes back (World picked again) */
+.quizzesPage__best--swap {
+    animation: quizHubFadeIn 0.35s var(--qh-ease-out) backwards;
+}
+.quizzesPage__regions {
+    min-height: 0;
+    transition: opacity 0.3s ease, transform 0.4s var(--qh-ease-out), visibility 0.4s;
+}
+.quizzesPage__regions:not(.is-on) {
+    opacity: 0;
+    transform: translateY(8px);
+    visibility: hidden;
+    pointer-events: none;
+    transition-duration: 0.2s;
+}
+/* The words wrap, so every region is always in view: one row where the
+   panel has the width (English on a desktop), two where it does not (a
+   phone, a long language). Never a cut word, never a row to scroll. (Only a
+   landscape phone, with no height to spare, keeps one row to swipe.) */
+.quizzesPage__chips {
+    min-height: 0;
+    /* the first word lines up with the question above */
+    margin-inline-start: calc(-1 * var(--qh-chip-pad));
+}
+/* The regions are plain words; a white rule (the home menu's) slides under
+   the chosen one (QuizzesPage puts it on the chosen word's row). */
+.quizzesPage__track {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+}
+.quizzesPage__lastRegions {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+}
+.quizzesPage__pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    transition: transform 0.5s var(--qh-ease-spring), width 0.35s var(--qh-ease-out), opacity 0.2s ease;
+}
+.quizzesPage__pill::after {
+    content: "";
+    position: absolute;
+    left: var(--qh-chip-pad);
+    right: var(--qh-chip-pad);
+    bottom: 4px;
+    height: 3px;
+    border-radius: 2px;
+    background: white;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.quizzesPage__chip {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    height: var(--qh-option-h);
+    padding: 0 var(--qh-chip-pad);
+    border: 0;
+    background: none;
+    white-space: nowrap;
+    cursor: pointer;
+    font-size: clamp(16px, 1.15vw, 19px) !important;
+    font-weight: 500 !important;
+    color: rgba(255, 255, 255, 0.72) !important;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+    transition: color 0.2s ease, transform 0.25s var(--qh-ease-spring);
+}
+.quizzesPage__chip[aria-pressed="true"] {
+    color: white !important;
+}
+/* (hover: hover): after a tap a touch screen keeps :hover on the element */
+@media (hover: hover) {
+    .quizzesPage__chip:hover {
+        color: white !important;
+    }
+}
+.quizzesPage__chip:active {
+    transform: scale(0.94);
+    transition-duration: 0.08s;
+}
+
+/* The map page's action column: the one green button, and for some modes a
+   small line under it. */
+.quizzesPage__actions {
+    flex: none;
+    grid-area: 2 / 2;
+    align-self: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    --qh-actions-gap: 8px;
+    gap: var(--qh-actions-gap);
+    animation: quizHubRise 0.34s var(--qh-ease-out) 0.16s backwards;
+}
+.quizzesPage .quizzesPage__play,
+.quizzesPage .quizzesPage__party {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    cursor: pointer;
+    transition: transform 0.2s, filter 0.2s ease, background-color 0.2s ease;
+}
+/* Play: .play in styles/MapPage.module.css. */
+.quizzesPage .quizzesPage__play {
+    gap: 16px;
+    min-width: clamp(220px, 24vw, 380px);
+    padding: clamp(16px, 1.7vw, 26px) clamp(28px, 3.5vw, 56px);
+    border: 2px solid #56d364;
+    border-radius: 18px;
+    background: #3fb950;
+    font-size: clamp(1.5rem, 2.4vw, 2.2rem);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.quizzesPage__play svg {
+    width: 0.75em;
+    height: 0.75em;
+}
+/* Party, and a race's small nations check: a small line, no box. */
+.quizzesPage .quizzesPage__party {
+    gap: 8px;
+    height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    white-space: nowrap;
+    font-size: 1rem;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.85);
+}
+.quizzesPage .quizzesPage__friends {
+    min-height: 44px;
+    font-size: clamp(.95rem, 1.25vw, 1.1rem);
+    color: rgba(255,255,255,.88);
+    white-space: normal;
+    text-align: center;
+}
+.quizzesPage__friends svg { flex: none; }
+.quizzesPage__partyEntry {
+    margin: auto;
+    padding: 0;
+    width: min(360px, calc(100% - 32px));
+    max-height: calc(100dvh - 32px);
+    border: 0;
+    border-radius: 20px;
+    color: white;
+    background: #111413;
+    text-align: left;
+    overscroll-behavior: contain;
+}
+.quizzesPage__partyEntry[open] { animation: quizHubFadeIn 180ms ease-out; }
+.quizzesPage__partyEntry::backdrop { background: rgba(0,0,0,.7); }
+.quizzesPage__partyEntry > div { padding: 16px 20px; }
+.quizzesPage__partyEntry header,
+.quizzesPage__partyEntry button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.quizzesPage__partyEntry header { justify-content: space-between; padding-bottom: 12px; }
+.quizzesPage__partyEntry h2 { margin: 0; font-size: 1.2rem; }
+.quizzesPage__partyEntry button {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 500;
+    color: inherit;
+    cursor: pointer;
+}
+.quizzesPage__partyEntry header button { justify-content: center; width: 44px; margin-right: -10px; }
+.quizzesPage__partyEntry button svg { font-size: 21px; flex-shrink: 0; }
+.quizzesPage__partyEntry header button:enabled:hover { color: #72e695; }
+.quizzesPage__friendsDialog {
+    background: rgba(13, 32, 19, .95);
+    border-radius: 26px;
+    box-shadow: 0 22px 80px #0009;
+}
+.quizzesPage__friendsDialog::backdrop {
+    background: rgba(3, 9, 4, .62);
+    backdrop-filter: blur(7px);
+}
+.quizzesPage__friendsDialog > div { padding: 20px; }
+.quizzesPage__friendsDialog header { padding-bottom: 18px; }
+.quizzesPage__friendsDialog h2 { font-size: 1.375rem; font-weight: 600; }
+.quizzesPage__friendsDialog header button {
+    flex: none;
+    width: 40px;
+    min-height: 40px;
+    margin: 0;
+    border-radius: 50%;
+    background: #ffffff14;
+}
+.quizzesPage__friendsDialog > div > button {
+    justify-content: center;
+    width: 100%;
+    min-height: 54px;
+    padding: 8px 12px;
+    border-radius: 18px;
+    background: #ffffff1a;
+    font-size: 1.125rem;
+    font-weight: 600;
+    transition: background-color .18s, transform .18s;
+}
+.quizzesPage__friendsDialog > div > button:first-of-type {
+    margin-bottom: 12px;
+    background: #237a42;
+    border: 2px solid #329455;
+    box-shadow: 0 8px 24px #0005, inset 0 1px 0 #ffffff40;
+}
+.quizzesPage__friendsDialog > div > button:enabled:hover { background: #ffffff29; }
+.quizzesPage__friendsDialog > div > button:first-of-type:enabled:hover { background: #298e4d; }
+.quizzesPage__friendsDialog button:enabled:active { transform: scale(.97); }
+.quizzesPage__partyEntry button:disabled { opacity: .5; }
+
+.quizzesPage__party svg {
+    width: 20px;
+    height: 20px;
+}
+@media (hover: hover) {
+    .quizzesPage__party:hover {
+        background-color: rgba(255, 255, 255, 0.12);
+    }
+    .quizzesPage__play:hover {
+        background-color: #4cc85d;
+        transform: translateY(-2px);
+    }
+}
+.quizzesPage__play:active,
+.quizzesPage__party:active {
+    transform: scale(0.98);
+    transition-duration: 0.08s;
+}
+
+/* Let tiles load under the hub, but save the full fade for the camera move. */
+.wg-quiz-stage .mf-globe--in .mf-globe__map {
+    animation-timing-function: ease-in-out;
+}
+.wg-quiz-stage[data-warming] .mf-globe--in .mf-globe__map {
+    animation-play-state: paused;
+}
+
+/* ---------- exits ----------
+   Keep the entrance first in each launch animation so a quick Play
+   never restarts it. */
+.quizzesPage--launch {
+    --qh-exit: var(--qh-exit-time) ease-in-out forwards;
+    pointer-events: none;
+}
+.quizzesPage--launch .quizzesPage__show {
+    animation: quizHubCardIn 0.48s var(--qh-ease-card) 0.04s backwards, quizHubLaunch var(--qh-exit);
+}
+.quizzesPage--launch .quizzesPage__mode,
+.quizzesPage--launch .quizzesPage__ghead {
+    animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 50ms) backwards, quizHubSlideOut 0.3s var(--qh-ease-in) forwards;
+}
+.quizzesPage--launch .quizzesPage__marker {
+    animation: quizHubFadeIn 0.3s var(--qh-ease-out) 0.06s backwards, quizHubMarkerOut 0.3s var(--qh-ease-in) forwards;
+}
+.quizzesPage--launch .quizzesPage__title {
+    animation: var(--qh-list-in) backwards, quizHubSlideOut 0.3s var(--qh-ease-in) forwards;
+}
+.quizzesPage--launch .quizzesPage__wash {
+    animation: var(--qh-wash-in, none), quizHubWashOut var(--qh-exit);
+}
+
+/* On return, start past the entrance. Play adds its launch as the
+   second animation, which still starts at zero. */
+.quizzesPage--returning :is(.quizzesPage__wash, .quizzesPage__title, .quizzesPage__mode,
+    .quizzesPage__ghead, .quizzesPage__marker, .quizzesPage__show, .quizzesPage__about,
+    .quizzesPage__option, .quizzesPage__actions, .quizzesPage__item) {
+    animation-delay: -2s, 0s;
+}
+
+@media (min-width: 700px) and (min-height: 601px) {
+    .quizzesPage__wash {
+        --qh-wash-in: quizHubWashExpand 0.6s var(--qh-ease-out) backwards;
+    }
+}
+@keyframes quizHubWashExpand {
+    from { width: max(30vw, 440px); }
+}
+@keyframes quizHubWashOut {
+    to { opacity: 0; transform: translateX(-60px); }
+}
+@keyframes quizHubSlideIn {
+    from { opacity: 0; transform: translateX(-28px); }
+}
+@keyframes quizHubSlideOut {
+    to { opacity: 0; transform: translateX(-36px); }
+}
+@keyframes quizHubMarkerOut {
+    to { opacity: 0; translate: -36px 0; }
+}
+@keyframes quizHubCardIn {
+    from { opacity: 0; transform: translateY(34px) scale(0.97); }
+}
+@keyframes quizHubLaunch {
+    to { opacity: 0; transform: scale(1.06); }
+}
+@keyframes quizHubRise {
+    from { opacity: 0; transform: translateY(14px); }
+}
+@keyframes quizHubFadeIn {
+    from { opacity: 0; }
+}
+@keyframes quizHubDeal {
+    from { opacity: 0; translate: 48px 16px; }
+}
+@keyframes quizHubBubbleIn {
+    from { opacity: 0; transform: scale(0.55) translateY(12px); }
+}
+
+@media (max-width: 1360px) {
+    .quizzesPage__option {
+        --qh-chip-pad: 10px;
+    }
+}
+/* small laptops and landscape tablets: the seven English words still fit one
+   row (about 550px at this size; the panel is 562px at 1040 and 627px at 1160) */
+@media (max-width: 1160px) {
+    .quizzesPage__option {
+        --qh-chip-pad: 8px;
+    }
+    .quizzesPage__chip {
+        font-size: 14.5px !important;
+    }
+    .quizzesPage__lede {
+        font-size: 15px;
+    }
+}
+/* a wide, tall screen has the room: the question, its line, the best and the
+   regions get more air between them */
+@media (min-width: 700px) and (min-height: 781px) {
+    .quizzesPage__aboutMode {
+        gap: 16px;
+    }
+    .quizzesPage__lede {
+        margin-top: 4px;
+    }
+    .quizzesPage__option:not(.is-folded) {
+        margin-top: 12px;
+    }
+}
+/* short desktop screens: the card gives up space, the stage most */
+@media (min-width: 700px) and (min-height: 521px) and (max-height: 780.98px) {
+    .quizzesPage__layout {
+        padding-top: 64px;
+        padding-bottom: 28px;
+    }
+    .quizzesPage__show {
+        height: calc(100vh - 92px);
+        height: calc(100dvh - 92px);
+        /* the base minimum (440px) is taller than the room below 532px */
+        min-height: 0;
+        --qh-card-gap: 12px;
+    }
+    .quizzesPage__stage {
+        margin-bottom: 10px;
+    }
+    .quizzesPage__option {
+        --qh-option-h: 40px;
+    }
+    .quizzesPage__ghead {
+        height: 28px;
+        padding-bottom: 5px;
+    }
+}
+
+/* Share spare preview height with the space above and below the regions
+   when Play sits beside the question. */
+@media (min-width: 1040px) and (min-height: 600px) {
+    .quizzesPage__option:not(.is-folded) {
+        --qh-region-space: clamp(0px, 16dvh - 96px, 28px);
+        margin-block: calc(4px + var(--qh-region-space)) var(--qh-region-space);
+    }
+}
+
+/* ---------- the shown mode as a column ----------
+   Where the panel is too narrow for the question beside Play (a window up
+   to 1039px wide, and the phone's sheet): the carousel, the question in
+   Lexend with its line under it, the regions as plain words that wrap
+   (never a cut row), the map page's Play across the row and its second
+   button under it. Landscape phones keep the compact two-column panel
+   (their rules are last). */
+@media (max-width: 1039.98px) and (min-height: 521px), (max-width: 1039.98px) and (orientation: portrait) {
+    .quizzesPage__show {
+        display: flex;
+        gap: 12px;
+        --qh-card-gap: 12px;
+    }
+    .quizzesPage__boardOptions.is-folded {
+        margin-top: calc(-1 * var(--qh-card-gap));
+    }
+    .quizzesPage__about,
+    .quizzesPage__option,
+    .quizzesPage__actions {
+        align-self: stretch;
+    }
+    /* the question belongs to the carousel above it, not to Play: twice the
+       panel's gap separates them */
+    .quizzesPage__about {
+        margin-bottom: var(--qh-card-gap);
+    }
+    /* the carousel, a little larger in its narrower stage */
+    .quizzesPage__stage {
+        --spread: 31cqw;
+        min-height: 64px;
+        margin: 0;
+    }
+    .quizzesPage__flag {
+        max-width: 54cqw;
+        max-height: 78cqh;
+    }
+    .quizzesPage__deck--flags {
+        --spread: min(27cqw, 62cqh);
+    }
+    .quizzesPage__shape {
+        max-width: 56cqw;
+    }
+    .quizzesPage__thread {
+        bottom: 18px;
+        width: 92%;
+        gap: 10px;
+    }
+    .quizzesPage__bubble {
+        padding: 11px 15px 12px;
+        border-radius: 18px;
+    }
+    .quizzesPage__ask {
+        font-size: clamp(24px, 7vw, 32px);
+    }
+    .quizzesPage__lede {
+        font-size: 16px;
+    }
+    /* the region words a size down, closer together and close under the
+       friends line, so they read as one group with Play */
+    .quizzesPage__option {
+        --qh-option-h: 34px;
+        --qh-chip-pad: 8px;
+    }
+    .quizzesPage__option:not(.is-folded) {
+        margin-top: -4px;
+    }
+    .quizzesPage__chip {
+        font-size: 14px !important;
+    }
+    .quizzesPage .quizzesPage__friends {
+        font-size: 1.05rem;
+    }
+    /* Play fills the row, as on the map page's phone layout */
+    .quizzesPage__actions {
+        --qh-actions-gap: 4px;
+    }
+    .quizzesPage .quizzesPage__play {
+        width: 100%;
+        min-width: 0;
+        padding: 16px 20px;
+        font-size: 1.5rem;
+    }
+}
+/* ---------- wide, compact: 700 to 1039px ----------
+   A tablet held upright, or a desktop window at half a screen: the same two
+   columns with a slimmer rail, and the panel as a column (above). */
+@media (min-width: 700px) and (max-width: 1039.98px) and (min-height: 521px) {
+    .quizzesPage__layout {
+        grid-template-columns: clamp(240px, 30vw, 300px) minmax(0, 1fr);
+    }
+    .quizzesPage__info {
+        align-items: center;
+        text-align: center;
+        gap: 4px;
+    }
+    .quizzesPage__chips {
+        margin-inline-start: 0;
+    }
+    .quizzesPage__track,
+    .quizzesPage__lastRegions {
+        justify-content: center;
+    }
+    .quizzesPage__wash {
+        width: max(44vw, 400px);
+    }
+    .quizzesPage__modes {
+        --qh-tile: calc(var(--qh-row) * 0.46);
+    }
+    .quizzesPage .quizzesPage__mode {
+        padding: 0 14px;
+    }
+}
+/* the same, on a short window: the carousel gives up height first, never
+   Play (as the short phone's sheet does) */
+@media (min-width: 700px) and (max-width: 1039.98px) and (min-height: 521px) and (max-height: 700.98px) {
+    .quizzesPage__stage {
+        min-height: 0;
+    }
+    .quizzesPage__ask {
+        font-size: 24px;
+    }
+    .quizzesPage__lede {
+        font-size: 15px;
+    }
+    .quizzesPage .quizzesPage__play {
+        padding: 12px 20px;
+        font-size: 1.3rem;
+    }
+}
+
+/* ---------- narrow: the list is the page, the card a bottom sheet ----------
+   Same query as SHEET_QUERY in QuizzesPage.js. */
+@media (max-width: 699.98px) and (min-height: 521px), (max-width: 699.98px) and (orientation: portrait) {
+    .quizzesPage__wash {
+        width: 100%;
+        background: linear-gradient(160deg, var(--gradTopBase)), linear-gradient(180deg, var(--gradBottomBase));
+    }
+    .quizzesPage__layout {
+        display: block;
+        height: auto;
+        min-height: 100%;
+        padding: 64px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+    /* the phone hub has the full green wash and no dim */
+    .quizzesDim {
+        display: none;
+    }
+    .quizzesPage__rail {
+        flex: none;
+        width: 100%;
+        margin-top: clamp(0px, 20svh - 110px, 120px);
+        gap: 12px;
+    }
+    .quizzesPage__title,
+    .quizzesPage--many .quizzesPage__title {
+        margin-left: 2px;
+        font-size: 44px;
+    }
+    .quizzesPage__modes {
+        --qh-row: clamp(82px, 12svh, 104px);
+        --qh-fs: 24px;
+        --qh-tile: 62px;
+        --qh-gap: 0px;
+    }
+    .quizzesPage--many .quizzesPage__modes {
+        --qh-row: 58px;
+        --qh-fs: 20px;
+        --qh-tile: 38px;
+        --qh-gap: 2px;
+    }
+    .quizzesPage--many .quizzesPage__group + .quizzesPage__group {
+        margin-top: 8px;
+    }
+    .quizzesPage__ghead {
+        height: 30px;
+        padding: 0 0 6px 12px;
+        font-size: 14px;
+    }
+    .quizzesPage .quizzesPage__mode {
+        color: white;
+        --qh-fs: inherit;
+        --qh-meta-fs: max(15px, calc(var(--qh-fs) * 0.62));
+        height: auto;
+        min-height: var(--qh-row);
+        display: grid;
+        grid-template-columns: var(--qh-tile) minmax(0, 1fr) 18px;
+        align-content: center;
+        align-items: center;
+        column-gap: 14px;
+        padding: 12px 10px 12px 12px;
+        font-weight: 600;
+        border-radius: 16px;
+    }
+    .quizzesPage--many .quizzesPage__mode {
+        padding-block: 8px;
+    }
+    .quizzesPage__go {
+        display: none;
+    }
+    .quizzesPage__chev {
+        display: block;
+        width: 18px;
+        height: 18px;
+        color: rgba(255, 255, 255, 0.5);
+    }
+    .quizzesPage__marker {
+        display: none;
+    }
+    .quizzesPage__summary {
+        margin-top: 5px;
+        color: rgba(255, 255, 255, 0.76);
+        font-size: clamp(13px, 3.8vw, 16px);
+        font-weight: 400;
+        line-height: 1.25;
+    }
+    .quizzesPage__mode + .quizzesPage__mode::before {
+        content: '';
+        position: absolute;
+        inset: 0 12px auto;
+        height: 1px;
+        background: rgba(255, 255, 255, 0.15);
+    }
+    .quizzesPage__mode:active {
+        opacity: 0.75;
+    }
+
+    @media (max-width: 399px) {
+        .quizzesPage .quizzesPage__mode {
+            padding-inline: 0;
+            column-gap: 8px;
+        }
+    }
+
+    /* the sheet: swipe down, the scrim, the close button or Back close it */
+    .quizzesPage__scrim {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        background: rgba(3, 9, 4, 0.62);
+        opacity: 0;
+        /* still catches taps while the sheet slides away */
+        visibility: hidden;
+        transition: opacity var(--qh-swipe-time, 0.38s) var(--qh-swipe-ease, cubic-bezier(0.4, 0, 0.9, 0.6)), visibility 0s linear var(--qh-swipe-time, 0.38s);
+    }
+    .quizzesPage--sheet .quizzesPage__scrim {
+        opacity: 1;
+        visibility: visible;
+        transition: opacity 0.5s var(--qh-ease-card), visibility 0s;
+    }
+    .quizzesPage__show {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 3;
+        width: 100%;
+        max-width: 560px;
+        margin: 0 auto;
+        height: min(calc(100dvh - 64px), 680px);
+        min-height: 0;
+        padding: 8px 18px calc(32px + env(safe-area-inset-bottom, 0px));
+        border-radius: 24px 24px 0 0;
+        /* opaque: the list must not show through. Neutral, like the wide
+           panel's overlay; no border. */
+        background: rgb(12, 14, 13);
+        box-shadow: 0 -18px 60px rgba(0, 0, 0, 0.6);
+        animation: none;
+        transform: translateY(calc(100% + 24px));
+        visibility: hidden;
+        transition: transform var(--qh-swipe-time, 0.38s) var(--qh-swipe-ease, cubic-bezier(0.4, 0, 0.9, 0.6)), visibility 0s linear var(--qh-swipe-time, 0.38s);
+        touch-action: pan-x;
+    }
+    .quizzesPage--sheet .quizzesPage__show {
+        transform: none;
+        visibility: visible;
+        transition: transform 0.5s var(--qh-ease-card), visibility 0s;
+    }
+    .quizzesPage__about,
+    .quizzesPage__option,
+    .quizzesPage__actions {
+        animation: none;
+    }
+    .quizzesPage__show > .quizzesPage__friends {
+        flex: none;
+        margin: calc(4px - var(--qh-card-gap)) auto -6px;
+    }
+    .quizzesPage__show > .quizzesPage__play {
+        flex: none;
+    }
+    .quizzesPage__boardOptions {
+        margin-top: calc(4px - var(--qh-card-gap));
+    }
+    /* Fade the sheet and list as one layer so the rows never show
+       through the sheet's controls. */
+    .quizzesPage--launch .quizzesPage__layout {
+        animation: wgQuizStageOut var(--qh-exit);
+    }
+    .quizzesPage--launch .quizzesPage__show {
+        animation: none;
+    }
+    .quizzesPage__grab {
+        display: block;
+        flex: none;
+        width: 44px;
+        height: 5px;
+        margin: 0 auto -2px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.28);
+    }
+    .quizzesPage__shead {
+        flex: none;
+        min-height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .quizzesPage__shead .quizzesPage__tile {
+        --qh-tile: 30px;
+        color: rgba(255, 255, 255, 0.85);
+    }
+    .quizzesPage__sname {
+        min-width: 0;
+        font-size: 19px;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.85);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .quizzesPage .quizzesPage__close {
+        flex: none;
+        width: 40px;
+        height: 40px;
+        margin-inline-start: auto;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.08);
+        cursor: pointer;
+    }
+    .quizzesPage__close svg {
+        width: 22px;
+        height: 22px;
+    }
+}
+/* large phones and unfolded ones (600 to 699px): the same page a size up,
+   the list as wide as the sheet (560px) and centred like it */
+@media (min-width: 600px) and (max-width: 699.98px) and (min-height: 521px) {
+    .quizzesPage__layout {
+        padding: 76px 40px 32px;
+    }
+    .quizzesPage__rail {
+        max-width: 560px;
+        margin-inline: auto;
+    }
+    .quizzesPage__title,
+    .quizzesPage--many .quizzesPage__title {
+        font-size: 56px;
+    }
+    .quizzesPage__modes {
+        --qh-fs: 30px;
+        --qh-tile: 60px;
+    }
+    .quizzesPage--many .quizzesPage__modes {
+        --qh-row: 64px;
+        --qh-fs: 24px;
+        --qh-tile: 42px;
+    }
+}
+/* short phones: the sheet gives up preview height first, never Play */
+@media (max-width: 699.98px) and (min-height: 521px) and (max-height: 700.98px), (max-width: 699.98px) and (max-height: 700.98px) and (orientation: portrait) {
+    .quizzesPage__stage {
+        min-height: 0;
+    }
+    .quizzesPage__layout {
+        padding-top: 56px;
+    }
+    .quizzesPage__title,
+    .quizzesPage--many .quizzesPage__title {
+        font-size: 36px;
+    }
+    .quizzesPage__modes {
+        --qh-fs: 23px;
+        --qh-tile: 54px;
+    }
+    .quizzesPage__show {
+        height: calc(100dvh - 56px);
+        padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+        gap: 10px;
+        --qh-card-gap: 10px;
+        padding-top: 6px;
+    }
+    .quizzesPage__shead {
+        min-height: 36px;
+    }
+    .quizzesPage__ask {
+        font-size: 24px;
+    }
+    .quizzesPage__lede {
+        font-size: 15px;
+    }
+    .quizzesPage .quizzesPage__play {
+        padding: 12px 20px;
+        font-size: 1.3rem;
+    }
+}
+/* the smallest (320px): closer and a size down, or they take a third row
+   and the carousel loses 40px */
+@media (max-width: 340px) {
+    .quizzesPage__option {
+        --qh-chip-pad: 6px;
+    }
+    .quizzesPage__chip {
+        font-size: 13px !important;
+    }
+}
+/* A short, wide window (a desktop window squeezed to under 521px tall): the
+   wide layout with its tagline, records and Play, only less padding. */
+@media (min-width: 960px) and (max-height: 520.98px) {
+    .quizzesPage__layout {
+        padding-top: 54px;
+        padding-bottom: 12px;
+    }
+    .quizzesPage__title,
+    .quizzesPage--many .quizzesPage__title {
+        font-size: 38px;
+    }
+    .quizzesPage__show {
+        height: calc(100vh - 66px);
+        height: calc(100dvh - 66px);
+        min-height: 0;
+        --qh-card-gap: 10px;
+    }
+    .quizzesPage__stage {
+        margin-bottom: 8px;
+    }
+    .quizzesPage__option {
+        --qh-option-h: 36px;
+        margin-top: 0;
+    }
+}
+/* landscape phones: two columns, everything compact */
+@media (orientation: landscape) and (max-height: 520.98px) and (max-width: 959.98px) {
+    .quizzesPage__layout {
+        padding: 54px max(20px, env(safe-area-inset-right, 0px)) 12px max(20px, env(safe-area-inset-left, 0px));
+        grid-template-columns: minmax(220px, 34vw) minmax(0, 1fr);
+        column-gap: 20px;
+    }
+    .quizzesPage__rail,
+    .quizzesPage--many .quizzesPage__rail {
+        gap: 6px;
+    }
+    .quizzesPage__title,
+    .quizzesPage--many .quizzesPage__title {
+        font-size: 32px;
+    }
+    .quizzesPage .quizzesPage__mode {
+        padding: 0 12px 0 10px;
+    }
+    .quizzesPage__ghead {
+        height: 24px;
+        padding: 0 0 4px 10px;
+        font-size: 13px;
+    }
+    .quizzesPage__meta {
+        display: none;
+    }
+    .quizzesPage__show {
+        height: calc(100vh - 66px);
+        height: calc(100dvh - 66px);
+        /* no minimum: 300px was taller than a 320px-high phone's room */
+        min-height: 0;
+        column-gap: 16px;
+        --qh-card-gap: 10px;
+    }
+    .quizzesPage__lede {
+        display: none;
+    }
+    .quizzesPage__stage {
+        margin-bottom: 8px;
+    }
+    .quizzesPage__ask {
+        font-size: 24px;
+    }
+    .quizzesPage__about .quizTopButton {
+        margin-top: 2px;
+        font-size: 13px;
+    }
+    .quizzesPage__best {
+        font-size: 13px;
+    }
+    .quizzesPage__best b {
+        font-size: 17px;
+    }
+    /* the question's column is narrow here: the record without its maximum */
+    .quizzesPage__best .quizzesPage__of {
+        display: none;
+    }
+    .quizzesPage__option {
+        --qh-option-h: 34px;
+        --qh-chip-pad: 10px;
+        margin-top: 0;
+    }
+    /* One row of regions to swipe: a second row would cost the carousel its
+       height. Its far end fades, so a cut word reads as "more". */
+    .quizzesPage__lastRegions {
+        display: contents;
+    }
+    .quizzesPage__chips {
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
+        mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%);
+    }
+    .quizzesPage__chips::-webkit-scrollbar {
+        display: none;
+    }
+    .quizzesPage__track {
+        display: inline-flex;
+        flex-wrap: nowrap;
+        vertical-align: top;
+    }
+    .quizzesPage__chip {
+        font-size: 14px !important;
+    }
+    .quizzesPage__actions {
+        --qh-actions-gap: 2px;
+    }
+    .quizzesPage .quizzesPage__play {
+        min-width: 150px;
+        padding: 9px 22px;
+        border-radius: 12px;
+        font-size: 18px;
+    }
+    /* no wider than Play, so the question beside it keeps its room (a
+       long language wraps to a second line) */
+    .quizzesPage .quizzesPage__party {
+        max-width: 150px;
+        height: auto;
+        min-height: 30px;
+        gap: 6px;
+        padding: 0 4px;
+        white-space: normal;
+        line-height: 1.15;
+        font-size: 14px;
+    }
+}
+
+
+/* ---------- Landing text (components/quiz/QuizAbout.js) ----------
+   For a visitor who arrived on a quiz URL from a search or a link. On
+   /quizzes: a section under the hub, reached by scrolling, so the hub is
+   still the first screen. On a mode's URL: a card over the round's space,
+   before the round starts. */
+.quizAbout {
+    position: relative;
+    box-sizing: border-box;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 8px 5vw 72px;
+    color: rgba(255, 255, 255, 0.86);
+    line-height: 1.55;
+}
+.quizAbout__heading {
+    margin: 0 0 10px;
+    font-size: clamp(26px, 3vw, 38px);
+    font-weight: 600;
+    color: white;
+    text-wrap: balance;
+}
+.quizAbout__intro {
+    max-width: 62ch;
+    margin: 0 0 28px;
+    font-size: 17px;
+}
+.quizAbout__modes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+    margin-bottom: 36px;
+}
+.quizAbout__mode {
+    padding: 18px 20px;
+    border-radius: 16px;
+    background: var(--qh-plate);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.quizAbout__mode h3 {
+    margin: 0 0 6px;
+    font-size: 19px;
+    font-weight: 600;
+}
+.quizAbout__mode a {
+    color: white;
+    text-decoration: underline;
+    text-decoration-color: rgba(255, 255, 255, 0.35);
+    text-underline-offset: 3px;
+}
+.quizAbout__mode a:hover {
+    text-decoration-color: white;
+}
+.quizAbout__mode p {
+    margin: 0;
+    font-size: 15px;
+}
+.quizAbout__more {
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+    line-height: 1.9;
+    font-size: 14px;
+}
+.quizAbout__more a {
+    color: white;
+    text-underline-offset: 3px;
+    text-decoration-color: rgba(255, 255, 255, 0.35);
+}
+.quizAbout__more a:hover {
+    text-decoration-color: white;
+}
+.quizAbout__faq {
+    display: grid;
+    gap: 18px;
+    max-width: 70ch;
+    margin: 0;
+}
+.quizAbout__faq dt {
+    font-weight: 600;
+    color: white;
+}
+.quizAbout__faq dd {
+    margin: 4px 0 0;
+    font-size: 15px;
+}
+
+/* A mode's own URL, before its round: a title screen. The planet turns in
+   the middle and is the picture; the quiz's name, one line and Play sit
+   centred under it on a soft dark fade. No panel, no wash. One layout for
+   every screen size. */
+.quizLanding {
+    position: fixed;
+    inset: 0;
+    /* Above the planet behind it (.mf-quiz is fixed on the same layer). */
+    z-index: calc(var(--mf-quiz-z, 100) + 1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    color: white;
+    font-family: lexend, "Lexend Fallback", sans-serif;
+    pointer-events: none;
+}
+/* Only enough shade for the words to read over space and the planet's edge. */
+.quizLanding__wash {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: clamp(430px, 65%, 620px);
+    background: linear-gradient(to top, rgba(2, 4, 10, 0.88), rgba(2, 4, 10, 0.62) 58%, transparent);
+    animation: quizHubFadeIn 0.6s ease-out backwards;
+}
+.quizLanding__body {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 720px;
+    padding: 0 24px calc(clamp(28px, 7vh, 72px) + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+    pointer-events: auto;
+}
+.quizLanding__title {
+    margin: 0 0 10px;
+    font-size: clamp(28px, 3.5vw, 54px);
+    font-weight: 600;
+    line-height: 1.05;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+    text-wrap: balance;
+    animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+}
+.quizLanding__text {
+    margin: 0 auto 24px;
+    max-width: 58ch;
+    font-size: clamp(16px, 1.3vw, 19px);
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.94);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+    text-wrap: balance;
+    animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards;
+}
+/* The hub's Play. */
+.quizLanding__play {
+    height: 58px;
+    min-width: 240px;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 32px;
+    border-radius: 14px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    background: linear-gradient(135deg, var(--primary) 0%, var(--primaryLight) 100%);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    color: white;
+    font: inherit;
+    font-size: 21px;
+    font-weight: 700;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    cursor: pointer;
+    transition: transform 0.2s cubic-bezier(0.3, 1.3, 0.5, 1), filter 0.2s ease;
+    animation: quizHubRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.26s backwards;
+}
+.quizLanding__play svg {
+    width: 18px;
+    height: 18px;
+}
+.quizLanding__play:hover {
+    filter: brightness(1.12);
+}
+.quizLanding__play:active {
+    transform: scale(0.97);
+    transition-duration: 0.08s;
+}
+.quizLanding__links {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    animation: quizHubRise 0.5s var(--qh-ease-out) 0.26s backwards;
+}
+.quizLanding__links > button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px;
+    background: none;
+    border: none;
+    font: inherit;
+    font-size: 15px;
+    color: white;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
+}
+.quizInstructions {
+    box-sizing: border-box;
+    width: min(440px, 94vw);
+    max-height: 88dvh;
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--mf-radius-card);
+    color: white;
+    background: var(--mf-plate-bg);
+    box-shadow: var(--mf-plate-shadow);
+    text-align: left;
+    overscroll-behavior: contain;
+}
+.quizInstructions[open] {
+    animation: quizHubRise 240ms ease-out backwards;
+}
+.quizInstructions::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+}
+.quizInstructions > div {
+    padding: 22px;
+}
+.quizInstructions button {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    float: right;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    color: white;
+    font-size: 21px;
+    cursor: pointer;
+}
+.quizInstructions h2 {
+    margin: 0 44px 10px 0;
+    font-size: 21px;
+}
+.quizInstructions p {
+    margin: 0 0 16px;
+    color: var(--mf-text-muted);
+    font-size: 15px;
+    line-height: 1.5;
+}
+.quizInstructions__example {
+    display: block;
+    width: 100%;
+    margin-bottom: 16px;
+    border-radius: 12px;
+}
+.quizInstructions__tip {
+    border-top: 1px solid #ffffff24;
+    padding-top: 16px;
+}
+.quizInstructions h3 {
+    margin: 0;
+    font-size: 16px;
+}
+.quizInstructions .quizAbout__more {
+    margin-top: 4px;
+}
+.quizInstructions .quizAbout__more a {
+    display: block;
+    padding: 5px 0;
+    line-height: 1.5;
+}
+/* Country Guesser: a still of the first street covers the live game (and
+   its loading cover) until Play, so only a light shade is needed. */
+/* Laid out like components/streetview/streetView.js's iframe (100vw by
+   100vh + 300px, raised 285px, its 100° field of view across that height),
+   so the still sits exactly where the live view will be: its centre at the
+   iframe's centre, its height the iframe's height (2:1, so wide enough for
+   any screen). It also takes the pointer, so a drag cannot turn the live
+   street out from under it. */
+.quizLanding__poster {
+    position: absolute;
+    left: 50%;
+    top: calc(50% - 135px);
+    width: calc(200vh + 600px);
+    height: calc(100vh + 300px);
+    max-width: none;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    user-select: none;
+    transition: opacity 0.7s ease-in-out;
+    /* The same still as its own background (inline: poster.src, already in
+       cache from the first frame), so nothing dark shows while the img's own
+       source is still decoding. */
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+}
+.quizLanding__poster--out {
+    opacity: 0;
+    pointer-events: none;
+}
+.quizLanding--poster {
+    overflow: hidden;
+}
+.quizLanding--poster .quizLanding__wash {
+    height: 55%;
+    background: linear-gradient(to top, rgba(2, 4, 10, 0.85) 0%, rgba(2, 4, 10, 0.66) 40%, rgba(2, 4, 10, 0.3) 72%, rgba(2, 4, 10, 0) 100%);
+}
+/* Over a bright street the small line needs more than the planet's shade. */
+.quizLanding--poster .quizLanding__text {
+    color: rgba(255, 255, 255, 0.94);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7), 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+.quizLanding--poster .quizLanding__title {
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5), 0 3px 18px rgba(0, 0, 0, 0.6);
+}
+/* Play: the words go now; the still keeps its own timing (above). */
+.quizLanding--poster.quizLanding--leaving {
+    opacity: 1;
+    transform: none;
+}
+.quizLanding--poster.quizLanding--leaving .quizLanding__body,
+.quizLanding--poster.quizLanding--leaving .quizLanding__wash {
+    opacity: 0;
+    transition: opacity 0.2s ease-in;
+}
+/* Play: the round is already starting behind; the words get out of its way. */
+.quizLanding--leaving {
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.2s ease-in, transform 0.2s ease-in;
+}
+.quizLanding--leaving .quizLanding__body {
+    pointer-events: none;
+}
+@media (max-width: 520px) {
+    .quizLanding__play {
+        width: 100%;
+    }
+}
+/* Short screens (a phone on its side): the words keep clear of the planet. */
+@media (max-height: 520px) {
+    .quizLanding__title {
+        font-size: clamp(26px, 6vh, 34px);
+        margin-bottom: 6px;
+    }
+    .quizLanding__text {
+        margin-bottom: 12px;
+        font-size: 15px;
+    }
+    .quizLanding__play {
+        height: 48px;
+        width: auto;
+    }
+}
+/* A phone on its side has no room above the words: they sit on the right and
+   the planet turns on the left (LandingIntro reads --landing-side to frame
+   it there). Country Guesser's still keeps the words under it. */
+@media (max-height: 520px) and (min-aspect-ratio: 3/2) {
+    .quizLanding:not(.quizLanding--poster) {
+        --landing-side: 1;
+        align-items: flex-end;
+        justify-content: center;
+    }
+    .quizLanding:not(.quizLanding--poster) .quizLanding__wash {
+        top: 0;
+        left: auto;
+        width: 60%;
+        height: auto;
+        background: linear-gradient(to left, rgba(2, 4, 10, 0.88), rgba(2, 4, 10, 0.62) 58%, transparent);
+    }
+    .quizLanding:not(.quizLanding--poster) .quizLanding__body {
+        width: 50%;
+        padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) 8px;
+    }
+}
+/* The region words' box is as tall as their rows (QuizzesPage sets its
+   height). It eases when another mode shows a list with more or fewer rows
+   (the continents, the countries of States), and the rows still to come stay
+   hidden until there is room for them. (:where: the landscape phone's
+   one-row scroller, earlier in this file, keeps its own overflow.) */
+:where(.quizzesPage__chips) {
+    overflow: hidden;
+    overflow: clip;
+}
+.quizzesPage__chips {
+    transition: height 0.32s var(--qh-ease-out);
+}
+/* A new region's question (each States country has its own line) fades in
+   as a newly shown mode's does, while the cell's height eases to it. */
+.quizzesPage__ask--swap {
+    animation: quizHubFadeIn 0.22s ease 0.1s backwards;
+}
+/* the box clips its words, so the keyboard's focus ring is drawn inside the
+   word (as on Party, above) */
+.quizzesPage .quizzesPage__chip:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -2px;
+}
+.quizzesPage .quizzesPage__country,
+.quizzesPage__choices button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 50px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 12px;
+    color: white;
+    background: transparent;
+    font-size: 16px;
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+}
+.quizzesPage .quizzesPage__country,
+.quizzesPage__choices button[aria-pressed="true"] {
+    background: rgba(255, 255, 255, 0.09);
+}
+.quizzesPage__country span {
+    margin-inline-end: auto;
+    font-size: 14px;
+    opacity: 0.72;
+}
+.quizzesPage__country img,
+.quizzesPage__choices img {
+    width: 26px;
+    height: 18px;
+    object-fit: contain;
+}
+.quizzesPage__country svg,
+.quizzesPage__choices svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+.quizzesPage__choices svg {
+    margin-inline-start: auto;
+    color: #56d364;
+}
+.quizzesPage__picker {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0 auto;
+    width: min(100%, 560px);
+    max-width: 100%;
+    max-height: calc(100dvh - 56px);
+    padding: 0;
+    border: 0;
+    border-radius: 24px 24px 0 0;
+    background: rgb(12, 14, 13);
+    color: white;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+.quizzesPage__show--compact .quizzesPage__country {
+    align-self: center;
+    min-height: 44px;
+    padding: 4px 0;
+    gap: 6px;
+    background: none;
+    color: #ddd;
+    transition: opacity 0.2s ease, transform 0.32s var(--qh-ease-out), visibility 0.32s;
+}
+/* A country mode on a tight desktop panel shows its words in the same row:
+   the picker fades out over them while their box eases open from the
+   picker's height (QuizzesPage sets it). */
+.quizzesPage .quizzesPage__option.is-picker {
+    margin-block: 0;
+}
+.quizzesPage .quizzesPage__country.is-gone {
+    opacity: 0;
+    transform: translateY(8px);
+    visibility: hidden;
+    pointer-events: none;
+}
+.quizzesPage__picker .quizzesPage__boardOptions {
+    margin-top: 8px;
+}
+.quizzesPage__picker .quizzesPage__boardOptions > .quizzesPage__party {
+    max-width: 100%;
+    min-height: 44px;
+}
+.quizzesPage__picker .quizzesPage__smallHelp svg {
+    font-size: 21px;
+}
+@media (min-width: 700px) {
+    .quizzesPage__show--compact .quizzesPage__country {
+        grid-area: 3 / 1;
+        justify-self: start;
+    }
+}
+@media (min-width: 700px), (orientation: landscape) and (max-height: 520.98px) {
+    .quizzesPage__picker .quizzesPage__shead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 18px;
+    }
+    .quizzesPage__picker .quizzesPage__close {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        background: #ffffff14;
+        border-radius: 50%;
+        border: none;
+        color: white;
+    }
+}
+@media (orientation: landscape) and (max-height: 520.98px) and (max-width: 959.98px) {
+    .quizzesPage__show--compact .quizzesPage__actions {
+        grid-area: 2 / 2 / 4 / 3;
+        gap: 4px;
+    }
+    .quizzesPage__show--compact .quizzesPage__friends {
+        max-width: none;
+        min-height: 40px;
+        font-size: 14px;
+        white-space: nowrap;
+    }
+    .quizzesPage__show--compact .quizzesPage__play { width: 100%; }
+    .quizzesPage__show--compact .quizzesPage__country {
+        grid-area: 3 / 1;
+        justify-self: start;
+        min-width: 0;
+        font-size: 14px;
+    }
+    .quizzesPage__picker .quizzesPage__choices {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .quizzesPage__picker .quizzesPage__choices button { min-height: 44px; padding: 6px; }
+}
+@media (orientation: landscape) and (max-height: 520.98px) and (max-width: 640px) {
+    .quizzesPage__layout { grid-template-columns: minmax(192px, 34vw) minmax(0, 1fr); column-gap: 12px; }
+    .quizzesPage__show--compact { column-gap: 14px; }
+    .quizzesPage__show--compact .quizzesPage__ask { font-size: 20px; }
+    .quizzesPage__show--compact .quizzesPage__friends { font-size: 13px; }
+}
+.quizzesPage__picker[open] {
+    animation: quizSheetIn 420ms var(--qh-ease-card) backwards;
+}
+.quizzesPage__picker::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+    animation: quizHubFadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.quizzesPage__picker.is-closing {
+    animation: quizPickerOut 280ms var(--qh-ease-in) forwards;
+}
+.quizzesPage__picker.is-closing::backdrop {
+    animation: quizPickerBackdropOut 280ms ease forwards;
+}
+@keyframes quizPickerOut {
+    to { transform: translateY(100%); }
+}
+@keyframes quizPickerBackdropOut {
+    to { opacity: 0; }
+}
+.quizzesPage__picker > div {
+    padding: 16px 18px calc(32px + env(safe-area-inset-bottom, 0px));
+}
+.quizzesPage__choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    margin-top: 12px;
+}

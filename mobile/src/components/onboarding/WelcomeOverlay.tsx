@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   Platform,
@@ -38,7 +37,6 @@ const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [reduceMotion, setReduceMotion] = useState(false);
   // The backdrop is dark from the first frame (it covers the loading pano);
   // only the exit fades it.
   const exit = useRef(new Animated.Value(1)).current;
@@ -51,10 +49,6 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
   ).current;
   // One exit per overlay: a second tap during the fade must not commit twice.
   const dismissedRef = useRef(false);
-
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (!visible) return;
@@ -94,15 +88,17 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
     ]).start();
   }, [visible]);
 
-  const dismiss = (cb: () => void) => {
+  const dismiss = (mode: 'country' | 'classic' | 'skip') => {
     if (dismissedRef.current) return;
     dismissedRef.current = true;
+    // Skip goes home. Only reveal the panorama when starting a tutorial.
+    if (mode === 'skip') return onSkip();
     Animated.timing(exit, {
       toValue: 0,
       duration: EXIT_MS,
       easing: Easing.ease,
       useNativeDriver: false,
-    }).start(() => cb());
+    }).start(() => onModeSelected(mode));
   };
 
   // Rendered as a regular absolute View (not RN's Modal) so siblings in the
@@ -116,9 +112,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
   const itemStyle = (i: number) => ({
     opacity: items[i],
-    transform: reduceMotion
-      ? []
-      : [{ translateY: rises[i].interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
+    transform: [{ translateY: rises[i].interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
   });
 
   return (
@@ -146,9 +140,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
             styles.content,
             {
               opacity: content,
-              transform: reduceMotion
-                ? []
-                : [{ scale: content.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
+              transform: [{ scale: content.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
             },
           ]}
         >
@@ -174,7 +166,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
           <Animated.View style={[styles.modes, isNarrow && styles.modesNarrow, itemStyle(2)]}>
             <Pressable
-              onPress={() => dismiss(() => onModeSelected('country'))}
+              onPress={() => dismiss('country')}
               style={({ pressed }) => [
                 styles.modeBtnWrap,
                 !isNarrow && styles.modeBtnWrapRow,
@@ -208,7 +200,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
             </Pressable>
 
             <Pressable
-              onPress={() => dismiss(() => onModeSelected('classic'))}
+              onPress={() => dismiss('classic')}
               style={({ pressed }) => [
                 styles.modeBtnWrap,
                 !isNarrow && styles.modeBtnWrapRow,
@@ -237,7 +229,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
           <Animated.View style={itemStyle(3)}>
             <Pressable
-              onPress={() => dismiss(onSkip)}
+              onPress={() => dismiss('skip')}
               style={({ pressed }) => [pressed && { opacity: 0.7 }]}
             >
               <Text style={styles.skip}>{t('skipTutorial')}</Text>
@@ -251,7 +243,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
 
 const styles = StyleSheet.create({
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     // Above GameSurface's loading overlay (z 2000) so the welcome screen
     // shows immediately, even while the first panorama is still painting.
     // Below the always-visible login/join-party toolbar (z 2100) so those
@@ -260,7 +252,7 @@ const styles = StyleSheet.create({
     elevation: 60,
   },
   tintScrim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.62)',
   },
   scrollWrap: {

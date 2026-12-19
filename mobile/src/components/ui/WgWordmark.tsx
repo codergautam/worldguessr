@@ -4,13 +4,13 @@
  * match-start overlays so the branded screens stay consistent with home.
  */
 
-import { StyleSheet, Text, ViewStyle } from 'react-native';
+import { StyleSheet, Text, TextStyle } from 'react-native';
 import { colors } from '../../shared';
 
 interface Props {
   /** 'sm' for compact overlays, 'md' (default) for the queue hero. */
   size?: 'sm' | 'md';
-  style?: ViewStyle;
+  style?: TextStyle;
 }
 
 export default function WgWordmark({ size = 'md', style }: Props) {

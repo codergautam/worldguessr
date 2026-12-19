@@ -100,7 +100,7 @@ import {
   StyleSheet,
   Text,
   type ViewStyle,
-  type ViewToken,
+  type ListViewToken,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -242,7 +242,7 @@ function ShopJumpChip({
     selected.value = withTiming(active ? 1 : 0, {
       duration: JUMP_CHIP_TRANSITION_MS,
       easing: Easing.bezier(0.16, 1, 0.3, 1),
-      reduceMotion: ReduceMotion.System,
+      reduceMotion: ReduceMotion.Never,
     });
   }, [active, selected]);
 
@@ -432,12 +432,12 @@ function ShopLoadingState() {
       withTiming(1, {
         duration: 900,
         easing: Easing.inOut(Easing.quad),
-        reduceMotion: ReduceMotion.System,
+        reduceMotion: ReduceMotion.Never,
       }),
       -1,
       true,
       undefined,
-      ReduceMotion.System,
+      ReduceMotion.Never,
     );
     return () => cancelAnimation(pulse);
   }, [pulse]);
@@ -454,7 +454,7 @@ function ShopLoadingState() {
       accessibilityLabel={t('loading')}
     >
       <Animated.View
-        entering={FadeIn.duration(180).reduceMotion(ReduceMotion.System)}
+        entering={FadeIn.duration(180).reduceMotion(ReduceMotion.Never)}
       >
         <Animated.View style={[styles.loadingSkeleton, pulseStyle]}>
           {SHOP_LOADING_SHELVES.map((shelf) => (
@@ -731,7 +731,7 @@ export default function ShopScreen() {
   const onViewableItemsChanged = useRef(({
     viewableItems,
   }: {
-    viewableItems: Array<ViewToken<ShopSection>>;
+    viewableItems: Array<ListViewToken & { item: ShopSection }>;
   }) => {
     // A chip tap owns the highlight until the reader takes the list back. This
     // prevents a long animated jump from lighting each shelf it passes.
@@ -1115,7 +1115,7 @@ export default function ShopScreen() {
       <Animated.View
         // Each shelf gets one cheap opacity reveal when FlatList brings it into
         // the render window. There are no staggered card entrances to block JS.
-        entering={FadeIn.duration(240).reduceMotion(ReduceMotion.System)}
+        entering={FadeIn.duration(240).reduceMotion(ReduceMotion.Never)}
         style={styles.section}
       >
         <View style={styles.sectionHead}>
@@ -1238,7 +1238,7 @@ export default function ShopScreen() {
 
       <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
         <Animated.View
-          entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}
+          entering={FadeIn.duration(220).reduceMotion(ReduceMotion.Never)}
           style={styles.header}
         >
           <View style={[styles.headerSide, { width: headerSideWidth }]}>
@@ -1288,8 +1288,8 @@ export default function ShopScreen() {
 
               {walletHelpOpen ? (
                 <Animated.View
-                  entering={FadeIn.duration(150).reduceMotion(ReduceMotion.System)}
-                  exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}
+                  entering={FadeIn.duration(150).reduceMotion(ReduceMotion.Never)}
+                  exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.Never)}
                   style={[
                     styles.walletHelp,
                     { width: walletHelpWidth, backgroundColor: accent.deep },
@@ -1398,7 +1398,7 @@ export default function ShopScreen() {
             <View style={styles.notice}>
               <Text style={styles.noticeText}>{t('shopEmpty')}</Text>
             </View>
-          ) : null}
+          ) : undefined}
         />
       </SafeAreaView>
     </View>
@@ -1467,7 +1467,7 @@ function CardAction({
     cancelAnimation(rejectOffset);
     rejectOffset.value = 0;
     rejectOffset.value = withSequence(
-      ReduceMotion.System,
+      ReduceMotion.Never,
       withTiming(-5, { duration: 40, easing: Easing.out(Easing.quad) }),
       withTiming(5, { duration: 45, easing: Easing.inOut(Easing.quad) }),
       withTiming(-3, { duration: 40, easing: Easing.inOut(Easing.quad) }),

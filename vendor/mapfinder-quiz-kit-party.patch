@@ -1,0 +1,914 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -599,6 +599,7 @@
+   // sea next to it, and the water in the photo still shows.
+   sea: "#0b2231",
+   land: "#2c5638",
++  "land-muted": "#244237",
+   hover: "#3d7a4e",
+   picked: "#3a8fd6",
+   answer: "#4ade80",
+@@ -619,6 +620,7 @@
+   ocean: "#023647",
+   sea: "rgba(25, 95, 121, 0.75)",
+   land: "rgba(0,0,0,0)",
++  "land-muted": "rgba(9,17,29,0.46)",
+   hover: "rgba(255,255,255,0.16)",
+   picked: "rgba(56,189,248,0.42)",
+   answer: "rgba(52,211,153,0.6)",
+@@ -737,7 +739,7 @@
+       { id: "quiz-flare", type: "fill", source: "countries", paint: { "fill-color": ["to-color", ["coalesce", ["feature-state", "flareColor"], "rgba(0,0,0,0)"]], "fill-opacity": ["coalesce", ["feature-state", "flare"], 0] } },
+       // The board's own country is left out: its outline is its states' edges.
+       ...contextUrl ? [{ id: "quiz-context-borders", type: "line", source: "context", filter: ["all", ["!=", ["get", "sea"], true], ["!=", ["get", "code"], contextSkip ?? ""]], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": p.border, "line-opacity": 0.5, "line-width": sat ? ["interpolate", ["linear"], ["zoom"], 2, 1, 6, 2] : ["interpolate", ["linear"], ["zoom"], 1, 0.4, 5, 1.1] } }] : [],
+-      { id: "quiz-borders", type: "line", source: bordersUrl ? "borders" : "countries", filter: ["!=", ["get", "sea"], true], layout: { "line-join": "round", "line-cap": "round", visibility: showBorders ? "visible" : "none" }, paint: { "line-color": p.border, "line-width": sat ? ["interpolate", ["linear"], ["zoom"], 2, 1.3, 6, 2.6] : ["interpolate", ["linear"], ["zoom"], 1, 0.5, 5, 1.4] } },
++      { id: "quiz-borders", type: "line", source: bordersUrl ? "borders" : "countries", filter: ["!=", ["get", "sea"], true], layout: { "line-join": "round", "line-cap": "round", visibility: showBorders ? "visible" : "none" }, paint: { "line-color": p.border, ...bordersUrl ? {} : { "line-opacity": ["case", ["boolean", ["feature-state", "muted"], false], 0.46, 1] }, "line-width": sat ? ["interpolate", ["linear"], ["zoom"], 2, 1.3, 6, 2.6] : ["interpolate", ["linear"], ["zoom"], 1, 0.5, 5, 1.4] } },
+       { id: "quiz-arc-glow", type: "line", source: "arc", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": p["arc-glow"], "line-width": 9, "line-opacity": 0.22, "line-blur": 6, "line-opacity-transition": fade(400) } },
+       { id: "quiz-arc", type: "line", source: "arc", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": p.arc, "line-width": 2.4, "line-dasharray": [2, 1.6], "line-opacity": 0.95, "line-opacity-transition": fade(400) } },
+       { id: "quiz-links-glow", type: "line", source: "links", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": p["arc-glow"], "line-width": 8, "line-opacity": 0, "line-blur": 6, "line-opacity-transition": fade(500) } },
+@@ -772,6 +774,8 @@
+     p["done-few"],
+     ["==", ["feature-state", "done"], "missed"],
+     p["done-missed"],
++    ["boolean", ["feature-state", "muted"], false],
++    p["land-muted"],
+     ["boolean", ["feature-state", "hover"], false],
+     ["interpolate", ["linear"], ["number", ["feature-state", "flare"], 0], 0, ["to-color", p.hover], 1, ["to-color", p.land]],
+     p.land
+@@ -902,7 +906,8 @@
+     picked: null,
+     hover: null,
+     painted: /* @__PURE__ */ new Map(),
+-    labels: /* @__PURE__ */ new Set(),
++    muted: /* @__PURE__ */ new Set(),
++    labels: /* @__PURE__ */ new Map(),
+     landed: createIdSet(),
+     metrics: new MetricsCache(),
+     timers: /* @__PURE__ */ new Set(),
+@@ -1363,6 +1368,14 @@
+       flash([code], s.palette.flare, 0.45, () => s.picked === code && setFeature(code, { picked: true }));
+     }
+   }, [pin?.lat, pin?.lng, pin?.country]);
++  const mutedKey = (props.mutedCodes ?? []).join("|");
++  useEffect2(() => {
++    if (!ready || !s.map) return;
++    const next = new Set(props.mutedCodes);
++    for (const code of s.muted) if (!next.has(code)) setFeature(code, { muted: false });
++    for (const code of next) if (!s.muted.has(code)) setFeature(code, { muted: true });
++    s.muted = next;
++  }, [mutedKey, ready]);
+   const paintedKey = painted.map((p) => `${p.code}:${p.tier}`).join("|");
+   useEffect2(() => {
+     if (!s.map) return;
+@@ -1409,9 +1422,14 @@
+   useEffect2(() => {
+     const map = s.map;
+     if (!map) return;
++    const visible = new Set(labels.map((label) => label.key));
++    for (const [key, remove] of s.labels) {
++      if (visible.has(key)) continue;
++      remove?.();
++      s.labels.delete(key);
++    }
+     for (const l of labels) {
+       if (s.labels.has(l.key) || !Number.isFinite(l.lat) || !Number.isFinite(l.lng)) continue;
+-      s.labels.add(l.key);
+       const node = el("div", `mf-label mf-label--${l.tone}`);
+       el("span", "mf-label__text", node).textContent = l.text;
+       // A wrong pick also shows the way: an arrow beside the name. It aims
+@@ -1458,9 +1476,15 @@
+         aim();
+         map.on("move", aim);
+       }
+-      later(LABEL_MS, () => {
++      const remove = () => {
+         if (aim) map.off("move", aim);
+         removeMarker(marker, "mf-label--out", 320);
++        s.labels.set(l.key, null);
++      };
++      const ttl = later(LABEL_MS, remove);
++      s.labels.set(l.key, () => {
++        cancel(ttl);
++        remove();
+       });
+     }
+   }, [labelsKey]);
+@@ -2720,7 +2744,7 @@
+ import { Fragment as Fragment5, jsx as jsx5, jsxs as jsxs5 } from "react/jsx-runtime";
+ var reducedMotion2 = () => false;
+ var countryCache = /* @__PURE__ */ new Map();
+-function useCountries(url) {
++function useCountries(url, attempt = 0, onError) {
+   const [data, setData] = useState5(null);
+   useEffect5(() => {
+     if (!url) return void 0;
+@@ -2732,14 +2756,80 @@
+       p.catch(() => countryCache.delete(url));
+     }
+     p.then((d) => {
+-      if (on) setData(d);
++      if (on) setData({ url, data: d });
+     }).catch(() => {
++      if (on) onError?.(true);
+     });
+     return () => {
+       on = false;
+     };
+-  }, [url]);
+-  return data;
++  }, [url, attempt, onError]);
++  return data?.url === url ? data?.data : null;
++}
++function partyRound(mp) {
++  if (!mp) return null;
++  const gd = mp.state;
++  const starting = gd.state === "getready" && gd.curRound === 1;
++  const revealed = gd.state === "end" || gd.state === "getready" && gd.curRound > 1;
++  const round = Math.min(gd.rounds, gd.curRound - (gd.state === "getready" && revealed ? 1 : 0));
++  const location = starting ? null : gd.locations?.[round - 1] ?? null;
++  const me = gd.players?.find((player) => player.id === mp.myId);
++  const guesses = revealed ? gd.roundHistory?.find((row) => row.round === round)?.players : null;
++  const previous = guesses?.[mp.myId];
++  const points = revealed && gd.roundPoints?.round === round ? gd.roundPoints.points?.[mp.myId] : previous?.points;
++  const correct = revealed && gd.roundPoints?.round === round ? gd.roundPoints.correct?.[mp.myId] : void 0;
++  const deadline = gd.state === "guess" && gd.timePerRound > 0 && Number.isFinite(gd.nextEvtTime) ? gd.nextEvtTime : null;
++  const timed = gd.timePerRound > 0 && (gd.timePerRound !== NO_TIMER_MS || deadline !== null && deadline - Date.now() - (mp.timeOffset ?? 0) <= 120e3);
++  return { gd, me, guesses, previous, starting, revealed, round, location, points, correct, deadline, timed, key: `${gd.gameId}:${gd.runId}:${round}` };
++}
++function partyGuessMarks(mp, round, t) {
++  return Object.entries(round.guesses ?? {}).flatMap(([id, guess]) => {
++    if (id === mp.myId || !Number.isFinite(guess.lat) || !Number.isFinite(guess.long)) return [];
++    return [{
++      key: `${round.key}:${id}`,
++      lat: guess.lat,
++      lng: guess.long,
++      color: "#94a3b8",
++      tip: { round: round.round, roundText: t("roundNumber", { round: round.round }), title: guess.username, score: guess.points, max: 5e3 }
++    }];
++  });
++}
++function usePartyPin(mp, round, countries) {
++  const [sent, setSent] = useState5(null);
++  useEffect5(() => {
++    if (mp?.blocked) setSent(null);
++  }, [mp?.blocked]);
++  const live = !mp?.blocked && sent?.key === round?.key ? sent : null;
++  const me = round?.me;
++  const previous = round?.previous;
++  const coords = previous ? [previous.lat, previous.long] : me?.latLong ?? me?.guess;
++  const hasPin = Array.isArray(coords) && Number.isFinite(coords[0]) && Number.isFinite(coords[1]);
++  const serverPin = hasPin ? { lat: coords[0], lng: coords[1], country: countries?.countryAt(coords[0], coords[1]) ?? null } : null;
++  const pin = round?.revealed && previous ? serverPin : live?.pin ?? serverPin;
++  const final = !!me?.final || !!live?.final;
++  const guessing = !!me && !mp?.blocked && round?.gd.state === "guess" && !final;
++  const canSend = () => guessing && (round.deadline == null || Date.now() + (mp.timeOffset ?? 0) < round.deadline);
++  const place = (next, lock = false) => {
++    if (!canSend() || !next) return false;
++    if (mp.send({ type: "place", latLong: [next.lat, next.lng], final: lock, round: round.round }) !== true) return false;
++    setSent({ key: round.key, pin: next, final: lock });
++    return true;
++  };
++  return { pin, final, guessing, canSend, place, submit: () => place(pin, true) };
++}
++function partyCountdown(mp, round, t) {
++  const text = withSlot(t("gameStartingIn", { t: SLOT }), /* @__PURE__ */ jsx5(Clock, { deadline: round.gd.nextEvtTime, offset: mp.timeOffset, suffix: "" }));
++  return mp.renderBanner ? mp.renderBanner(text) : /* @__PURE__ */ jsx5("div", { className: "mf-banner mf-display", role: "status", children: text });
++}
++function usePartyEnd(ended, hasResult, landed) {
++  const played = useRef5(!ended);
++  const [done, setDone] = useState5(false);
++  useEffect5(() => {
++    if (!ended || !landed || !played.current) return;
++    const timer = setTimeout(() => setDone(true), 1800);
++    return () => clearTimeout(timer);
++  }, [ended, landed]);
++  return ended && (!played.current || !hasResult || done);
+ }
+ var shapeCache = /* @__PURE__ */ new Map();
+ var shapeDone = /* @__PURE__ */ new Map();
+@@ -3239,7 +3329,8 @@
+     saveBest,
+     onRunEnd,
+     onExit,
+-    onPlayAgain
++    onPlayAgain,
++    party
+   } = props;
+   const tones = useTones(volume2);
+   const enterStyle = useQuizEnter();
+@@ -3249,7 +3340,9 @@
+   // the pool, the order and the names all come from the file.
+   const isBoard = spec?.pool === "board";
+   const shapesSrc = isBoard ? props.boardUrl?.(region) : countriesUrl;
+-  const countries = useCountries(shapesSrc);
++  const [loadAttempt, setLoadAttempt] = useState6(0);
++  const [loadError, setLoadError] = useState6(false);
++  const countries = useCountries(shapesSrc, loadAttempt, party ? setLoadError : void 0);
+   const boardData = isBoard && countries?.data.board === region ? countries.data : null;
+   const name = (code2) => {
+     const own = isBoard ? pool.get(code2) : null;
+@@ -3261,8 +3354,8 @@
+   const flags = !isBoard || boardData?.flags === true;
+   const en = lang.startsWith("en");
+   const [phase, setPhase] = useState6("run");
+-  const [board, setBoard] = useState6(null);
+-  const [order, setOrder] = useState6([]);
++  const [soloBoard, setBoard] = useState6(null);
++  const [soloOrder, setOrder] = useState6([]);
+   const [idx, setIdx] = useState6(0);
+   const [found, setFound] = useState6([]);
+   const [wrongs, setWrongs] = useState6([]);
+@@ -3279,9 +3372,11 @@
+   const [recap, setRecap] = useState6(null);
+   const [shownTier, setShownTier] = useState6(null);
+   const [runKey, setRunKey] = useState6(0);
++  const [reconcileKey, setReconcileKey] = useState6(0);
+   const streakRef = useRef6(0);
+   const lastAtRef = useRef6(0);
+-  const code = phase === "run" ? order[idx]?.country ?? null : null;
++  const sentRef = useRef6(0);
++  const snapshotRef = useRef6(party?.snapshotVersion);
+   const pool = useMemo3(() => {
+     if (!isBoard) return new Map(raceRounds({ mode, region: "all", micro: true }).map((r) => [r.country, r]));
+     const m = /* @__PURE__ */ new Map();
+@@ -3291,6 +3386,35 @@
+     }
+     return m;
+   }, [mode, isBoard, boardData]);
++  const partyOrder = useMemo3(() => party?.order.map((target) => pool.get(target)), [party?.order, pool]);
++  const partyReady = !!countries && !!partyOrder?.length && partyOrder.every(Boolean);
++  const mutedCodes = useMemo3(() => {
++    if (!isBoard || !partyReady || partyOrder.length >= pool.size) return void 0;
++    const active = new Set(partyOrder.map((target) => target.country));
++    return [...pool.keys()].filter((code) => !active.has(code));
++  }, [isBoard, partyReady, partyOrder, pool]);
++  const order = party ? partyReady ? partyOrder : [] : soloOrder;
++  const board = party ? partyReady ? { islands } : null : soloBoard;
++  const code = phase === "run" && (!party || party.playing) ? order[idx]?.country ?? null : null;
++  useLayoutEffect5(() => {
++    if (!party || !partyReady) return;
++    const fresh = snapshotRef.current !== party.snapshotVersion;
++    snapshotRef.current = party.snapshotVersion;
++    if (party.confirmed === sentRef.current || !fresh && !party.blocked && !party.ended && party.confirmed < sentRef.current) return;
++    sentRef.current = party.confirmed;
++    setIdx(party.confirmed);
++    setFound((prev) => order.slice(0, party.confirmed).map(({ country }, i) => prev[i]?.code === country ? prev[i] : { code: country, tier: "first" }));
++    setWrongs([]);
++    setHinted(false);
++    setHint(null);
++    setLabels([]);
++    setReveal(null);
++    setStamp(null);
++    setSplash(null);
++    setToast(null);
++    setReconcileKey((n) => n + 1);
++    streakRef.current = 0;
++  }, [partyReady, party?.confirmed, party?.snapshotVersion, party?.blocked, party?.ended]);
+   // The targets too small to tap get a disc: the island states of the
+   // world, a board's own tiny units.
+   const islandSet = useMemo3(() => {
+@@ -3344,15 +3468,15 @@
+   const wholeBoard = () => isBoard ? { codes: [...pool.keys()], islands: false, level: "all", scored: true, fixing: false } : { codes: poolCodes(mode, region, islands, level), islands, level, scored: region === "all", fixing: false };
+   useEffect6(() => {
+     // A board starts when its file has arrived.
+-    if (standby || isBoard && !pool.size) return;
++    if (party || standby || isBoard && !pool.size) return;
+     startRef.current(wholeBoard());
+-  }, [mode, region, islands, level, standby, isBoard, pool.size]);
++  }, [mode, region, islands, level, standby, isBoard, pool.size, !!party]);
+   const loaded = !!countries;
+   useEffect6(() => {
+-    if (!loaded) return;
++    if (!loaded || party) return;
+     lastAtRef.current = 0;
+     setStartedAt(performance.now());
+-  }, [loaded]);
++  }, [loaded, !!party]);
+   const label = (lat, lng, c, tone2, below = false, toward = null) => pushLabel(setLabels, { lat, lng, code: c, text: name(c), tone: tone2, below, toward });
+   const ringFor = (c, key) => {
+     const at = pool.get(c);
+@@ -3380,6 +3504,7 @@
+   };
+   const onPick = (p) => {
+     if (phase !== "run" || !code || !board || leaving) return;
++    if (party && (!party.canPick() || sentRef.current !== idx)) return;
+     const key = Date.now();
+     const poly = countries ? countries.countryAt(p.lat, p.lng) : p.country;
+     const picked = poly && poly === code ? poly : p.disc ?? poly;
+@@ -3409,9 +3534,13 @@
+       if (tried.length >= HINT_WRONGS && !hint) setHint(ringFor(code, key));
+       return;
+     }
++    if (party) {
++      if (!party.sendPick(idx, code)) return;
++      sentRef.current = idx + 1;
++    }
+     const tier = hinted || wrongs.length >= HINT_WRONGS ? "missed" : wrongs.length > 0 ? "few" : "first";
+     streakRef.current = tier === "first" ? streakRef.current + 1 : 0;
+-    const at = performance.now() - startedAt;
++    const at = party ? 0 : performance.now() - startedAt;
+     const took = Math.max(0, at - lastAtRef.current);
+     lastAtRef.current = at;
+     const all = [...found, { code, tier, took, tries: wrongs.length }];
+@@ -3420,7 +3549,7 @@
+     const spot = pool.get(code);
+     const point = flags ? { lat: p.lat, lng: p.lng } : { lat: spot.lat, lng: spot.long };
+     setReveal({
+-      id: `${runKey}:${idx}`,
++      id: `${runKey}:${reconcileKey}:${idx}`,
+       correct: true,
+       tier: shown,
+       flagCode: flags ? code : null,
+@@ -3436,7 +3565,7 @@
+     setWrongs([]);
+     setHinted(false);
+     setHint(null);
+-    if (idx + 1 >= order.length) finish(all, board);
++    if (!party && idx + 1 >= order.length) finish(all, board);
+     else setIdx(idx + 1);
+   };
+   const onLanded = (id, at) => {
+@@ -3447,6 +3576,7 @@
+   };
+   const askHint = () => {
+     if (phase !== "run" || !code || hinted || hint || leaving) return;
++    if (party && !party.canPick()) return;
+     setHinted(true);
+     const ring = ringFor(code, Date.now());
+     if (ring) setHint({ ...ring, focus: true });
+@@ -3500,26 +3630,34 @@
+         idle: standby,
+         region,
+         leaving,
+-        roundKey: `${runKey}:${phase}`,
++        roundKey: `${runKey}:${reconcileKey}:${phase}`,
+         insets: null,
+         homeFill: 0.48,
+         openAt: first ? { lat: first.lat, lng: first.long } : null,
+         openId: runKey,
+         reveal,
+-        interactive: phase === "run" && !leaving && !standby,
++        interactive: phase === "run" && !leaving && !standby && (!party || partyReady && party.playing && !party.blocked && !!code),
+         painted,
++        mutedCodes,
+         labels,
+         stamp,
+         hint,
+         splash,
+         discs,
+-        overview: phase === "recap" ? `recap-${runKey}` : null,
++        overview: phase === "recap" || party?.ended ? `recap-${runKey}` : null,
+         onPick,
+         onLanded
+       }
+     ),
+     /* @__PURE__ */ jsx6("canvas", { ref: canvasRef, className: "mf-confetti", "aria-hidden": true }),
+-    phase === "run" && code && /* @__PURE__ */ jsx6("div", { className: "mf-quiz__chip", children: /* @__PURE__ */ jsxs6("div", { className: "mf-chip mf-quiz-chip", children: [
++    party?.renderStatus(idx, party.order.length),
++    party?.playing && !countries && !loadError && /* @__PURE__ */ jsx6("div", { className: "mf-banner mf-display", role: "status", children: t("loading") }),
++    party?.playing && (loadError || countries && !partyReady) && /* @__PURE__ */ jsxs6("section", { "data-blocks-map": "", className: "mf-plate mf-card mf-find mf-find--named", children: [t("error"), " ", /* @__PURE__ */ jsx6("button", { type: "button", className: "mf-btn mf-btn--secondary", onClick: () => {
++      countryCache.delete(shapesSrc);
++      setLoadError(false);
++      setLoadAttempt((n) => n + 1);
++    }, children: t("retry") })] }),
++    !party && phase === "run" && code && /* @__PURE__ */ jsx6("div", { className: "mf-quiz__chip", children: /* @__PURE__ */ jsxs6("div", { className: "mf-chip mf-quiz-chip", children: [
+       /* @__PURE__ */ jsxs6("span", { className: "mf-quiz-chip__count mf-num", children: [
+         idx + 1,
+         " / ",
+@@ -3528,7 +3666,7 @@
+       /* @__PURE__ */ jsx6("span", { className: "mf-quiz-chip__row mf-num", children: loaded ? /* @__PURE__ */ jsx6(Stopwatch, { startedAt }) : "0:00" })
+     ] }) }),
+     phase === "run" && code && /* @__PURE__ */ jsxs6("section", { "data-blocks-map": "", className: "mf-plate mf-card mf-find mf-find--named", "aria-live": "polite", children: [
+-      /* @__PURE__ */ jsxs6("button", { type: "button", className: "mf-tag mf-tag--hint", disabled: hinted || !!hint, onClick: askHint, children: [HINT_BULB, en ? "Hint" : t("hint")] }),
++      /* @__PURE__ */ jsxs6("button", { type: "button", className: "mf-tag mf-tag--hint", disabled: hinted || !!hint || !!party?.blocked, onClick: askHint, children: [HINT_BULB, en ? "Hint" : t("hint")] }),
+       /* @__PURE__ */ jsx6(Swap, { id: `${runKey}:${idx}`, className: "mf-race-prompt", animateHeight: true, ms: 340, children: /* @__PURE__ */ jsxs6(Fragment6, { children: [
+       /* @__PURE__ */ jsxs6("p", { className: "mf-find__heading", children: [
+         withSlot(
+@@ -4091,7 +4229,8 @@
+     onPlayAgain,
+     beforeNextRound,
+     hideAccountUi,
+-    cityIntel
++    cityIntel,
++    mp
+   } = props;
+   const tones = useTones(volume2);
+   const enterStyle = useQuizEnter();
+@@ -4100,16 +4239,19 @@
+   const roundLabel = (r, mr) => en ? `Round ${r} of ${mr}` : t("round", { r, mr });
+   const name = (code) => props.countryName ? props.countryName(code) : defaultCountryName(code, lang);
+   const countries = useCountries(countriesUrl);
++  const party = partyRound(mp);
++  const partyPin = usePartyPin(mp, party, countries);
++  const partyClock = useDeadline(party?.deadline ?? null, mp?.timeOffset ?? 0);
+   const narrow = useDocked("(max-width: 639px)");
+   const compact = useDocked(COMPACT_QUERY);
+   const [rounds, setRounds] = useState8(EMPTY3);
+-  const [idx, setIdx] = useState8(0);
++  const [soloIndex, setIdx] = useState8(0);
+   const [history, setHistory] = useState8(EMPTY3);
+-  const [phase, setPhase] = useState8("guess");
++  const [soloPhase, setPhase] = useState8("guess");
+   const [runKey, setRunKey] = useState8(0);
+   const [best, setBest] = useState8(0);
+-  const [pin, setPin] = useState8(null);
+-  const [result, setResult] = useState8(null);
++  const [soloPin, setPin] = useState8(null);
++  const [soloResult, setResult] = useState8(null);
+   const [landedId, setLandedId] = useState8(null);
+   const [intel, setIntel] = useState8(null);
+   const startRef = useRef8(0);
+@@ -4118,8 +4260,21 @@
+   const [focusRow, setFocusRow] = useState8(null);
+   const [overviewN, setOverviewN] = useState8(0);
+   const intelCache = useRef8({});
+-  const round = rounds[idx] || null;
+-  const roundId = `${runKey}:${idx}`;
++  const idx = party ? party.round - 1 : soloIndex;
++  const phase = party ? party.revealed ? "reveal" : party.starting ? "countdown" : "guess" : soloPhase;
++  const pin = party ? partyPin.pin : soloPin;
++  const round = party ? party.location : rounds[idx] || null;
++  const roundId = party ? party.key : `${runKey}:${idx}`;
++  const result = party ? party.revealed && round && party.points != null ? {
++    id: roundId,
++    lat: pin?.lat,
++    lng: pin?.lng,
++    km: pin ? haversineKm(pin.lat, pin.lng, round.lat, round.long) : null,
++    points: party.points,
++    guessed: pin?.country,
++    tier: party.points >= 4200 ? "first" : party.points >= 2500 ? "few" : "missed",
++    side: pin && ((pin.lng - round.long) % 360 + 540) % 360 - 180 >= 0 ? "west" : "east"
++  } : null : soloResult;
+   // A capital's name in the host's language (capitalName), else the kit's
+   // English; the card's sentences are the host's too.
+   const capitalOf = (c, text) => props.capitalName?.(c) || text || CAPITALS[c]?.[1] || "";
+@@ -4127,7 +4282,7 @@
+   const [askPre, askPost = ""] = say(t, "quizCapitalsFind", "Where is {{capital}}?").split("{{capital}}");
+   const [ofPre, ofPost = ""] = say(t, "quizCapitalsOf", "The capital of {{country}}.").split("{{country}}");
+   const start = () => {
+-    if (!spec) return;
++    if (!spec || mp) return;
+     const list = generateRounds({ mode: spec.id, count: spec.defaultRounds, region });
+     setRounds(list);
+     setIdx(0);
+@@ -4147,8 +4302,11 @@
+     startRef2.current = start;
+   });
+   useEffect8(() => {
+-    if (!standby) startRef2.current();
+-  }, [spec?.id, region, standby]);
++    if (!standby && !mp) startRef2.current();
++  }, [spec?.id, region, standby, !!mp]);
++  useEffect8(() => {
++    if (party?.gd.state === "getready") preloadRound(party.gd.locations?.[party.gd.curRound - 1], flagUrl);
++  }, [party?.gd.state, party?.gd.curRound]);
+   useEffect8(() => {
+     if (!round) return void 0;
+     let live = true;
+@@ -4189,6 +4347,10 @@
+   };
+   const onPick = (p) => {
+     if (phase !== "guess" || !round || leaving || !spec) return;
++    if (party) {
++      if (partyPin.place({ lat: p.lat, lng: p.lng, country: countries?.countryAt(p.lat, p.lng) ?? null })) tones.click();
++      return;
++    }
+     const r = scoreGuessDetailed({ mode: spec.id, location: round, guess: { lat: p.lat, lng: p.lng } });
+     const km = r.distKm ?? 0;
+     const guessed = countries ? countries.countryAt(p.lat, p.lng) : p.country;
+@@ -4216,7 +4378,7 @@
+       correct: result.points >= 5e3,
+       // The answer's country in MapFinder's rose, green only for a perfect.
+       tier: result.points >= 5e3 ? "first" : "missed",
+-      guess: { lat: result.lat, lng: result.lng },
++      guess: result.km === null ? null : { lat: result.lat, lng: result.lng },
+       answerPoint: { lat: round.lat, lng: round.long },
+       answerCodes: [round.country],
+       camera: "pair",
+@@ -4252,6 +4414,7 @@
+     return () => clearTimeout(tm);
+   }, [result?.id]);
+   const landed = !!result && landedId === result.id;
++  const partyEnded = usePartyEnd(party?.gd.state === "end", !!result, landed);
+   useEffect8(() => {
+     if (!landed || !result) return;
+     if (result.points >= 3500) tones.success(result.points >= 4800);
+@@ -4291,6 +4454,7 @@
+   const keyRef = useRef8(null);
+   useLayoutEffect7(() => {
+     keyRef.current = () => {
++      if (party) return !leaving && partyPin.submit();
+       if (phase !== "reveal" || !landed || leaving) return false;
+       goNext();
+       return true;
+@@ -4308,8 +4472,8 @@
+     }
+   }, [narrow, compact]);
+   if (!spec) return null;
+-  const score = history.reduce((s, h) => s + h.points, 0);
+-  const total = rounds.length || spec.defaultRounds;
++  const score = party ? party.me?.score ?? 0 : history.reduce((s, h) => s + h.points, 0);
++  const total = party ? party.gd.rounds : rounds.length || spec.defaultRounds;
+   const hard = round ? capitalTier(round.country) === "hard" : false;
+   const restart = () => {
+     if (leaving) return;
+@@ -4378,7 +4542,7 @@
+         }
+       ) }),
+       /* @__PURE__ */ jsxs8("div", { className: "mf-facts__body", children: [
+-        /* @__PURE__ */ jsx8("span", { className: `mf-facts__verdict mf-facts__verdict--${result.points >= 5e3 ? "perfect" : result.tier}`, children: quipFor(result.points, result.km, result.guessed, result.guessed === round.country, result.guessed ? name(result.guessed) : null, t) }),
++        /* @__PURE__ */ jsx8("span", { className: `mf-facts__verdict mf-facts__verdict--${result.points >= 5e3 ? "perfect" : result.tier}`, children: result.km === null ? t("quizNoAnswer") : quipFor(result.points, result.km, result.guessed, result.guessed === round.country, result.guessed ? name(result.guessed) : null, t) }),
+         /* @__PURE__ */ jsx8("h2", { className: "mf-facts__title", children: facts?.title || capital }),
+         /* @__PURE__ */ jsxs8("p", { className: "mf-facts__country", children: [
+           /* @__PURE__ */ jsx8(
+@@ -4410,7 +4574,7 @@
+         /* @__PURE__ */ jsxs8("div", { className: "mf-facts__score", children: [
+           /* @__PURE__ */ jsxs8("div", { className: "mf-facts__scoreRow", children: [
+             /* @__PURE__ */ jsx8("p", { className: `mf-facts__points${result.points >= 5e3 ? " mf-facts__points--perfect" : ""}`, children: /* @__PURE__ */ jsx8("span", { className: "mf-facts__num", children: /* @__PURE__ */ jsx8(CountUp, { value: result.points, ms: 1100 }) }) }),
+-            /* @__PURE__ */ jsx8("p", { className: "mf-facts__km mf-num", children: (() => {
++            result.km !== null && /* @__PURE__ */ jsx8("p", { className: "mf-facts__km mf-num", children: (() => {
+               const d = miles ? result.km * 0.621371 : result.km;
+               const n = d < 1 ? "<1" : Math.round(d).toLocaleString();
+               return miles ? say(t, "quizMiOff", "{{d}} mi off", { d: n }) : say(t, "quizKmOff", "{{d}} km off", { d: n });
+@@ -4455,7 +4619,7 @@
+       ] })
+     ] }, `review-${i}`) });
+   };
+-  return /* @__PURE__ */ jsxs8("div", { style: enterStyle, className: `mf-quiz mf-quiz--map mf-quiz--capitals${leaving ? " mf-quiz--leaving" : ""}`, children: [
++  return /* @__PURE__ */ jsxs8("div", { style: enterStyle, className: `mf-quiz mf-quiz--map mf-quiz--capitals${party ? " mf-quiz--mp" : ""}${leaving ? " mf-quiz--leaving" : ""}`, children: [
+     /* @__PURE__ */ jsx8(
+       QuizGlobe,
+       {
+@@ -4477,12 +4641,12 @@
+         homeFill: 0.48,
+         openAt: rounds[0] ? { lat: rounds[0].lat, lng: rounds[0].long } : null,
+         pin: phase === "done" ? recapReveal?.guess ? { ...recapReveal.guess, country: null } : null : ahead ? null : pin,
+-        marks: phase !== "done" ? playMarks : focusRow ? void 0 : recapMarks,
+-        marksOverview: phase === "done",
++        marks: party ? partyGuessMarks(mp, party, t) : phase !== "done" ? playMarks : focusRow ? void 0 : recapMarks,
++        marksOverview: !party && phase === "done",
+         names: phase === "reveal" && landed && !closing || phase === "done" && !!focusRow,
+         links: phase === "done" && !focusRow ? history.filter((h) => h.guessLat != null && h.guessLong != null && h.points < 5e3).map((h) => ({ from: [h.guessLong, h.guessLat], to: [h.long, h.lat] })) : EMPTY3,
+         reveal: phase === "done" ? recapReveal : reveal,
+-        interactive: phase === "guess" && !leaving && !standby,
++        interactive: phase === "guess" && !leaving && !standby && (!party || partyPin.guessing && !partyClock.over),
+         onPick,
+         onLanded: (id) => setLandedId(String(id)),
+         anchor: floating && round ? { lat: round.lat, lng: round.long } : null,
+@@ -4490,7 +4654,7 @@
+         onGesture: (on) => floatRef.current?.classList.toggle("mf-facts--ghost", on)
+       }
+     ),
+-    !standby && /* @__PURE__ */ jsx8("div", { className: `mf-quiz__chip${phase === "done" ? " mf-quiz__chip--gone" : ""}`, children: /* @__PURE__ */ jsx8(QuizChip, { t, round: Math.min(idx + 1, total), total, points: result && !landed ? score - result.points : score }) }),
++    !standby && !partyEnded && /* @__PURE__ */ jsx8("div", { className: `mf-quiz__chip${phase === "done" ? " mf-quiz__chip--gone" : ""}`, children: /* @__PURE__ */ jsx8(QuizChip, { t, round: Math.min(idx + 1, total), total, points: result && !landed ? score - result.points : score, deadline: party?.deadline, offset: mp?.timeOffset, timed: party?.timed, critical: partyClock.critical }) }),
+     round && phase !== "done" && /* @__PURE__ */ jsxs8(
+       "section",
+       {
+@@ -4517,18 +4681,26 @@
+             ] }),
+             " ",
+             /* @__PURE__ */ jsx8("span", { children: say(t, "quizCapitalsTap", "Tap where you think it is!") })
+-          ] })
++          ] }),
++          party && phase === "guess" && (partyPin.final ? /* @__PURE__ */ jsxs8(Fragment8, { children: [
++            /* @__PURE__ */ jsx8("p", { className: "mf-panel__waiting", children: t("waiting") }),
++            mp.renderWaiting?.()
++          ] }) : /* @__PURE__ */ jsx8("button", { type: "button", className: "mf-button mf-button--go mf-guess wg-quiz-party-guess", disabled: !pin || !partyPin.guessing || partyClock.over, onClick: partyPin.submit, children: t("guess") })),
++          party && phase === "guess" && mp.renderLivePlayers?.(),
++          party && phase === "guess" && mp.renderControls?.()
+         ]
+       },
+       `mission-${roundId}`
+     ),
+-    result && landed && round && phase === "reveal" && /* @__PURE__ */ jsx8("div", { ref: floatRef, className: `mf-facts mf-facts--${dock}${closing ? " mf-facts--out" : ""}`, style: dock === "float" ? { opacity: 0 } : void 0, children: /* @__PURE__ */ jsxs8("div", { ref: cardRef, "data-blocks-map": "", className: "mf-plate mf-facts__card", children: [
++    result && landed && round && phase === "reveal" && !partyEnded && /* @__PURE__ */ jsx8("div", { ref: floatRef, className: `mf-facts mf-facts--${dock}${closing ? " mf-facts--out" : ""}`, style: dock === "float" ? { opacity: 0 } : void 0, children: /* @__PURE__ */ jsxs8("div", { ref: cardRef, "data-blocks-map": "", className: "mf-plate mf-facts__card", children: [
+       ...factsParts(round, result, facts, capital),
+       /* @__PURE__ */ jsxs8("div", { className: "mf-facts__foot", children: [
+         /* @__PURE__ */ jsx8("span", { className: "mf-facts__run mf-num", children: roundLabel(idx + 1, total) }),
+-        /* @__PURE__ */ jsx8("button", { type: "button", className: "mf-button mf-facts__next", "data-no-click-sfx": "", onClick: goNext, autoFocus: true, children: en ? last ? "See results" : "Next round" : last ? t("viewResults") : t("nextRound") })
++        !party && /* @__PURE__ */ jsx8("button", { type: "button", className: "mf-button mf-facts__next", "data-no-click-sfx": "", onClick: goNext, autoFocus: true, children: en ? last ? "See results" : "Next round" : last ? t("viewResults") : t("nextRound") })
+       ] })
+     ] }) }),
++    party?.starting && partyCountdown(mp, party, t),
++    partyEnded && mp.renderEnd?.(),
+     phase === "done" && focusRow && reviewCard(),
+     phase === "done" && /* @__PURE__ */ jsx8("div", { style: focusRow ? { visibility: "hidden" } : void 0, children: /* @__PURE__ */ jsx8(
+       QuizSummary,
+@@ -4573,7 +4745,7 @@
+   ] });
+ }
+ function QuizGame(props) {
+-  if (props.mode === "capitals" && !props.mp) return /* @__PURE__ */ jsx9(QuizCapitals, { ...props, mode: "capitals" });
++  if ((props.mp?.state.mode ?? props.mode) === "capitals") return /* @__PURE__ */ jsx9(QuizCapitals, { ...props, mode: "capitals" });
+   return /* @__PURE__ */ jsx9(QuizGameRound, { ...props });
+ }
+ function QuizGameRound(props) {
+@@ -4605,10 +4777,12 @@
+   const gd = mpIn?.state ?? null;
+   const mp = !!(gd && isQuizMode(gd.mode)) && !!mpIn;
+   const spec = getMode(mp ? gd.mode : mode);
+-  const me = mp ? gd.players?.find((p) => p.id === mpIn.myId) : void 0;
++  const party = partyRound(mp ? mpIn : null);
++  const me = party?.me;
+   const offset = mpIn?.timeOffset ?? 0;
+   const name = (code) => props.countryName ? props.countryName(code) : defaultCountryName(code, lang);
+   const countries = useCountries(spec?.input === "choice" ? null : countriesUrl);
++  const partyPin = usePartyPin(mp ? mpIn : null, party, countries);
+   const shapes = useShapes(shapesUrl, spec?.stimulus === "outline");
+   const docked = useDocked();
+   const compact = useDocked(COMPACT_QUERY);
+@@ -4621,7 +4795,7 @@
+   const [runNo, setRunNo] = useState9(0);
+   const [best, setBest] = useState9(0);
+   const roundStartRef = useRef9(0);
+-  const [pin, setPin] = useState9(null);
++  const [soloPin, setPin] = useState9(null);
+   const [choice, setChoice] = useState9(null);
+   const [resetKey, setResetKey] = useState9(0);
+   const [landedId, setLandedId] = useState9(null);
+@@ -4641,15 +4815,14 @@
+   const insets = useCardInsets(panelRef, docked);
+   const total = mp ? gd.rounds : rounds.length;
+   const spRound = rounds[roundIdx] || null;
+-  const mpRound = mp ? (gd.state === "guess" ? gd.locations?.[gd.curRound - 1] : gd.locations?.[Math.min(gd.curRound - 2, (gd.locations?.length || 1) - 1)]) ?? null : null;
+-  const location2 = mp ? mpRound : spRound;
+-  const mpRoundKey = mp ? `${gd.gameId}:${gd.curRound}` : "";
+-  const final = mp && isSubmitted(me?.final, submittedFor, mpRoundKey);
+-  const guessing = mp ? gd.state === "guess" && !final : spPhase === "guess";
+-  const revealed = mp ? gd.state === "end" || gd.state === "getready" && gd.curRound > 1 : spPhase === "reveal" || spPhase === "done";
+-  const roundNumber = mp ? Math.min(Math.max(gd.curRound - (revealed && gd.state !== "guess" ? 1 : 0), 1), total) : roundIdx + 1;
+-  const roundKey = mp ? `mp:${gd.gameId}:${roundNumber}` : `sp:${runNo}:${roundIdx}`;
+-  const usedHint = hintFor === roundKey;
++  const location2 = mp ? party.location : spRound;
++  const pin = mp ? partyPin.pin : soloPin;
++  const final = mp && (partyPin.final || isChoice && isSubmitted(me?.final, submittedFor, party.key));
++  const guessing = mp ? partyPin.guessing && !final : spPhase === "guess";
++  const revealed = mp ? party.revealed : spPhase === "reveal" || spPhase === "done";
++  const roundNumber = mp ? party.round : roundIdx + 1;
++  const roundKey = mp ? party.key : `sp:${runNo}:${roundIdx}`;
++  const usedHint = hintFor === roundKey || mp && !!me?.usedHint;
+   const hintable = !!spec?.hint && !isChoice;
+   const startSp = () => {
+     if (!spec || mp) return;
+@@ -4761,16 +4934,13 @@
+     else go();
+   };
+   const sendFinal = () => {
+-    if (!mp || gd.state !== "guess" || final || !pin) return;
+-    setSubmittedFor(mpRoundKey);
+-    mpIn.send({ type: "place", latLong: [pin.lat, pin.lng], final: true, round: gd.curRound });
++    if (mp) partyPin.submit();
+   };
+   const sendChoiceMp = (id) => {
+-    if (!mp || gd.state !== "guess" || final) return;
+-    setSubmittedFor(mpRoundKey);
+-    mpIn.send({ type: "place", choice: id, final: true, round: gd.curRound });
+-  };
+-  const mpGuessKey = mp ? `${mpRoundKey}:${gd.state === "guess"}` : null;
++    if (!mp || !partyPin.canSend() || final) return;
++    if (mpIn.send({ type: "place", choice: id, final: true, round: party.round }) === true) setSubmittedFor(party.key);
++  };
++  const mpGuessKey = mp ? `${party.key}:${gd.state === "guess"}` : null;
+   const [seenGuessKey, setSeenGuessKey] = useState9(mpGuessKey);
+   if (mpGuessKey !== seenGuessKey) {
+     setSeenGuessKey(mpGuessKey);
+@@ -4783,13 +4953,20 @@
+   useEffect9(() => {
+     if (mp && gd.state === "getready") preloadRound(gd.locations?.[gd.curRound - 1], flagUrl);
+   }, [mp, gd?.state, gd?.curRound]);
++  useEffect9(() => {
++    if (mpIn?.blocked) {
++      setHintFor(null);
++      setSubmittedFor(null);
++    }
++  }, [mpIn?.blocked]);
+   const onPick = (p) => {
+     const code = countries ? countries.countryAt(p.lat, p.lng) : p.country;
+     const pick = { lat: p.lat, lng: p.lng, country: code || "Unknown" };
+     if (code) new Image().src = flagUrl(code, 80);
+-    setPin(pick);
++    if (mp) {
++      if (!partyPin.place(pick)) return;
++    } else setPin(pick);
+     tones.click();
+-    if (mp && gd.state === "guess") mpIn.send({ type: "place", latLong: [pick.lat, pick.lng], final: false, round: gd.curRound });
+   };
+   const onChoice = (id) => {
+     setChoice(id);
+@@ -4799,19 +4976,19 @@
+   const onGuess = () => mp ? sendFinal() : submitSp(null);
+   const onHint = () => {
+     if (!hintable || !guessing || usedHint || leaving) return;
++    if (mp && (!partyPin.canSend() || mpIn.send({ type: "hint", round: party.round }) !== true)) return;
+     setHintFor(roundKey);
+-    if (mp) mpIn.send({ type: "hint", round: gd.curRound });
+   };
+   const hintRing = useMemo6(
+     () => usedHint && location2 ? hintCircle(`hint:${roundKey}`, countries?.bounds(location2.country), location2.lat, location2.long) : null,
+     [usedHint, roundKey, location2, countries]
+   );
+-  const mpPoints = mp && revealed ? gd.roundPoints?.points?.[mpIn.myId] ?? null : null;
++  const mpPoints = party?.points;
+   const myChoice = mp ? me?.choice ?? choice : choice;
+-  const result = mp ? revealed && location2 ? {
++  const result = mp ? revealed && location2 && mpPoints != null ? {
+     points: mpPoints ?? 0,
+     correct: mpCorrect({
+-      serverCorrect: gd.roundPoints?.correct?.[mpIn.myId],
++      serverCorrect: party.correct,
+       points: mpPoints ?? 0,
+       input: spec?.input ?? "map",
+       choice: myChoice,
+@@ -4823,8 +5000,9 @@
+     choice: myChoice
+   } : null : spResult;
+   const hit = !!result?.correct && (board || result.points >= 5e3);
+-  const revealId = revealed && location2 ? `${roundKey}:reveal` : null;
++  const revealId = revealed && location2 && result ? `${roundKey}:reveal` : null;
+   const landed = !!revealId && landedId === revealId;
++  const mpEnded = usePartyEnd(mp && gd.state === "end", !!result, landed);
+   const reveal = useMemo6(() => {
+     if (!revealId || !location2) return null;
+     return {
+@@ -4843,7 +5021,7 @@
+     const tm = setTimeout(() => setLandedId(revealId), board ? BOARD_LAND_MS : LAND_FALLBACK_MS3);
+     return () => clearTimeout(tm);
+   }, [revealId, board]);
+-  const mpGame = mp ? gd.gameId : "";
++  const mpGame = mp ? `${gd.gameId}:${gd.runId}` : "";
+   if (mp && revealId && result && (mpHits.game !== mpGame || mpHits.hits[roundNumber] !== hit)) {
+     const hits = mpHits.game === mpGame ? mpHits.hits : {};
+     setMpHits({ game: mpGame, hits: { ...hits, [roundNumber]: hit } });
+@@ -4917,10 +5095,10 @@
+     };
+   });
+   useKeys([" "], keyRef);
+-  const timed = mp ? gd.timePerRound !== NO_TIMER_MS : !!spTimeMs;
+-  const deadline = mp ? gd.state === "guess" && timed ? gd.nextEvtTime : null : spDeadline;
++  const timed = mp ? party.timed : !!spTimeMs;
++  const deadline = mp ? party.deadline : spDeadline;
+   const dl = useDeadline(deadline, mp ? offset : 0);
+-  const mpStartingRound1 = mp && gd.state === "getready" && gd.curRound === 1;
++  const mpStartingRound1 = party?.starting;
+   useEffect9(() => {
+     if (!mp && dl.over && spPhase === "guess") submitSp(null);
+   }, [dl.over]);
+@@ -4949,7 +5127,6 @@
+     };
+   }, [landed]);
+   if (!spec) return null;
+-  const mpEnded = mp && gd.state === "end";
+   const showResult = !!result && landed;
+   let note = null;
+   let noteTone = "";
+@@ -5015,21 +5192,21 @@
+       actionNode = /* @__PURE__ */ jsx9("button", { type: "button", className: "mf-button mf-button--go mf-next", onClick: nextSp, children: nextLabel });
+     } else if (mp && final && (gd.state === "guess" || !showResult)) {
+       actionKey = `waiting:${roundKey}`;
+-      actionNode = /* @__PURE__ */ jsxs9("p", { className: "mf-panel__waiting", children: [
+-        t("waiting"),
+-        "..."
++      actionNode = /* @__PURE__ */ jsxs9(Fragment9, { children: [
++        /* @__PURE__ */ jsx9("p", { className: "mf-panel__waiting", children: t("waiting") }),
++        gd.state === "guess" && mpIn.renderWaiting?.()
+       ] });
+     } else if (mp ? gd.state === "guess" : spPhase === "guess") {
+       actionKey = `guess:${roundKey}`;
+       actionNode = /* @__PURE__ */ jsxs9("div", { className: "mf-actions", children: [
+         hintable && // Always mounted (greyed once used), so the row never reflows.
+-        /* @__PURE__ */ jsx9("button", { type: "button", className: "mf-button mf-hint", disabled: !guessing || usedHint, onClick: onHint, children: t("hint") }),
++        /* @__PURE__ */ jsx9("button", { type: "button", className: "mf-button mf-hint", disabled: !guessing || usedHint || dl.over, onClick: onHint, children: t(mp ? "quizPartyHintCost" : "hint") }),
+         /* @__PURE__ */ jsx9(
+           "button",
+           {
+             type: "button",
+             className: `mf-button mf-button--go mf-guess${pin && guessing ? " mf-guess--ready" : ""}`,
+-            disabled: !pin || !guessing,
++            disabled: !pin || !guessing || dl.over,
+             onClick: onGuess,
+             "data-no-click-sfx": !mp || void 0,
+             children: t("guess")
+@@ -5067,12 +5244,14 @@
+         reveal,
+         roundKey: resetKey,
+         insets,
+-        interactive: guessing && !isChoice && !leaving,
++        interactive: guessing && !isChoice && !leaving && !dl.over,
+         aim: spec.target === "point",
+         onPick,
+         onLanded: (id) => setLandedId(String(id)),
+         onPlanted: ({ id, x, y }) => burst(String(id), x, y),
+-        hint: revealed ? null : hintRing
++        hint: revealed ? null : hintRing,
++        marks: party ? partyGuessMarks(mpIn, party, t) : void 0,
++        marksOverview: false
+       }
+     ),
+     /* @__PURE__ */ jsx9("canvas", { ref: canvasRef, className: "mf-confetti", "aria-hidden": true }),
+@@ -5090,7 +5269,7 @@
+         chipRef
+       }
+     ) }),
+-    /* @__PURE__ */ jsxs9("section", { ref: panelRef, "data-blocks-map": "", className: `mf-plate mf-card mf-panel${collecting ? " mf-panel--collect" : ""}${!mp && spPhase === "done" ? " mf-card--gone" : ""}`, children: [
++    /* @__PURE__ */ jsxs9("section", { ref: panelRef, "data-blocks-map": "", className: `mf-plate mf-card mf-panel${collecting ? " mf-panel--collect" : ""}${(!mp && spPhase === "done" || mpStartingRound1 || mpEnded) ? " mf-card--gone" : ""}`, children: [
+       board && total > 0 && !mpEnded && /* @__PURE__ */ jsxs9("div", { className: "mf-find__chips mf-panel__chips", children: [
+         /* @__PURE__ */ jsxs9("span", { className: "mf-tag mf-num", children: [
+           roundNumber,
+@@ -5108,13 +5287,12 @@
+       /* @__PURE__ */ jsx9("div", { className: "mf-panel__stim", children: /* @__PURE__ */ jsx9(Swap, { id: `stim:${roundKey}`, ms: 500, children: location2 && !mpStartingRound1 ? /* @__PURE__ */ jsx9(ModeStimulus, { location: location2, t, flagUrl, shapes, revealed, waveKey: showResult && result.correct ? 1 : 0 }) : null }) }),
+       /* @__PURE__ */ jsx9("div", { className: "mf-panel__text", children: /* @__PURE__ */ jsx9(Swap, { id: showText ? `result:${roundKey}` : `prompt:${roundKey}`, children: textNode }) }),
+       /* @__PURE__ */ jsx9("div", { className: "mf-panel__action", children: /* @__PURE__ */ jsx9(Swap, { id: actionKey, children: actionNode }) }),
++      mp && gd.state === "guess" && mpIn.renderLivePlayers?.(),
++      mp && gd.state === "guess" && mpIn.renderControls?.(),
+       mp && gd.teamGame && mpIn.renderTeamBar?.(),
+       mp && showResult && !mpEnded && mpIn.renderPlayers && /* @__PURE__ */ jsx9("div", { className: "mf-panel__players", children: mpIn.renderPlayers() })
+     ] }),
+-    mpStartingRound1 && (() => {
+-      const text = withSlot(t("gameStartingIn", { t: SLOT }), /* @__PURE__ */ jsx9(Clock, { deadline: gd.nextEvtTime, offset, suffix: "" }));
+-      return mpIn.renderBanner ? mpIn.renderBanner(text) : /* @__PURE__ */ jsx9("div", { className: "mf-banner mf-display", role: "status", children: text });
+-    })(),
++    mpStartingRound1 && partyCountdown(mpIn, party, t),
+     !mp && spPhase === "done" && /* @__PURE__ */ jsx9(
+       QuizSummary,
+       {
+--- a/package/dist/index.d.ts
++++ b/package/dist/index.d.ts
+@@ -164,6 +164,8 @@
+ };
+ type PinRenderer = string | ((el: HTMLElement) => void);
+ type QuizGlobeProps = {
++    /** Board regions outside this run's target list, still drawn for context. */
++    mutedCodes?: readonly string[];
+     countriesUrl: string;
+     countries: CountryData | null;
+     flagUrl: (code: string, width: number) => string;
+@@ -483,6 +485,7 @@
+ }
+ interface MpGameData {
+     gameId: string;
++    runId?: string;
+     code?: string;
+     mode: string;
+     region?: string;
+@@ -496,6 +499,9 @@
+         id: string;
+         score?: number;
+         final?: boolean;
++        usedHint?: boolean;
++        latLong?: [number, number] | null;
++        guess?: [number, number] | null;
+         choice?: string | null;
+     }[];
+     roundPoints?: {
+@@ -503,6 +509,10 @@
+         points: Record<string, number>;
+         correct?: Record<string, boolean>;
+     } | null;
++    roundHistory?: {
++        round: number;
++        players?: Record<string, { username: string; lat: number | null; long: number | null; points: number }>;
++    }[];
+     teamGame?: boolean;
+     duel?: boolean;
+     host?: boolean;
+@@ -511,12 +521,16 @@
+ interface QuizMp {
+     state: MpGameData;
+     myId: string;
+-    /** Sends one message; the host serialises it (WG: ws.send(JSON.stringify(msg))). */
+-    send: (msg: Record<string, unknown>) => void;
++    /** True when the host enqueued the message on its live connection. */
++    send: (msg: Record<string, unknown>) => boolean;
+     /** Server clock skew in ms (WG timeOffset). */
+     timeOffset?: number;
++    blocked?: boolean;
+     /** Slots for the host's own party chrome. */
+     renderPlayers?: () => ReactNode;
++    renderWaiting?: () => ReactNode;
++    renderLivePlayers?: () => ReactNode;
++    renderControls?: () => ReactNode;
+     renderTeamBar?: () => ReactNode;
+     renderEnd?: () => ReactNode;
+     /** The round-1 "Game starting in" banner (WG BannerText); omitted: the kit's own. */
+@@ -541,9 +555,21 @@
+ }) => Promise<CityIntel | null>;
+ declare function QuizCapitals(props: QuizScreenProps & {
+     cityIntel?: CityIntelProvider;
++    mp?: QuizMp | null;
+ }): react.JSX.Element | null;
+ 
+-declare function QuizRace(props: QuizScreenProps): react.JSX.Element | null;
++interface QuizRaceParty {
++    order: readonly string[];
++    confirmed: number;
++    snapshotVersion?: number;
++    playing: boolean;
++    ended: boolean;
++    blocked: boolean;
++    canPick: () => boolean;
++    sendPick: (index: number, choice: string) => boolean;
++    renderStatus: (index: number, total: number) => ReactNode;
++}
++declare function QuizRace(props: QuizScreenProps & { party?: QuizRaceParty }): react.JSX.Element | null;
+ 
+ interface QuizGameProps extends Partial<QuizScreenProps> {
+     t: Translate;

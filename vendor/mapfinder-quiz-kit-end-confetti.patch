@@ -1,0 +1,57 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -3111,6 +3111,20 @@
+     if (!ref.current) ref.current = createConfetti(canvas);
+     ref.current.fire(colors, x, y);
+   };
++}
++// A solo run's end: one burst from the top of the results card as its
++// number finishes rolling up (the host's card rolls for about a second).
++var END_CONFETTI = ["#ffce56", "#4ade80", "#ffffff"];
++var END_CONFETTI_MS = 950;
++function useEndConfetti(fire, ended) {
++  useEffect5(() => {
++    if (!ended) return void 0;
++    const t = setTimeout(() => {
++      const card = document.querySelector(".mf-recap, .mf-summary__card")?.getBoundingClientRect();
++      fire(END_CONFETTI, card ? card.left + card.width / 2 : window.innerWidth / 2, card ? card.top + 20 : window.innerHeight * 0.6);
++    }, END_CONFETTI_MS);
++    return () => clearTimeout(t);
++  }, [ended]);
+ }
+ function QuizChip({ t, round, total, points, deadline = null, offset = 0, timed = false, critical = false, chipRef }) {
+   return /* @__PURE__ */ jsxs5("div", { ref: chipRef, className: `mf-chip mf-quiz-chip${timed ? " mf-quiz-chip--timed" : ""}${critical ? " mf-chip--critical" : ""}`, children: [
+@@ -3656,6 +3670,7 @@
+     const ring = ringFor(code, Date.now());
+     if (ring) setHint({ ...ring, focus: true });
+   };
++  useEndConfetti(fire, phase === "recap");
+   if (!spec) return null;
+   const painted = found.map((f) => ({ code: f.code, tier: f.tier }));
+   const doneTier = new Map(found.map((f) => [f.code, f.tier]));
+@@ -3946,6 +3961,7 @@
+   const canvasRef = useRef7(null);
+   const landedAtRef = useRef7(null);
+   const fire = useConfetti(canvasRef);
++  useEndConfetti(fire, phase === "done");
+   const round = rounds[idx] || null;
+   const roundId = `${runKey}:${idx}`;
+   const usedHint = hintFor === roundId;
+@@ -4389,6 +4405,9 @@
+   const intelCache = useRef8({});
+   const idx = party ? party.round - 1 : soloIndex;
+   const phase = party ? party.revealed ? "reveal" : party.starting ? "countdown" : "guess" : soloPhase;
++  const canvasRef = useRef8(null);
++  const fire = useConfetti(canvasRef);
++  useEndConfetti(fire, !party && phase === "done");
+   const pin = party ? partyPin.pin : soloPin;
+   const round = party ? party.location : rounds[idx] || null;
+   const roundId = party ? party.key : `${runKey}:${idx}`;
+@@ -4766,6 +4785,7 @@
+     ] }, `review-${i}`) });
+   };
+   return /* @__PURE__ */ jsxs8("div", { style: enterStyle, className: `mf-quiz mf-quiz--map mf-quiz--capitals${party ? " mf-quiz--mp" : ""}${leaving ? " mf-quiz--leaving" : ""}`, children: [
++    /* @__PURE__ */ jsx8("canvas", { ref: canvasRef, className: "mf-confetti", "aria-hidden": true }),
+     /* @__PURE__ */ jsx8(
+       QuizGlobe,
+       {

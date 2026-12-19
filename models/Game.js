@@ -9,6 +9,8 @@ const playerGuessSchema = new mongoose.Schema({
   // Guess data
   guessLat: { type: Number, required: false, default: null },
   guessLong: { type: Number, required: false, default: null },
+  // Quiz choice modes (languages): the option picked. Absent in every other mode.
+  choice: { type: String },
   points: { type: Number, required: true },
   timeTaken: { type: Number, required: true }, // seconds
   xpEarned: { type: Number, default: 0 },
@@ -27,7 +29,22 @@ const roundSchema = new mongoose.Schema({
     long: { type: Number, required: true },
     panoId: { type: String, default: null },
     country: { type: String, default: null },
-    place: { type: String, default: null } // city/region if available
+    place: { type: String, default: null }, // city/region if available
+
+    // Quiz modes (shared/modes/catalog.js): what the round showed, so history
+    // can replay it. No defaults on purpose: classic round docs must not grow
+    // these keys (a plain [String] would write choices: [] into every round).
+    mode: { type: String },
+    lang: { type: String },
+    text: { type: String },
+    label: { type: String },
+    choices: { type: [String], default: undefined },
+    image: {
+      url: { type: String },
+      credit: { type: String },
+      license: { type: String },
+      sourceUrl: { type: String }
+    }
   },
 
   // All player guesses for this round
@@ -70,6 +87,15 @@ const playerSummarySchema = new mongoose.Schema({
   totalPoints: { type: Number, required: true },
   totalXp: { type: Number, default: 0 },
   averageTimePerRound: { type: Number, default: 0 }, // seconds
+  // Timed boards have a result per player instead of point-scored rounds.
+  race: new mongoose.Schema({
+    count: { type: Number, required: true },
+    elapsedMs: Number, // null for a partial finish
+    findMs: { type: [Number], default: undefined }, // party time per target, in raceOrder
+    first: Number, // solo first tries
+    tiers: String, // solo: how each find in raceOrder went, one letter each (f first try, w a few tries, m hinted)
+    left: Boolean
+  }, { _id: false }),
 
   // Ranking. CAUTION — semantics differ by mode:
   //   solo / FFA / party (incl. teamGame): INDIVIDUAL rank by personal points.
@@ -109,6 +135,8 @@ const gameSchema = new mongoose.Schema({
     enum: ['singleplayer', 'ranked_duel', 'unranked_multiplayer', 'private_multiplayer', 'daily_challenge', '2v2']
   },
 
+  quizBoard: String, // Only eligible solo quiz runs enter the rolling leaderboard.
+
   // Game settings
   settings: {
     location: { type: String, default: 'all' }, // 'all', country code, or custom map
@@ -118,6 +146,14 @@ const gameSchema = new mongoose.Schema({
     official: { type: Boolean, default: true }, // affects XP
     countryGuesser: { type: Boolean, default: false }, // country/continent guesser mode (1000 pts per round)
     countryGuessrSubMode: { type: String, default: null }, // 'country' or 'continent'
+    // Quiz mode id from shared/modes/catalog.js ('classic' for every Street
+    // View game) and its region filter ('all' | continent, null when the mode
+    // has none).
+    mode: { type: String, default: 'classic' },
+    region: { type: String, default: null },
+    islands: Boolean,
+    // Each player's count is a prefix of the same sequence. Older races saved counts only.
+    raceOrder: { type: [String], default: undefined },
 
     // Additional settings
     showRoadName: { type: Boolean, default: false },
@@ -185,6 +221,8 @@ const gameSchema = new mongoose.Schema({
   // Moderation - tracks if ELO has been refunded for this game (to prevent double refunds on re-ban)
   eloRefunded: { type: Boolean, default: false },
   eloRefundedAt: { type: Date, default: null },
+  // The offender's teammate keeps their result when the other side is refunded.
+  refundOffenderTeam: { type: String, select: false },
   // Tracks if the opponents' duel WIN/LOSS counters were reconciled for this
   // refunded game (so a cheater's games don't drag down victims' win rate).
   // Separate from eloRefunded so historical refunds can be backfilled exactly
@@ -214,6 +252,7 @@ const gameSchema = new mongoose.Schema({
 });
 
 // Indexes for efficient querying
+gameSchema.index({ quizBoard: 1, endedAt: -1 }, { partialFilterExpression: { quizBoard: { $exists: true } } });
 gameSchema.index({ gameType: 1, createdAt: -1 });
 // Reconciliation scans (backfill + audits): without this, every
 // "unreconciled refunded duel" lookup collection-scans ~millions of docs —

@@ -18,7 +18,7 @@ export type CommitPreloadResult =
   | 'ready'
   /** A next pano was warming and is now the active slot but hasn't finished
    *  loading — the caller should advance the round now AND show a cover until
-   *  `onLoad` fires (the slot's load-end). */
+   *  `onLoad` fires for the panorama. */
   | 'pending'
   /** Nothing was preloaded — the caller should run its own loading-cover path. */
   | 'none';
@@ -121,7 +121,7 @@ function buildStreetViewHtml(
   pitch: number,
   cropRightPx: number,
   frozen: boolean,
-  reloadNonce: number,
+  sourceKey: string,
 ) {
   const headingParam = heading !== null && heading !== undefined ? `&heading=${heading}` : '';
   const pitchParam = pitch !== null && pitch !== undefined ? `&pitch=${pitch}` : '';
@@ -131,7 +131,6 @@ function buildStreetViewHtml(
     <!DOCTYPE html>
     <html>
     <head>
-      <!-- reload:${reloadNonce} -->
       <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
       <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -170,6 +169,48 @@ function buildStreetViewHtml(
         // future geometry change reintroduces scrollable overflow, snap back
         // instead of leaving the pano shifted.
         addEventListener('scroll', function () { scrollTo(0, 0); }, { passive: true });
+
+        // The iframe loads before it fetches any imagery. Watch its resource
+        // timings for tiles, including cache hits before load. The embed only
+        // paints once the first burst of tiles has landed, so signalling on the
+        // first tile lets the cover lift over a black canvas and the pano pop
+        // in afterwards. Wait until no tile has arrived for TILE_QUIET_MS
+        // (longer than the gap between tiles of one burst), capped at
+        // TILE_CAP_MS after the first tile.
+        addEventListener('load', function () {
+          var TILE_QUIET_MS = 250, TILE_CAP_MS = 1500;
+          var observer, done = false, settle = null, cap = null;
+          function ready() {
+            if (done) return;
+            done = true;
+            clearTimeout(fallback);
+            clearTimeout(settle);
+            clearTimeout(cap);
+            if (observer) observer.disconnect();
+            window.ReactNativeWebView.postMessage("${encodeURIComponent(sourceKey)}");
+          }
+          function paint() {
+            requestAnimationFrame(function () { requestAnimationFrame(ready); });
+          }
+          // A missing panorama or a change to Google's tile URLs must not
+          // strand the player behind the cover.
+          var fallback = setTimeout(ready, 4000);
+          function check(entries) {
+            if (!entries.some(function (entry) { return entry.name.includes('/v1/tile?'); })) return;
+            if (!cap) cap = setTimeout(paint, TILE_CAP_MS);
+            clearTimeout(settle);
+            settle = setTimeout(paint, TILE_QUIET_MS);
+          }
+          try {
+            var frame = document.querySelector('iframe').contentWindow;
+            observer = new frame.PerformanceObserver(function (list) { check(list.getEntries()); });
+            observer.observe({ entryTypes: ['resource'] });
+            check(frame.performance.getEntriesByType('resource'));
+          } catch (_) {
+            // Some WebViews isolate the frame. Retain document-load behavior.
+            ready();
+          }
+        }, { once: true });
       </script>
     </body>
     </html>
@@ -228,7 +269,7 @@ function StreetViewWebView({
   // advances on a COMPLETED crossfade), every later round re-targets the same
   // dead slot: Street View stays behind an eternal loading cover for the rest
   // of the game. Bumping the slot's generation remounts the native WebView
-  // with its current source, so the load re-runs, onLoadEnd re-fires, and the
+  // with its current source, so the load re-runs, readiness re-fires, and the
   // machine self-heals.
   const [slotGen, setSlotGen] = useState<Record<SlotKey, number>>({ primary: 0, secondary: 0 });
   const reviveSlot = useCallback((slot: SlotKey) => {
@@ -236,8 +277,8 @@ function StreetViewWebView({
   }, []);
   const pendingSlotRef = useRef<SlotKey | null>(null);
   // Warm-preload bookkeeping. `preloadSlotRef` holds whichever slot is loading
-  // the NEXT pano at opacity 0; `preloadReadyRef` flips once its WebView fires
-  // onLoadEnd. commitPreload() consumes them synchronously.
+  // the NEXT pano at opacity 0; `preloadReadyRef` flips once imagery arrives.
+  // commitPreload() consumes them synchronously.
   const preloadSlotRef = useRef<SlotKey | null>(null);
   const preloadKeyRef = useRef<string | null>(null);
   const preloadReadyRef = useRef(false);
@@ -311,7 +352,7 @@ function StreetViewWebView({
         setIsInitialLoading(false);
         return 'ready';
       }
-      // Still loading: it's the active slot now. Its onLoadEnd hits the active-slot
+      // Still loading: it's the active slot now. Its ready message hits the active-slot
       // branch below → fires onLoad → caller drops the cover once it paints.
       return 'pending';
     },
@@ -336,7 +377,7 @@ function StreetViewWebView({
     const locationKey = `${lat}-${long}-${language}-${fov}-${heading ?? ''}-${pitch}-${cropRightPx}-${frozen}-${reloadNonce}`;
     const nextSource = {
       key: locationKey,
-      html: buildStreetViewHtml(lat, long, language, fov, heading, pitch, cropRightPx, frozen, reloadNonce),
+      html: buildStreetViewHtml(lat, long, language, fov, heading, pitch, cropRightPx, frozen, locationKey),
     };
 
     const activeSlot = activeSlotRef.current;
@@ -414,12 +455,12 @@ function StreetViewWebView({
       ...prev,
       [slot]: {
         key: preloadKey,
-        html: buildStreetViewHtml(preloadLat, preloadLong, language, fov, preloadHeading, normPitch, cropRightPx, frozen, reloadNonce),
+        html: buildStreetViewHtml(preloadLat, preloadLong, language, fov, preloadHeading, normPitch, cropRightPx, frozen, preloadKey),
       },
     }));
   }, [preloadLat, preloadLong, preloadHeading, preloadPitch, language, fov, cropRightPx, frozen, reloadNonce, primaryOpacity, secondaryOpacity]);
 
-  const handleLoadEnd = useCallback((slot: SlotKey) => {
+  const handleReady = useCallback((slot: SlotKey) => {
     // A warm-preload slot finished loading while still warm (not yet committed).
     // Mark it ready and keep it HIDDEN — do not fire onLoad or make it visible.
     // (Once committed, preloadSlotRef is cleared and the slot is active, so this
@@ -487,7 +528,10 @@ function StreetViewWebView({
               key={`${slot}:${slotGen[slot]}`}
               source={{ html: source.html, baseUrl: WRAPPER_BASE_URL }}
               style={styles.webview}
-              onLoadEnd={() => handleLoadEnd(slot)}
+              onMessage={({ nativeEvent }) => {
+                if (nativeEvent.data === encodeURIComponent(source.key)) handleReady(slot);
+              }}
+              onError={() => handleReady(slot)}
               onContentProcessDidTerminate={() => reviveSlot(slot)}
               onRenderProcessGone={() => reviveSlot(slot)}
               javaScriptEnabled
@@ -554,10 +598,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   webviewLayer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   loader: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#1a1a2e',

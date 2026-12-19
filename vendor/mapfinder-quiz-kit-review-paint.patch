@@ -1,0 +1,174 @@
+--- a/package/dist/index.js	2026-12-16 17:42:19
++++ b/package/dist/index.js	2026-12-16 17:50:20
+@@ -1746,12 +1746,46 @@
+       marker.remove();
+     };
+   }, [splash?.key]);
++  // `overviewFit`: a results card's Review is open. A card docked across the
++  // bottom (a phone) would hide the globe, so the globe moves into the room
++  // above it, framed again whenever the card settles at a new size.
++  const dockedInsets = (map) => {
++    const c = map.getContainer().getBoundingClientRect();
++    const card = document.querySelector(".mf-recap, .mf-summary__card")?.getBoundingClientRect();
++    if (!card || card.width < c.width * 0.6 || card.top < c.top + c.height * 0.2) return null;
++    const i = ins();
++    // Below the host's top bar (--mf-band, as the kit's CSS reads it).
++    const band = parseFloat(getComputedStyle(map.getContainer()).getPropertyValue("--mf-band")) || 56;
++    return { ...i, top: Math.max(i.top, band), bottom: Math.max(i.bottom, c.bottom - card.top + 12) };
++  };
+   useEffect2(() => {
+     const map = s.map;
+-    if (!map || !ready || props.overview == null) return;
+-    map.stop();
+-    setHome(map);
+-    map.easeTo({ ...(live.current.frame ? homeCamera() : { zoom: s.home }), pitch: 0, bearing: 0, padding: ins(), duration: reducedMotion() ? 0 : 1200, easing: easeInOutCubic, essential: true });
++    if (!map || !ready || props.overview == null) return void 0;
++    // Opening or closing Review moves a globe already framed for this run: a shorter flight.
++    const quick = s.lastOverview != null && String(s.lastOverview).split(":")[0] === String(props.overview).split(":")[0];
++    s.lastOverview = props.overview;
++    const go = () => {
++      map.stop();
++      setHome(map);
++      const docked = props.overviewFit ? dockedInsets(map) : null;
++      const camera = docked ? { zoom: homeZoom(map, docked) } : live.current.frame ? homeCamera() : { zoom: s.home };
++      map.easeTo({ ...camera, pitch: 0, bearing: 0, padding: docked ?? ins(), duration: reducedMotion() ? 0 : quick ? 700 : 1200, easing: easeInOutCubic, essential: true });
++    };
++    if (!props.overviewFit) {
++      go();
++      return void 0;
++    }
++    let t = later(150, go);
++    const card = document.querySelector(".mf-recap, .mf-summary__card");
++    const watch = card && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
++      cancel(t);
++      t = later(150, go);
++    }) : null;
++    watch?.observe(card);
++    return () => {
++      cancel(t);
++      watch?.disconnect();
++    };
+   }, [props.overview, ready]);
+   // Country names while the host asks for them (props.names: Capitals, once
+   // its answer card is up; names during a guess would give answers away).
+@@ -3378,9 +3412,9 @@
+   return own && own !== key ? own : en;
+ }
+ var summaryTone = (p) => p === 5e3 ? "perfect" : p >= 3500 ? "first" : p >= 1500 ? "few" : "missed";
+-function QuizSummary({ renderResults, history, total, best, t, onPlayAgain, onExit, tag, onRow, activeRow = null, onAllRounds }) {
++function QuizSummary({ renderResults, history, total, best, t, onPlayAgain, onExit, tag, onRow, activeRow = null, onAllRounds, onReview }) {
+   return /* @__PURE__ */ jsx5("div", { className: "mf-summary", children: /* @__PURE__ */ jsxs5("div", { className: "mf-plate mf-summary__card", children: renderResults ? renderResults({
+-    score: total, best, history, tag, onRow, play: onPlayAgain
++    score: total, best, history, tag, onRow, play: onPlayAgain, onReview
+   }) : [
+     /* @__PURE__ */ jsxs5("div", { className: "mf-summary__head", children: [
+       /* @__PURE__ */ jsx5("p", { className: `mf-summary__total mf-num${total > 0 && total >= best ? " mf-summary__total--best" : ""}`, children: /* @__PURE__ */ jsx5(CountUp, { value: total, from: 0, ms: 1100 }) }),
+@@ -3584,6 +3618,8 @@
+   const fire = useConfetti(canvasRef);
+   const [startedAt, setStartedAt] = useState6(0);
+   const [recap, setRecap] = useState6(null);
++  // A host's results card has its Review open: the globe shows how each place went.
++  const [reviewing, setReviewing] = useState6(false);
+   const [shownTier, setShownTier] = useState6(null);
+   const [runKey, setRunKey] = useState6(0);
+   const [reconcileKey, setReconcileKey] = useState6(0);
+@@ -3667,6 +3703,7 @@
+     setLabels([]);
+     setToast(null);
+     setRecap(null);
++    setReviewing(false);
+     streakRef.current = 0;
+     lastAtRef.current = b.carryMs ?? 0;
+     setRunKey((k) => k + 1);
+@@ -3726,7 +3763,9 @@
+       const tier = devTier(i, props.devEnd, order.length);
+       return { code: r.country, tier: tier === "zero" ? "missed" : tier, took: 1500 + i * 2311 % 6e3, tries: tier === "first" ? 0 : tier === "few" ? 1 : HINT_WRONGS };
+     });
+-    finish([...found, ...made], board, startedAt + made.reduce((n, f) => n + f.took, 0));
++    const all = [...found, ...made];
++    setFound(all);
++    finish(all, board, startedAt + made.reduce((n, f) => n + f.took, 0));
+   }, [phase, board, order, runKey]);
+   const onPick = (p) => {
+     if (phase !== "run" || !code || !board || leaving) return;
+@@ -3867,14 +3906,15 @@
+         openId: runKey,
+         reveal,
+         interactive: phase === "run" && !leaving && !standby && (!party || partyReady && party.playing && !party.blocked && !!code),
+-        painted: props.renderResults && phase === "recap" ? [] : painted,
++        painted: props.renderResults && phase === "recap" && !reviewing ? [] : painted,
+         mutedCodes,
+         labels,
+         stamp,
+         hint,
+         splash,
+-        discs: props.renderResults && (phase === "recap" || phase === "done") ? undefined : discs,
+-        overview: phase === "recap" || party?.ended ? `recap-${runKey}` : null,
++        discs: props.renderResults && (phase === "recap" && !reviewing || phase === "done") ? undefined : discs,
++        overview: phase === "recap" || party?.ended ? `recap-${runKey}${reviewing ? ":review" : ""}` : null,
++        overviewFit: phase === "recap" && !party ? reviewing : void 0,
+         onPick,
+         onLanded
+       }
+@@ -3942,8 +3982,9 @@
+       time: formatMs(recap.elapsedMs, true), first: recap.first, count: recap.codes.length,
+       fixing: recap.fixing, newBest: recap.newBest, play: () => restart(fresh()),
+       practice: recap.mistakes.length ? practice : undefined,
++      onReview: setReviewing,
+       rows: () => recap.all.filter((f) => recap.codes.includes(f.code)).map((f) => ({
+-        code: f.code, name: name(f.code), tier: f.tier, time: raceSecs(f.took)
++        code: f.code, name: name(f.code), tier: f.tier, time: raceSecs(f.took), flag: flags ? flagUrl(f.code, 40) : null
+       }))
+     }) : [
+       recap.fixing ? /* @__PURE__ */ jsxs6(Fragment6, { children: [
+@@ -4064,6 +4105,13 @@
+   const [chipFor, setChipFor] = useState7(null);
+   const [runKey, setRunKey] = useState7(0);
+   const [best, setBest] = useState7(0);
++  // A host's results card has its Review open: the globe shows how each round went.
++  const [reviewing, setReviewing] = useState7(false);
++  const [reviewed, setReviewed] = useState7(false);
++  const review = (open) => {
++    setReviewing(open);
++    if (open) setReviewed(true);
++  };
+   const [hintFor, setHintFor] = useState7(null);
+   const [toast, setToast] = useState7(null);
+   const startRef = useRef7(0);
+@@ -4094,6 +4142,8 @@
+     setFound(null);
+     setLabels(EMPTY2);
+     setToast(null);
++    setReviewing(false);
++    setReviewed(false);
+     setRunKey((k) => k + 1);
+     setBest(readBest?.(spec.id) ?? 0);
+     startRef.current = Date.now();
+@@ -4286,7 +4336,7 @@
+   if (!spec) return null;
+   const score = history.reduce((s, h) => s + h.points, 0);
+   const chipScore = found && chipFor !== found.id && landedId !== found.id ? score - found.points : score;
+-  const painted = props.renderResults && phase === "done" ? [] : history.map((h) => ({ code: h.country || "", tier: tierOfRow(h) }));
++  const painted = props.renderResults && phase === "done" && !reviewing ? [] : history.map((h) => ({ code: h.country || "", tier: tierOfRow(h) }));
+   const doneTier = new Map(history.map((h) => [h.country || "", tierOfRow(h)]));
+   const discs = spec.target === "country" ? MICRO_STATES.flatMap((code) => {
+     const c = CAPITALS[code];
+@@ -4321,7 +4371,9 @@
+         roundKey: roundId,
+         insets: props.insets ?? null,
+         homeFill: 0.48,
+-        discs: props.renderResults && (phase === "recap" || phase === "done") ? undefined : discs,
++        discs: props.renderResults && (phase === "recap" || phase === "done" && !reviewing) ? undefined : discs,
++        overview: phase === "done" && reviewed ? `review-${runKey}${reviewing ? ":open" : ""}` : null,
++        overviewFit: phase === "done" && reviewed ? reviewing : void 0,
+         openAt: rounds[0] ? { lat: rounds[0].lat, lng: rounds[0].long } : null,
+         reveal,
+         interactive: phase === "guess" && !leaving,
+@@ -4398,6 +4450,7 @@
+         t,
+         onPlayAgain: restart,
+         onExit,
++        onReview: review,
+         tag: (row) => /* @__PURE__ */ jsx7(QuizRoundTag, { round: row, flagUrl, shapes, countryName: name, lang })
+       }
+     )

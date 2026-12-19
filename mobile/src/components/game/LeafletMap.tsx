@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { StyleSheet, View, Platform } from 'react-native';
-import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { type WebViewMessageEvent } from 'react-native-webview';
+import { WebView, type WebViewHandle } from '../ui/WebView';
 
 /**
  * Leaflet map in a WebView — replaces react-native-maps (which crashes on the
@@ -168,7 +169,7 @@ export default function LeafletMap({
   guessPoints,
   hintCircle,
 }: Props) {
-  const webRef = useRef<WebView>(null);
+  const webRef = useRef<WebViewHandle>(null);
   const readyRef = useRef(false);
 
   const buildState = useCallback(() => {

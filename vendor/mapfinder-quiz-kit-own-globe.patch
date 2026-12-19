@@ -1,0 +1,636 @@
+diff -ru a/package/dist/index.d.ts b/package/dist/index.d.ts
+--- a/package/dist/index.d.ts	2026-12-16 17:18:59
++++ b/package/dist/index.d.ts	2026-12-17 21:23:48
+@@ -32,14 +32,11 @@
+ };
+ type GlobeEngineProps = {
+     basemap?: Basemap;
+-    workerUrl?: string;
+     initialCenter?: () => [number, number];
+     initialZoom?: number;
+     minZoom?: number;
+     maxZoom?: number;
+     backdropClassName?: string;
+-    starLayers?: [string, number][];
+-    starPeriod?: number;
+     backdrop?: ReactNode;
+     backdropColor?: string | null;
+     containerClassName?: string;
+@@ -170,7 +167,6 @@
+     countries: CountryData | null;
+     flagUrl: (code: string, width: number) => string;
+     pinRenderer?: PinRenderer;
+-    workerUrl?: string;
+     region?: string;
+     docked?: boolean;
+     pin?: QuizPin | null;
+@@ -419,8 +415,6 @@
+     countriesUrl: string;
+     /** data/shapes.json (Shapes mode silhouettes). */
+     shapesUrl?: string;
+-    /** MapLibre worker URL (WG's webpack fix). */
+-    workerUrl?: string;
+     /** Globe basemap: 'satellite' (default, MapFinder's imagery) or 'polygons'. */
+     basemap?: 'satellite' | 'polygons';
+     /** Border lines GeoJSON for the satellite globe (worker-fetched); defaults to the country polygons' outlines. */
+diff -ru a/package/dist/index.js b/package/dist/index.js
+--- a/package/dist/index.js	2026-12-17 03:01:50
++++ b/package/dist/index.js	2026-12-17 21:23:31
+@@ -62,18 +62,11 @@
+ import {
+   forwardRef,
+   memo,
+-  useMemo,
+   useEffect,
+   useImperativeHandle,
+   useRef
+ } from "react";
+-import {
+-  addProtocol,
+-  removeProtocol,
+-  AttributionControl,
+-  Map as MapLibreMap,
+-  setWorkerUrl
+-} from "maplibre-gl";
++import { Map as MapLibreMap } from "maplibre-gl";
+ 
+ // src/globe/styles.ts
+ var LABEL_SOURCE = "openmaptiles";
+@@ -157,14 +150,11 @@
+ var GlobeEngine = memo(forwardRef(
+   function GlobeEngine2({
+     basemap = "satellite",
+-    workerUrl,
+     initialCenter = () => [0, 0],
+     initialZoom = 1.3,
+     minZoom = 1.1,
+     maxZoom = 10,
+     backdropClassName,
+-    starLayers = [],
+-    starPeriod = 620,
+     backdrop,
+     backdropColor = BACKDROP_COLOR,
+     containerClassName,
+@@ -176,26 +166,15 @@
+     onWeakDevice
+   }, ref) {
+     const containerRef = useRef(null);
+-    const starRefs = useRef([]);
+-    const starCount = starLayers.length;
+-    const starSetters = useMemo(
+-      () => Array.from({ length: starCount }, (_, i) => (n) => {
+-        starRefs.current[i] = n;
+-      }),
+-      [starCount]
+-    );
+     const mapRef = useRef(null);
+     const styleReadyRef = useRef(false);
+     const pendingRef = useRef(/* @__PURE__ */ new Set());
+     const initRef = useRef({
+       basemap,
+-      workerUrl,
+       initialCenter,
+       initialZoom,
+       minZoom,
+       maxZoom,
+-      starLayers,
+-      starPeriod,
+       onReady,
+       onNoWebGL
+     });
+@@ -208,93 +187,27 @@
+       if (!el2) return;
+       const {
+         basemap: basemap2,
+-        workerUrl: workerUrl2,
+         initialCenter: initialCenter2,
+         initialZoom: initialZoom2,
+         minZoom: minZoom2,
+         maxZoom: maxZoom2,
+-        starLayers: starLayers2,
+-        starPeriod: starPeriod2,
+         onReady: onReady2,
+         onNoWebGL: onNoWebGL2
+       } = initRef.current;
+-      if (workerUrl2) setWorkerUrl(workerUrl2);
+       const weak = isWeakDevice();
+       const touch = window.matchMedia?.("(pointer: coarse)").matches;
+       const phone = touch && el2.clientWidth * el2.clientHeight <= 5e5;
+       const native = !!window.ReactNativeWebView;
+       const style = styleFor(basemap2);
+-      let grouped = groupSatellite(style, () => {
+-        if (!grouped) return;
+-        grouped.destroy();
+-        grouped = null;
+-        // A blocked worker or failed decode must leave the original source usable.
+-        const restore = () => {
+-          map.removeLayer("quiz-satellite");
+-          map.removeSource("satellite");
+-          map.addSource("satellite", style.sources.satellite);
+-          map.addLayer(style.layers.find((layer) => layer.id === "quiz-satellite"), LAND);
+-        };
+-        if (map.getLayer("quiz-satellite")) restore();
+-        else map.once("style.load", restore);
+-      });
+       const build = (modest) => new MapLibreMap({
+         container: el2,
+-        style: grouped?.style ?? style,
++        style,
+         center: initialCenter2(),
+         zoom: initialZoom2,
+-        pitch: 0,
+-        maxPitch: 0,
+         minZoom: minZoom2,
+         maxZoom: maxZoom2,
+-        attributionControl: false,
+-        // Fling inertia, explicit rather than default. The stock deceleration
+-        // (2500 px/s²) kills a mobile fling almost on release — the planet
+-        // stopping dead under a finger that just threw it reads as broken.
+-        // Lower deceleration lets the throw glide out; the options feed the
+-        // shared inertia the touch pan handler uses too.
+-        dragPan: {
+-          linearity: 0.3,
+-          deceleration: 1400,
+-          maxSpeed: 1800
+-        },
+-        canvasContextAttributes: modest ? {
+-          alpha: true,
+-          antialias: false,
+-          powerPreference: "low-power",
+-          failIfMajorPerformanceCaveat: false
+-        } : { alpha: true },
+         doubleClickZoom,
+-        pixelRatio: modest || (!native && (navigator.deviceMemory || 8) <= 4) ? 1 : Math.min(window.devicePixelRatio || 1, phone ? 2 : 1.5),
+-        // Short tile cross-fade: every in-flight fade is an extra composite
+-        // per tile per frame, and during a fast pan dozens are in flight at
+-        // once. 100ms still hides the pop; 300ms was paying triple for it.
+-        fadeDuration: 100,
+-        // Stale tile fetches are cancelled the moment a zoom leaves them
+-        // behind, instead of finishing downloads nothing will ever paint —
+-        // fast gestures otherwise queue work behind themselves.
+-        cancelPendingTileRequestsWhileZooming: true,
+-        // Camera motion always animates, whatever the OS motion setting.
+-        // MapLibre otherwise runs every non-essential ease at zero duration
+-        // under reduced motion — double-tap zoom snapping, flings stopping
+-        // dead — and in a game whose whole feel is the camera, that reads as
+-        // broken, not considerate. The setting is still honoured where it
+-        // matters: the ambient star animations stay suppressed (globals.css).
+-        reduceMotion: false,
+-        // Cache every zoom level the game spans (1.1–10). The default keeps
+-        // only ~5 levels' worth, so the wide-globe tiles loaded during the
+-        // intro get evicted while you're zoomed in — and a fast zoom-out then
+-        // shows blank planet while they refetch. With the whole range retained,
+-        // zooming back out re-renders from cache. Cost is modest: cache size is
+-        // viewport tile count × this, ~200 raster tiles (~50 MB) on a desktop.
+-        // Cache size is this × the viewport tile count, per source — it's the
+-        // main knob on resident memory. 6 still keeps the parent tiles a full
+-        // zoom-out needs (parents shrink geometrically, so the low-zoom levels
+-        // are nearly free); the default of 5 was only too small by a little.
+-        // Halved on a weak device: this is the main knob on resident memory, and
+-        // the machines that refuse a high-performance context are the ones least
+-        // able to hold ~50 MB of raster tiles.
+-        maxTileCacheZoomLevels: modest || weak ? 3 : 6
++        pixelRatio: modest || (!native && (navigator.deviceMemory || 8) <= 4) ? 1 : Math.min(window.devicePixelRatio || 1, phone ? 2 : 1.5)
+       });
+       let map;
+       let refused = false;
+@@ -307,45 +220,17 @@
+           map = build(true);
+         } catch {
+           el2.replaceChildren();
+-          grouped?.destroy();
+           const raf = requestAnimationFrame(() => onNoWebGL2?.());
+           return () => cancelAnimationFrame(raf);
+         }
+       }
+       mapRef.current = map;
+       onWeakDevice?.(weak || refused);
+-      map.addControl(new AttributionControl({ compact: true }), "bottom-left");
+-      map.dragRotate.disable();
+       // Browsers report a trackpad pinch as a Ctrl-wheel gesture.
+       map.on("wheel", ({ originalEvent }) => {
+         map.scrollZoom.setZoomRate(originalEvent.ctrlKey ? 0.02 : 0.0035);
+       });
+-      map.touchZoomRotate.disableRotation();
+-      // A tap is a guess. A quick drag from that same spot must pan.
+-      // MapLibre 6 bundles tap-drag with pinch and has no separate public switch.
+-      map.touchZoomRotate._tapDragZoom.disable();
+-      map.touchPitch.disable();
+-      map.keyboard.disableRotation();
+       const hostCleanup = onReady2?.(map);
+-      const updateStars = () => {
+-        const center = map.getCenter();
+-        starLayers2.forEach(([, factor], i) => {
+-          const layer = starRefs.current[i];
+-          if (layer) {
+-            const x = (-center.lng * factor % starPeriod2 + starPeriod2) % starPeriod2;
+-            layer.style.transform = `translate3d(${x.toFixed(2)}px, ${(center.lat * factor).toFixed(2)}px, 0)`;
+-          }
+-        });
+-      };
+-      if (touch) {
+-        // Keep the stars inside the viewport without compositing three oversized layers during a drag.
+-        for (const layer of starRefs.current) {
+-          if (layer) Object.assign(layer.style, { inset: "0", willChange: "auto" });
+-        }
+-      } else {
+-        map.on("move", updateStars);
+-        updateStars();
+-      }
+       // Sample camera motion after the intro. Resize only between gestures, since
+       // changing the backing buffer during a drag clears the canvas.
+       let resizeTimer;
+@@ -386,7 +271,6 @@
+         clearTimeout(resizeTimer);
+         if (typeof hostCleanup === "function") hostCleanup();
+         map.remove();
+-        grouped?.destroy();
+         mapRef.current = null;
+         styleReadyRef.current = false;
+         pending.forEach((resolve) => resolve());
+@@ -434,14 +318,6 @@
+           className: backdropClassName,
+           style: backdropColor ? { backgroundColor: backdropColor } : void 0,
+           children: [
+-            starLayers.map(([className], i) => /* @__PURE__ */ jsx(
+-              "div",
+-              {
+-                ref: starSetters[i],
+-                className
+-              },
+-              className
+-            )),
+             backdrop
+           ]
+         }
+@@ -577,7 +453,7 @@
+ }
+ 
+ // src/globe/QuizGlobe.tsx
+-import { Fragment as Fragment2, jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
++import { jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
+ var LAND = "quiz-land";
+ var EMPTY = { type: "FeatureCollection", features: [] };
+ var LABEL_MS = 2200;
+@@ -667,98 +543,6 @@
+   border: "rgba(255,255,255,0.45)"
+ };
+ var COUNTRY_MAXZOOM = 6;
+-// A 512px tile covers exactly four 256px Esri tiles one level deeper.
+-// Keep every source pixel, but give MapLibre a quarter as many tiles to
+-// track and draw during a spin. Decode and assemble them off the UI thread.
+-var satelliteId = 0;
+-var satelliteWorker = `
+-const requests = new Map();
+-onmessage = async ({ data: { id, cancel, coords, base } }) => {
+-  if (cancel) {
+-    requests.get(id)?.abort();
+-    return;
+-  }
+-  const controller = new AbortController();
+-  requests.set(id, controller);
+-  try {
+-    const [z, y, x] = coords.split("/").map(Number);
+-    const canvas = new OffscreenCanvas(512, 512);
+-    const ctx = canvas.getContext("2d");
+-    if (!ctx) throw Error("No offscreen 2D context");
+-    await Promise.all([0, 1, 2, 3].map(async (i) => {
+-      const col = i % 2, row = i >> 1;
+-      const url = base + [z + 1, y * 2 + row, x * 2 + col].join("/");
+-      const response = await fetch(url, { signal: controller.signal });
+-      if (!response.ok) throw Error("Satellite tile HTTP " + response.status);
+-      const image = await createImageBitmap(await response.blob());
+-      ctx.drawImage(image, col * 256, row * 256);
+-      image.close();
+-    }));
+-    const image = canvas.transferToImageBitmap();
+-    postMessage({ id, image }, [image]);
+-  } catch (error) {
+-    if (!controller.signal.aborted) {
+-      controller.abort();
+-      postMessage({ id, error: String(error) });
+-    }
+-  } finally {
+-    requests.delete(id);
+-  }
+-};
+-`;
+-function groupSatellite(style, fallback) {
+-  const source = style.sources?.satellite;
+-  if (source?.tiles?.[0] !== SAT_TILES || source.maxzoom !== 11 ||
+-      !window.Worker || !window.createImageBitmap || !window.OffscreenCanvas?.prototype.transferToImageBitmap) return;
+-  const url = URL.createObjectURL(new Blob([satelliteWorker], { type: "text/javascript" }));
+-  let worker;
+-  try {
+-    worker = new Worker(url);
+-  } catch {
+-    return;
+-  } finally {
+-    URL.revokeObjectURL(url);
+-  }
+-  const scheme = "quizsat" + ++satelliteId;
+-  const prefix = scheme + "://";
+-  const base = SAT_TILES.split("{")[0];
+-  const jobs = new Map();
+-  let nextId = 0;
+-  let working = false;
+-  function destroy() {
+-    worker.terminate();
+-    removeProtocol(scheme);
+-    for (const job of jobs.values()) job.reject(new DOMException("Aborted", "AbortError"));
+-    jobs.clear();
+-  }
+-  worker.onerror = fallback;
+-  worker.onmessage = ({ data: { id, image, error } }) => {
+-    const job = jobs.get(id);
+-    if (!job) return image?.close();
+-    jobs.delete(id);
+-    if (error) {
+-      job.reject(Error(error));
+-      // Once the worker has proved it can decode images, a failed tile
+-      // should use MapLibre's parent tile, never reload the entire globe.
+-      if (!working) fallback();
+-    } else {
+-      working = true;
+-      job.resolve({ data: image });
+-    }
+-  };
+-  addProtocol(scheme, ({ url }, { signal }) => new Promise((resolve, reject) => {
+-    const id = ++nextId;
+-    jobs.set(id, { resolve, reject });
+-    worker.postMessage({ id, coords: url.slice(prefix.length), base });
+-    signal.addEventListener("abort", () => {
+-      if (!jobs.delete(id)) return;
+-      worker.postMessage({ id, cancel: true });
+-      reject(signal.reason);
+-    }, { once: true });
+-  }));
+-  const satellite = { ...source, tiles: [prefix + "{z}/{y}/{x}"], tileSize: 512, maxzoom: 10 };
+-  return { style: { ...style, sources: { ...style.sources, satellite } }, destroy };
+-}
+ var SAT_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+ var alphaOf = (color) => {
+   const m = /^rgba\([^)]*,\s*([\d.]+)\s*\)$/.exec(color.trim());
+@@ -1320,8 +1104,6 @@
+     canvas.addEventListener("keyup", releasePan);
+     canvas.addEventListener("blur", stopPan);
+     window.addEventListener("blur", stopPan);
+-    const shade = el("div", "mf-globe__shade");
+-    map.getCanvas().after(shade);
+     const paint = () => {
+       const root = rootRef.current;
+       if (!root || s.probing) return;
+@@ -1332,10 +1114,7 @@
+       const norm = map.getZoom() - latScale(map.getCenter().lat);
+       root.style.setProperty("--decor", Math.min(1, Math.max(0, (s.homeNorm + 1.4 - norm) / 1.1)).toFixed(3));
+     };
+-    const glow = rootRef.current?.querySelector(".mf-globe__glow");
+-    if (getComputedStyle(shade).display !== "none" || glow && getComputedStyle(glow).display !== "none") {
+-      map.on("move", paint);
+-    }
++    map.on("move", paint);
+     map.on("resize", () => {
+       s.metrics.clear();
+       paint();
+@@ -1397,18 +1176,6 @@
+       live.current.onGesture?.(true);
+     });
+     map.on("dragend", () => live.current.onGesture?.(false));
+-    // MapLibre 6 queues touchend for the next draw, then starts inertia on
+-    // the draw after that. Process a release with no pending movement now
+-    // so a flick doesn't show the final drag position twice.
+-    const finishPan = (event) => {
+-      if (!panning || event.touches.length || map.isZooming()) return;
+-      const handlers = map._handlers;
+-      if (handlers?._changes?.length === 1 && !handlers._changes[0][0].panDelta) {
+-        handlers._applyChanges?.();
+-      }
+-    };
+-    const container = map.getCanvasContainer();
+-    container.addEventListener("touchend", finishPan);
+     map.on("click", (e) => {
+       if (dragged || !s.ready || !live.current.interactive) return;
+       // a click in space is no pick (it would land on the globe's edge)
+@@ -1421,7 +1188,6 @@
+     });
+     return () => {
+       stopPan();
+-      container.removeEventListener("touchend", finishPan);
+       canvas.removeEventListener("keydown", panArrow);
+       canvas.removeEventListener("keyup", releasePan);
+       canvas.removeEventListener("blur", stopPan);
+@@ -2321,22 +2087,13 @@
+       {
+         ref: engineRef,
+         basemap: style,
+-        workerUrl: props.workerUrl,
+         initialCenter: () => [startLng, 18],
+         initialZoom: 1,
+         minZoom: 0.4,
+         maxZoom: sat && props.aim ? 11 : 7,
+         backdropColor: null,
+         backdropClassName: "mf-space",
+-        starLayers: [["mf-stars mf-stars--far", 1.2], ["mf-stars mf-stars--mid", 2.6], ["mf-stars mf-stars--near", 4.4]],
+-        starPeriod: 620,
+-        backdrop: /* @__PURE__ */ jsxs2(Fragment2, { children: [
+-          /* @__PURE__ */ jsx2("span", { className: "mf-shooting-star" }),
+-          /* @__PURE__ */ jsx2("span", { className: "mf-shooting-star" }),
+-          /* @__PURE__ */ jsx2("span", { className: "mf-shooting-star" }),
+-          /* @__PURE__ */ jsx2("div", { className: "mf-globe__glow" }),
+-          backdrop
+-        ] }),
++        backdrop,
+         containerClassName: "mf-globe__map",
+         leaving,
+         onReady,
+@@ -3593,7 +3350,6 @@
+     standby = false,
+     flagUrl,
+     countriesUrl,
+-    workerUrl,
+     basemap,
+     bordersUrl,
+     readBest,
+@@ -3921,7 +3677,6 @@
+         frame: boardData?.frame,
+         discKm: boardData?.discKm,
+         flagUrl,
+-        workerUrl,
+         basemap,
+         bordersUrl,
+         idle: standby,
+@@ -4104,7 +3859,6 @@
+     flagUrl,
+     countriesUrl,
+     shapesUrl,
+-    workerUrl,
+     pinRenderer,
+     basemap,
+     bordersUrl,
+@@ -4401,7 +4155,6 @@
+         countries,
+         flagUrl,
+         pinRenderer,
+-        workerUrl,
+         basemap,
+         bordersUrl,
+         idle: standby,
+@@ -4561,7 +4314,6 @@
+     standby = false,
+     flagUrl,
+     countriesUrl,
+-    workerUrl,
+     basemap,
+     bordersUrl,
+     readBest,
+@@ -4987,7 +4739,6 @@
+         countriesUrl,
+         countries,
+         flagUrl,
+-        workerUrl,
+         basemap,
+         bordersUrl,
+         idle: standby,
+@@ -5121,7 +4872,6 @@
+     flagUrl,
+     countriesUrl,
+     shapesUrl,
+-    workerUrl,
+     pinRenderer,
+     readBest,
+     saveBest,
+@@ -5614,7 +5364,6 @@
+         countries,
+         flagUrl,
+         pinRenderer,
+-        workerUrl,
+         basemap: props.basemap,
+         bordersUrl: props.bordersUrl,
+         idle: false,
+diff -ru a/package/dist/quiz-kit.css b/package/dist/quiz-kit.css
+--- a/package/dist/quiz-kit.css	1985-10-26 03:15:00
++++ b/package/dist/quiz-kit.css	2026-12-17 21:24:03
+@@ -115,75 +115,14 @@
+     radial-gradient(1.4px 1.4px at 46px 590px, rgba(232, 242, 255, 0.85), transparent),
+     radial-gradient(1.5px 1.5px at 330px 108px, rgba(232, 242, 255, 0.88), transparent);
+ }
+-/* Halo and shading follow the planet's circle (--gx/--gy/--gr, written on
+-   each camera move) and fade as the reveal zooms in (--decor). */
+-.mf-globe__glow {
+-  position: absolute;
+-  left: 0;
+-  top: 0;
+-  width: calc(var(--gr, 300px) * 2.6);
+-  height: calc(var(--gr, 300px) * 2.6);
+-  transform: translate(calc(var(--gx, 50vw) - var(--gr, 300px) * 1.3), calc(var(--gy, 50vh) - var(--gr, 300px) * 1.3));
+-  transform: translate(calc(var(--gx, 50vw) - var(--gr, 300px) * 1.3), calc(var(--gy, 50dvh) - var(--gr, 300px) * 1.3));
+-  border-radius: 50%;
+-  background: radial-gradient(closest-side,
+-    rgb(var(--mf-glow-rgb, 130 235 180) / 0.24) 0%,
+-    rgb(var(--mf-glow-rgb, 130 235 180) / 0.24) 76.5%,
+-    rgb(var(--mf-glow-rgb, 130 235 180) / 0.08) 82%,
+-    rgb(var(--mf-glow-rgb, 130 235 180) / 0.02) 90%,
+-    rgb(var(--mf-glow-rgb, 130 235 180) / 0) 100%);
+-  opacity: 0;
+-  pointer-events: none;
+-}
+-.mf-globe--in .mf-globe__glow { opacity: var(--decor, 1); }
+ .mf-globe .mf-globe__map { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; touch-action: pan-x pan-y; }
+ .mf-globe--in .mf-globe__map { opacity: 1; }
+-/* The sky is visible while the map workers and satellite tiles load. */
+-.mf-globe .mf-stars { animation: mfStarsIn 0.32s ease-out backwards; }
+-@keyframes mfStarsIn { from { opacity: 0; } }
+-.mf-globe--in .mf-globe__map,
+-.mf-globe--in .mf-globe__glow {
++.mf-globe--in .mf-globe__map {
+   transform-origin: var(--gx, 50%) var(--gy, 50%);
+   animation: mfGlobeIn 0.45s var(--mf-ease-out) backwards;
+ }
+-.mf-globe__shade {
+-  position: absolute;
+-  left: 0;
+-  top: 0;
+-  width: calc(var(--gr, 0px) * 2);
+-  height: calc(var(--gr, 0px) * 2);
+-  transform: translate(calc(var(--gx, 0px) - var(--gr, 0px)), calc(var(--gy, 0px) - var(--gr, 0px)));
+-  border-radius: 50%;
+-  background:
+-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 46%),
+-    radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 56%, rgba(0, 0, 0, 0.16) 80%, rgba(0, 0, 0, 0.48) 100%);
+-  opacity: var(--decor, 1);
+-  pointer-events: none;
+-}
+-.mf-globe .maplibregl-ctrl-bottom-left,
+-.mf-globe .maplibregl-ctrl-bottom-right { display: none; }
+-.mf-shooting-star {
+-  display: none;
+-  position: absolute;
+-  top: 12%;
+-  left: 40%;
+-  width: 130px;
+-  height: 2px;
+-  border-radius: 2px;
+-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.95), rgba(160, 210, 255, 0.4) 40%, transparent);
+-  opacity: 0;
+-}
+-@media (min-width: 640px) and (min-height: 561px) {
+-  .mf-shooting-star { display: block; animation: mfShoot 7s linear 2.5s infinite; }
+-  .mf-shooting-star:nth-of-type(2) { top: 22%; left: 82%; animation-duration: 11s; animation-delay: 6s; }
+-  .mf-shooting-star:nth-of-type(3) { top: 58%; left: 92%; animation-duration: 16s; animation-delay: 11s; }
+-}
+-/* No shooting stars on a weak device or while the player is guessing. */
+-.mf-globe--weak .mf-shooting-star,
+-.mf-globe--play .mf-shooting-star { display: none; }
+ /* Aiming cursor while a point target is open (MapFinder's globe-aiming). */
+-.mf-globe--aim .maplibregl-canvas-container.maplibregl-interactive,
+-.mf-globe--aim .maplibregl-canvas-container.maplibregl-interactive .maplibregl-canvas { cursor: crosshair; }
++.mf-globe--aim .wg-globe__canvas { cursor: crosshair; }
+ /* The host adds this on the screen's way out (the engine eases the camera). */
+ .mf-globe--leaving {
+   pointer-events: none;
+@@ -1088,7 +1027,6 @@
+ .mf-marktip__detail { margin: 2px 0 0; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.45); }
+ 
+ /* ---------- keyframes (transform / opacity only) ---------- */
+-/* `scale`, not `transform`: the glow is positioned by its transform. */
+ @keyframes mfGlobeIn { from { opacity: 0; } }
+ @keyframes mfGlobeOut { to { opacity: 0; scale: 0.94; } }
+ @keyframes mfHudIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+diff -ru a/package/dist/themes/mapfinder.css b/package/dist/themes/mapfinder.css
+--- a/package/dist/themes/mapfinder.css	1985-10-26 03:15:00
++++ b/package/dist/themes/mapfinder.css	2026-12-17 21:24:03
+@@ -78,8 +78,3 @@
+   --mf-praise-found: #0284c7;
+   --mf-praise-found-edge: #075985;
+ }
+-
+-/* mapfinder.io's satellite planet has no halo and no painted limb shade:
+-   the imagery carries its own lighting. */
+-.mf-globe__glow,
+-.mf-globe__shade { display: none; }
+diff -ru a/package/package.json b/package/package.json
+--- a/package/package.json	1985-10-26 03:15:00
++++ b/package/package.json	2026-12-17 21:24:12
+@@ -24,7 +24,6 @@
+     "data"
+   ],
+   "peerDependencies": {
+-    "maplibre-gl": "^6",
+     "react": "^19",
+     "react-dom": "^19"
+   },
+@@ -33,7 +32,6 @@
+     "@types/node": "^22",
+     "@types/react": "^19",
+     "@types/react-dom": "^19.3.0",
+-    "maplibre-gl": "^6.16.0",
+     "react": "19.2.8",
+     "react-dom": "19.2.8",
+     "tsup": "^8.5.0",
+@@ -49,4 +47,4 @@
+     "test": "vitest run",
+     "typecheck": "tsc --noEmit"
+   }
+-}
+\ No newline at end of file
++}

@@ -344,7 +344,11 @@ export default function UserProfilePage() {
            \`position: fixed\` ::before layer: identical visual, rasterised once.
            Same fix as Leaderboard.module.css and accountModal.css. */
         .user-profile-page {
-          min-height: 100vh;
+          /* Exactly the window's height, so this element is the scroll area:
+             the site sets overflow: hidden on body, so the page itself never
+             scrolls and anything taller than this would be cut off. */
+          height: 100vh;
+          height: 100dvh;
           width: 100%;
           max-width: 100vw;
           background-color: #000000;
@@ -361,7 +365,7 @@ export default function UserProfilePage() {
           z-index: 0;
           overflow-x: hidden;
           overflow-y: auto !important;
-          padding: 20px;
+          padding: clamp(8px, 1.4vh, 20px) 2vw;
           box-sizing: border-box;
           font-family: "Lexend", "Lexend Fallback", sans-serif;
         }
@@ -395,6 +399,7 @@ export default function UserProfilePage() {
           var(--profile-bg, var(--site-bg));
           background-size: cover;
           background-position: center;
+          filter: blur(3px);
           pointer-events: none;
           z-index: -1;
         }
@@ -538,7 +543,7 @@ export default function UserProfilePage() {
 
         @media (max-width: 768px) {
           .user-profile-page {
-            padding: 15px;
+            padding: 2.5vw;
           }
 
           .back-button-container {

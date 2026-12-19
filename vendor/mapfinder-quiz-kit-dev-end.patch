@@ -1,0 +1,119 @@
+--- a/package/dist/index.d.ts	2026-12-16 00:02:36
++++ b/package/dist/index.d.ts	2026-12-16 17:18:59
+@@ -446,6 +446,8 @@
+     level?: 'easy' | 'medium' | 'all';
+     /** Dev tools only: play this many rounds (races: this many places) to reach the end screen quickly. */
+     devRounds?: number;
++    /** Dev tools only: start each run already over, with made-up answers, so the end screen opens at once. "mixed" (or true): some second tries and misses; "perfect": all first tries; "one": one second try; "zero": all missed. */
++    devEnd?: boolean | 'mixed' | 'perfect' | 'one' | 'zero';
+     /** UI language (names of countries and languages). */
+     lang?: string;
+     t: Translate;
+--- a/package/dist/index.js	2026-12-16 00:31:29
++++ b/package/dist/index.js	2026-12-16 17:42:19
+@@ -3509,6 +3509,16 @@
+ // `devRounds` (dev tools only): a short run, so the end screens can be reached quickly.
+ function devCut(n, list) {
+   return n > 0 ? list.slice(0, n) : list;
++}
++// `devEnd` (dev tools only): a run starts already over, with made-up answers,
++// so each end screen opens at once. "mixed" (or true): mostly first tries, some
++// second tries and some misses; "perfect": every one first try; "one": one
++// second try; "zero": every one missed.
++function devTier(i, outcome, n) {
++  if (outcome === "perfect") return "first";
++  if (outcome === "zero") return "zero";
++  if (outcome === "one") return i === n >> 1 ? "few" : "first";
++  return i % 5 === 2 ? "few" : i % 5 === 4 ? "missed" : "first";
+ }
+ function QuizRace(props) {
+   const {
+@@ -3708,6 +3718,16 @@
+     onRunEnd?.({ mode, region, level: lv, board, scored: !!b.scored, history: [], total: Math.round(elapsedMs), best: newBest ? Math.round(elapsedMs) : prev });
+     setPhase("recap");
+   };
++  const devEndRef = useRef6(null);
++  useEffect6(() => {
++    if (!props.devEnd || party || phase !== "run" || !board || !order.length || devEndRef.current === runKey) return;
++    devEndRef.current = runKey;
++    const made = order.map((r, i) => {
++      const tier = devTier(i, props.devEnd, order.length);
++      return { code: r.country, tier: tier === "zero" ? "missed" : tier, took: 1500 + i * 2311 % 6e3, tries: tier === "first" ? 0 : tier === "few" ? 1 : HINT_WRONGS };
++    });
++    finish([...found, ...made], board, startedAt + made.reduce((n, f) => n + f.took, 0));
++  }, [phase, board, order, runKey]);
+   const onPick = (p) => {
+     if (phase !== "run" || !code || !board || leaving) return;
+     if (party && (!party.canPick() || sentRef.current !== idx)) return;
+@@ -4093,6 +4113,22 @@
+     setNote({ key: Date.now(), tone: tone2, text: words });
+   };
+   const label = (pick, code, tone2, below = false, toward = null) => pushLabel(setLabels, { lat: pick.lat, lng: pick.lng, code, text: name(code), tone: tone2, below, toward });
++  const devEndRef = useRef7(null);
++  useEffect7(() => {
++    if (!props.devEnd || phase !== "guess" || !spec || !rounds.length || devEndRef.current === runKey) return;
++    devEndRef.current = runKey;
++    const rows = rounds.map((r, i) => {
++      const tier = devTier(i, props.devEnd, rounds.length);
++      const tries = tier === "first" ? 1 : tier === "few" ? 2 : MAX_TRIES + 1;
++      const hinted = tier === "missed" || tier === "zero";
++      const s = scoreGuessDetailed({ mode: spec.id, location: r, guess: { lat: r.lat, lng: r.long, country: r.country }, attempt: tries, usedHint: hinted });
++      return roundRow(r, { guessLat: r.lat, guessLong: r.long, points: s.points, timeTaken: 3 + i % 7, xpEarned: Math.min(Math.floor(s.points / 50), spec.maxXpPerRound), tries: Math.min(tries, MAX_TRIES), guessCountry: r.country, usedHint: hinted });
++    });
++    const total2 = rows.reduce((n, h) => n + h.points, 0);
++    setHistory(rows);
++    onRunEnd?.({ mode: spec.id, region, history: rows, total: total2, best: Math.max(best, total2) });
++    setPhase("done");
++  }, [phase, rounds, runKey]);
+   const onPick = (p) => {
+     if (phase !== "guess" || !round || leaving || !spec) return;
+     const key = Date.now();
+@@ -4558,6 +4594,22 @@
+     const vpad = Math.max(24, Math.min(200, (H - 120) / 2));
+     return side === "east" ? { top: vpad, bottom: vpad, left: 72, right: 72 + slot } : { top: vpad, bottom: vpad, left: 72 + slot, right: 72 };
+   };
++  const devEndRef = useRef8(null);
++  useEffect8(() => {
++    if (!props.devEnd || mp || phase !== "guess" || !spec || !rounds.length || devEndRef.current === runKey) return;
++    devEndRef.current = runKey;
++    const rows = rounds.map((r, i) => {
++      const tier = devTier(i, props.devEnd, rounds.length);
++      const off = { first: 0.05, few: 1.5, missed: 9 }[tier];
++      const g = tier === "zero" ? { lat: -r.lat, lng: r.long > 0 ? r.long - 180 : r.long + 180 } : { lat: Math.max(-85, Math.min(85, r.lat + off)), lng: r.long + off };
++      const s = scoreGuessDetailed({ mode: spec.id, location: r, guess: g });
++      return roundRow(r, { guessLat: g.lat, guessLong: g.lng, points: s.points, timeTaken: 4 + i % 9, xpEarned: Math.min(Math.floor(s.points / 50), spec.maxXpPerRound) });
++    });
++    const total2 = rows.reduce((n, h) => n + h.points, 0);
++    setHistory(rows);
++    onRunEnd?.({ mode: spec.id, region, history: rows, total: total2, best: Math.max(best, total2) });
++    setPhase("done");
++  }, [phase, rounds, runKey]);
+   const onPick = (p) => {
+     if (phase !== "guess" || !round || leaving || !spec) return;
+     if (party) {
+@@ -5065,6 +5117,25 @@
+     if (!mp) startRef.current();
+   }, [spec?.id, region, mp]);
+   const spTimeMs = !mp && spec?.timerRequired ? spec.defaultTimePerRound * 1e3 : 0;
++  const devEndRef = useRef9(null);
++  useEffect9(() => {
++    if (!props.devEnd || mp || spPhase !== "guess" || !spec || !rounds.length || devEndRef.current === runNo) return;
++    devEndRef.current = runNo;
++    const rows = rounds.map((r, i) => {
++      const tier = devTier(i, props.devEnd, rounds.length);
++      const timeTakenMs = 2500 + i * 1700 % 9e3;
++      const choiceId = spec.input === "choice" ? tier === "first" ? r.lang : r.choices?.find((c) => c !== r.lang) ?? null : null;
++      const off = { first: 0, few: 3, missed: 12, zero: 80 }[tier];
++      const g = spec.input === "map" ? { lat: Math.max(-85, Math.min(85, r.lat + off)), lng: r.long + off, country: tier === "first" ? r.country : void 0 } : null;
++      const s = scoreGuessDetailed({ mode: spec.id, location: r, guess: g, choice: choiceId, maxDist: 2e4, timeTakenMs, timePerRoundMs: spTimeMs, countryIndex: countries?.index ?? null });
++      return roundRow(r, { guessLat: g?.lat ?? null, guessLong: g?.lng ?? null, points: s.points, timeTaken: Math.round(timeTakenMs / 1e3), xpEarned: Math.min(Math.floor(s.points / 50), spec.maxXpPerRound), guessCountry: g?.country, choice: choiceId ?? void 0, usedHint: false });
++    });
++    const totalPts = rows.reduce((n, h) => n + h.points, 0);
++    setHistory(rows);
++    setSpDeadline(null);
++    onRunEnd?.({ mode: spec.id, region, history: rows, total: totalPts, best: Math.max(best, totalPts) });
++    setSpPhase("done");
++  }, [spPhase, rounds, runNo]);
+   const submitSp = (choiceId) => {
+     if (spPhase !== "guess" || !spRound || leaving || !spec) return;
+     const timeTakenMs = Date.now() - roundStartRef.current;

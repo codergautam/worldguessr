@@ -1,9 +1,10 @@
-import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from '@/components/useTranslations';
 import GameHistory from './gameHistory';
 import HistoricalGameView from './historicalGameView';
 import CountryFlag from './utils/countryFlag';
 import ReportActionButtons from './ReportActionButtons';
+import ModPayTab from './modPay/ModPayTab';
 import styles from '../styles/modDashboard.module.css';
 import { navigate } from '@/lib/basePath';
 import { STARTING_ELO } from '@/components/utils/ratingFlags';
@@ -120,6 +121,270 @@ function DailyReportsChart({ dailyReports, selectedMod, dailyByModerator, dailyR
   );
 }
 
+// Team-game report context: teammate/opponent badge (stamped at submit
+// time) + co-reported linkage (other players the SAME reporter reported
+// from the SAME game — the co-cheating 2v2 duo case). Display-only:
+// banning one or both stays at mod discretion.
+const renderTeamReportContext = (report) => (
+  <>
+    {report.relationship && (
+      <span
+        title={report.relationship === 'teammate'
+          ? 'The reporter was the reported player\'s TEAMMATE'
+          : 'The reporter played AGAINST the reported player'}
+        style={{
+          background: report.relationship === 'teammate' ? 'rgba(210, 153, 34, 0.15)' : 'rgba(88, 166, 255, 0.15)',
+          color: report.relationship === 'teammate' ? '#d29922' : '#58a6ff',
+          padding: '2px 8px',
+          borderRadius: '4px',
+          fontSize: '0.78rem'
+        }}
+      >
+        {report.relationship === 'teammate' ? '🤝 by teammate' : '⚔️ by opponent'}
+      </span>
+    )}
+    {report.coReported?.length > 0 && (
+      <span
+        title="The same reporter also reported these players from this game"
+        style={{
+          background: 'rgba(219, 109, 40, 0.15)',
+          color: '#db6d28',
+          padding: '2px 8px',
+          borderRadius: '4px',
+          fontSize: '0.78rem'
+        }}
+      >
+        ⚠ also reported: {report.coReported.map(u => u.username).join(', ')}
+      </span>
+    )}
+  </>
+);
+
+// Typing in search or an action modal should not rebuild every report on the page.
+const ReportList = memo(function ReportList({
+  isGrouped, groupedReports, flatReports, highlightedUserId, highlightedReportId,
+  handleUserLookupById, fetchGameById, handleReportAction,
+}) {
+  // Render reporter stats badge
+  const renderReporterStats = (stats) => {
+    if (!stats) return null;
+    const total = (stats.helpfulReports || 0) + (stats.unhelpfulReports || 0);
+
+    const badges = [];
+
+    // Add reporter stats badge
+    if (total === 0) {
+      badges.push(<span key="new-reporter" className={styles.reporterStatsNew}>new reporter</span>);
+    } else {
+      const helpfulPercent = total > 0 ? Math.round((stats.helpfulReports / total) * 100) : 0;
+      const isGoodReporter = helpfulPercent >= 50;
+      badges.push(
+        <span key="stats" className={`${styles.reporterStats} ${isGoodReporter ? styles.goodReporter : styles.badReporter}`}>
+          ✓{stats.helpfulReports || 0} ✗{stats.unhelpfulReports || 0}
+        </span>
+      );
+    }
+
+    return <>{badges}</>;
+  };
+
+  // Render user moderation status badges (ban, temp ban, force name change)
+  const renderUserStatusBadges = (status) => {
+    if (!status) return null;
+    const badges = [];
+
+    if (status.pendingNameChange) {
+      badges.push(
+        <span key="namechange" className={styles.statusBadgeWarning} title="Pending name change">
+          ✏️ Name Change
+        </span>
+      );
+    }
+
+    if (status.banned) {
+      if (status.banType === 'temporary' && status.banExpiresAt) {
+        const expiresDate = new Date(status.banExpiresAt);
+        const now = new Date();
+        const daysLeft = Math.ceil((expiresDate - now) / (1000 * 60 * 60 * 24));
+        badges.push(
+          <span key="tempban" className={styles.statusBadgeTempBan} title={`Temp ban expires: ${expiresDate.toLocaleDateString()}`}>
+            ⏱️ {daysLeft}d left
+          </span>
+        );
+      } else {
+        badges.push(
+          <span key="permban" className={styles.statusBadgeBanned} title="Permanently banned">
+            ⛔ Banned
+          </span>
+        );
+      }
+    }
+
+    return badges.length > 0 ? <span className={styles.userStatusBadges}>{badges}</span> : null;
+  };
+
+  return isGrouped ? (
+    // Grouped reports view (for pending)
+    <div className={styles.reportsList}>
+      {groupedReports.map((group) => {
+        const isHighlighted = highlightedUserId === group.reportedUser.accountId;
+        return (
+          <div
+            key={group.reportedUser.accountId}
+            className={`${styles.reportGroup} ${isHighlighted ? styles.highlighted : ''}`}
+            data-highlighted={isHighlighted ? 'true' : undefined}
+          >
+            <div className={styles.reportGroupHeader}>
+              <div className={styles.reportGroupUser}>
+                <span
+                  className={styles.username}
+                  onClick={() => handleUserLookupById(group.reportedUser.accountId, group.reportedUser.username)}
+                >
+                  {group.reportedUser.username}
+                </span>
+                {renderUserStatusBadges(group.reportedUser)}
+                <span className={styles.reportCountBadge}>
+                  {group.reportCount} report{group.reportCount !== 1 ? 's' : ''}
+                </span>
+              </div>
+
+              {/* Action Buttons for Group */}
+              <ReportActionButtons
+                targetUser={{ id: group.reportedUser.accountId, username: group.reportedUser.username }}
+                reportIds={group.reports.map(r => r._id)}
+                reports={group.reports}
+                onAction={handleReportAction}
+              />
+            </div>
+
+            {/* Individual Reports */}
+            {group.reports.map((report) => (
+              <div key={report._id} className={styles.reportCard}>
+                <div className={styles.reportHeader}>
+                  <div className={styles.reportMeta}>
+                    <span className={styles.reasonBadge}>{report.reason.replace(/_/g, ' ')}</span>
+                    <span className={styles.reportDate}>
+                      {new Date(report.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                </div>
+
+                <div className={styles.reportBody}>
+                  <div className={styles.reportUsers}>
+                    <div className={styles.userInfo}>
+                      <strong>Reporter:</strong>
+                      <span
+                        className={styles.username}
+                        onClick={() => handleUserLookupById(report.reportedBy.accountId, report.reportedBy.username)}
+                      >
+                        {report.reportedBy.username}
+                      </span>
+                      {renderReporterStats(report.reporterStats)}
+                      {renderUserStatusBadges(report.reporterStatus)}
+                    </div>
+                  </div>
+
+                  <div className={styles.reportDescription}>
+                    <p>{report.description}</p>
+                  </div>
+
+                  <div className={styles.reportGameInfo}>
+                    <span
+                      className={styles.gameIdLink}
+                      onClick={() => fetchGameById(report.gameId, group.reportedUser.accountId, group.reportedUser.accountId)}
+                    >
+                      🎮 View Game
+                    </span>
+                    <span>{report.gameType.replace(/_/g, ' ')}</span>
+                    {renderTeamReportContext(report)}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  ) : (
+    // Flat reports view (for historical)
+    <div className={styles.reportsList}>
+      {flatReports.map((report) => {
+        const isHighlighted = highlightedReportId === report._id;
+        return (
+          <div
+            key={report._id}
+            className={`${styles.reportCard} ${isHighlighted ? styles.highlighted : ''}`}
+            data-highlighted={isHighlighted ? 'true' : undefined}
+          >
+            <div className={styles.reportHeader}>
+              <div className={styles.reportMeta}>
+                <span className={`${styles.statusBadge} ${styles[report.status]}`}>
+                  {report.status.replace('_', ' ')}
+                </span>
+                {report.actionTaken && (
+                  <span className={styles.actionBadge}>{report.actionTaken.replace(/_/g, ' ')}</span>
+                )}
+                <span className={styles.reportDate}>
+                  {new Date(report.createdAt).toLocaleDateString()}
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.reportBody}>
+              <div className={styles.reportUsers}>
+                <div className={styles.userInfo}>
+                  <strong>Reporter:</strong>
+                  <span className={styles.username} onClick={() => handleUserLookupById(report.reportedBy.accountId, report.reportedBy.username)}>
+                    {report.reportedBy.username}
+                  </span>
+                  {renderReporterStats(report.reporterStats)}
+                  {renderUserStatusBadges(report.reporterStatus)}
+                </div>
+                <div className={styles.userInfo}>
+                  <strong>Reported:</strong>
+                  <span className={styles.username} onClick={() => handleUserLookupById(report.reportedUser.accountId, report.reportedUser.username)}>
+                    {report.reportedUser.username}
+                  </span>
+                  {renderUserStatusBadges(report.reportedUserStatus)}
+                </div>
+              </div>
+
+              <div className={styles.reportReason}>
+                <span className={styles.reasonBadge}>{report.reason.replace(/_/g, ' ')}</span>
+                {renderTeamReportContext(report)}
+              </div>
+
+              <div className={styles.reportDescription}>
+                <p>{report.description}</p>
+              </div>
+
+              {/* Moderation Info - shown for resolved/dismissed reports */}
+              {report.reviewedBy?.username && (
+                <div className={styles.moderationInfo}>
+                  <div className={styles.modInfoHeader}>
+                    <strong>Reviewed by:</strong> {report.reviewedBy.username}
+                    {report.reviewedAt && (
+                      <span className={styles.reviewDate}>
+                        {' '}on {new Date(report.reviewedAt).toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+                  {report.moderatorNotes && (
+                    <div className={styles.modNotes}>
+                      <strong>Internal Notes:</strong>
+                      <p>{report.moderatorNotes}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
 export default function ModDashboard({ session }) {
   const { t: text } = useTranslation("common");
   const [activeTab, setActiveTab] = useState('users'); // 'users', 'reports', 'nameReview'
@@ -130,6 +395,15 @@ export default function ModDashboard({ session }) {
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
   const [selectedGame, setSelectedGame] = useState(null);
+  // Mod pay: null until known; { enabled: false } hides the Earnings tab.
+  const [modPay, setModPay] = useState(null);
+  useEffect(() => {
+    if (!session?.token?.secret) return;
+    fetch(window.cConfig.apiUrl + '/api/mod/earnings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: session.token.secret, action: 'me' }),
+    }).then(r => (r.ok ? r.json() : null)).then(setModPay).catch(() => {});
+  }, [session?.token?.secret]);
 
   // Reports state
   const [groupedReports, setGroupedReports] = useState([]);
@@ -282,25 +556,6 @@ export default function ModDashboard({ session }) {
     }, 100);
   };
 
-  // Check if user is staff - must be after all hooks
-  if (!session?.token?.staff) {
-    return (
-      <div className={styles.unauthorized}>
-        <div className={styles.unauthorizedContent}>
-          <span className={styles.unauthorizedIcon}>🔒</span>
-          <h2>Access Denied</h2>
-          <p>You need staff privileges to access the WorldGuessr mod dashboard.</p>
-          <button
-            className={styles.backBtn}
-            onClick={() => window.location.href = navigate('/')}
-          >
-            Return to Home
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   const lookupUser = async () => {
     if (!usernameInput.trim()) {
       setError('Please enter a username');
@@ -368,7 +623,7 @@ export default function ModDashboard({ session }) {
     fetchGameById(game.gameId, targetUser?._id || null);
   };
 
-  const fetchGameById = async (gameId, targetUserId = null, reportedAccountId = null) => {
+  const fetchGameById = useCallback(async (gameId, targetUserId = null, reportedAccountId = null) => {
     if (!gameId) return;
 
     setSavedScrollPosition(window.scrollY);
@@ -401,7 +656,7 @@ export default function ModDashboard({ session }) {
     } finally {
       setGameLoading(false);
     }
-  };
+  }, [session?.token?.secret]);
 
   const handleKeyPress = (e) => {
     if (e.key === 'Enter') {
@@ -462,7 +717,7 @@ export default function ModDashboard({ session }) {
   };
 
   // Lookup user by accountId - more reliable, won't break after name changes
-  const handleUserLookupById = async (accountId, displayName = null) => {
+  const handleUserLookupById = useCallback(async (accountId, displayName = null) => {
     setSelectedGame(null);
     setSavedScrollPosition(0); // navigation, not back — a fresh lookup starts at the top
     if (displayName) setUsernameInput(displayName);
@@ -499,7 +754,7 @@ export default function ModDashboard({ session }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [session?.token?.secret]);
 
   // Fetch reports
   const fetchReports = async (status = 'pending', reason = 'all', page = 1, gameTypeArg = null) => {
@@ -726,14 +981,33 @@ export default function ModDashboard({ session }) {
   };
 
   // Handler for ReportActionButtons component
-  const handleReportAction = (actionType, user, reportIds, options = {}) => {
+  const handleReportAction = useCallback((actionType, user, reportIds, options = {}) => {
     setActionModal({
       type: actionType,
       targetUser: user,
       reportIds: options.reportIds || reportIds,
       hasInappropriateUsername: options.hasInappropriateUsername || false
     });
-  };
+  }, []);
+
+  // Check if user is staff - must be after all hooks
+  if (!session?.token?.staff) {
+    return (
+      <div className={styles.unauthorized}>
+        <div className={styles.unauthorizedContent}>
+          <span className={styles.unauthorizedIcon}>🔒</span>
+          <h2>Access Denied</h2>
+          <p>You need staff privileges to access the WorldGuessr mod dashboard.</p>
+          <button
+            className={styles.backBtn}
+            onClick={() => window.location.href = navigate('/')}
+          >
+            Return to Home
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // Toggle a game in/out of the suspicious-games evidence selection (attached to a ban).
   // Stores the opponent username alongside the code so the UI can show "vs <name>".
@@ -957,103 +1231,6 @@ export default function ModDashboard({ session }) {
     } finally {
       setActionLoading(false);
     }
-  };
-
-  // Team-game report context: teammate/opponent badge (stamped at submit
-  // time) + co-reported linkage (other players the SAME reporter reported
-  // from the SAME game — the co-cheating 2v2 duo case). Display-only:
-  // banning one or both stays at mod discretion.
-  const renderTeamReportContext = (report) => (
-    <>
-      {report.relationship && (
-        <span
-          title={report.relationship === 'teammate'
-            ? 'The reporter was the reported player\'s TEAMMATE'
-            : 'The reporter played AGAINST the reported player'}
-          style={{
-            background: report.relationship === 'teammate' ? 'rgba(210, 153, 34, 0.15)' : 'rgba(88, 166, 255, 0.15)',
-            color: report.relationship === 'teammate' ? '#d29922' : '#58a6ff',
-            padding: '2px 8px',
-            borderRadius: '4px',
-            fontSize: '0.78rem'
-          }}
-        >
-          {report.relationship === 'teammate' ? '🤝 by teammate' : '⚔️ by opponent'}
-        </span>
-      )}
-      {report.coReported?.length > 0 && (
-        <span
-          title="The same reporter also reported these players from this game"
-          style={{
-            background: 'rgba(219, 109, 40, 0.15)',
-            color: '#db6d28',
-            padding: '2px 8px',
-            borderRadius: '4px',
-            fontSize: '0.78rem'
-          }}
-        >
-          ⚠ also reported: {report.coReported.map(u => u.username).join(', ')}
-        </span>
-      )}
-    </>
-  );
-
-  // Render reporter stats badge
-  const renderReporterStats = (stats) => {
-    if (!stats) return null;
-    const total = (stats.helpfulReports || 0) + (stats.unhelpfulReports || 0);
-
-    const badges = [];
-
-    // Add reporter stats badge
-    if (total === 0) {
-      badges.push(<span key="new-reporter" className={styles.reporterStatsNew}>new reporter</span>);
-    } else {
-      const helpfulPercent = total > 0 ? Math.round((stats.helpfulReports / total) * 100) : 0;
-      const isGoodReporter = helpfulPercent >= 50;
-      badges.push(
-        <span key="stats" className={`${styles.reporterStats} ${isGoodReporter ? styles.goodReporter : styles.badReporter}`}>
-          ✓{stats.helpfulReports || 0} ✗{stats.unhelpfulReports || 0}
-        </span>
-      );
-    }
-
-    return <>{badges}</>;
-  };
-
-  // Render user moderation status badges (ban, temp ban, force name change)
-  const renderUserStatusBadges = (status) => {
-    if (!status) return null;
-    const badges = [];
-
-    if (status.pendingNameChange) {
-      badges.push(
-        <span key="namechange" className={styles.statusBadgeWarning} title="Pending name change">
-          ✏️ Name Change
-        </span>
-      );
-    }
-
-    if (status.banned) {
-      if (status.banType === 'temporary' && status.banExpiresAt) {
-        const expiresDate = new Date(status.banExpiresAt);
-        const now = new Date();
-        const daysLeft = Math.ceil((expiresDate - now) / (1000 * 60 * 60 * 24));
-        badges.push(
-          <span key="tempban" className={styles.statusBadgeTempBan} title={`Temp ban expires: ${expiresDate.toLocaleDateString()}`}>
-            ⏱️ {daysLeft}d left
-          </span>
-        );
-      } else {
-        badges.push(
-          <span key="permban" className={styles.statusBadgeBanned} title="Permanently banned">
-            ⛔ Banned
-          </span>
-        );
-      }
-    }
-
-    return badges.length > 0 ? <span className={styles.userStatusBadges}>{badges}</span> : null;
   };
 
   // Render action modal
@@ -1831,6 +2008,14 @@ export default function ModDashboard({ session }) {
             >
               🎯 5k Tracker
             </button>
+            {modPay?.enabled && (
+              <button
+                className={`${styles.tab} ${activeTab === 'earnings' ? styles.activeTab : ''}`}
+                onClick={() => handleTabChange('earnings')}
+              >
+                💵 Earnings
+              </button>
+            )}
           </div>
 
           <div className={styles.searchSection}>
@@ -2239,163 +2424,17 @@ export default function ModDashboard({ session }) {
                   <span style={{ fontSize: '48px', marginBottom: '16px' }}>📭</span>
                   <p>No reports found</p>
                 </div>
-              ) : isGrouped ? (
-                // Grouped reports view (for pending)
-                <div className={styles.reportsList}>
-                  {groupedReports.map((group) => {
-                    const isHighlighted = highlightedUserId === group.reportedUser.accountId;
-                    return (
-                    <div 
-                      key={group.reportedUser.accountId} 
-                      className={`${styles.reportGroup} ${isHighlighted ? styles.highlighted : ''}`}
-                      data-highlighted={isHighlighted ? 'true' : undefined}
-                    >
-                      <div className={styles.reportGroupHeader}>
-                        <div className={styles.reportGroupUser}>
-                          <span
-                            className={styles.username}
-                            onClick={() => handleUserLookupById(group.reportedUser.accountId, group.reportedUser.username)}
-                          >
-                            {group.reportedUser.username}
-                          </span>
-                          {renderUserStatusBadges(group.reportedUser)}
-                          <span className={styles.reportCountBadge}>
-                            {group.reportCount} report{group.reportCount !== 1 ? 's' : ''}
-                          </span>
-                        </div>
-
-                        {/* Action Buttons for Group */}
-                        <ReportActionButtons
-                          targetUser={{ id: group.reportedUser.accountId, username: group.reportedUser.username }}
-                          reportIds={group.reports.map(r => r._id)}
-                          reports={group.reports}
-                          onAction={handleReportAction}
-                        />
-                      </div>
-
-                      {/* Individual Reports */}
-                      {group.reports.map((report) => (
-                        <div key={report._id} className={styles.reportCard}>
-                          <div className={styles.reportHeader}>
-                            <div className={styles.reportMeta}>
-                              <span className={styles.reasonBadge}>{report.reason.replace(/_/g, ' ')}</span>
-                              <span className={styles.reportDate}>
-                                {new Date(report.createdAt).toLocaleDateString()}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className={styles.reportBody}>
-                            <div className={styles.reportUsers}>
-                              <div className={styles.userInfo}>
-                                <strong>Reporter:</strong>
-                                <span
-                                  className={styles.username}
-                                  onClick={() => handleUserLookupById(report.reportedBy.accountId, report.reportedBy.username)}
-                                >
-                                  {report.reportedBy.username}
-                                </span>
-                                {renderReporterStats(report.reporterStats)}
-                                {renderUserStatusBadges(report.reporterStatus)}
-                              </div>
-                            </div>
-
-                            <div className={styles.reportDescription}>
-                              <p>{report.description}</p>
-                            </div>
-
-                            <div className={styles.reportGameInfo}>
-                              <span
-                                className={styles.gameIdLink}
-                                onClick={() => fetchGameById(report.gameId, group.reportedUser.accountId, group.reportedUser.accountId)}
-                              >
-                                🎮 View Game
-                              </span>
-                              <span>{report.gameType.replace(/_/g, ' ')}</span>
-                              {renderTeamReportContext(report)}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )})}
-                </div>
               ) : (
-                // Flat reports view (for historical)
-                <div className={styles.reportsList}>
-                  {flatReports.map((report) => {
-                    const isHighlighted = highlightedReportId === report._id;
-                    return (
-                    <div 
-                      key={report._id} 
-                      className={`${styles.reportCard} ${isHighlighted ? styles.highlighted : ''}`}
-                      data-highlighted={isHighlighted ? 'true' : undefined}
-                    >
-                      <div className={styles.reportHeader}>
-                        <div className={styles.reportMeta}>
-                          <span className={`${styles.statusBadge} ${styles[report.status]}`}>
-                            {report.status.replace('_', ' ')}
-                          </span>
-                          {report.actionTaken && (
-                            <span className={styles.actionBadge}>{report.actionTaken.replace(/_/g, ' ')}</span>
-                          )}
-                          <span className={styles.reportDate}>
-                            {new Date(report.createdAt).toLocaleDateString()}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className={styles.reportBody}>
-                        <div className={styles.reportUsers}>
-                          <div className={styles.userInfo}>
-                            <strong>Reporter:</strong>
-                            <span className={styles.username} onClick={() => handleUserLookupById(report.reportedBy.accountId, report.reportedBy.username)}>
-                              {report.reportedBy.username}
-                            </span>
-                            {renderReporterStats(report.reporterStats)}
-                            {renderUserStatusBadges(report.reporterStatus)}
-                          </div>
-                          <div className={styles.userInfo}>
-                            <strong>Reported:</strong>
-                            <span className={styles.username} onClick={() => handleUserLookupById(report.reportedUser.accountId, report.reportedUser.username)}>
-                              {report.reportedUser.username}
-                            </span>
-                            {renderUserStatusBadges(report.reportedUserStatus)}
-                          </div>
-                        </div>
-
-                        <div className={styles.reportReason}>
-                          <span className={styles.reasonBadge}>{report.reason.replace(/_/g, ' ')}</span>
-                          {renderTeamReportContext(report)}
-                        </div>
-
-                        <div className={styles.reportDescription}>
-                          <p>{report.description}</p>
-                        </div>
-
-                        {/* Moderation Info - shown for resolved/dismissed reports */}
-                        {report.reviewedBy?.username && (
-                          <div className={styles.moderationInfo}>
-                            <div className={styles.modInfoHeader}>
-                              <strong>Reviewed by:</strong> {report.reviewedBy.username}
-                              {report.reviewedAt && (
-                                <span className={styles.reviewDate}>
-                                  {' '}on {new Date(report.reviewedAt).toLocaleDateString()}
-                                </span>
-                              )}
-                            </div>
-                            {report.moderatorNotes && (
-                              <div className={styles.modNotes}>
-                                <strong>Internal Notes:</strong>
-                                <p>{report.moderatorNotes}</p>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )})}
-                </div>
+                <ReportList
+                  isGrouped={isGrouped}
+                  groupedReports={groupedReports}
+                  flatReports={flatReports}
+                  highlightedUserId={highlightedUserId}
+                  highlightedReportId={highlightedReportId}
+                  handleUserLookupById={handleUserLookupById}
+                  fetchGameById={fetchGameById}
+                  handleReportAction={handleReportAction}
+                />
               )}
 
               {/* Bottom Pagination */}
@@ -2869,6 +2908,8 @@ export default function ModDashboard({ session }) {
               })()}
             </div>
           )}
+
+          {activeTab === 'earnings' && modPay?.enabled && <ModPayTab session={session} me={modPay} setMe={setModPay} />}
 
           {/* Suspicious 5k Tab */}
           {activeTab === 'suspects' && (

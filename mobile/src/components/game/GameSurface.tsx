@@ -4,13 +4,13 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import {
   Animated,
   Easing,
-  InteractionManager,
   LayoutChangeEvent,
   Platform,
   StyleSheet,
@@ -18,13 +18,14 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { runAfterInteractions } from '../../utils/afterInteractions';
 import { Pressable } from '../ui/SfxPressable';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors } from '../../shared';
 import { t } from '../../shared/locale';
-import { borderRadius, fontSizes, spacing } from '../../styles/theme';
+import { fontSizes, spacing } from '../../styles/theme';
 import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 import { gameUiScale, isTabletSize } from '../../styles/responsive';
 import StreetViewWebView, { StreetViewHandle } from './StreetViewWebView';
@@ -37,13 +38,16 @@ import { useAuthStore } from '../../store/authStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import CountryButtons from './CountryButtons';
 import GameLoadingOverlay from './GameLoadingOverlay';
+import BlinkVeil from './BlinkVeil';
+import { blinkHidesInputs } from '@shared/game/blink';
+import type { BlinkState } from '../../hooks/useBlinkPhase';
 
 /**
  * GameSurface — the shared visual shell for any round-based geo-guessing
  * variant. Owns the polished animations from the classic singleplayer screen
  * (`app/game/[id].tsx`) so onboarding + country-guesser inherit them for free:
  *
- *   • Loading overlay crossfade (200 ms in, 600 ms out after a 400 ms grace)
+ *   • Loading overlay crossfade (200 ms in, 600 ms out after a 90 ms grace)
  *   • Scene fade-in on first reveal (550 ms easeOutCubic)
  *   • Map slide-up spring (friction 10 / tension 80) when result OR mini-map
  *   • Map button row spring (friction 8 / tension 50) when mini-map shown
@@ -171,6 +175,12 @@ interface GameSurfaceProps {
   /** Street View mode flags (web parity): nm = No Move, npz = also frozen. */
   nm?: boolean;
   npz?: boolean;
+  /** Blink mode phase (host-owned); covers the pano with BlinkVeil. */
+  blink?: BlinkState;
+  /** Called after the reload (return to start) button reloads the pano. */
+  onReload?: () => void;
+  /** Reports when the current pano finishes (or restarts) loading. */
+  onPanoLoadedChange?: (loaded: boolean) => void;
 }
 
 /** Fraction of screen height the expanded minimap occupies during gameplay (0–1). */
@@ -187,6 +197,15 @@ export function getExpandedMapHeight(width: number, height: number): number {
     height *
     (width > height ? EXPANDED_MAP_LANDSCAPE_HEIGHT_RATIO : EXPANDED_MAP_HEIGHT_RATIO)
   );
+}
+
+// Animate the clip on the UI thread. Moving the contents by the opposite
+// distance keeps the WebView fixed under the player's finger.
+export function useMapClip(slide: Animated.Value, height: number) {
+  return useMemo(() => [
+    slide.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }),
+    slide.interpolate({ inputRange: [0, 1], outputRange: [-height, 0] }),
+  ], [slide, height]);
 }
 
 // Hint + minimum Guess + collapse arrow + gaps + side padding.
@@ -281,6 +300,9 @@ function GameSurface(
     enableReload = true,
     nm = false,
     npz = false,
+    blink = null,
+    onReload,
+    onPanoLoadedChange,
   }: GameSurfaceProps,
   ref: React.Ref<GameSurfaceHandle>,
 ) {
@@ -303,9 +325,7 @@ function GameSurface(
   // the full-screen show-answer reveal. Add the top inset back so the reveal is
   // genuinely edge-to-edge (harmless overshoot if `height` already covers it).
   const fullMapHeight = height + insets.top;
-  // mapSlideAnim value for the open mini-map. Because mapHeight interpolates to a
-  // CONSTANT full-height range, the mini state is this fraction — so reveal can
-  // animate the height smoothly from mini → full instead of jumping.
+  // Fraction of the full-screen map revealed while placing a pin.
   const miniFraction = fullMapHeight > 0 ? expandedMapHeight / fullMapHeight : 0.5;
 
   // Keep the collapse arrow clear of the top-right HUD on short screens — see
@@ -317,6 +337,11 @@ function GameSurface(
 
   // ── State ──────────────────────────────────────────────────────────────
   const [streetViewLoaded, setStreetViewLoaded] = useState(false);
+  const onPanoLoadedChangeRef = useRef(onPanoLoadedChange);
+  onPanoLoadedChangeRef.current = onPanoLoadedChange;
+  useEffect(() => {
+    onPanoLoadedChangeRef.current?.(streetViewLoaded);
+  }, [streetViewLoaded]);
   const [miniMapShown, setMiniMapShown] = useState(false);
   const [mapMounted, setMapMounted] = useState(false);
 
@@ -328,7 +353,7 @@ function GameSurface(
   // the WebView then mounts behind it and the overlay fades out once it loads.
   const [canMountStreetView, setCanMountStreetView] = useState(false);
   useEffect(() => {
-    const handle = InteractionManager.runAfterInteractions(() => {
+    const handle = runAfterInteractions(() => {
       setCanMountStreetView(true);
     });
     return () => handle.cancel();
@@ -427,7 +452,7 @@ function GameSurface(
   const mapSlideAnim = useRef(new Animated.Value(0)).current;
   const mapBtnsAnim = useRef(new Animated.Value(0)).current;
   const bannerSlideAnim = useRef(new Animated.Value(300)).current;
-  const fabScaleAnim = useRef(new Animated.Value(1)).current;
+  const fabEnterAnim = useRef(new Animated.Value(1)).current;
 
   const hasCompletedInitialReveal = useRef(false);
   const isManualFadeIn = useRef(false);
@@ -455,6 +480,8 @@ function GameSurface(
         useNativeDriver: true,
       }).start();
     } else {
+      // Both renderers report loaded only once the pano has painted, so the
+      // grace matches the committed-preload reveal below.
       fadeOutTimer.current = setTimeout(() => {
         Animated.timing(loadingOpacity, {
           toValue: 0,
@@ -462,7 +489,7 @@ function GameSurface(
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }).start();
-      }, 400);
+      }, 90);
     }
     return () => {
       if (fadeOutTimer.current) clearTimeout(fadeOutTimer.current);
@@ -489,15 +516,6 @@ function GameSurface(
 
   const isCountryVariant = variant === 'country' || variant === 'continent';
 
-  // Map fade — tracks `mapSlideAnim` for pin (height + presence) but for
-  // country / continent we want NO slide-up, NO double-zoom. Snap the
-  // height immediately so the map view occupies its full footprint, and
-  // crossfade its opacity in/out via `mapOpacity`. Round transitions for
-  // country mode use the loading-banner cover, so the map's static height
-  // never produces a jump.
-  // `mapOpacity` runs 0 -> 1 during reveal and drives the scrim's inverse
-  // opacity (max 0.55, not 1). Capping the scrim well below 1 means the
-  // map is partially visible from the very first frame.
   // The pin-variant map keeps its WebView full-screen and only resizes an in-page
   // band on reveal. We hold the clip at its current size until the embed signals —
   // PRECISELY, not on a guessed timer — that the in-page resize is finished, then
@@ -545,12 +563,7 @@ function GameSurface(
   }, [showPanoOnResult]);
 
   const mapOpacity = useRef(new Animated.Value(0)).current;
-  // Result → next-round map exits happen entirely under the loading cover
-  // (beginRoundTransition) and are never meant to be seen — but the cover's
-  // fade-out is native-driven while these exits animate height/opacity on the
-  // JS thread, which the round advance keeps busy. Under that load a 200ms
-  // exit can still be mid-flight when the cover lifts, flashing a sliver of
-  // the result map sliding out. Snap exits instead of animating them.
+  // Snap exits under the loading cover so the previous result never peeks through.
   const wasShowingResult = useRef(false);
   useEffect(() => {
     const exitingResult = wasShowingResult.current && !isShowingResult;
@@ -572,34 +585,20 @@ function GameSurface(
         // Snappy fade-in (still smooth), quick fade-out.
         duration: isShowingResult ? 550 : 260,
         easing: Easing.inOut(Easing.ease),
-        // JS-driven to match the overlay's animated `height` prop on the same
-        // node (mixing native + JS drivers on one view is unsupported).
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
       return;
     }
 
-    // Pin variant. The map WebView is kept FULL-SCREEN at all times (see the map
-    // overlay JSX) and merely clipped to a bottom band while guessing — so the
-    // result reveal is a pure clip change with NO WebView resize. That's what
-    // lets us snap straight to a full-screen map in ONE frame: instant, with no
-    // reflow glitch and no flash. Leaflet then flies to the answer underneath.
-    // The result→next-round exit happens under the loading cover (see
-    // beginRoundTransition) and is snapped, not animated (exitingResult below),
-    // so the height collapse can never outlive the cover.
     mapOpacity.setValue(1);
     if (isShowingResult && !showPanoOnResult) {
-      // Slide the clip up to full ONLY once the embed says its in-page resize is
-      // done (so an un-resized map is never revealed). The embed has pinned the
-      // guessing content in place (no re-center jump), so this is a clean slide
-      // that just reveals more map above — and since the WebView is already
-      // full-size, the height animation does no per-frame re-fit, staying smooth.
+      // Leaflet has anchored the pin before we reveal the rest of the map.
       if (mapRevealReady) {
         Animated.timing(mapSlideAnim, {
           toValue: 1,
           duration: 300,
           easing: Easing.out(Easing.cubic),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }).start();
       }
     } else if (isShowingResult && showPanoOnResult) {
@@ -608,14 +607,14 @@ function GameSurface(
         toValue: 0,
         duration: 300,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     } else if (miniMapShown) {
       Animated.spring(mapSlideAnim, {
         toValue: miniFraction,
         friction: 10,
         tension: 80,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     } else if (exitingResult) {
       // Hidden behind the loading cover — snap (see note above the effect).
@@ -626,10 +625,10 @@ function GameSurface(
         toValue: 0,
         duration: 200,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     }
-  }, [miniMapShown, isShowingResult, isCountryVariant, showPanoOnResult, mapRevealReady]);
+  }, [miniMapShown, isShowingResult, isCountryVariant, showPanoOnResult, mapRevealReady, miniFraction, mapSlideAnim, mapOpacity]);
 
   // Map button row spring.
   // stopAnimation() first so a rapid re-open never stacks on an in-flight
@@ -655,9 +654,9 @@ function GameSurface(
     }
   }, [miniMapShown, isShowingResult]);
 
-  // Banner: fade + gentle slide. useNativeDriver: false because the same
-  // value drives a layout transform that affects touch targets.
+  // Country results share the native map fade. Only the pin banner slides.
   useEffect(() => {
+    if (isCountryVariant) return;
     if (isShowingResult) {
       bannerSlideAnim.setValue(300);
       Animated.timing(bannerSlideAnim, {
@@ -673,30 +672,25 @@ function GameSurface(
       bannerSlideAnim.stopAnimation();
       bannerSlideAnim.setValue(300);
     }
-  }, [isShowingResult]);
+  }, [isShowingResult, isCountryVariant]);
 
-  // FAB pop-in (pin variant only)
+  // FAB grow-in (pin variant only), first appearance only
   useEffect(() => {
     if (variant !== 'pin') return;
     if (!streetViewLoaded || miniMapShown || isShowingResult) return;
     if (fabHasAnimated.current) return;
     fabHasAnimated.current = true;
-    fabScaleAnim.setValue(0);
-    Animated.spring(fabScaleAnim, {
+    fabEnterAnim.setValue(0);
+    Animated.timing(fabEnterAnim, {
       toValue: 1,
-      friction: 5,
-      tension: 80,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
   }, [streetViewLoaded, miniMapShown, isShowingResult, variant]);
 
   // ── Derived ────────────────────────────────────────────────────────────
-  const mapHeight = mapSlideAnim.interpolate({
-    inputRange: [0, 1],
-    // CONSTANT range (not swapped on result) so reveal animates mini→full
-    // smoothly (mapSlideAnim miniFraction → 1) instead of jumping.
-    outputRange: [0, fullMapHeight],
-  });
+  const [clipY, mapY] = useMapClip(mapSlideAnim, fullMapHeight);
 
   const showFab =
     variant === 'pin' && !showLoadingBanner && !miniMapShown && !isShowingResult && !hideInputs;
@@ -712,21 +706,22 @@ function GameSurface(
   const showReload = enableReload;
   const reloadDisabled = showLoadingBanner || isShowingResult || hideInputs;
 
-  // Fade the country-button dock and the FAB in/out instead of hard-mounting
-  // so round transitions do not pop.
+  // Keep the outgoing choices mounted but inert until the native fade finishes.
+  const [countryDockMounted, setCountryDockMounted] = useState(false);
   const inputsFade = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(inputsFade, {
+    if (showCountryInputs) setCountryDockMounted(true);
+    const fade = Animated.timing(inputsFade, {
       toValue: showCountryInputs || showFab ? 1 : 0,
       duration: 280,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
-    }).start();
-  }, [showCountryInputs, showFab]);
-
-  // For non-pin variants on result, show the actual location pin on the map.
-  const actualPosition =
-    isShowingResult && location ? { lat: location.lat, lng: location.long } : undefined;
+    });
+    fade.start(({ finished }) => {
+      if (finished && !showCountryInputs) setCountryDockMounted(false);
+    });
+    return () => fade.stop();
+  }, [showCountryInputs, showFab, inputsFade]);
 
   // For pin variant, also show the player's guess pin on result.
   const computedGuessPosition =
@@ -826,11 +821,11 @@ function GameSurface(
   return (
     <View style={styles.root} onLayout={onRootLayout}>
       <Animated.View
-        style={[StyleSheet.absoluteFillObject, { opacity: sceneOpacity }]}
+        style={[StyleSheet.absoluteFill, { opacity: sceneOpacity }]}
         pointerEvents={scenePointerEvents}
       >
         {/* Street view */}
-        <View style={StyleSheet.absoluteFillObject}>
+        <View style={StyleSheet.absoluteFill}>
           {location && canMountStreetView && (
             <StreetViewWebView
               ref={streetViewRef}
@@ -867,6 +862,7 @@ function GameSurface(
               covered={hostCovered || (isShowingResult && !showPanoOnResult && coverSettled && panoRecovered)}
             />
           )}
+          <BlinkVeil blink={blink} hasGuess={!!guessPosition} mapOpen={miniMapShown} />
         </View>
 
         {/* Top-left / center / right slots — provided by parent. The blue
@@ -877,7 +873,7 @@ function GameSurface(
             <View style={styles.topLeftStack} pointerEvents="box-none">
               {topLeftSlot}
               {showReload && (
-                <ReloadButton disabled={reloadDisabled} onPress={() => streetViewRef.current?.reload()} />
+                <ReloadButton disabled={reloadDisabled} onPress={() => { streetViewRef.current?.reload(); onReload?.(); }} />
               )}
             </View>
           </SafeAreaView>
@@ -888,36 +884,15 @@ function GameSurface(
           </SafeAreaView>
         )}
 
-        {/* Map overlay — for pin variant, animates height (slide-up); for
-            country/continent, the height is snapped to full and the whole
-            overlay fades in (web `mapFadeReveal` parity) — slow & smooth, no
-            slide, no dim. */}
         <Animated.View
           style={[
             styles.mapOverlay,
-            { height: mapHeight },
+            { height: fullMapHeight, transform: [{ translateY: clipY }] },
             isCountryVariant && { opacity: mapOpacity },
           ]}
           pointerEvents={miniMapShown || isShowingResult ? 'auto' : 'none'}
         >
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 0,
-              left: 0,
-              right: 0,
-              // The WebView's native frame is kept FULL-SCREEN and bottom-anchored
-              // at ALL times; the outer clip above reveals only its bottom band
-              // while guessing and snaps to full on result. Because the native
-              // frame never resizes, the result reveal can't produce the WebView's
-              // "content snaps to top:0 then reflows" flicker. The map is drawn into
-              // a bottom band INSIDE the page (mapBandFraction) so the guessing fit
-              // is identical to the old mini-map, and the reveal is just a CSS
-              // expand of an already-full WebView. Full height includes the top
-              // inset so the revealed map reaches under the Android status bar.
-              height: fullMapHeight,
-            }}
-          >
+          <Animated.View style={{ flex: 1, transform: [{ translateY: mapY }] }}>
             {mapMounted && (
               // All variants render the web Leaflet map via the embed WebView.
               // Country/continent place guesses via buttons → interactive=false.
@@ -952,8 +927,7 @@ function GameSurface(
                 onRevealReady={handleRevealReady}
               />
             )}
-          </View>
-
+          </Animated.View>
         </Animated.View>
 
         {/* Pin variant: Guess + collapse buttons above the open mini-map. */}
@@ -1060,7 +1034,7 @@ function GameSurface(
         )}
 
         {/* Pin variant: floating Guess FAB when map is closed. Fades in/out
-            with the rest of the input UI; the spring scale only fires the
+            with the rest of the input UI; the slight grow only runs the
             very first time so re-shows after a result feel light. */}
         {showFab && (
           <Animated.View
@@ -1068,7 +1042,7 @@ function GameSurface(
               styles.guessFab,
               {
                 opacity: inputsFade,
-                transform: [{ scale: fabScaleAnim }],
+                transform: [{ scale: fabEnterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
                 bottom: Math.max(insets.bottom, 20) + 20,
                 // Match singleplayer's `60` minimum so the FAB clears the
                 // WebView's right-edge Street View controls instead of
@@ -1103,7 +1077,7 @@ function GameSurface(
         )}
 
         {/* Country / continent variant: button grid. */}
-        {showCountryInputs && (
+        {(showCountryInputs || countryDockMounted) && (
           <Animated.View
             style={[
               styles.countryDock,
@@ -1112,14 +1086,17 @@ function GameSurface(
                 paddingBottom: Math.max(insets.bottom, spacing.md) + 4,
               },
             ]}
-            pointerEvents="box-none"
+            pointerEvents={showCountryInputs ? 'box-none' : 'none'}
+            accessibilityElementsHidden={!showCountryInputs}
+            importantForAccessibility={showCountryInputs ? 'auto' : 'no-hide-descendants'}
           >
             <CountryButtons
               countries={countryOptions}
               mode={variant === 'continent' ? 'continent' : 'country'}
-              shown
+              // Blink: waits for the reveal to end, then plays its entrance.
+              shown={!blinkHidesInputs(blink)}
               selected={countryPicked}
-              correct={correctAnswer}
+              correct={showCountryInputs ? correctAnswer : null}
               onPress={(answer) => onAnswerCountry?.(answer)}
             />
           </Animated.View>
@@ -1137,12 +1114,7 @@ function GameSurface(
               isCountryVariant && styles.endBannerCountryBg,
               {
                 transform: isCountryVariant ? [] : [{ translateY: bannerSlideAnim }],
-                opacity: isCountryVariant
-                  ? bannerSlideAnim.interpolate({
-                      inputRange: [0, 300],
-                      outputRange: [1, 0],
-                    })
-                  : 1,
+                opacity: isCountryVariant ? mapOpacity : 1,
                 paddingLeft: insets.left,
                 paddingRight: insets.right,
                 paddingBottom: Math.max(insets.bottom, spacing.md),

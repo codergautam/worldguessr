@@ -67,7 +67,6 @@ export default function ForumBridge() {
     }}>
       <style>{`
         @keyframes wgspin { to { transform: rotate(360deg); } }
-        @media (prefers-reduced-motion: reduce) { .wg-spin { animation-duration: 2.4s !important; } }
       `}</style>
       <div style={card}>
         <div style={{ fontSize: '21px', fontWeight: 700, marginBottom: '26px' }}>

@@ -22,6 +22,10 @@ import generateShareText from './utils/generateShareText';
 import sendEvent from './utils/sendEvent';
 import openInStreetView from './utils/openInStreetView';
 import SafeMapContainer from './SafeMapContainer';
+import nameFromCode from './utils/nameFromCode';
+import { quizOf, flagSrc } from './modes/quizClient';
+import { languageName } from './modes/languageName';
+import { loadShapes, shapeFor } from './modes/loadShapes';
 import { fitBoundsAtWholeZoom, flyToBoundsAtWholeZoom } from '@/lib/leafletWholeZoom';
 import { googleTileScale } from '@/lib/googleTileScale';
 
@@ -70,16 +74,6 @@ const ELO_COUNT_DELAY_MS = 250;
  * — mobile's results screen imports the SAME module through its @shared alias,
  * so the two platforms cannot drift into showing different breakdowns for the
  * same game. */
-
-const prefersReducedMotion = () => {
-  try {
-    return typeof window !== 'undefined'
-      && typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch (e) {
-    return false;
-  }
-};
 
 // Component to handle map events and store map reference
 const MapEvents = ({ mapRef, onMapReady, history, onUserInteraction }) => {
@@ -152,7 +146,7 @@ const GameSummary = ({
     // requeue. When set, these replace button1 on the team end screen.
     teamActions = null
 }) => {
-  const { t: text } = useTranslation("common");
+  const { t: text, lang } = useTranslation("common");
   const [activeRound, setActiveRound] = useState(null); // null = no round selected
   const [mapReady, setMapReady] = useState(false);
   const [leafletReady, setLeafletReady] = useState(false);
@@ -311,7 +305,7 @@ const GameSummary = ({
     const delta = newElo - oldElo;
     // ±0 change (a v2 draw between evenly matched players transfers nothing):
     // there is nothing to count, so don't fake a count.
-    if (delta === 0 || prefersReducedMotion()) {
+    if (delta === 0) {
       write(newElo);
       setEloCounting(false);
       return;
@@ -447,6 +441,36 @@ const GameSummary = ({
     </span>
   );
 
+  // Quiz rounds (flags / shapes / languages) have no pano, so their rows show
+  // what stood in for it plus the answer where classic rows offer Street View.
+  // Null for classic rounds. Outlines stay empty until shapes.json lands.
+  const renderQuizTag = (round) => {
+    const quiz = quizOf(round?.mode);
+    if (!quiz) return null;
+    const shape = quiz.stimulus === 'outline' ? shapeFor(round.country) : null;
+    const answer = quiz.target === 'language'
+      ? languageName(round.lang, lang)
+      : nameFromCode(round.country, lang);
+    return (
+      <span className="quizRoundTag">
+        {quiz.stimulus === 'flag' && (
+          <img className="quizThumb" src={flagSrc(round.country, 40)} alt="" />
+        )}
+        {shape && (
+          <svg className="quizThumb" viewBox={shape.viewBox} aria-hidden="true">
+            <path d={shape.d} fillRule="evenodd" fill="currentColor" />
+          </svg>
+        )}
+        {quiz.stimulus === 'text' && round.text && (
+          <span className="quizThumb quizThumb--text" lang={round.lang} dir="auto">
+            {String(round.text || '').slice(0, 24)}
+          </span>
+        )}
+        <span className="quizRoundTag__answer">{answer}</span>
+      </span>
+    );
+  };
+
   // Handle player selection
   const handlePlayerSelect = (playerId) => {
     if (selectedPlayer === playerId) {
@@ -484,6 +508,7 @@ const GameSummary = ({
                 {text("roundNo", {r: index + 1})}
               </span>
               <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                {renderQuizTag(round)}
                 {distance && (
                   <span style={{ color: '#aaa', fontSize: '0.8rem' }}>
                     {formatDistance(distance)}
@@ -843,6 +868,12 @@ const GameSummary = ({
             // saveRoundToHistory); null on rounds from a pre-stamp server.
             teamDamage: roundData.teamDamage ?? null,
             teamDamageMultiplier: roundData.teamDamageMultiplier ?? null,
+            // Quiz rounds: what the round showed, for renderQuizTag.
+            // Undefined on classic rounds.
+            mode: location.mode,
+            country: location.country,
+            lang: location.lang,
+            text: location.text,
             timeTaken: null
           };
         });
@@ -862,6 +893,18 @@ const GameSummary = ({
   // `finalHistory.length` and threw "Cannot access 'finalHistory' before
   // initialization", which Next.js surfaced as a fatal client-side crash.
   const finalHistory = gameHistory;
+
+  // Shapes rounds draw from public/modes/shapes.json (~240 KB), so fetch it
+  // only when one is on screen and re-render once it lands (shapeFor is null
+  // until then).
+  const hasShapeRounds = finalHistory.some((round) => round?.mode === 'shapes');
+  const [, setShapesLoaded] = useState(false);
+  useEffect(() => {
+    if (!hasShapeRounds) return undefined;
+    let cancelled = false;
+    loadShapes().then(() => { if (!cancelled) setShapesLoaded(true); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [hasShapeRounds]);
 
   // ── Team context (2v2 today; any NvM two-team mode). Used by the map pin
   // colors, header summary, round breakdown, final-scores grouping, and
@@ -1215,7 +1258,9 @@ const GameSummary = ({
                           <div>
                             <strong>{text("roundNo", { r: index + 1 })}</strong><br />
                             {text("actualLocation")}
-                            {!isPokiBuild && <div style={{ marginTop: '8px' }}>
+                            {/* Quiz rounds have no pano to open. */}
+                            {!isPokiBuild && !quizOf(round.mode) && (
+                            <div style={{ marginTop: '8px' }}>
                               <button
                                 onClick={() => openInGoogleMaps(round.lat, round.long, round.panoId)}
                                 style={{
@@ -1230,7 +1275,8 @@ const GameSummary = ({
                               >
                                 🗺️ {text("openInMaps")}
                               </button>
-                            </div>}
+                            </div>
+                            )}
                           </div>
                         </Popup>
                       </Marker>
@@ -1420,7 +1466,7 @@ const GameSummary = ({
                   </div>
                 ) : (
                   <div className="elo-container">
-                    <span className="elo-title">{text("elo")}:</span>
+                    <span className="elo-title">{text(isMatchmade2v2 ? "elo2v2Rating" : "elo")}:</span>
                     <div className="elo-display">
                       <span
                         ref={setEloNode}
@@ -1758,7 +1804,8 @@ const GameSummary = ({
                                   ⏱️ {formatTime(myTime)}
                                 </span>
                               )}
-                              {!isPokiBuild && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
+                              {renderQuizTag(round)}
+                              {!isPokiBuild && !quizOf(round.mode) && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
                                 <button
                                   className="gmaps-icon"
                                   onClick={(e) => {
@@ -1860,7 +1907,8 @@ const GameSummary = ({
                                 ⏱️ {formatTime(myData?.timeTaken || round.timeTaken)}
                               </span>
                             )}
-                            {!isPokiBuild && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
+                            {renderQuizTag(round)}
+                            {!isPokiBuild && !quizOf(round.mode) && typeof window !== 'undefined' && window.innerWidth > 1024 && round.lat && round.long && (
                               <button
                                 className="gmaps-icon"
                                 onClick={(e) => {
@@ -2060,14 +2108,17 @@ const GameSummary = ({
                           {text("distance")}: {formatDistance(distance)}
                         </div>
                       )}
-                      {!isPokiBuild && <div className="popup-actions">
+                      {/* Quiz rounds have no pano to open. */}
+                      {!isPokiBuild && !quizOf(round.mode) && (
+                      <div className="popup-actions">
                         <button
                           className="popup-btn gmaps"
                           onClick={() => openInGoogleMaps(round.lat, round.long, round.panoId)}
                         >
                           📍 {text("openInMaps")}
                         </button>
-                      </div>}
+                      </div>
+                      )}
                     </div>
                   </Popup>
                 </Marker>
@@ -2387,7 +2438,8 @@ const GameSummary = ({
                         >
                           {round.points} {text("pts")}
                         </span>
-                        {!isPokiBuild && !isMobile && (
+                        {renderQuizTag(round)}
+                        {!isPokiBuild && !isMobile && !quizOf(round.mode) && (
                           <button
                             className="gmaps-icon"
                             onClick={(e) => {

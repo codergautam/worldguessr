@@ -16,6 +16,7 @@ import StampLedger from './models/StampLedger.js';
 import StampQuests from './models/StampQuests.js';
 import UserStatsService from './components/utils/userStatsService.js';
 import { purgeUserCascade } from './serverUtils/purgeUserCascade.js';
+import { runModPay } from './serverUtils/modPay/weeks.js';
 import { scheduleAligned, nextUtcMidnight } from './serverUtils/scheduleAligned.js';
 import { dayKeyUTC } from './serverUtils/stamps/periods.js';
 // Timers go through safeInterval so one throwing job cannot take the whole cron
@@ -651,6 +652,20 @@ const startStampsPeriodRolloverTimers = () => {
 };
 
 startStampsPeriodRolloverTimers();
+
+// ============================================================================
+// MOD PAY (daily 00:00 UTC)
+// Freezes each finished pay week (24h after it ends) and creates the monthly
+// payouts once every week of a month is frozen. Idempotent, so the missed-run
+// recovery pass is safe. Off while TREMENDOUS_API_KEY is empty.
+// ============================================================================
+
+const runModPayJob = async () => {
+  const r = await runModPay();
+  if (r.enabled) console.log(`[CRON:modPay] Froze ${r.frozen} week(s), created ${r.created} payout(s)`);
+};
+
+startAlignedJob('modPay', nextUtcMidnight, dayKeyUTC, runModPayJob);
 
 // ============================================================================
 // STAMP LEDGER RECONCILIATION SWEEP (every 5 minutes)

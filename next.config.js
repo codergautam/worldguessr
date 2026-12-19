@@ -6,8 +6,6 @@ import path from 'path';
 import process from 'process';
 import { execSync } from 'child_process';
 
-const pathBuilder = (subpath) => path.join(process.cwd(), subpath);
-
 // Get commit hash and build time
 const getCommitHash = () => {
     try {
@@ -69,7 +67,25 @@ const nextConfig = {
         // components/utils/ratingFlags.js, so the client gets the right value
         // by construction and this forward is no longer needed.
     },
-    webpack: (config, { webpack }) => {
+    webpack: (config, { dev }) => {
+        // The quiz kit imports its map from "maplibre-gl"; WorldGuessr's own
+        // globe engine stands in for it.
+        config.resolve.alias = { ...config.resolve.alias, 'maplibre-gl$': path.join(__dirname, 'lib/globe/index.js') };
+        // @mapfinder/quiz-kit is a vendored tarball that gets swapped in place
+        // during development. webpack treats node_modules packages as immutable
+        // (keyed by name + version), so a swapped build would never reach a
+        // running dev server; hash the kit by content instead. Dev only.
+        if (dev) {
+            config.snapshot = {
+                ...config.snapshot,
+                managedPaths: [/^(.+?[\\/]node_modules[\\/](?![\s\S]*@mapfinder[\\/]quiz-kit)(@.+?[\\/])?.+?)[\\/]/],
+            };
+            // Next ignores all of node_modules in its watcher; watch the kit alone.
+            config.watchOptions = {
+                ...config.watchOptions,
+                ignored: /[\\/](\.git|\.next[^\\/]*)[\\/]|[\\/]node_modules[\\/](?![\s\S]*@mapfinder[\\/]quiz-kit)/,
+            };
+        }
         return config
     },
     sassOptions: {

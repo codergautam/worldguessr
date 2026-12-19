@@ -268,8 +268,7 @@ const GLOWS = [...SOLID_GLOWS].sort(byPriceAsc);
 //             longer promote these into a featured band with a bigger card:
 //             one card size, one shelf, sorted by price like everything else.
 //
-// glowDark/glowLight are the STATIC fallback: what reduced-motion users, the
-// mobile app and the embed bundle actually see. They are the sku's identity at
+// glowDark/glowLight are the STATIC fallback: what the embed bundle uses. They are the sku's identity at
 // rest, so they follow the same discipline as the static palette — vivid and
 // hue-separated, never pastel. A pastel at a 20px radius blooms to white
 // against white text and every hue collapses into the same pale smear.
@@ -314,7 +313,7 @@ const GLOWS = [...SOLID_GLOWS].sort(byPriceAsc);
 const ANIMATED_GLOWS = [
   { sku: 'glow_ember_flame',     name: 'Blaze', price: 2500, glowDark: '#FF7D1A', glowLight: '#DC6409' },
   // Was #F0ABFC (fuchsia-300). That is a pastel, and the pastel is what the
-  // mobile app and every reduced-motion user got — a white smear where the
+  // mobile app got — a white smear where the
   // 2,500-Stamp spectrum should be. The animation on web was never the problem;
   // the thing it falls back TO was. Same hue, saturated.
   //

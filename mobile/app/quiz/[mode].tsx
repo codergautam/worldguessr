@@ -1,0 +1,139 @@
+/**
+ * One quiz run (Countries, Shapes, Capitals, States, ...): web's round
+ * screens in QuizWebView. This screen keeps what a run leaves behind: the best
+ * score, the storeGame save for a signed-in player, the ad between runs.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Redirect, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { bestId, type QuizRunBody } from '@shared/modes/run';
+import { useQuizCountry } from '../../src/components/quiz/useQuizCountry';
+import { useSoloPresence } from '../../src/hooks/useWebSocket';
+import { defaultRegion, playChoice, quizOf } from '@shared/modes/client';
+import QuizWebView from '../../src/components/quiz/QuizWebView';
+import BackButton from '../../src/components/ui/BackButton';
+import SiteBackground from '../../src/components/SiteBackground';
+import { api } from '../../src/services/api';
+import { markGameFinished, runGameInterstitial } from '../../src/services/ads';
+import { readBests, saveBest, type QuizBests } from '../../src/services/quizStore';
+import { useAuthStore } from '../../src/store/authStore';
+
+// `veil`: the hub lays this gradient over its dim in its column layouts; the
+// run repeats it so fading in over the hub never brightens the photo.
+type HubRun = { mode: string; region: string; islands: boolean; standby: boolean; veil: boolean; exit: () => void };
+export const QUIZ_HUB_VEIL = ['rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.6)'] as const;
+
+export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
+  const router = useRouter();
+  const navigation = useNavigation();
+  const [active, setActive] = useState(navigation.isFocused());
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ mode: string; region?: string; islands?: string }>();
+  const { mode, region } = hub ?? params;
+  const standby = !!hub?.standby;
+  const [playing, setPlaying] = useState(false);
+  useSoloPresence(playing);
+  const onExit = useCallback(() => router.back(), [router]);
+  const exit = hub?.exit ?? onExit;
+  const countryCode = useQuizCountry();
+  const secret = useAuthStore((s) => s.secret);
+  const [bests, setBests] = useState<QuizBests | null>(null);
+
+  useEffect(() => {
+    readBests().then(setBests);
+  }, []);
+
+  // A solo run has nothing to lose: the X and Android back leave without asking.
+  useFocusEffect(useCallback(() => {
+    setActive(true);
+    if (standby) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      exit();
+      return true;
+    });
+    return () => { sub.remove(); setActive(false); };
+  }, [exit, standby]));
+
+  const savedRuns = useRef(0);
+  const onRun = useCallback((body: QuizRunBody) => {
+    if (!secret || !navigation.isFocused()) return;
+    const before = useAuthStore.getState().user;
+    const savedBefore = savedRuns.current;
+    // Match api/storeGame.js. Races send finds instead of scored rounds.
+    const { race } = body;
+    const earned = race
+      ? race.first * 10 + (race.count - race.first) * 4
+      : body.rounds.reduce((sum, r) => sum + Math.min(20, Math.floor((r.points || 0) / 50)), 0);
+    const xp = Math.min(500, earned);
+    return api.storeGame(secret, body)
+      .then(({ success, rank }) => {
+        const auth = useAuthStore.getState();
+        if (!success || auth.secret !== secret) return;
+        // A profile refresh can see the save before its rank arrives. Exclude
+        // other runs that finished saving in the meantime (Play Again).
+        const otherRuns = savedRuns.current - savedBefore;
+        savedRuns.current++;
+        if (before && auth.user && auth.user.totalGamesPlayed > before.totalGamesPlayed + otherRuns &&
+            auth.user.totalXp >= before.totalXp + xp) return rank;
+        auth.applyGameResult({ xp, gamesPlayed: 1 });
+        return rank;
+      })
+      .catch(() => undefined);
+  }, [navigation, secret]);
+
+  // A new best is saved and kept in this screen too, so a page that the OS
+  // reloads gets the new record, not the one read at mount.
+  const onBest = useCallback((m: string, total: number, board?: string) => {
+    if (!navigation.isFocused()) return;
+    saveBest(m, total, board);
+    setBests((b) => (b ? { ...b, [bestId(m, board)]: total } : b));
+  }, [navigation]);
+
+  const onRunEnd = useCallback(() => {
+    if (!navigation.isFocused()) return;
+    setPlaying(false);
+    markGameFinished();
+  }, [navigation]);
+  const onPlayAgain = useCallback(() => {
+    if (!navigation.isFocused()) return Promise.resolve();
+    return runGameInterstitial('singleplayer').finally(() => {
+      if (navigation.isFocused()) setPlaying(true);
+    });
+  }, [navigation]);
+
+  if (!quizOf(mode)?.enabled) return <Redirect href="/quiz" />;
+  const choice = playChoice(mode, region ?? defaultRegion(mode, countryCode), hub?.islands ?? (params.islands === '1'));
+
+  return (
+    <View style={styles.fill}>
+      <SiteBackground style={StyleSheet.absoluteFill} />
+      <View style={styles.dim} pointerEvents="none" />
+      {hub?.veil && <LinearGradient colors={QUIZ_HUB_VEIL} style={StyleSheet.absoluteFill} pointerEvents="none" />}
+      {active && (
+        <QuizWebView
+          mode={mode}
+          region={choice.region}
+          islands={choice.islands}
+          bests={bests}
+          standby={standby}
+          onReady={() => setPlaying(true)}
+          onBest={onBest}
+          onRun={onRun}
+          onRunEnd={onRunEnd}
+          onPlayAgain={onPlayAgain}
+          onExit={exit}
+        />
+      )}
+      {/* In the band the kit keeps clear above its cards for the host's navbar. */}
+      <BackButton onPress={exit} style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,.5)' },
+  back: { position: 'absolute' },
+});
