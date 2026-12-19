@@ -191,7 +191,8 @@ describe('ranked 2v2 rating at game end', () => {
 it.each([
   ['2v2 lobby', { is2v2Lobby: true }, 1005, 1005],
   ['team duel', { teamDuel: true, public: true }, 1005, 1005],
-  ['first 2v2 lobby', { is2v2Lobby: true }, null, 1000],
+  ['first 2v2 lobby', { is2v2Lobby: true }, null, 500],
+  ['first team duel', { teamDuel: true, public: true }, null, 500],
   ['regular party', {}, 1005, 1000],
 ])('shows the right rating in the %s roster', (_, options, elo2v2, expected) => {
   const game = new Game('room', options);

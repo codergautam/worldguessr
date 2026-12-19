@@ -40,7 +40,7 @@ import { players, games, disconnectedPlayers, playersInQueue } from '../serverUt
 import Memsave from '../models/Memsave.js';
 import { getLeague, getLeagueBelow, getStrictFloor, getActiveLeagues } from '../components/utils/leagues.js';
 import {
-  ENTRY_RATING, calculateTransfer, calculateTeamTransfer
+  ENTRY_RATING, rating2v2, calculateTransfer, calculateTeamTransfer
 } from '../components/utils/eloSystem.js';
 import {
   windowFor, ratingRangeFor, chooseDuelPairs,
@@ -517,7 +517,7 @@ function stampRatingV2(game, p1, p2) {
  *   game.ratingTeam = { old: { [playerId]: rating }, accountIds: { [playerId] },
  *                       outcomes: { a, b, draw } -> { [playerId]: delta } }
  *
- * An account's first ranked 2v2 is seeded from its 1v1 rating. Only local
+ * An account's first ranked 2v2 starts at ENTRY_RATING. Only local
  * bot testing can rate a match without four accounts.
  *
  * Synchronous for the same reason as stampRatingV2: it runs inside the
@@ -538,7 +538,7 @@ function stampTeamRating(game, rosterA, rosterB) {
     const src = fresh.get(String(p.accountId)) || p;
     return {
       id: p.id,
-      rating: Number.isFinite(src.elo2v2) ? src.elo2v2 : (Number.isFinite(src.elo) ? src.elo : ENTRY_RATING),
+      rating: rating2v2(src),
       ratedGames: Number(src.ratedGames2v2) || 0,
     };
   };
@@ -3436,15 +3436,6 @@ try {
       });
     }
     return entries;
-  }
-
-  // The rating a player is matched on in 2v2. An account that has never played
-  // ranked 2v2 is seeded from its 1v1 rating (see stampTeamRating), so that is
-  // also what it is matched on.
-  function rating2v2(sock) {
-    if (Number.isFinite(sock?.elo2v2)) return sock.elo2v2;
-    if (Number.isFinite(sock?.elo)) return sock.elo;
-    return ENTRY_RATING;
   }
 
   // Queue every connected member of a staging lobby for 2v2 — the single

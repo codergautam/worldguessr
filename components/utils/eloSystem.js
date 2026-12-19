@@ -52,6 +52,10 @@ export const RATING_FLOOR = 100;
 // Where a brand-new account starts before placements have run.
 export const ENTRY_RATING = 500;
 
+// A player's ranked 2v2 rating. An account that has never played ranked 2v2
+// starts there at ENTRY_RATING, not at its 1v1 rating.
+export const rating2v2 = (p) => (Number.isFinite(p?.elo2v2) ? p.elo2v2 : ENTRY_RATING);
+
 // The migrated old-default mass: Season 0's default rating (1000) as the
 // Aug 12 2026 migration converted it. VERIFIED, NOT ASSUMED — it is a
 // declared knot in data/elo-conversion-map.json ({"old":1000,"new":670}) and

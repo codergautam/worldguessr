@@ -149,6 +149,7 @@ export function createBotPlayer({ placement = false } = {}) {
   bot.username = placement ? 'PlacementBot' : makeBotUsername();
   bot.accountId = null;
   bot.elo = makeBotElo();
+  bot.elo2v2 = bot.elo; // 2v2 rosters show a varied rating, not ENTRY_RATING
   bot.countryCode = !placement && BOT_FLAGS_ENABLED ? makeBotCountryCode() : null;
   bot.teamSupport = true;
   players.set(bot.id, bot);

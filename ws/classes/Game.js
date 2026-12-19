@@ -16,7 +16,7 @@ import { setElo, setElo2v2, applyPlacementSeed, duelCounterIncs } from "../../ap
 import PairWins from "../../models/PairWins.js";
 import { duoResults, recordDuoResults } from "../../serverUtils/duos.js";
 import { bumpPairWins, pairWins2v2Id } from "../matchmakingV2.js";
-import { RATING_FLOOR, clampRating, placementSeed } from "../../components/utils/eloSystem.js";
+import { RATING_FLOOR, clampRating, placementSeed, rating2v2 } from "../../components/utils/eloSystem.js";
 import { getLeague } from "../../components/utils/leagues.js";
 
 // How long finishSoloDuel will wait for the anti-farm pair-decay read before
@@ -370,9 +370,9 @@ export default class Game {
     // BEFORE playerObj so the `player add` broadcast already carries the team
     // (covers lobby joins, mid-game joins, and end-state joins alike).
     if (this.teamGame && team !== 'a' && team !== 'b') team = this.autoAssignTeam();
-    // The 2v2 lobby and match show the same rating. A first-time player is
-    // seeded from its 1v1 rating, so that is what it shows.
-    const shownElo = (this.is2v2Lobby || this.teamDuel) && Number.isFinite(player.elo2v2) ? player.elo2v2 : player.elo;
+    // The 2v2 lobby and match show the 2v2 rating (ENTRY_RATING before the
+    // first rated 2v2). Guests carry no rating and show none.
+    const shownElo = (this.is2v2Lobby || this.teamDuel) && player.elo != null ? rating2v2(player) : player.elo;
     const playerObj = {
       username: player.username,
       accountId: player.accountId,

@@ -346,3 +346,4 @@ These repository-specific rules are additional non-negotiables:
 - In the native quiz share sheet, separate the result and quiz name with a plain hyphen ("1:23.4 - Asia Map Quiz"). Keep the full challenge and URL in the message.
 - Keep the web menu’s NEW! badge close to Quizzes with compact padding. Center the pill on the visible letters, which sit slightly below the flex row’s center. (Corrected 2026-12-18.)
 - Party login takes over idle sessions. Check actual roster seats, queues and solo play. Preserve socket verification across lobby and game resets, and report solo play only after a replay ad finishes.
+- An account with no 2v2 rating shows, is matched on and starts its first rated 2v2 at 500 (`ENTRY_RATING`, through `rating2v2` in `components/utils/eloSystem.js`), never its 1v1 rating. (Corrected 2026-12-19.)
