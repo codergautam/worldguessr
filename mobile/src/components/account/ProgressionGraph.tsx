@@ -60,7 +60,7 @@ function Plot({ points, axis, moving, rank, mode, onChartTouch, width, height }:
   // The highest point of a rating line carries a flag.
   let best = 0;
   points.forEach((point, index) => { if (point.y > points[best].y) best = index; });
-  const flag = peak && !points[best].edge && points.length >= 3 && width > 0 ? {
+  const flag = peak && !moving && !points[best].edge && points.length >= 3 && width > 0 ? {
     x: x(points[best].x), y: y(points[best].y),
     text: t('eloBest') + ' ' + points[best].y.toLocaleString(lang),
   } : null;

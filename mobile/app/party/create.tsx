@@ -198,7 +198,7 @@ export default function PartyCreateScreen() {
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
             <Ionicons name="close" size={24} color={colors.white} />
           </Pressable>
-          <Text style={styles.headerTitle}>{t(mode === '2v2' ? 'twovtwoTeamLobby' : 'yourPrivateGame')}</Text>
+          <Text style={styles.headerTitle}>{t(mode === '2v2' ? 'twovtwo' : 'yourPrivateGame')}</Text>
           <View style={{ width: 40 }} />
         </View>
 

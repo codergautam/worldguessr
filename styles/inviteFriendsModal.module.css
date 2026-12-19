@@ -1,0 +1,155 @@
+.root:global(.react-responsive-modal-root) { z-index: 2010; }
+
+.dialog:global(.react-responsive-modal-modal) {
+  display: inline-flex;
+  flex-direction: column;
+  width: min(348px, 100% - 24px);
+  max-height: calc(100% - 24px);
+  margin: 12px;
+  padding: 16px min(4.5vw, 18px) 18px;
+  gap: 12px;
+  background: #102b1c;
+  border-radius: 18px;
+  color: white;
+}
+
+.header, .field, .share, .field button, .list li, .invite, .invite span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header { flex: none; justify-content: space-between; }
+.header button { background: transparent; }
+.share, .field button, .invite {
+  justify-content: center;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.form { flex: none; }
+.field {
+  background: #ffffff15;
+  border-radius: 12px;
+  padding: 4px 4px 4px 12px;
+  transition: background-color .2s;
+}
+.field:focus-within { background: #ffffff22; }
+.field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  font-size: 1rem;
+  color: white;
+  background: transparent;
+  outline: none;
+}
+.field input::placeholder { color: #ffffffb8; font-size: clamp(.75rem, 3.8vw, .92rem); }
+.field button {
+  width: 36px;
+  height: 36px;
+  font-size: 1.1rem;
+  background: #218747;
+}
+.field button:disabled { background-color: #ffffff15; cursor: default; transform: none; box-shadow: none; }
+.form p { margin-top: 8px; font-size: .85rem; }
+.status { text-align: center; color: #ffffffb3; font-size: .88rem; }
+
+.dialog.empty {
+  padding: 24px min(5vw, 24px) 28px;
+  gap: 24px;
+}
+.empty .field { padding: 5px 5px 5px 16px; }
+.empty .field button { width: 42px; height: 42px; }
+.empty .field button:disabled { background: transparent; color: #ffffffbf; }
+.dialog.empty .share { min-height: 52px; border-radius: 12px; }
+.empty .share:not(:hover) { box-shadow: 0 4px #105e31; }
+
+.list {
+  position: relative;
+  min-height: 0;
+  max-height: 276px;
+  margin-right: -8px;
+  padding: 0 8px 0 0;
+  list-style: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+.list::-webkit-scrollbar { width: 4px; }
+.list::-webkit-scrollbar-thumb { border-radius: 4px; background: #ffffff50; }
+@media (max-height: 335px) {
+  .list { max-height: 92px; }
+}
+/* Keep glows visible vertically without adding their padding to the scroll range. */
+.list :global(.wg-name-clip) {
+  margin-block: 0;
+  padding-block: 0;
+  overflow: clip visible;
+}
+.list li {
+  min-height: 38px;
+  font-weight: 500;
+  font-size: .95rem;
+}
+.list li::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffffff50;
+  transition: background-color .2s;
+}
+.list li[data-online="true"] { min-height: 46px; }
+.list li[data-online="true"]::before { background: #4ade80; }
+.lastSeen {
+  flex: none;
+  margin-left: auto;
+  text-align: right;
+  max-width: 62%;
+  text-wrap: balance;
+  font-size: .8rem;
+  font-weight: 400;
+  color: #ffffffad;
+}
+
+.invite {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+  min-width: 86px;
+  min-height: 32px;
+  padding: 6px 10px;
+  background: #60a5fa;
+  color: #0b1410;
+  transform-origin: right;
+  transition: background-color .3s, transform .3s;
+}
+.invite:hover:enabled { background: #8bc0ff; transform: scale(1.05); }
+.invite:disabled { cursor: default; }
+.invite span { color: inherit; transition: opacity .15s; }
+.invite[data-sent="true"] { background: #4ade80; }
+.invite[data-sent="true"] span { opacity: 0; }
+.invite > svg { position: absolute; animation: confirm .2s ease-out; }
+
+.dialog .share {
+  margin-top: auto;
+  flex: none;
+  min-height: 44px;
+  padding: 6px 10px;
+  background: #218747;
+  font-size: clamp(.8rem, 4vw, .95rem);
+}
+.share svg { flex: none; font-size: 1.2rem; }
+.dialog .share:hover, .field button:hover:enabled { background-color: #259e50; }
+
+.form p, .list li, .lastSeen, .invite { animation: appear .22s ease-out; }
+@keyframes appear {
+  from { opacity: 0; }
+}
+@keyframes confirm {
+  from { opacity: 0; transform: scale(.65); }
+}

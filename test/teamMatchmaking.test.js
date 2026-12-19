@@ -3,7 +3,7 @@ import Game from '../ws/classes/Game.js';
 import { games, players } from '../serverUtils/states.js';
 import {
   chooseTeammates, chooseTeamPairs, teamWindowFor, pairWins2v2Id,
-  TEAM_OPEN_MS, TEAM_REMATCH_COOLDOWN_MS,
+  TEAM_OPEN_MS, TEAM_REMATCH_COOLDOWN_MS, TEAM_WINDOW_STEP, TEAM_WIDEN_EVERY_MS,
 } from '../ws/matchmakingV2.js';
 
 const NOW = 1_000_000;
@@ -78,16 +78,16 @@ describe('chooseTeammates', () => {
 });
 
 describe('teamWindowFor', () => {
-  it('widens every second and opens completely at five seconds', () => {
-    expect([0, 999, 1000, 2000, 3000, 4000, 4999, 5000].map(teamWindowFor))
-      .toEqual([250, 250, 500, 750, 1000, 1250, 1250, Infinity]);
+  it('starts at 100, widens by 50 every three seconds and opens completely at fifteen', () => {
+    expect([0, 2999, 3000, 6000, 9000, 12000, 14999, 15000].map(teamWindowFor))
+      .toEqual([100, 100, 150, 200, 250, 300, 300, Infinity]);
   });
 });
 
 describe('chooseTeamPairs', () => {
   it('pairs the oldest entry with the closest rating, not the next in line', () => {
     const pairs = chooseTeamPairs(
-      [entry('old', 1000, 5000), entry('far', 1200), entry('near', 1030)],
+      [entry('old', 1000, TEAM_OPEN_MS), entry('far', 1200), entry('near', 1030)],
       { now: NOW },
     );
     expect(keys(pairs)).toEqual([['old', 'near']]);
@@ -98,6 +98,12 @@ describe('chooseTeamPairs', () => {
     expect(pairs).toEqual([]);
   });
 
+  it('holds two teams 400 apart until one has waited fifteen seconds', () => {
+    const pair = (wait) => chooseTeamPairs([entry('a', 800, wait), entry('b', 1200)], { now: NOW });
+    expect(pair(TEAM_OPEN_MS - 1)).toEqual([]);
+    expect(pair(TEAM_OPEN_MS)).toHaveLength(1);
+  });
+
   it('pairs any two teams once either side has waited the open time', () => {
     const pairs = chooseTeamPairs(
       [entry('a', 600, TEAM_OPEN_MS), entry('b', 2200)],
@@ -106,12 +112,13 @@ describe('chooseTeamPairs', () => {
     expect(keys(pairs)).toEqual([['a', 'b']]);
   });
 
-  it.each([1, 2, 3, 4, 5])('admits the next gap at second %i for either waiting team', second => {
+  it.each([1, 2, 3, 4])('admits the next gap after step %i for either waiting team', step => {
+    const at = step * TEAM_WIDEN_EVERY_MS;
     const pair = (wait) => chooseTeamPairs(
-      [entry('a', 600), entry('b', 600 + second * 250 + 1, wait)], { now: NOW },
+      [entry('a', 600), entry('b', 600 + 100 + step * TEAM_WINDOW_STEP, wait)], { now: NOW },
     );
-    expect(pair(second * 1000 - 1)).toEqual([]);
-    expect(pair(second * 1000)).toHaveLength(1);
+    expect(pair(at - 1)).toEqual([]);
+    expect(pair(at)).toHaveLength(1);
   });
 
   describe('rematch block', () => {

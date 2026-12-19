@@ -80,7 +80,7 @@ function useMatch(query) {
   return on;
 }
 
-export default function QuizzesPage({ secret, countryCode: playerCountry, initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
+export default function QuizzesPage({ secret, onLogin, countryCode: playerCountry, initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
   const { t: text, lang } = useTranslation('common');
   const [mode, setMode] = useState(() => (QUIZ_IDS.includes(initialMode) ? initialMode : ORDER[0]));
   // The chosen region of each list (regionStoreKey): the continents, shared
@@ -672,7 +672,7 @@ export default function QuizzesPage({ secret, countryCode: playerCountry, initia
   };
 
   const { topButton, topDialog } = useQuizLeaderboard({
-    secret, mode, region, islands, onPlay: () => play(mode), busy, iconOnly: narrow, openPicker, leavePicker,
+    secret, onLogin, mode, region, islands, onPlay: () => play(mode), busy, iconOnly: narrow, openPicker, leavePicker,
   });
 
   return (

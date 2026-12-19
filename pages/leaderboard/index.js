@@ -525,14 +525,18 @@ const Leaderboard = ({ }) => {
 
             <div className={styles.leaderboardList}>
               {(leaderboardData?.leaderboard?.length > 0 || activityDays > 0) && (
-                <h2 className={styles.sectionLabel}>{boardHeading}</h2>
+                <h2 className={styles.sectionLabel}>{result.forCountry
+                  ? withFallback(text, 'leaderboardInCountry', '{{heading}} in {{country}}', {
+                    heading: boardHeading, country: nameFromCode(result.forCountry, lang) || result.forCountry,
+                  })
+                  : boardHeading}</h2>
               )}
               {activityDays > 0 && (
                 <div className={styles.activityLine}>
                   <span key={String(view.showInactive)} className={styles.activityLabel}>
                     {view.showInactive
                       ? withFallback(text, 'leaderboardInactiveShown', 'This view includes inactive players.')
-                      : withFallback(text, 'leaderboardInactiveNote', "Players who haven't played a ranked game in the last {{days}} days aren't shown.", { days: activityDays })}
+                      : withFallback(text, 'leaderboardInactiveNote', "Played ranked in the last {{days}} days", { days: activityDays })}
                   </span>
                   <button type="button" onClick={() => switchView({ showInactive: !view.showInactive })}>
                     <span key={String(view.showInactive)} className={styles.activityLabel}>

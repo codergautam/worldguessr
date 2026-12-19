@@ -161,7 +161,7 @@ export default function EloView({ eloData, session, isPublic = false, username =
                         {rated ? (
                             <ProfileScore value={rating} unit={text('elo')} sizeDigits={sizeDigits} />
                         ) : (
-                            <div className="elo-unrated elo-rise">{text('eloUnrated2v2')}</div>
+                            <div className="elo-unrated elo-rise">{text(isPublic ? 'eloUnrated2v2Public' : 'eloUnrated2v2')}</div>
                         )}
                         {!team && (
                             <strong key="league" className={`elo-hero-league elo-rise${current.name === LEGEND_NAME ? ' elo-track-legend' : ''}`}>

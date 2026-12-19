@@ -148,7 +148,7 @@ export default function EloTab({
             <ProfileScore value={eloData.elo2v2} unit={t('elo')} sizeDigits={sizeDigits} />
             <RecordBar team wins={eloData.team2v2_wins ?? 0} draws={eloData.team2v2_tied ?? 0} losses={eloData.team2v2_losses ?? 0}
               streak={visibleStreak(eloData.winStreak2v2)} />
-          </> : <Text style={styles.unrated}>{t('eloUnrated2v2')}</Text>}
+          </> : <Text style={styles.unrated}>{t(isPublic ? 'eloUnrated2v2Public' : 'eloUnrated2v2')}</Text>}
         </Reanimated.View>
       </View>
       {soloRank > 0 && (

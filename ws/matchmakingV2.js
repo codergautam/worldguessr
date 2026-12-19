@@ -443,13 +443,18 @@ export function chooseTeammates(solos) {
   return pairs;
 }
 
-export const TEAM_WINDOW_START = 250;
-export const TEAM_OPEN_MS = 5000;
+// Team-average gap allowed: 100 at first, 50 wider every 3s (300 from 12s),
+// then any rating from 15s, so every duo gets a fair search before the queue
+// gives up on fairness.
+export const TEAM_WINDOW_START = 100;
+export const TEAM_WINDOW_STEP = 50;
+export const TEAM_WIDEN_EVERY_MS = 3000;
+export const TEAM_OPEN_MS = 15000;
 
 export function teamWindowFor(waitedMs) {
   const waited = Number.isFinite(waitedMs) && waitedMs > 0 ? waitedMs : 0;
   if (waited >= TEAM_OPEN_MS) return Infinity;
-  return TEAM_WINDOW_START * (1 + Math.floor(waited / 1000));
+  return TEAM_WINDOW_START + TEAM_WINDOW_STEP * Math.floor(waited / TEAM_WIDEN_EVERY_MS);
 }
 
 // A duo never meets the duo it just played until both have waited this long,

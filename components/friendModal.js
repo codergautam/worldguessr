@@ -31,7 +31,7 @@ function FriendName({ friend }) {
             href={`/user?u=${encodeURIComponent(friend.name)}`}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ color: 'inherit', textDecoration: 'underline' }}
+            style={{ color: 'inherit', textDecoration: 'none' }}
         >
             {label}
         </Link>

@@ -71,7 +71,7 @@ const isQuizPath = (p) => isHubPath(p) || !!quizModeFromPath(p) || !!landingFrom
 // party's own Back, session for saving).
 export function useQuizScreens({
   screen, setScreen, initialScreen, skipUrlSync, inGame, partyMode,
-  session, partyEnabled, startParty, joinParty, midgameAd,
+  session, onLogin, partyEnabled, startParty, joinParty, midgameAd,
 }) {
   const { t: text } = useTranslation('common');
   // { mode, region, islands } on the 'quiz' screen. A landing page
@@ -306,13 +306,14 @@ export function useQuizScreens({
                 onPlaying={onSoloPlaying}
               />
               {solo?.landing && !introLeft && (
-                <QuizIntro run={solo} page={landingPage} secret={session?.token?.secret} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />
+                <QuizIntro run={solo} page={landingPage} secret={session?.token?.secret} onLogin={onLogin} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />
               )}
             </div>
           )}
           {(screen === HUB || hubBootRef.current) && (
             <QuizzesPage
               secret={session?.token?.secret}
+              onLogin={onLogin}
               countryCode={quizCountry(session)}
               // Arrived on /quizzes itself: the page explains itself below the hub.
               landing={initialScreen === HUB && !skipUrlSync}

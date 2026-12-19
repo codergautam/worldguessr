@@ -19,11 +19,37 @@ const isMainSite = process.env.NEXT_PUBLIC_COOLMATH !== 'true' && process.env.NE
   && process.env.NEXT_PUBLIC_GAMEDISTRIBUTION !== 'true' && process.env.NEXT_PUBLIC_6X !== 'true'
   && process.env.NEXT_PUBLIC_SCHOOLGUESSR !== 'true';
 
+function MapBanner({ data }) {
+  const [locations] = useState(() => {
+    const points = [...new Set(data.map(({ lat, lng }) => `${lat},${lng}`))];
+    for (let i = points.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [points[i], points[j]] = [points[j], points[i]];
+    }
+    return points;
+  });
+  const [current, setCurrent] = useState(0);
+  const [loaded, setLoaded] = useState(-1);
+
+  // Keep the incoming iframe mounted when it becomes the visible one.
+  // Google fires load before the panorama tiles finish painting.
+  const frames = locations.length > 1 && loaded >= current ? [current, current + 1] : [current];
+  return frames.map(index => (
+    <iframe
+      key={index}
+      className={index === current ? styles.iframe : `${styles.iframe} ${styles.incoming} ${loaded === index ? styles.ready : ''}`}
+      loading="lazy"
+      allowFullScreen
+      referrerPolicy="no-referrer-when-downgrade"
+      src={`//www.google.com/maps/embed/v1/streetview?key=AIzaSyA2fHNuyc768n9ZJLTrfbkWLNK3sLOK-iQ&location=${locations[index % locations.length]}&fov=60`}
+      onLoad={() => setLoaded(last => Math.max(last, index))}
+      onAnimationEnd={() => setCurrent(index)}
+    />
+  ));
+}
+
 export default function MapPage({ }) {
   const router = useRouter();
-  const [currentLocationIndex, setCurrentLocationIndex] = useState(0);
-  const [locationUrls, setLocationUrls] = useState([]);
-  const [fadeClass, setFadeClass] = useState(styles.iframe);
   const { t: text } = useTranslation('common');
   const [mapData, setMapData] = useState({});
   const [launching, setLaunching] = useState(false);
@@ -80,28 +106,6 @@ export default function MapPage({ }) {
       alert('An error occurred while fetching map data');
     });
   }, []);
-
-  useEffect(() => {
-    if (!mapData.data) return;
-
-    const urls = mapData.data.map(location =>
-      `//www.google.com/maps/embed/v1/streetview?key=AIzaSyA2fHNuyc768n9ZJLTrfbkWLNK3sLOK-iQ&location=${location.lat},${location.lng}&fov=60`
-    );
-    setLocationUrls(urls);
-
-    const intervalId = setInterval(() => {
-      setFadeClass(styles.iframe + ' ' + styles.fadeOut);
-      setTimeout(() => {
-        const newIndex = Math.floor(Math.random() * urls.length);
-        setCurrentLocationIndex(newIndex);
-        setFadeClass(styles.iframe + ' ' + styles.fadeIn);
-      }, 1000);
-    }, 5000);
-
-    window.intervalId = intervalId;
-
-    return () => clearInterval(intervalId);
-  }, [mapData.data]);
 
   // Play must be on the first screen on every device. The banner is the part
   // that gives way: it gets whatever height the top bar and intro leave
@@ -197,15 +201,7 @@ export default function MapPage({ }) {
               {/* Full-bleed. Nothing is laid over the pano: Google's logo and
                   attribution along its bottom edge must stay legible. */}
               <div className={mapData.countryCode ? `${styles.banner} ${styles.bannerFlag}` : styles.banner}>
-                {locationUrls.length > 0 && (
-                  <iframe
-                    className={fadeClass}
-                    loading="lazy"
-                    allowFullScreen
-                    referrerPolicy="no-referrer-when-downgrade"
-                    src={locationUrls[currentLocationIndex]}
-                  ></iframe>
-                )}
+                {mapData.data?.length > 0 && <MapBanner key={mapData.slug} data={mapData.data} />}
                 {/* Country maps have no locations to show. A flag cropped to a
                     wide banner loses its stars, so the whole flag sits straight on
                     the page's dimmed photo (.bannerFlag). */}

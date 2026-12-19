@@ -9,7 +9,7 @@ import PartyModal from "./partyModal";
 // connection banners → queue banners → one shared dim container hosting the
 // join-code card / PartyLobby card.
 // In-round UI (leaderboard, round-over) is mounted from gameUI, not here.
-export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplayerError, multiplayerState, setMultiplayerState, session, handleAction, partyModalShown, setPartyModalShown, selectCountryModalShown, setSelectCountryModalShown, inCrazyGames, openFriends }) {
+export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplayerError, multiplayerState, setMultiplayerState, session, handleAction, partyModalShown, setPartyModalShown, selectCountryModalShown, setSelectCountryModalShown, inCrazyGames }) {
 
     const { t: text } = useTranslation("common");
 
@@ -271,7 +271,6 @@ export default function MultiplayerHome({ pendingPartyLink, ws, setWs, multiplay
                                 setSelectCountryModalShown(field === 'map');
                                 setPartyModalShown(true);
                             }}
-                            openFriends={openFriends}
                             inCrazyGames={inCrazyGames}
                             session={session}
                         />

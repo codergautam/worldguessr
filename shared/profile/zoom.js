@@ -70,7 +70,7 @@ export function createProfileZoom({ useMemo, useState, useEffect, useRef }) {
             const began = performance.now();
             let id;
             function step() {
-                const t = Math.min(1, (performance.now() - began) / 420);
+                const t = Math.min(1, (performance.now() - began) / 600);
                 const eased = t * t * (3 - 2 * t);
                 const next = zoomFrame(history, from, target, eased, rank, lang);
                 show(next === target ? target : { ...next, history });

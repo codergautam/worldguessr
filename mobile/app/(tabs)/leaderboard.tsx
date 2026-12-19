@@ -442,6 +442,7 @@ export default function LeaderboardScreen() {
       ? (isDailyLeaderboard ? t('leaderboardTopXpDay', undefined, 'Most XP (24h)') : t('leaderboardTopXp', undefined, 'Most XP'))
       : (isDailyLeaderboard ? t('leaderboardTopClimbersDay', undefined, 'Top climbers (24h)') : t('leaderboardTopRanked', undefined, 'Top ranked players'));
 
+  const countryName = country && (nameFromCode(country, lang) || country);
   const countryAnim = useSharedValue(0);
   const afterCountryClose = useRef<(() => void) | null>(null);
   const openCountry = () => {
@@ -557,7 +558,9 @@ export default function LeaderboardScreen() {
       )}
 
       {(data.leaderboard.length > 0 || activityDays > 0) && (
-        <Text style={styles.sectionLabel}>{boardHeading}</Text>
+        <Text style={styles.sectionLabel}>{countryName
+          ? t('leaderboardInCountry', { heading: boardHeading, country: countryName }, `${boardHeading} in ${countryName}`)
+          : boardHeading}</Text>
       )}
 
       {activityDays > 0 && (
@@ -565,7 +568,7 @@ export default function LeaderboardScreen() {
           <Animated.Text style={[styles.activityText, activityLabelStyle]}>
             {showInactive
               ? t('leaderboardInactiveShown', undefined, 'This view includes inactive players.')
-              : t('leaderboardInactiveNote', { days: activityDays }, `Players who haven't played a ranked game in the last ${activityDays} days aren't shown.`)}
+              : t('leaderboardInactiveNote', { days: activityDays }, `Played ranked in the last ${activityDays} days`)}
           </Animated.Text>
           <Pressable accessibilityRole="button" hitSlop={8} onPress={toggleInactive}>
             <Animated.Text style={[styles.activityButtonText, activityLabelStyle]}>
@@ -631,7 +634,7 @@ export default function LeaderboardScreen() {
             {/* A minor filter: the chosen flag (or a globe) on a small chip. */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${t('leaderboardCountryFilter', undefined, 'Filter by flag')}: ${country ? nameFromCode(country, lang) : t('leaderboardAllCountries', undefined, 'All countries')}`}
+              accessibilityLabel={`${t('leaderboardCountryFilter', undefined, 'Filter by flag')}: ${countryName || t('leaderboardAllCountries', undefined, 'All countries')}`}
               hitSlop={6}
               style={({ pressed }) => [styles.countryButton, country && styles.countryButtonOn, pressed && { opacity: 0.8 }]}
               onPress={openCountry}
@@ -1016,17 +1019,17 @@ const styles = StyleSheet.create({
     columnGap: 12,
     rowGap: 4,
     marginTop: -6,
-    marginBottom: 12,
+    marginBottom: 8,
     paddingHorizontal: 4,
   },
   activityText: {
-    fontSize: 13,
+    fontSize: 12,
     fontFamily: 'Lexend',
     color: 'rgba(255, 255, 255, 0.6)',
     textAlign: 'center',
   },
   activityButtonText: {
-    fontSize: 13,
+    fontSize: 12,
     fontFamily: 'Lexend-SemiBold',
     color: '#4CAF50',
   },
@@ -1189,10 +1192,10 @@ const styles = StyleSheet.create({
   },
   // Heads every board's list, below the Your Rank or Your duos card.
   sectionLabel: {
-    marginTop: 8,
-    marginBottom: 12,
+    marginTop: 4,
+    marginBottom: 10,
     textAlign: 'center',
-    fontSize: 19,
+    fontSize: 16,
     fontFamily: 'Lexend-Bold',
     color: '#fff',
   },

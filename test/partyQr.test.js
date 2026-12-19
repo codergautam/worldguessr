@@ -20,6 +20,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('party invite availability', () => {
+  const party = { public: false, code: 123456, state: 'waiting', players: [{ id: 'host' }] };
+
+  it('counts reserved seats and allows sharing again when a seat opens', async () => {
+    const { partyInviteStatus } = await loadPartyLink();
+    const players = [...party.players, { id: 'guest', disconnected: true }];
+    for (const capacity of [{ is2v2Lobby: true }, { maxPlayers: 2 }]) {
+      expect(partyInviteStatus({ ...party, ...capacity, players })).toMatchObject({ partyFull: true, canShare: false });
+      expect(partyInviteStatus({ ...party, ...capacity }).canShare).toBe(true);
+    }
+    expect(partyInviteStatus({ ...party, players }).canShare).toBe(true);
+  });
+
+  it('rejects locked, public and incomplete rooms and respects quiz join rules', async () => {
+    const { partyInviteStatus } = await loadPartyLink();
+    for (const change of [{ locked: true }, { public: true }, { public: undefined }, { code: null }]) {
+      expect(partyInviteStatus({ ...party, ...change }).canShare).toBe(false);
+    }
+    expect(partyInviteStatus({ ...party, mode: 'capitals' }).canShare).toBe(true);
+    expect(partyInviteStatus({ ...party, mode: 'capitals', state: 'guess' }).canShare).toBe(false);
+    expect(partyInviteStatus({ ...party, state: 'guess' }).canShare).toBe(true);
+  });
+});
+
 describe('party QR availability', () => {
   it.each(['worldguessr.com', 'www.worldguessr.com'])('allows direct visits to %s only', async (host) => {
     const { canShowPartyQr } = await loadPartyLink({}, `https://${host}`);

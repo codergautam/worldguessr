@@ -262,7 +262,7 @@ export default function XPGraph({ session, mode = 'xp', isPublic = false, userna
         interaction: { mode: 'nearest', axis: 'x', intersect: false },
         plugins: {
             legend: { display: false },
-            peakFlag: { label: peak ? text('eloBest') : null, format: value => value.toLocaleString(lang) },
+            peakFlag: { label: peak && !moving ? text('eloBest') : null, format: value => value.toLocaleString(lang) },
             tooltip: { enabled: false, external: showTip },
         },
         scales: {

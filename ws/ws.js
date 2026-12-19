@@ -140,6 +140,10 @@ function pick5RandomArb(seenIds) {
   return sampleDistinct(arbitraryWorld, 5, seenIds).map(normalizeArbLoc);
 }
 
+// A matchmade 2v2 plays only the arbitrary map when every seat's 2v2 rating is
+// at least this; otherwise it plays the world + arbitrary mix below.
+const TEAM_ARB_MAP_MIN_RATING = 650;
+
 // 2v2 team duels: each round draws 50/50 from the standard world pool and the
 // arbitrary pool (the harder map high-elo 1v1 duels play on). A coin flip per
 // round rather than a pool merge, so the mix holds regardless of pool sizes.
@@ -2030,8 +2034,10 @@ app.ws('/wg', {
       }
 
       if (json.type === "inviteFriend" && player.accountId && json.friendId && player.gameId) {
-        // here friendId is the socket id
-        const friend = players.get(json.friendId);
+        inviteFriend(players.get(json.friendId));
+      }
+
+      function inviteFriend(friend) {
         if (!friend) {
           return;
         }
@@ -2097,6 +2103,10 @@ app.ws('/wg', {
 
 
       if (json.type === 'acceptInvite' && json.code && player.accountId) {
+        acceptInvite(json);
+      }
+
+      function acceptInvite(json, expectedParty) {
         const requestId = partyRequestId(json);
         if (blockUnnamed(player, !!requestId, requestId)) return;
         const inviteError = (key, error = key) => {
@@ -2118,11 +2128,13 @@ app.ws('/wg', {
           player.send({ ...current.getInitialSendState(player), requestId });
           return;
         }
+        let joined = false;
         joinGameByCode(json.code, () => {
           inviteError('gameIsFull', 'Game is full');
         }, () => {
           inviteError('invalidGameCode', 'Invalid game code');
         }, (game) => {
+          if (expectedParty && game !== expectedParty) return;
           // Locked parties reject friend invites too — the host locked the
           // door; unlock to admit. (Guest gate is moot here: acceptInvite
           // already requires accountId.) Sentence-as-key for old bundles.
@@ -2165,7 +2177,8 @@ app.ws('/wg', {
           // add player to game
           game.addPlayer(player, false, undefined, undefined, requestId);
 
-          // send success
+          joined = true;
+          if (expectedParty) return;
           player.send({
             type: 'toast',
             key: 'inviteAccepted',
@@ -2183,6 +2196,7 @@ app.ws('/wg', {
             });
           }
         })
+        return joined;
       }
 
       // Account-settings writes (settings UI). Discipline for both handlers:
@@ -2870,6 +2884,17 @@ app.ws('/wg', {
           player.send({ type: 'friendReqState', state: 0 })
           return;
         }
+        const party = json.partyCode && games.get(player.gameId);
+        const partyId = party && !party.public && String(party.code) === String(json.partyCode) ? party.id : null;
+        if (partyId) {
+          const existing = player.friends.find(f => f.name?.toLowerCase() === json.name.toLowerCase());
+          if (existing) {
+            const online = Array.from(players.values()).find(p => p.accountId === existing.id && !p.disconnected);
+            player.send({ type: 'friendReqState', state: online ? 8 : 6 });
+            if (online) inviteFriend(online);
+            return;
+          }
+        }
         // cannot have more than 100 friends
         if (player.friends.length > 100) {
           player.send({ type: 'friendReqState', state: 7 })
@@ -2918,7 +2943,7 @@ app.ws('/wg', {
           await User.updateOne({ _id: friend._id }, { $push: { receivedReq: player.accountId } });
 
           // update player
-          player.sentReq.push({ id: friend._id.toString(), name: friend.username });
+          player.sentReq.push({ id: friend._id.toString(), name: friend.username, partyId });
           player.sendFriendData();
           player.send({ type: 'friendReqState', state: 1 })
 
@@ -2982,14 +3007,14 @@ app.ws('/wg', {
         player.friends.push(friend);
 
         const friendPlayer = Array.from(players.values()).find((p) => p.accountId === json.id);
+        let partyId;
         if (friendPlayer) {
           const exists = friendPlayer.sentReq.findIndex((f) => f.id === player.accountId);
           if (exists > -1) {
-            friendPlayer.sentReq.splice(exists, 1);
+            partyId = friendPlayer.sentReq.splice(exists, 1)[0].partyId;
             friendPlayer.friends.push({ id: player.accountId, name: player.username.toString() });
             friendPlayer.sendFriendData();
-            // friendPlayer.send({type:'newFriend', id: player.accountId, name: player.username});
-            friendPlayer.send({ type: 'toast', key: 'newFriend', name: player.username, toastType: 'success' });
+            if (!partyId) friendPlayer.send({ type: 'toast', key: 'newFriend', name: player.username, toastType: 'success' });
           }
         }
         // remove from mongodb
@@ -2997,8 +3022,19 @@ app.ws('/wg', {
           User.updateOne({ _id: json.id }, { $pull: { sentReq: player.accountId }, $push: { friends: player.accountId } }).then(() => {
 
             player.sendFriendData();
-            // player.send({type:'newFriend', id: json.id, name: friend.name});
-            player.send({ type: 'toast', key: 'newFriend', name: friend.name, toastType: 'success' });
+            let joined = false;
+            // Recheck both players after the friendship writes. Never leave a game or queue.
+            const party = partyId && games.get(partyId);
+            if (party && party.state === 'waiting' && !party.public && party.players[friendPlayer.id]
+                && friendPlayer.gameId === partyId && players.get(friendPlayer.id) === friendPlayer
+                && !friendPlayer.inQueue && !friendPlayer.disconnected
+                && players.get(player.id) === player && !player.disconnected && player.screen === 'home'
+                && !player.gameId && !player.inQueue && !playersInQueue.has(player.id)) {
+              joined = acceptInvite({ code: party.code, invitedById: friendPlayer.id }, party);
+            }
+            const toast = { type: 'toast', key: 'newFriend', toastType: 'success' };
+            player.send({ ...toast, name: friend.name, joinedParty: joined ? 'guest' : undefined });
+            if (partyId) friendPlayer.send({ ...toast, name: player.username, joinedParty: joined ? 'host' : undefined });
           }).catch((e) => {
             console.log(e);
           });
@@ -3799,10 +3835,13 @@ try {
     // Comms XOR (user ruling): 2v2 has chat, so emotes are off — matchmade
     // games have no host to choose. FFA/1v1 keep emotes (no chat there).
     game.disableEmotes = true;
-    // Matchmade 2v2s play a world + arbitrary-map mix (same override
-    // pattern as the high-elo 1v1 path — constructor generation of the
-    // "all" pool is synchronous, so replacing here is safe).
-    game.locations = pick5WorldArbMix(allLocations, game.seenIds);
+    // Matchmade 2v2s play a world + arbitrary-map mix, or only the arbitrary
+    // map when all four seats are rated TEAM_ARB_MAP_MIN_RATING+ (same
+    // override pattern as the high-elo 1v1 path — constructor generation of
+    // the "all" pool is synchronous, so replacing here is safe).
+    game.locations = roster.every((p) => rating2v2(p) >= TEAM_ARB_MAP_MIN_RATING)
+      ? pick5RandomArb(game.seenIds)
+      : pick5WorldArbMix(allLocations, game.seenIds);
     stampSeen(roster, game.locations);
     if (isBotGame) game.isBotGame = true;
     game.autoPairedTeams = autoPairedTeams;

@@ -106,15 +106,19 @@
   top: auto;
   bottom: 0;
   height: calc(100% + 90px);
-  transition: opacity 1s ease-in-out;
 }
 
-.iframe.fadeOut {
+.incoming {
   opacity: 0;
+  pointer-events: none;
 }
 
-.iframe.fadeIn {
-  opacity: 1;
+.incoming.ready {
+  animation: revealPano 1s ease-in-out 4s forwards;
+}
+
+@keyframes revealPano {
+  to { opacity: 1; }
 }
 
 /* The flag's box; the picture inside keeps its own proportions, so the

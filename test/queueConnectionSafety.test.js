@@ -54,7 +54,7 @@ function harness() {
     dbEnabled: true, stopping: false, recordVisibility: vi.fn(), closePlayTime: vi.fn(),
   };
   env.heartbeat = createHeartbeat(env.players, env.getActivePlayerCount);
-  for (const name of ['matchesIpBan', 'queueJoinRateLimited']) {
+  for (const name of ['matchesIpBan', 'queueJoinRateLimited', 'joinGameByCode']) {
     const node = server.nodes.find((n) => n.type === 'FunctionDeclaration' && n.id.name === name);
     if (node) env[name] = runInNewContext(`(${server.text(node)})`, env);
   }
@@ -474,6 +474,49 @@ describe('queue socket ownership', () => {
     expect(h.env.closePlayTime).toHaveBeenCalledWith(socket);
     expect(h.env.console.error).not.toHaveBeenCalled();
   });
+
+  it.each(['idle', 'solo', 'queued', 'playing', 'locked', 'full', 'left', 'ordinary', 'existing'])(
+    'handles party username requests when %s', async (scenario) => {
+      const h = harness();
+      const host = h.addPlayer('host');
+      const guest = h.addPlayer('guest');
+      for (const p of [host, guest]) {
+        Object.assign(p, { friends: [], receivedReq: [], sentReq: [], screen: 'home', sendFriendData: vi.fn() });
+      }
+      const game = { id: 'room', state: 'waiting', code: 123456, players: { host: {} }, maxPlayers: 2, addPlayer: vi.fn() };
+      host.gameId = game.id;
+      h.env.games.set(game.id, game);
+      h.env.partyRequestId = () => undefined;
+      h.env.USERNAME_COLLATION = {};
+      h.env.User.findOne = () => ({ collation: async () => ({ ...guest, _id: guest.id, allowFriendReq: true }) });
+      const send = (p, data) => h.message(p.ws, new TextEncoder().encode(JSON.stringify(data)), false);
+      if (scenario === 'existing') host.friends.push({ id: guest.id, name: guest.username });
+      send(host, { type: 'sendFriendRequest', name: 'Guest', partyCode: scenario === 'ordinary' ? undefined : game.code });
+      await new Promise(resolve => setImmediate(resolve));
+      if (scenario === 'existing') {
+        expect(guest.send).toHaveBeenCalledWith(expect.objectContaining({ type: 'invite', code: game.code }));
+        expect(host.sentReq).toHaveLength(0);
+        expect(game.addPlayer).not.toHaveBeenCalled();
+        return;
+      }
+      if (scenario === 'solo') guest.screen = 'singleplayer';
+      if (scenario === 'queued') guest.inQueue = true;
+      if (scenario === 'playing') guest.gameId = 'other';
+      if (scenario === 'locked') game.locked = true;
+      if (scenario === 'full') game.maxPlayers = 1;
+      if (scenario === 'left') host.gameId = null;
+      send(guest, { type: 'acceptFriend', id: host.id });
+      await new Promise(resolve => setImmediate(resolve));
+      for (const participant of [host, guest]) {
+        const successes = participant.send.mock.calls.map(([msg]) => msg).filter(msg => msg.toastType === 'success');
+        expect(successes).toHaveLength(1);
+        expect(successes[0].joinedParty).toBe(scenario === 'idle' ? participant.id : undefined);
+      }
+      expect(host.friends[0]?.id).toBe(guest.id);
+      expect(guest.friends[0]?.id).toBe(host.id);
+      expect(game.addPlayer).toHaveBeenCalledTimes(scenario === 'idle' ? 1 : 0);
+      expect(h.env.console.error).not.toHaveBeenCalled();
+    });
 
   it('applies the same ranked exit check only after accepting a valid destination', () => {
     const h = harness();

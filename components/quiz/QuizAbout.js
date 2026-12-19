@@ -61,11 +61,11 @@ export function QuizAbout() {
   );
 }
 
-export function QuizIntro({ run, page, secret, onPlay, leaving = false, onInsets }) {
+export function QuizIntro({ run, page, secret, onLogin, onPlay, leaving = false, onInsets }) {
   const { t: text } = useTranslation('common');
   const { mode, region, islands } = run;
   const label = (part) => text(page ? landingKey(page, part) : quizKey(mode, part));
-  const { topButton, topDialog } = useQuizLeaderboard({ secret, mode, region, islands, onPlay, busy: leaving });
+  const { topButton, topDialog } = useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay, busy: leaving });
   return (
     <LandingIntro heading={label('Heading')} intro={label('Intro')} onPlay={onPlay} leaving={leaving} onInsets={onInsets}>
       <div className="quizLanding__links">

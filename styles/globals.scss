@@ -4561,12 +4561,6 @@ $glow-clip-relief: 34px;
     font-style: italic;
 }
 
-// Stage-1 teammate search: the empty seat is the live search indicator —
-// the compass spinner provides the motion, this just spaces it from the label.
-.party-lobby__player--searching {
-    gap: 8px;
-}
-
 // THE CLIP IS THIS BOX'S JOB, NOT THE GLOW'S. `overflow: hidden` + `nowrap` is
 // how a long username has always been kept out of the tags beside it, and it is
 // declared here — unconditionally, for every player — rather than being smuggled
@@ -4651,7 +4645,6 @@ $glow-clip-relief: 34px;
     // label (party vs 2v2 vs joining), and landscape phones still need it.
     .party-lobby__header { gap: 0; }
     .party-lobby__title { font-size: 1.05rem; }
-    .party-lobby__join-link { font-size: 0.7rem; }
 }
 
 // One-line plain-language explanation under each control.
@@ -5075,23 +5068,6 @@ $glow-clip-relief: 34px;
     font-size: 0.85rem;
 }
 
-.party-lobby__join-link {
-    background: none;
-    border: none;
-    padding: 0;
-    margin: 0;
-    color: rgba(255, 255, 255, 0.75);
-    font-size: 0.85rem;
-    font-family: inherit;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    cursor: pointer;
-}
-
-.party-lobby__join-link:hover {
-    color: #fff;
-}
-
 @media (max-width: 520px) {
     .party-lobby__code { letter-spacing: 4px; }
     .party-lobby__roster { max-height: 34svh; }
@@ -5127,6 +5103,124 @@ $glow-clip-relief: 34px;
     .join-party-container:has(.party-lobby--party) {
         padding: 54px 80px 12px;
     }
+}
+
+.join-party-card.party-lobby--ranked {
+    background: #102b1c;
+    border: 0;
+    padding: 24px;
+    gap: 16px;
+
+    .party-lobby__code-block {
+        flex-direction: row;
+        justify-content: center;
+        gap: 3px;
+        white-space: nowrap;
+        padding: 0;
+        background: none;
+        border: 0;
+    }
+    .party-lobby__code-label-row, .party-lobby__code-row { display: contents; }
+    .party-lobby__code-label {
+        color: rgba(255, 255, 255, .75);
+        text-transform: none;
+        letter-spacing: 0;
+        font-size: .83rem;
+        margin-right: 4px;
+        font-weight: 500;
+    }
+    .party-lobby__code {
+        font-size: 1.2rem;
+        font-weight: 600;
+        letter-spacing: 1px;
+    }
+    :where(.party-lobby__eye, .party-lobby__icon-btn) {
+        order: 1;
+        justify-content: center;
+        min-width: 36px;
+        min-height: 38px;
+        padding: 0;
+        margin: 0;
+        border-radius: 10px;
+        font-size: 1.05rem;
+        background: transparent;
+        color: rgba(255, 255, 255, .85);
+    }
+    :where(.ranked-duo__join) {
+        margin-left: auto;
+        padding: 0 8px;
+        font-size: .84rem;
+        font-weight: 500;
+        gap: 5px;
+        background: rgba(255, 255, 255, .09);
+    }
+    .party-lobby__action {
+        height: 54px;
+        border: 0;
+        background: #218747;
+        font-weight: 600;
+        &:enabled:not(:hover) { box-shadow: 0 4px #105e31; }
+        &:hover:enabled { background-color: #259e50; }
+        &.g2_green_button3 {
+            background: #43594b;
+            &:not(:hover) { box-shadow: 0 4px #2f4437; }
+            &:hover { background-color: #516c5b; }
+        }
+    }
+    button:disabled { transform: none; box-shadow: none; cursor: default; }
+    .party-lobby__action:disabled { opacity: .65; }
+}
+
+.ranked-duo {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    .party-lobby__player {
+        background: #184b35;
+        min-height: 56px;
+        padding: 10px 16px;
+        border-radius: 14px;
+    }
+    .ranked-duo__seat {
+        justify-content: center;
+        border: 0;
+        background: rgba(255, 255, 255, .085);
+        svg { font-size: 1.15em; }
+        &:hover:enabled { background-color: #236441; }
+    }
+}
+
+@media (max-width: 520px), (max-height: 500px) {
+    .join-party-container:has(.party-lobby--ranked) { padding: 54px 12px 16px; }
+    .join-party-card.party-lobby--ranked {
+        padding: 18px 12px;
+        gap: 12px;
+        .party-lobby__code-block { column-gap: 2px; }
+        .party-lobby__code-label { display: none; }
+        .party-lobby__code { font-size: 1.08rem; }
+        .ranked-duo__join { font-size: .8rem; padding: 0 8px; }
+    }
+    .ranked-duo .party-lobby__player { font-size: .92rem; min-height: 48px; padding: 8px 10px; gap: 6px; }
+}
+
+@media (max-width: 365px) {
+    .join-party-card.party-lobby--ranked {
+        .party-lobby__code { font-size: 1rem; letter-spacing: 0; }
+        .ranked-duo__join { padding: 0 6px; font-size: .76rem; }
+        .ranked-duo__join svg { display: none; }
+    }
+    .ranked-duo .party-lobby__player-name { gap: 5px; }
+}
+
+@media (max-height: 415px) {
+    .join-party-card.party-lobby--ranked {
+        padding: 12px 16px 16px;
+        gap: 6px;
+        .party-lobby__action { height: 44px; }
+    }
+    .ranked-duo { gap: 6px; }
+    .ranked-duo .party-lobby__player { min-height: 42px; }
 }
 
 @keyframes slideInUp {

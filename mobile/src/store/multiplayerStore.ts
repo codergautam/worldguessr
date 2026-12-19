@@ -2232,7 +2232,8 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         return;
       }
       get().pushToast({
-        key,
+        key: data.joinedParty === 'host' ? 'newFriendJoined'
+          : data.joinedParty === 'guest' ? 'joinedNewFriend' : key,
         toastType: toastType ?? 'info',
         autoClose: typeof autoClose === 'number' ? autoClose : undefined,
         vars: Object.keys(vars).length > 0 ? vars : undefined,

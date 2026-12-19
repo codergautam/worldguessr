@@ -661,10 +661,10 @@ export const api = {
     }>(`/api/leaderboard?${params.toString()}`);
   },
 
-  quizLeaderboard: (secret: string, mode: string, board: { region: string; islands: boolean }) =>
+  quizLeaderboard: (secret: string | null, mode: string, board: { region: string; islands: boolean }) =>
     fetchApi<{ rows: { username: string; value: number; me: boolean; countryCode?: string }[] }>('/api/quizLeaderboard', {
       method: 'POST',
-      body: JSON.stringify({ secret, mode, ...board }),
+      body: JSON.stringify({ secret: secret ?? undefined, mode, ...board }),
     }),
 
   // Games

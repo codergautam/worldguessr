@@ -13,6 +13,7 @@ import {
   Alert, Animated, BackHandler, Easing, Modal, PanResponder, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions,
   type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle,
 } from 'react-native';
+import Reanimated, { FadeIn as FadeInRows, FadeOut, ReduceMotion } from 'react-native-reanimated';
 import type { ScrollViewInstance } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,6 +42,7 @@ import { logEvent } from '../../src/services/analytics';
 import { haptics } from '../../src/services/haptics';
 import { runGameInterstitial } from '../../src/services/ads';
 import { api } from '../../src/services/api';
+import AccountSelectSheet from '../../src/components/auth/AccountSelectSheet';
 import { useAuthStore } from '../../src/store/authStore';
 import { useQuizCountry } from '../../src/components/quiz/useQuizCountry';
 import { readBests, readHubChoices, saveIslands, saveRegion, type QuizBests } from '../../src/services/quizStore';
@@ -341,10 +343,11 @@ export default function QuizHubScreen() {
   };
   const region = regionFor(mode);
   const secret = useAuthStore(s => s.secret);
+  const [topLogin, setTopLogin] = useState(false);
   const [showTop, setShowTop] = useState(false);
   const [topRows, setTopRows] = useState<Awaited<ReturnType<typeof api.quizLeaderboard>>['rows'] | false | null>(null);
   useEffect(() => {
-    if (!secret || !showTop) return;
+    if (!showTop) return;
     let live = true;
     setTopRows(null);
     api.quizLeaderboard(secret, mode, playChoice(mode, region, islands))
@@ -912,7 +915,7 @@ export default function QuizHubScreen() {
     </>
   );
 
-  const topButton = !!secret && (
+  const topButton = (
     <Pressable accessibilityRole="button" accessibilityLabel={t('leaderboard') + ' ' + t('quizTopWindow')} hitSlop={5}
       style={[styles.topButton, !sheet && styles.topCorner]} onPress={() => setShowTop(true)}>
       <Ionicons name="trophy" size={17} color="rgba(255, 255, 255, 0.65)" />
@@ -1167,7 +1170,7 @@ export default function QuizHubScreen() {
       </SafeAreaView>
 
       {!(boardPicker && picking) && smallDialog}
-      {!!secret && showTop && <Modal supportedOrientations={['portrait', 'landscape']} transparent animationType="fade" onRequestClose={closeTop}>
+      {showTop && <Modal supportedOrientations={['portrait', 'landscape']} transparent animationType="fade" onRequestClose={closeTop}>
         <View style={[styles.friendsDock, { paddingHorizontal: 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
           <Pressable sfx="none" style={styles.friendsBackdrop} accessibilityLabel={t('close')} onPress={closeTop} />
           <View style={[styles.friendsDialog, styles.topDialog]} accessibilityViewIsModal>
@@ -1185,38 +1188,52 @@ export default function QuizHubScreen() {
               <Ionicons name="time-outline" size={15} color="rgba(255, 255, 255, 0.77)" />
               <Text style={styles.topWindowText}>{t('quizTopWindow')}</Text>
             </View>
-            {topRows && topRows.length ? (
-              <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={styles.topList}>
-                {topRows.map((row, i) => (
-                  <Pressable key={i} accessibilityRole="link" style={({ pressed }) => [styles.topRow, row.me && styles.topRowMe, pressed && styles.topRowPressed]}
-                    onPress={() => { closeTop(); router.push(`/user/${row.username}` as any); }}>
-                    <View style={[styles.topRank, i < 3 && { backgroundColor: MEDALS[i][0] }]}>
-                      <Text style={[styles.topRankText, i < 3 && { color: MEDALS[i][1] }]}>{i + 1}</Text>
-                    </View>
-                    {!!row.countryCode && <CountryFlag countryCode={row.countryCode} size={14} />}
-                    <Text numberOfLines={1} style={[styles.topText, { flex: 1 }, row.me && styles.topMeText]}>{row.username}</Text>
-                    <Text style={[styles.topText, styles.topValue, row.me && styles.topMeText]}>{spec?.race ? standingTime(row.value) : fmtBest(mode, row.value)}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            ) : topRows === null ? (
-              <TopSkeleton />
-            ) : topRows === false ? (
-              <Text style={[styles.sheetBest, { marginTop: 4 }]}>{t('quizTopError')}</Text>
-            ) : (
-              <View style={styles.topEmpty}>
-                <View style={styles.topCup}><Ionicons name="trophy" size={40} color={GOLD} /></View>
-                <Text style={styles.topEmptyTitle}>{t('quizTopEmpty')}</Text>
-                <Text style={styles.topEmptyHint}>{t('quizTopEmptyHint')}</Text>
-                <Pressable accessibilityRole="button" style={({ pressed }) => [styles.play, styles.topPlay, pressed && styles.pressed]}
-                  onPress={() => { closeTop(); play(); }}>
-                  <Text style={[styles.playText, { fontSize: 19 }]}>{t('quizPlay')}</Text>
-                  <Ionicons name="play" size={15} color={colors.white} />
-                </Pressable>
-              </View>
+            {!secret && (
+              <Pressable accessibilityRole="button" style={styles.topLogin} onPress={() => setTopLogin(true)}>
+                <Text style={[styles.topWindowText, styles.topMeText, { fontSize: 15 }]}>{t('quizTopLogin')}</Text>
+              </Pressable>
             )}
+            <View style={styles.topResults}>
+              {topRows === null ? (
+                <Reanimated.View exiting={FadeOut.duration(200).reduceMotion(ReduceMotion.Never)}>
+                  <TopSkeleton />
+                </Reanimated.View>
+              ) : (
+                <Reanimated.ScrollView entering={FadeInRows.duration(220).reduceMotion(ReduceMotion.Never)}>
+                  {topRows && topRows.length ? (
+                    <View style={styles.topList}>
+                      {topRows.map((row, i) => (
+                        <Pressable key={i} accessibilityRole="link" style={({ pressed }) => [styles.topRow, row.me && styles.topRowMe, pressed && styles.topRowPressed]}
+                          onPress={() => { closeTop(); router.push(`/user/${row.username}` as any); }}>
+                          <View style={[styles.topRank, i < 3 && { backgroundColor: MEDALS[i][0] }]}>
+                            <Text style={[styles.topRankText, i < 3 && { color: MEDALS[i][1] }]}>{i + 1}</Text>
+                          </View>
+                          {!!row.countryCode && <CountryFlag countryCode={row.countryCode} size={14} />}
+                          <Text numberOfLines={1} style={[styles.topText, { flex: 1 }, row.me && styles.topMeText]}>{row.username}</Text>
+                          <Text style={[styles.topText, styles.topValue, row.me && styles.topMeText]}>{spec?.race ? standingTime(row.value) : fmtBest(mode, row.value)}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : topRows === false ? (
+                    <Text style={[styles.sheetBest, { marginTop: 4 }]}>{t('quizTopError')}</Text>
+                  ) : (
+                    <View style={styles.topEmpty}>
+                      <View style={styles.topCup}><Ionicons name="trophy" size={40} color={GOLD} /></View>
+                      <Text style={styles.topEmptyTitle}>{t('quizTopEmpty')}</Text>
+                      <Text style={styles.topEmptyHint}>{!!secret && t('quizTopEmptyHint')}</Text>
+                      <Pressable accessibilityRole="button" style={({ pressed }) => [styles.play, styles.topPlay, pressed && styles.pressed]}
+                        onPress={() => { closeTop(); play(); }}>
+                        <Text style={[styles.playText, { fontSize: 19 }]}>{t('quizPlay')}</Text>
+                        <Ionicons name="play" size={15} color={colors.white} />
+                      </Pressable>
+                    </View>
+                  )}
+                </Reanimated.ScrollView>
+              )}
+            </View>
           </View>
         </View>
+        <AccountSelectSheet visible={topLogin} onClose={() => setTopLogin(false)} />
       </Modal>}
       <Modal supportedOrientations={['portrait', 'landscape']} visible={!!friendsBoard} transparent animationType="fade" onRequestClose={() => setFriendsBoard(null)}>
         <View style={[styles.friendsDock, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16,
@@ -1502,6 +1519,8 @@ const styles = StyleSheet.create({
     paddingVertical: 5, paddingLeft: 9, paddingRight: 11, borderRadius: 999, backgroundColor: 'rgba(255, 255, 255, 0.07)',
   },
   topWindowText: { color: 'rgba(255, 255, 255, 0.77)', fontFamily: 'Lexend-Medium', fontSize: 13 },
+  topLogin: { minHeight: 44, justifyContent: 'center' },
+  topResults: { height: 236, flexShrink: 1, overflow: 'hidden' },
   topList: { gap: 4 },
   topRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingLeft: 8, paddingRight: 12,

@@ -1337,11 +1337,6 @@ export default function HomeScreen() {
                   label={t('rankedDuel')}
                   onPress={() => handleModePress('rankedDuel')}
                 />
-                <ModeItem
-                  icon="flash-outline"
-                  label={isAuthenticated ? t('unrankedDuel') : t('findDuel')}
-                  onPress={() => handleModePress('unrankedDuel')}
-                />
                 {/* Gated on the SAME rollout switch as the verify flag: a build
                     that doesn't announce teamSupport gets server-rejected from
                     every team surface, so the entry must not exist either. */}
@@ -1352,6 +1347,11 @@ export default function HomeScreen() {
                     onPress={() => handleModePress('2v2')}
                   />
                 )}
+                <ModeItem
+                  icon="flash-outline"
+                  label={isAuthenticated ? t('unrankedDuel') : t('findDuel')}
+                  onPress={() => handleModePress('unrankedDuel')}
+                />
               </HomeMenuGroup>
 
               <HomeMenuRule />

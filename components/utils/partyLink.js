@@ -1,5 +1,6 @@
 import { getPlatform, isCrazyGamesHost } from "./getPlatform";
 import { inIframe } from "./inIframe";
+import { isQuizMode } from "../../shared/modes/catalog.js";
 
 // Single home for party invite-link helpers. Every surface that shares a
 // lobby copies the same thing: a joinable link (not a raw code).
@@ -15,6 +16,16 @@ export const SHARES_CODE_ONLY =
   process.env.NEXT_PUBLIC_POKI === "true" ||
   process.env.NEXT_PUBLIC_6X === "true" ||
   process.env.NEXT_PUBLIC_GAMEDISTRIBUTION === "true";
+
+// Invite buttons, links and QR codes all use the same join rules. A disconnected
+// player still occupies a seat until the server removes them from the roster.
+export function partyInviteStatus(game, is2v2 = game?.is2v2Lobby) {
+  const seatCount = game?.maxPlayers ?? (is2v2 ? 2 : Infinity);
+  const partyFull = (game?.players?.length ?? 0) >= seatCount;
+  const canShare = !!game?.code && game.public === false && !game.locked && !partyFull
+    && (!isQuizMode(game.mode) || game.state === "waiting");
+  return { seatCount, partyFull, canShare };
+}
 
 export function canShowPartyQr(inCrazyGames) {
   if (inCrazyGames || isCrazyGamesHost() || inIframe()) return false;

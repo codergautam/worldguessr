@@ -2639,16 +2639,25 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
 dialog.quizTop { width: min(400px, calc(100% - 32px)); }
 dialog.quizTop[open] { animation: quizTopIn 380ms var(--qh-ease-spring); }
 dialog.quizTop[open]::backdrop { animation: quizHubFadeIn 240ms ease-out; }
-dialog.quizTop > div { box-sizing: border-box; overflow: clip; }
+/* Reserve the same viewport for placeholders, scores and the empty board. */
+.quizTop__results {
+    position: relative;
+    height: clamp(140px, 100dvh - 230px, 236px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.quizTop__results .is-loading {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    transition: opacity 200ms ease, visibility 200ms;
+}
+.quizTop__results .is-loading[aria-hidden="true"] { opacity: 0; visibility: hidden; }
+.quizTop__results > :not(.is-loading) { animation: quizHubFadeIn 220ms ease; }
 @keyframes quizTopIn {
     from { opacity: 0; transform: translateY(32px) scale(.9); }
 }
-dialog.quizTop[open] .quizTop__list li {
-    animation: quizHubRise 340ms var(--qh-ease-out) calc(40ms + var(--i) * 32ms) backwards;
-}
-dialog.quizTop[open] .quizTop__empty,
-dialog.quizTop[open] .quizTop__error { animation: quizHubRise 300ms var(--qh-ease-out) backwards; }
-dialog.quizTop[open] .quizTop__cup { animation: quizHubBubbleIn 420ms var(--qh-ease-spring) 60ms backwards; }
 dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
 .quizTop__thumb { flex: none; width: 60px; height: 46px; border-radius: 10px; object-fit: cover; }
 .quizTop__title { flex: 1; min-width: 0; }
@@ -2670,6 +2679,8 @@ dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
     color: #ffffffc4;
 }
 .quizTop__window svg { flex: none; font-size: 15px; }
+dialog.quizTop .quizTop__login { color: #ffda72; font-size: 15px; text-align: left; }
+dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
 .quizTop__list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .quizTopRow {
     display: flex;
@@ -4065,7 +4076,7 @@ dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
     transform: translate(-50%, -50%);
     pointer-events: auto;
     user-select: none;
-    transition: opacity 0.7s ease-in-out;
+    transition: opacity 0.4s ease-in-out;
     /* The same still as its own background (inline: poster.src, already in
        cache from the first frame), so nothing dark shows while the img's own
        source is still decoding. */
@@ -4093,6 +4104,7 @@ dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
 }
 /* Play: the words go now; the still keeps its own timing (above). */
 .quizLanding--poster.quizLanding--leaving {
+    z-index: 100; /* Below the answer controls while the street fades in. */
     opacity: 1;
     transform: none;
 }

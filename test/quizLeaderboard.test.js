@@ -44,8 +44,8 @@ async function request(handler, body, status = 200) {
   return handler({ method: 'POST', body }, res);
 }
 
-it('denies guests before querying scores', async () => {
-  await request(leaderboard, { mode: 'countries', region: 'all', islands: false }, 401);
+it('rejects malformed credentials instead of treating them as guests', async () => {
+  await request(leaderboard, { mode: 'countries', region: 'all', islands: false, secret: {} }, 401);
 });
 
 const uri = process.env.MONGO_TEST_URI;
@@ -112,6 +112,9 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
     expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
     body.rounds[0].points = 3000;
     expect(await request(storeGame, body)).toEqual({ success: true });
+    expect(await request(leaderboard, { ...query, secret: undefined })).toEqual({
+      rows: [{ username: 'Alex', me: false, value: 50000 }],
+    });
     expect(await request(leaderboard, query)).toEqual({ rows: [{ username: 'Alex', me: true, value: 50000 }] });
   });
 

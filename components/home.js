@@ -33,6 +33,7 @@ import { attributionQuery } from "@/components/utils/attribution";
 import trackVisibleTime from "@/components/utils/visibleTime";
 import { useMultiplayer, initialMultiplayerState, partyLinkCode } from "@/components/multiplayer/MultiplayerProvider";
 import { getPlatform } from "@/components/utils/getPlatform";
+import { partyInviteStatus } from "@/components/utils/partyLink";
 import { HIDE_ACCOUNT_UI, neutralGateKey } from "@/components/utils/accountUi";
 import { duckAudio, setMusicAllowed, setMusicPlaylist, playSfx, preloadSfx, refreshVolumesFromStorage } from "@/components/utils/audio";
 import deriveTeamEndFallback from "@/components/utils/teamDuelEndFallback";
@@ -215,8 +216,8 @@ const CG_EASY_FIRST = { lat: 40.7566514, long: -73.986534, heading: 31, forcedPi
 // lays it out like the street view iframe so the two line up on any screen.
 const CG_POSTER = { src: "/country-guesser/intro-p15-1908.webp", srcSet: "/country-guesser/intro-p15-1908.webp 1908w, /country-guesser/intro-p15-3816.webp 3816w" };
 // styles/quiz.css .quizLanding__poster--out
-const CG_POSTER_OUT_MS = 700;
-const CG_PAINT_GRACE_MS = 2500;
+const CG_POSTER_OUT_MS = 400;
+const CG_PAINT_GRACE_MS = 200; // Match the #streetview opacity transition.
 
 
 // Measure the empty slot before mounting either SDK. Keep the placeholder
@@ -1388,7 +1389,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // screen says what the game is to someone arriving from a search; Play
     // fades it away. Leaving for the menu drops the URL.
     const [cgIntro, setCgIntro] = useState(initialScreen === 'countryGuesser' ? 'shown' : 'gone');
-    // Its first round is a giveaway (CG_EASY_FIRST), taken by the first pool fetch.
+    // Its first round is a giveaway (CG_EASY_FIRST), independent of the pool fetch.
     const cgEasyFirstRef = useRef(false);
     useLayoutEffect(() => {
         if (initialScreen !== 'countryGuesser') return;
@@ -2511,6 +2512,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         inGame: !!multiplayerState?.inGame,
         partyMode: multiplayerState?.inGame ? multiplayerState.gameData?.mode : null,
         session,
+        onLogin: HIDE_ACCOUNT_UI ? undefined : () => openLoginUpsell(null),
         partyEnabled: !!multiplayerState?.connected && partyQuizVersion >= 2 && !maintenance,
         midgameAd: (then) => crazyMidgame(then),
         startParty: (config) => handleMultiplayerAction("createLobby", "party", config),
@@ -4158,7 +4160,9 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 if (['opponentLocked', 'otherTeamLocked', 'lastGuesser'].includes(data.key)) playSfx('multinoti', { volume: 0.5 });
                 // Sentence-as-key gate toasts name Google/login; no-account
                 // builds get neutral copy instead (null = pass through).
-                const toastKey = neutralGateKey(data.key) ?? data.key;
+                const toastKey = data.joinedParty === 'host' ? 'newFriendJoined'
+                    : data.joinedParty === 'guest' ? 'joinedNewFriend'
+                    : neutralGateKey(data.key) ?? data.key;
                 toast(text(toastKey, data), { type: data.toastType ?? 'info', theme: "dark", closeOnClick: data.closeOnClick ?? false, autoClose: data.autoClose ?? 5000 })
             } else if (data.type === 'invite') {
                 // code, invitedByName, invitedById
@@ -4782,7 +4786,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     }
 
     function loadLocation({ keepAnswer, force, ignoreCache } = {}) {
-        if (loading && !force) return;
+        // The pending mode switch owns the first load, ahead of GameUI's mount effect.
+        if (!force && (loading || (screen === "countryGuesser" && pendingCountryGuessrLoad))) return;
         const loadLocationRequestId = ++loadLocationRequestRef.current;
         const isCurrentLocationLoad = () => loadLocationRequestId === loadLocationRequestRef.current;
 
@@ -4888,7 +4893,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 setOtherOptions(shuffle(options));
             }
         } else {
+            // Start Times Square immediately. The pool is only for later rounds.
+            const introRound = screen === "countryGuesser" && cgEasyFirstRef.current;
+            if (introRound) setLatLong(CG_EASY_FIRST);
+
             async function defaultMethod() {
+                if (introRound) return;
                 // Country/continent guesser can't tolerate Unknown-country spots.
                 // With findCountry's local fallback, this rejection should rarely
                 // fire (only for ocean / missing-polygon edge cases).
@@ -4954,6 +4964,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             ? orderByFreshness(data.locations, seenLocs())
                             : shuffle(data.locations);
 
+                        if (introRound) {
+                            setAllLocsArray(pool);
+                            return;
+                        }
+
                         // Invariant from here down: allLocsArray holds only
                         // spots not yet played this session. Every pick site
                         // removes what it takes, so nothing is handed out twice
@@ -4969,17 +4984,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                             }
                         }
 
-                        if (screen === "countryGuesser" && cgEasyFirstRef.current) {
-                            // Country Guesser's own URL opens on a giveaway
-                            // round, like the tutorial's first; the pool stays
-                            // whole for the rounds after it.
-                            cgEasyFirstRef.current = false;
-                            setAllLocsArray(pool);
-                            setLatLong(CG_EASY_FIRST);
-                        } else {
-                            setAllLocsArray(pool.filter((l, i) => i !== idx));
-                            setLatLong(pool[idx]);
-                        }
+                        setAllLocsArray(pool.filter((l, i) => i !== idx));
+                        setLatLong(pool[idx]);
 
                         if (data.name) {
 
@@ -5007,6 +5013,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 }).catch(() => {
                     if (!isCurrentLocationLoad()) return;
                     if (isChinaMode(gameOptions)) { chinaFail(); return; }
+                    if (introRound) return;
                     if (!window._sentMapLoadErrorToast) {
                     toast(text("errorLoadingMap"), { type: 'error' })
                     window._sentMapLoadErrorToast = true;
@@ -5099,7 +5106,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         }
 
         if (!isContinentMode && Array.isArray(latLong.otherOptions)) {
-            // A hand-picked round (CG_EASY_FIRST) brings its own choices.
+            // Consume the seed on commit, since startup can restart the load.
+            if (latLong === CG_EASY_FIRST) cgEasyFirstRef.current = false;
             setOtherOptions(shuffle([...latLong.otherOptions, correctCountry]));
         } else if (!isContinentMode) {
             const distractors = [];
@@ -5878,16 +5886,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
 
             {accountModalOpen && <AccountModal inCrazyGames={inCrazyGames} shown={true} session={session} setSession={setSession} setAccountModalOpen={setAccountModalOpen}
                 eloData={eloData} accountModalPage={accountModalPage} setAccountModalPage={setAccountModalPage}
-                ws={ws} canSendInvite={
-                    // === false: hollow payloads omit the boolean; undefined
-                    // must not read as an invitable private game.
-                    multiplayerState?.inGame && multiplayerState?.gameData?.public === false
-                    // No inviting into a full party / 2v2 staging lobby — the
-                    // invite could only ever bounce off gameIsFull. Same seat
-                    // fallback as partyLobby (2v2 lobbies cap at 2).
-                    && (multiplayerState?.gameData?.players?.length ?? 0) <
-                        (multiplayerState?.gameData?.maxPlayers ?? (multiplayerState?.gameData?.is2v2Lobby ? 2 : Infinity))
-                } sendInvite={sendInvite} options={options}
+                ws={ws} canSendInvite={multiplayerState?.inGame && multiplayerState.verified && partyInviteStatus(multiplayerState.gameData).canShare}
+                sendInvite={sendInvite} options={options}
                 // The wallet chip in the account header. The destination chunk
                 // is guaranteed ready before the handoff begins; ShopModal then
                 // removes this profile only after its own DOM has committed.
@@ -6671,19 +6671,6 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                             navSlideOutThen(() => handleMultiplayerAction("publicDuel"), { keepCorner: true });
                                                         }} />
                                                     )}
-                                                    <ModeItem icon={<IoFlashOutline />} label={
-                                                        // Ranked is hidden on the no-account builds, so "Unranked"
-                                                        // would be meaningless jargon there — it's just "Multiplayer Match".
-                                                        HIDE_ACCOUNT_UI ? text("multiplayerMatch") :
-                                                        session?.token?.secret ? text("unrankedDuel") : text("findDuel")}
-                                                        onClick={() => {
-                                                            if (!ws || !multiplayerState?.connected) {
-                                                                setConnectionErrorModalShown(true);
-                                                                return;
-                                                            }
-                                                            // Same queue, same column: slide, don't fade. See above.
-                                                            navSlideOutThen(() => handleMultiplayerAction("unrankedDuel"), { keepCorner: true });
-                                                        }} />
                                                     {!HIDE_ACCOUNT_UI && (
                                                         <ModeItem className="home__mode--2v2" icon={<IoPeopleOutline />} label={text("twovtwo")} onClick={() => {
                                                             if (show2v2Badge) {
@@ -6703,6 +6690,19 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                                                             {show2v2Badge && <span className="home__mode__new">{text("newBest")}</span>}
                                                         </ModeItem>
                                                     )}
+                                                    <ModeItem icon={<IoFlashOutline />} label={
+                                                        // Ranked is hidden on the no-account builds, so "Unranked"
+                                                        // would be meaningless jargon there — it's just "Multiplayer Match".
+                                                        HIDE_ACCOUNT_UI ? text("multiplayerMatch") :
+                                                        session?.token?.secret ? text("unrankedDuel") : text("findDuel")}
+                                                        onClick={() => {
+                                                            if (!ws || !multiplayerState?.connected) {
+                                                                setConnectionErrorModalShown(true);
+                                                                return;
+                                                            }
+                                                            // Same queue, same column: slide, don't fade. See above.
+                                                            navSlideOutThen(() => handleMultiplayerAction("unrankedDuel"), { keepCorner: true });
+                                                        }} />
                                                 </div>
 
                                                 <div className="home__menu__hr"></div>
@@ -6958,7 +6958,7 @@ blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSin
                         inCoolMathGames={inCoolMathGames}
                         inGameDistribution={inGameDistribution}
                         miniMapShown={miniMapShown} setMiniMapShown={setMiniMapShown}
-blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound} showDiscordModal={showDiscordModal} setShowDiscordModal={setShowDiscordModal} inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons && cgIntro === 'gone'} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} countryGuesser={true} countryGuessrMode={countryGuessrMode} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} mapModal={mapModal} latLong={latLong} loadLocation={loadLocation} gameOptions={modeGameOptions} setGameOptions={setGameOptions} />
+blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSinglePlayerRound} showDiscordModal={showDiscordModal} setShowDiscordModal={setShowDiscordModal} inCrazyGames={inCrazyGames} countryGuesserCorrect={countryGuesserCorrect} setCountryGuesserCorrect={setCountryGuesserCorrect} showCountryButtons={showCountryButtons && cgIntro !== 'shown'} setShowCountryButtons={setShowCountryButtons} otherOptions={otherOptions} countryGuesser={true} countryGuessrMode={countryGuessrMode} options={options} countryStreak={countryStreak} setCountryStreak={setCountryStreak} hintShown={hintShown} setHintShown={setHintShown} pinPoint={pinPoint} setPinPoint={setPinPoint} showAnswer={showAnswer} setShowAnswer={setShowAnswer} loading={loading} setLoading={setLoading} session={session} gameOptionsModalShown={gameOptionsModalShown} setGameOptionsModalShown={setGameOptionsModalShown} mapModal={mapModal} latLong={latLong} loadLocation={loadLocation} gameOptions={modeGameOptions} setGameOptions={setGameOptions} />
                 </div>}
 
                 {/* Mounts under the welcome overlay right away: the round-1
@@ -7052,7 +7052,6 @@ blink={blink} singlePlayerRound={singlePlayerRound} setSinglePlayerRound={setSin
                         selectCountryModalShown={selectCountryModalShown}
                         setSelectCountryModalShown={setSelectCountryModalShown}
                         inCrazyGames={inCrazyGames}
-                        openFriends={() => { setAccountModalPage('list'); setAccountModalOpen(true); }}
                     />
                 </div>}
 

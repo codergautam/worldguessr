@@ -587,7 +587,7 @@ export default function MultiplayerLobby({ game, onLeave, onJoinWithCode, emotes
           {onLeave && <BackButton onPress={onLeave} />}
           <Text style={styles.headerTitle}>
             {is2v2
-              ? t('twovtwoTeamLobby')
+              ? t('twovtwo')
               : isHost
                 ? t('yourPrivateGame')
                 : t('gameLobby')}
