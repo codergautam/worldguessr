@@ -1,63 +1,83 @@
-// What a visitor who lands straight on a quiz URL (from a search, a link)
-// reads, and what a crawler finds in the server's HTML: on /quizzes a section
-// under the hub (QuizAbout), on /quizzes/countries, /quizzes/shapes ... the quiz's name, a short
-// description and Play in the hub's own style, over the turning globe (QuizIntro). Neither shows when the player came from the
-// home menu or the hub. No browser APIs: both render on the server.
-//
-// The words are strings by the quizKey convention, so a new mode only adds
-// its text (test/modesCatalog.test.js): quiz<Id>Heading (the page's h1) and
-// quiz<Id>Intro (what the quiz is, in a line or two).
+// Render the guide, map examples and related links with the page.
+// Opening a dialog only changes visibility.
 
-import { asset } from '@/lib/basePath';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { asset, localizedPath } from '@/lib/basePath';
+import { useLayoutEffect, useRef } from 'react';
 import { IoClose, IoPlay } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
-import { QUIZ_IDS, QUIZ_PATHS, quizKey } from '../modes/quizClient';
+import { QUIZ_IDS, QUIZ_PATHS, quizKey, quizOf } from '../modes/quizClient';
 import { QUIZ_LANDINGS, landingForBoard, landingPath, landingKey } from '../../shared/modes/landings.js';
+import { regionLabel } from '../../shared/modes/client.js';
+import nameFromCode from '../utils/nameFromCode';
 import useQuizLeaderboard from './useQuizLeaderboard';
 
-// The landing planet's room: under the navbar, and this far above the title.
 const LANDING_BAND = 56;
 const LANDING_GAP = 16;
 
-// The hub's questions: quizzesFaq<n>Q / quizzesFaq<n>A.
-const FAQ = [1, 2, 3, 4];
+function QuizDialog({ dialogRef, onClose, title, children }) {
+  const { t } = useTranslation('common');
+  return (
+    <dialog ref={dialogRef} className="quizInstructions" aria-label={title} onClose={onClose}
+      onClick={(e) => { if (e.target === e.currentTarget) dialogRef.current.close(); }}>
+      <div>
+        <header>
+          <h2>{title}</h2>
+          <button type="button" aria-label={t('close')} onClick={() => dialogRef.current.close()}><IoClose /></button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
 
-export function QuizAbout() {
-  const { t: text } = useTranslation('common');
-  const faq = FAQ.map((n) => ({ q: text(`quizzesFaq${n}Q`), a: text(`quizzesFaq${n}A`) }));
+export function QuizAbout({ dialogRef, onClose }) {
+  const { t: text, lang } = useTranslation('common');
+  const faq = [1, 2, 3, 4].map((n) => ({ q: text(`quizzesFaq${n}Q`), a: text(`quizzesFaq${n}A`) }));
   const ld = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
     mainEntity: faq.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
   };
   return (
-    <section className="quizAbout">
-      <h2 className="quizAbout__heading">{text('quizzesHeading')}</h2>
-      <p className="quizAbout__intro">{text('quizzesIntro')}</p>
-      <div className="quizAbout__modes">
-        {QUIZ_IDS.map((id) => (
-          <article key={id} className="quizAbout__mode">
-            <h3><a href={QUIZ_PATHS[id]}>{text(quizKey(id, 'Heading'))}</a></h3>
-            <p>{text(quizKey(id, 'Intro'))}</p>
-            <ul className="quizAbout__more">
-              {QUIZ_LANDINGS.filter((l) => l.mode === id).map((l) => (
-                <li key={l.slug}><a href={landingPath(l)}>{text(landingKey(l, 'Heading'))}</a></li>
-              ))}
-            </ul>
-          </article>
-        ))}
-      </div>
-      <dl className="quizAbout__faq">
+    <QuizDialog dialogRef={dialogRef} title={text('quizzesHeading')} onClose={onClose}>
+      <p>{text('quizzesIntro')}</p>
+      {QUIZ_IDS.map((id) => {
+        const boards = QUIZ_LANDINGS.filter((l) => l.mode === id);
+        return (
+          <section className="quizAbout__mode" key={id}>
+            <img src={asset(`/modes/tiles/${id}.png`)} alt="" loading="lazy" width="52" height="40" />
+            <div>
+              <h3><a href={localizedPath(QUIZ_PATHS[id], lang)}>{text(quizKey(id))}</a></h3>
+              <p>{text(quizKey(id, 'Guide'))}</p>
+              {boards.length > 0 && (
+                <details>
+                  <summary>{text('quizzesChooseMap')}</summary>
+                  <ul className="quizAbout__more">
+                    {boards.map((l) => (
+                      <li key={l.slug}>
+                        <a href={localizedPath(landingPath(l), lang)} aria-label={text(landingKey(l, 'Heading'))}>
+                          {regionLabel(id, l.region, { t: text, countryName: (code) => nameFromCode(code, lang) })}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          </section>
+        );
+      })}
+      <section className="quizAbout__faq">
+        <h3>{text('aboutFaqTitle')}</h3>
         {faq.map(({ q, a }) => (
-          <div key={q}>
-            <dt>{q}</dt>
-            <dd>{a}</dd>
-          </div>
+          <details key={q}>
+            <summary>{q}</summary>
+            <p>{a}</p>
+          </details>
         ))}
-      </dl>
+      </section>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
-    </section>
+    </QuizDialog>
   );
 }
 
@@ -65,7 +85,7 @@ export function QuizIntro({ run, page, secret, onLogin, onPlay, leaving = false,
   const { t: text } = useTranslation('common');
   const { mode, region, islands } = run;
   const label = (part) => text(page ? landingKey(page, part) : quizKey(mode, part));
-  const { topButton, topDialog } = useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay, busy: leaving });
+  const { topButton, topDialog } = useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay, busy: leaving, buttonLabel: text('quizTopTen') });
   return (
     <LandingIntro heading={label('Heading')} intro={label('Intro')} onPlay={onPlay} leaving={leaving} onInsets={onInsets}>
       <div className="quizLanding__links">
@@ -77,46 +97,57 @@ export function QuizIntro({ run, page, secret, onLogin, onPlay, leaving = false,
   );
 }
 
+function QuizExample({ example }) {
+  const { t } = useTranslation('common');
+  const nameKey = landingKey(example, 'Example');
+  const name = t(nameKey);
+  // Use the right side of the 360×126 illustration for named prompts.
+  // Its left side has an English label. Silhouettes use the whole drawing.
+  const named = name !== nameKey;
+  return (
+    <figure className="quizExample">
+      <div aria-hidden="true">
+        {named && <span>{name}</span>}
+        <svg viewBox={named ? '126 0 234 126' : '0 0 360 126'}>
+          <use href={asset('/modes/quiz-examples.svg') + '#' + example.key} width="360" height="126" />
+        </svg>
+      </div>
+      <figcaption>{t(landingKey(example, 'Tip'))}</figcaption>
+    </figure>
+  );
+}
+
 function QuizInstructions({ mode, page }) {
-  const { t: text } = useTranslation('common');
+  const { t: text, lang } = useTranslation('common');
   const dialog = useRef(null);
-  const [showExample, setShowExample] = useState(false);
   const example = page || QUIZ_LANDINGS.find((l) => l.mode === mode);
   return (
     <>
-      <button className="quizInstructionsLink" type="button" aria-haspopup="dialog" onClick={() => { setShowExample(true); dialog.current.showModal(); }}>
+      <button className="quizInstructionsLink" type="button" aria-haspopup="dialog" onClick={() => dialog.current.showModal()}>
         {text('howToPlay')}
       </button>
-      <dialog ref={dialog} className="quizInstructions" aria-labelledby="quizInstructionsTitle"
-        onClick={(e) => { if (e.target === e.currentTarget) dialog.current.close(); }}>
-        <div>
-          <button type="button" aria-label={text('close')} onClick={() => dialog.current.close()}><IoClose /></button>
-          <h2 id="quizInstructionsTitle">{text('howToPlay')}</h2>
-          <p>{text(quizKey(mode, 'HowTo'))}</p>
-          {showExample && example && (
-            <svg className="quizInstructions__example" viewBox="0 0 360 126" role="img" aria-label={text(landingKey(example, 'Tip'))}>
-              <use href={asset('/modes/quiz-examples.svg') + '#' + example.key} />
-            </svg>
-          )}
-          <p>{text(quizKey(mode, 'Scoring'))}</p>
-          {page && <p className="quizInstructions__tip">{text(landingKey(page, 'Tip'))}</p>}
-          <nav aria-labelledby="quizRelatedTitle">
-            <h3 id="quizRelatedTitle">{text('moreQuizzes')}</h3>
-            <ul className="quizAbout__more">
-              {QUIZ_IDS.filter((id) => id !== mode).map((id) => {
-                const related = page && landingForBoard(id, page.region);
-                return (
-                  <li key={id}>
-                    <a href={related ? landingPath(related) : QUIZ_PATHS[id]}>
-                      {text(related ? landingKey(related, 'Heading') : quizKey(id, 'Heading'))}
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-        </div>
-      </dialog>
+      <QuizDialog dialogRef={dialog} title={text('howToPlay')}>
+        <p>{text(quizKey(mode, 'HowTo'))}</p>
+        {example && <QuizExample example={example} />}
+        <h3>{text(quizOf(mode).race ? 'quizTimeHints' : 'scoring')}</h3>
+        <p>{text(quizKey(mode, 'Scoring'))}</p>
+        <nav aria-labelledby="quizRelatedTitle">
+          <h3 id="quizRelatedTitle">{text('moreQuizzes')}</h3>
+          <ul className="quizAbout__more">
+            {QUIZ_IDS.filter((id) => id !== mode).map((id) => {
+              const related = page && landingForBoard(id, page.region);
+              return (
+                <li key={id}>
+                  <a href={localizedPath(related ? landingPath(related) : QUIZ_PATHS[id], lang)}>
+                    {text(related ? landingKey(related, 'Heading') : quizKey(id, 'Heading'))}
+                  </a>
+                </li>
+              );
+            })}
+            <li><a href={localizedPath('/quizzes', lang)}>{text('quizzesAll')}</a></li>
+          </ul>
+        </nav>
+      </QuizDialog>
     </>
   );
 }

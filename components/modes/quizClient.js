@@ -10,7 +10,7 @@ export {
 } from '../../shared/modes/client.js';
 
 // Shareable landing paths, under the hub's own (pages/quizzes/<mode>.js).
-// English paths only for now.
+// Locale prefixes are applied at the link or navigation boundary.
 export const QUIZ_PATHS = Object.fromEntries(QUIZ_IDS.map((id) => [id, `/quizzes/${id}`]));
 
 // Keep portal parameters intact when changing boards or leaving the quiz.

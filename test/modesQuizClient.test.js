@@ -5,6 +5,9 @@ import {
   it,
   expect } from 'vitest';
 import fs from 'node:fs';
+import { LOCALES, pageLocale, withoutLocale } from '../lib/basePath.js';
+import { quizRoutes } from '../lib/quizRoutes.js';
+import { QUIZ_LANDINGS, landingPath } from '../shared/modes/landings.js';
 import {
   quizOf,
   QUIZ_PATHS,
@@ -27,6 +30,19 @@ describe('quizOf', () => {
 });
 
 describe('landing paths', () => {
+  it('includes each hub and playable board once per language, with English at the root', () => {
+    const paths = ['/quizzes', ...Object.values(QUIZ_PATHS), ...QUIZ_LANDINGS.map(landingPath)];
+    expect(quizRoutes).toHaveLength(paths.length * LOCALES.length);
+    for (const lang of LOCALES) {
+      const localized = quizRoutes.filter((r) => r.lang === lang).map((r) => r.path);
+      expect(localized).toEqual(paths.map((path) => lang === 'en' ? path : '/' + lang + path));
+      expect(localized.map(withoutLocale)).toEqual(paths);
+      for (const path of localized) expect(pageLocale(path + '?islands=1')).toBe(lang);
+    }
+    expect(pageLocale('/quizzes-old')).toBeNull();
+    expect(withoutLocale('/france')).toBe('/france');
+  });
+
   it('maps each quiz to its root path', () => {
     expect(QUIZ_PATHS.flags).toBeUndefined(); // merged into countries; pages/quizzes/flags.js opens that screen
     expect(QUIZ_PATHS.countries).toBe('/quizzes/countries');

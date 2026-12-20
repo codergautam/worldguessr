@@ -156,7 +156,8 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
   }, []);
 
   useEffect(() => {
-    if (status !== 'ready') return undefined;
+    // 'waiting' covers the hub's standby page, which never reaches 'ready'.
+    if (status !== 'ready' && status !== 'waiting') return undefined;
     const t = setTimeout(() => { crashRevives.current = 0; }, 10000);
     return () => clearTimeout(t);
   }, [status, attempt]);

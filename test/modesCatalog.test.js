@@ -147,6 +147,8 @@ describe("every region page is wired", () => {
     const examples = fs.readFileSync(new URL("../public/modes/quiz-examples.svg", import.meta.url), "utf8");
     for (const l of QUIZ_LANDINGS) {
       expect(examples).toContain('<symbol id="' + l.key + '"');
+      const illustration = examples.split('<symbol id="' + l.key + '"')[1].split('</symbol>')[0];
+      if (illustration.includes('<text ')) expect(en[landingKey(l, 'Example')], l.slug).toBeTruthy();
       expect(isSelectableMode(l.mode), l.slug).toBe(true);
       // a continent, or one of the mode's own regions (States: a country)
       expect(MODES[l.mode].supportsRegion && regionsOf(l.mode).includes(l.region), l.slug).toBe(true);
@@ -174,7 +176,7 @@ describe("every selectable quiz mode is wired", () => {
     for (const id of ids) {
       // Heading / Intro: the landing text (components/quiz/QuizAbout.js).
       // The phone list needs a summary. Setup taglines are optional.
-      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Summary", "PartyDescription", "HowTo", "Scoring"];
+      const parts = ["", "Prompt", "TabTitle", "DescMeta", "Heading", "Intro", "Guide", "Summary", "PartyDescription", "HowTo", "Scoring"];
       if (!MODES[id].regions && !MODES[id].race) parts.push("Tagline");
       for (const part of parts) {
         expect(en[quizKey(id, part)], `${id}: ${quizKey(id, part)}`).toBeTruthy();

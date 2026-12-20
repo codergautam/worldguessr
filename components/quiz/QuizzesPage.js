@@ -9,9 +9,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  IoCheckbox, IoCheckmark, IoInformationCircleOutline, IoChevronUp, IoChevronForward, IoClose, IoPeopleOutline, IoPlay, IoSquareOutline,
+  IoBookOutline, IoCheckbox, IoCheckmark, IoInformationCircleOutline, IoChevronUp, IoChevronForward, IoClose, IoPeopleOutline, IoPlay, IoSquareOutline, IoTrophy,
 } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
+import { IS_PORTAL_BUILD } from '@/lib/siteBackground';
+import { asset } from '@/lib/basePath';
+import { partyQuizImage } from '../../shared/game/partyMapImage';
 import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, groupKey, quizKey } from '../modes/quizClient';
 import {
   HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, fmtBest, maxBest,
@@ -81,7 +84,7 @@ function useMatch(query) {
   return on;
 }
 
-export default function QuizzesPage({ secret, onLogin, countryCode: playerCountry, initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef, landing = false }) {
+export default function QuizzesPage({ secret, onLogin, countryCode: playerCountry, initialMode, onPlay, onParty, onJoinParty, partyEnabled = true, fromRun = false, historyOk = true, backRef }) {
   const { t: text, lang } = useTranslation('common');
   const [mode, setMode] = useState(() => (QUIZ_IDS.includes(initialMode) ? initialMode : ORDER[0]));
   // The chosen region of each list (regionStoreKey): the continents, shared
@@ -198,6 +201,7 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
   const pickerLabel = text(quiz.regions ? 'country' : 'quizRegion');
   const pickerRef = useRef(null);
   const friendsRef = useRef(null);
+  const guideRef = useRef(null);
   const smallNationsRef = useRef(null);
   const activeDialog = useRef(null);
   const shortFriends = useMatch('(orientation: landscape) and (max-height: 520.98px) and (max-width: 640px)');
@@ -622,8 +626,6 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
   let rowIndex = 0;
   const row = (id) => {
     const i = rowIndex++;
-    const q = quizOf(id);
-    const { Tile } = hubView(q);
     const on = !narrow && id === mode;
     const summaryKey = quizKey(id, 'Summary');
     const summary = narrow && text(summaryKey);
@@ -645,7 +647,7 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
         onPointerLeave={() => clearTimeout(hoverRef.current)}
         disabled={busy}
       >
-        <span className={`quizzesPage__tile quizzesPage__tile--${q.stimulus}`}><Tile mode={id} /></span>
+        <img className="quizzesPage__tile" src={asset('/modes/tiles/' + partyQuizImage(id, regionFor(id)))} alt="" />
         <span className="quizzesPage__label">
           {/* One line: the name, then the row's far end (the record, or
               "Play" on the shown row). The end is on the line only while the
@@ -656,6 +658,7 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
               {bestOf(id) > 0 && (
                 <span className="quizzesPage__meta">
                   <span className="quizzesPage__metaLabel">{bestWord}</span>
+                  <IoTrophy aria-hidden="true" />
                   <span className="quizzesPage__metaNum">{record(id)}</span>
                 </span>
               )}
@@ -690,7 +693,15 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
           onPointerLeave={() => { aimRef.current = { x: null, y: 0, vx: 0, vy: 0 }; }}
           inert={open || undefined}
         >
-          <h1 ref={titleRef} className="quizzesPage__title">{text('quizModes')}</h1>
+          <div ref={titleRef} className="quizzesPage__title">
+            <h1 lang={lang}>{text('quizModes')}</h1>
+            {!IS_PORTAL_BUILD && (
+              <button type="button" title={text('quizzesHeading')}
+                aria-haspopup="dialog" onClick={() => openPicker(guideRef)}>
+                <IoBookOutline aria-hidden="true" />{text('quizzesGuideShort')}
+              </button>
+            )}
+          </div>
           <div ref={listRef} className="quizzesPage__modes" onKeyDown={onRowsKey}>
             <span
               ref={markerRef}
@@ -850,7 +861,7 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
           </button>
         </div>
       </dialog>
-      {landing && <QuizAbout />}
+      {!IS_PORTAL_BUILD && <QuizAbout dialogRef={guideRef} onClose={leavePicker} />}
     </div>
   );
 }

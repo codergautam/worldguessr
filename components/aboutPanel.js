@@ -8,6 +8,7 @@ import {
 import AboutSections from "@/components/aboutSections";
 import { useMapCount, formatMapCount } from "@/lib/mapCount";
 import { useTranslation } from "@/components/useTranslations";
+import { localizedPath } from "@/lib/basePath";
 
 // A page's prose. Always mounted (see styles/about.css for why), opened from
 // the settings footer on the home page and from the daily landing on /daily,
@@ -65,7 +66,7 @@ export default function AboutPanel({ content, open, onClose, text }) {
           <a href="/about">{text("aboutLink")}</a>
           <a href="/maps">{text("communityMaps")}</a>
           <a href="/daily">{text("dailyChallenge")}</a>
-          <a href="/quizzes">{text("quizModes")}</a>
+          <a href={localizedPath('/quizzes', lang)}>{text("quizModes")}</a>
           <a href="/country-guesser">{text("countryGuesser")}</a>
           <a href="/leaderboard">{text("leaderboard")}</a>
         </p>

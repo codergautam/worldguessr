@@ -32,6 +32,15 @@ describe('incoming screen links', () => {
 });
 
 describe('incoming quiz links', () => {
+  it('keeps the board and options when sharing in another language', () => {
+    const url = resultLink('capitals', 'Europe', false, 'es');
+    expect(url).toBe('https://www.worldguessr.com/es/quizzes/europe-capitals-quiz');
+    expect(redirectSystemPath({ path: url, initial: true })).toBe('/quiz/capitals?region=Europe');
+    const world = resultLink('countries', 'all', true, 'fr');
+    expect(world).toBe('https://www.worldguessr.com/fr/quizzes/countries?islands=1');
+    expect(redirectSystemPath({ path: world, initial: false })).toBe('/quiz/countries?islands=1');
+  });
+
   it('round trips every shared board, including small nations, on cold and warm opens', () => {
     for (const initial of [true, false]) for (const mode of QUIZ_IDS) {
       for (const region of regionsOf(mode)) for (const islands of [true, false]) {

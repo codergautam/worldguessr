@@ -266,6 +266,8 @@ gameSchema.index({ gameType: 1, 'players.accountId': 1, createdAt: -1 }); // Use
 gameSchema.index({ gameId: 1 }); // Unique game lookup
 gameSchema.index({ 'multiplayer.gameCode': 1 }); // Private game code lookup
 gameSchema.index({ 'rounds.playerGuesses.accountId': 1 }); // Deletion cascade: round-guess anonymize (previously a full collection scan)
+// Account deletion looks up a nonempty winner ID. Skip games without a winner.
+gameSchema.index({ 'result.winner': 1 }, { partialFilterExpression: { 'result.winner': { $gt: '' } } });
 
 const Game = mongoose.model('Game', gameSchema);
 

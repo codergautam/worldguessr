@@ -5,17 +5,19 @@ import fr from '../public/locales/fr/common.json';
 import de from '../public/locales/de/common.json';
 import ru from '../public/locales/ru/common.json';
 import { useRouter } from 'next/router';
-import { getCurrentLocale, stripBase } from '@/lib/basePath';
+import { getCurrentLocale, pageLocale, stripBase } from '@/lib/basePath';
 import gameStorage from './utils/localStorage';
 
-const langs = ["en", "es", "fr", "de", "ru"];
+const langMap = { en, es, fr, de, ru };
+const langs = Object.keys(langMap);
 // The one list of renderable locales; the 6x boot gate validates against it.
 export function supportedLangs() {
   return langs;
 }
-const langMap = { en, es, fr, de, ru };
 
 export function getLangFromPath(path) {
+  const locale = pageLocale(path);
+  if (locale) return locale;
   // /map/denmark, for example, must keep the same language as the game.
   if(path.startsWith("/map/")) return null;
   if(path.includes("/ru")) return "ru";

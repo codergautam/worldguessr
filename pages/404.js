@@ -2,7 +2,7 @@ import Head from 'next/head';
 import { useRef } from 'react';
 import { FaFlag, FaHome, FaPlane } from 'react-icons/fa';
 import { useTranslation } from '@/components/useTranslations';
-import { asset, navigate } from '@/lib/basePath';
+import { asset, localizedPath, navigate } from '@/lib/basePath';
 import styles from '@/styles/NotFound.module.css';
 
 export default function NotFound() {
@@ -65,7 +65,7 @@ export default function NotFound() {
         <p>{t('pageNotFound')}</p>
         <div className={styles.actions}>
           <a href={home}><FaHome aria-hidden="true" />{t('backToHome')}</a>
-          <a className={styles.quizzes} href={navigate('/quizzes')}><FaFlag aria-hidden="true" />{t('tryQuiz')}</a>
+          <a className={styles.quizzes} href={navigate(localizedPath('/quizzes', lang))}><FaFlag aria-hidden="true" />{t('tryQuiz')}</a>
         </div>
       </div>
     </main>

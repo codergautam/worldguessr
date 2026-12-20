@@ -1,0 +1,58 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -919,7 +919,7 @@
+   // The planet while a run waits for its first question: a step smaller than
+   // home, or with a host's insets (its intro's words) the whole planet filling
+   // the room they leave (a region's box would zoom past them).
+-  const openingZoom = (map) => Math.max(0.4, Math.min(1.55, live.current.insets ? homeZoom(map, ins()) : s.home - 0.5));
++  const openingZoom = (map) => Math.max(0.4 + startScale, Math.min(1.55 + startScale, live.current.insets ? homeZoom(map, ins()) : s.home - 0.5));
+   const fitBox = (map, i, box) => {
+     const c = map.getContainer();
+     const W = c.clientWidth;
+@@ -1050,7 +1050,12 @@
+     s.hover = id;
+     map.getCanvas().style.cursor = id != null ? "pointer" : "";
+   };
+-  const [startLng] = useState(() => START_LNGS[Math.floor(partyRng(props.partyRunId, "start")() * START_LNGS.length)]);
++  const [startCenter] = useState(() => {
++    if (props.idle && props.frame) return new LngLatBounds(props.frame).getCenter().toArray();
++    return [START_LNGS[Math.floor(partyRng(props.partyRunId, "start")() * START_LNGS.length)], 18];
++  });
++  // Keep the same whole-globe size as the usual 18° opening, even far north.
++  const startScale = latScale(startCenter[1]) - latScale(18);
+   const [sat] = useState(() => (props.basemap ?? "satellite") === "satellite");
+   const [style] = useState(() => quizStyle(countriesUrl, sat ? SAT_PALETTE : PALETTE, sat, props.bordersUrl, props.showBorders ?? true, props.contextUrl, props.contextSkip));
+   const activeOverlays = useRef2(new Set()).current;
+@@ -1145,9 +1150,9 @@
+       // Solo rounds supply openAt once their first question is ready. Show
+       // the globe immediately, but let that question own the only turn.
+       if (live.current.openAt !== void 0) {
+-        map.jumpTo({ center: [startLng, 18], zoom: openingZoom(map) });
++        map.jumpTo({ center: startCenter, zoom: openingZoom(map) });
+       } else {
+-        const land = s.homeCenter ? [s.homeCenter.lng, s.homeCenter.lat] : [startLng, 18];
++        const land = s.homeCenter ? [s.homeCenter.lng, s.homeCenter.lat] : startCenter;
+         s.landAt = land;
+         map.jumpTo({ center: [land[0] - 110, 8], zoom: home - 1.8 });
+         map.easeTo({ center: land, zoom: home, duration: 2600, easing: easeOutQuart, essential: true });
+@@ -2143,8 +2148,8 @@
+       {
+         ref: engineRef,
+         basemap: style,
+-        initialCenter: () => [startLng, 18],
+-        initialZoom: 1,
++        initialCenter: () => startCenter,
++        initialZoom: 1 + startScale,
+         minZoom: 0.4,
+         maxZoom: sat && props.aim ? 8 : 6,
+         backdropColor: null,
+@@ -3757,7 +3762,8 @@
+         // own box is the first view
+         contextUrl: isBoard ? countriesUrl : void 0,
+         contextSkip: isBoard ? region : void 0,
+-        frame: boardData?.frame,
++        // The web host already has the board before the question pool resolves.
++        frame: boardData?.frame ?? (isBoard ? shapesSrc?.frame : void 0),
+         discKm: boardData?.discKm,
+         flagUrl,
+         basemap,

@@ -20,6 +20,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { partyQuizImage } from '@shared/game/partyMapImage';
 import { bestId, hubBoard } from '@shared/modes/run';
 import { QUIZ_PARTIES } from '@shared/modes/catalog';
 import {
@@ -51,6 +52,8 @@ import { useMultiplayerStore, type PartyQuizOptions } from '../../src/store/mult
 import { wsService } from '../../src/services/websocket';
 import { spacing } from '../../src/styles/theme';
 import { GAME_HUD_MAX_FONT_MULT } from '../../src/styles/webType';
+
+const quizTiles = require.context('../../../public/modes/tiles', false, /\.png$/);
 
 // Web's easings (styles/quiz.css --qh-ease-*).
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
@@ -824,7 +827,8 @@ export default function QuizHubScreen() {
                 >
                   {sheet && i > 0 && <View pointerEvents="none" style={styles.rowDivider} />}
                   <RowTile on={on} size={L.tile} scale={L.tipScale} deg={L.tipDeg}>
-                    <HubTile mode={id} size={L.tile} color={color} />
+                    <Image source={quizTiles(`./${partyQuizImage(id, regionFor(id))}`)}
+                      style={{ width: L.tile, height: L.tile / 1.2, borderRadius: Math.min(12, L.tile * 0.2) }} />
                   </RowTile>
                   <Nudge on={on} dx={L.nudge} style={styles.rowText}>
                     <RowTop

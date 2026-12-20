@@ -254,5 +254,8 @@ Document.getInitialProps = async (ctx) => {
   // through it (instead of importing the class) dodges the CJS/ESM default-
   // import interop that broke NextDocument.getInitialProps under pnpm.
   const initialProps = await ctx.defaultGetInitialProps(ctx);
-  return { ...initialProps, pathname: ctx.pathname };
+  // Dynamic quiz exports have a route pattern in pathname and the actual
+  // language in the static path parameters.
+  const pathname = ctx.pathname.startsWith('/[lang]/quizzes') ? '/' + ctx.query.lang : ctx.pathname;
+  return { ...initialProps, pathname };
 };

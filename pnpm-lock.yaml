@@ -1692,7 +1692,7 @@ packages:
     resolution: {integrity: sha512-M5UknZPHRu3DEDWoipU6sE8PdkZ6Z/S+v4dD+Ke8IaNlpdSQah50lz1KtcFBa2vsdOnwbbnxJwVM4wty6udA5w==}
 
   '@mapfinder/quiz-kit@file:vendor/mapfinder-quiz-kit-0.1.0.tgz':
-    resolution: {integrity: sha512-Qw4ccoOFzQkIr60S8kqrbTAErILKJHcAXBmkZwxO2lJ1oTubFC1WXAshdjNO5caEr2TQOjH1HzGCDro+dpK32Q==, tarball: file:vendor/mapfinder-quiz-kit-0.1.0.tgz}
+    resolution: {integrity: sha512-uswEq8mhUeVnK0G1oXiBm/qJkjC6eBvVTSPEQwv3T/9aJzMZ9GNP695VJ9u6r71uJOjUE2+ZJOA3b75FrzkgbA==, tarball: file:vendor/mapfinder-quiz-kit-0.1.0.tgz}
     version: 0.1.0
     peerDependencies:
       react: ^19

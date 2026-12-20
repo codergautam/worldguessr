@@ -1,7 +1,7 @@
 import Head from "next/head";
 import { useEffect } from "react";
 import { useRouter } from "next/router";
-import { asset, stripBase } from '@/lib/basePath';
+import { asset, stripBase, LOCALES, localizedPath, withoutLocale } from '@/lib/basePath';
 import { getLangFromPath } from '@/components/useTranslations';
 import { installCloseAdGuard } from '@/components/utils/closeAdGuard';
 import { loadAdStack, preloadAdStack } from '@/components/utils/adArm';
@@ -40,7 +40,7 @@ const BRANDS = {
   },
 };
 
-export default function HeadContent({ text, inCoolMathGames, inCrazyGames = false, inGameDistribution = false, titleOverride, descOverride, canonicalOverride, aboutContent }) {
+export default function HeadContent({ text, inCoolMathGames, inCrazyGames = false, inGameDistribution = false, titleOverride, descOverride, canonicalOverride, alternatePath, aboutContent }) {
   useEffect(() => {
     // Bridge owns platform detection in the 6x build, including CrazyGames
     // launches. Load it before any legacy portal URL/SDK checks.
@@ -268,7 +268,9 @@ ads.js"></script>*/
     process.env.NEXT_PUBLIC_6X !== "true";
   const brand = isSchoolGuessr ? BRANDS.schoolguessr : BRANDS.worldguessr;
   const pathLang = getLangFromPath(stripBase(router.asPath));
-  const homeCanonical = pathLang ? `${SITE_URL}/${pathLang}` : `${SITE_URL}/`;
+  const homeCanonical = SITE_URL + localizedPath('/', pathLang);
+  const localizedCanonical = alternatePath ? SITE_URL + alternatePath : homeCanonical;
+  const englishPath = withoutLocale(alternatePath || '/');
   const schoolGuessrTitle = "SchoolGuessr - A kid-friendly GeoGuessr game!";
   const schoolGuessrDesc = "Play SchoolGuessr, a free, kid-friendly geography guessing game made for classrooms. Safe for schools, no chat, no user content.";
   const resolvedTitle = titleOverride || (isSchoolGuessr
@@ -294,15 +296,13 @@ ads.js"></script>*/
     {canonicalOverride && <link rel="canonical" href={canonicalOverride} />}
     {isMainSite && !canonicalOverride && (
       <>
-        <link rel="canonical" href={homeCanonical} />
-        <link rel="alternate" hrefLang="x-default" href={`${SITE_URL}/`} />
-        <link rel="alternate" hrefLang="en" href={`${SITE_URL}/`} />
-        <link rel="alternate" hrefLang="es" href={`${SITE_URL}/es`} />
-        <link rel="alternate" hrefLang="fr" href={`${SITE_URL}/fr`} />
-        <link rel="alternate" hrefLang="de" href={`${SITE_URL}/de`} />
-        <link rel="alternate" hrefLang="ru" href={`${SITE_URL}/ru`} />
+        <link rel="canonical" href={localizedCanonical} />
+        <link rel="alternate" hrefLang="x-default" href={SITE_URL + englishPath} />
       </>
     )}
+    {isMainSite && !canonicalOverride && LOCALES.map((lang) => (
+      <link key={lang} rel="alternate" hrefLang={lang} href={SITE_URL + localizedPath(englishPath, lang)} />
+    ))}
 
 {/* No height=device-height here. On iOS Safari it pins the layout height to the
     full screen, taller than the toolbar-visible area, so the document becomes
@@ -332,7 +332,7 @@ ads.js"></script>*/
     <meta property="og:image:width" content={String(brand.ogImage.width)} />
     <meta property="og:image:height" content={String(brand.ogImage.height)} />
     <meta property="og:image:type" content={brand.ogImage.type} />
-    <meta property="og:url" content={isSchoolGuessr ? brand.siteUrl : canonicalOverride || (isMainSite ? homeCanonical : SITE_URL)} />
+    <meta property="og:url" content={isSchoolGuessr ? brand.siteUrl : canonicalOverride || (isMainSite ? localizedCanonical : SITE_URL)} />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content={brand.twitterCard} />
     <meta name="twitter:title" content={resolvedOgTitle} />

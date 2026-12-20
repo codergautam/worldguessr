@@ -10,6 +10,7 @@
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@/components/useTranslations';
+import { localizedPath, withoutLocale } from '@/lib/basePath';
 import { isQuizMode, QUIZ_PARTIES } from '../../shared/modes/catalog.js';
 import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey, quizUrl } from '../modes/quizClient';
 import { quizCountry } from './quizCountry';
@@ -73,7 +74,7 @@ export function useQuizScreens({
   screen, setScreen, initialScreen, skipUrlSync, inGame, partyMode,
   session, onLogin, partyEnabled, startParty, joinParty, midgameAd,
 }) {
-  const { t: text } = useTranslation('common');
+  const { t: text, lang } = useTranslation('common');
   // { mode, region, islands } on the 'quiz' screen. A landing page
   // starts with its run (`landing`), so the server's HTML is already the round
   // screen and the home page never paints under it.
@@ -85,8 +86,7 @@ export function useQuizScreens({
   const [outgoing, setOutgoing] = useState(null);
   // True until the landing effect below has set the screen.
   const bootRef = useRef(!!landingMode);
-  // /quizzes the same way: the hub is in the server's HTML (its heading, the
-  // modes and the text under them are what a search engine reads).
+  // The hub and its guide are in the server's HTML on /quizzes.
   const hubBootRef = useRef(initialScreen === HUB);
   // A visitor who lands straight on a mode's URL first reads what the quiz is
   // (QuizIntro) over the round's own planet, which only turns until Play
@@ -136,7 +136,7 @@ export function useQuizScreens({
   // The Quizzes page's sheet has its own history entry (Back closes it); a
   // new screen takes that entry's place instead of stacking on it.
   const writeUrl = (path, state) => {
-    const url = quizUrl(path, window.location.search, state.islands);
+    const url = quizUrl(localizedPath(path, lang), window.location.search, state.islands);
     if (window.location.pathname + window.location.search === url) return;
     window.history[onSheetEntry() || window.history.state?.wgQuizDialog ? 'replaceState' : 'pushState'](state, '', url);
   };
@@ -184,7 +184,7 @@ export function useQuizScreens({
   useEffect(() => {
     const prev = prevScreenRef.current;
     prevScreenRef.current = screen;
-    if (owns(prev) && !owns(screen) && !skipUrlSync && typeof window !== 'undefined' && isQuizPath(window.location.pathname)) {
+    if (owns(prev) && !owns(screen) && !skipUrlSync && typeof window !== 'undefined' && isQuizPath(withoutLocale(window.location.pathname))) {
       writeUrl('/', {});
     }
   }, [screen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -218,11 +218,12 @@ export function useQuizScreens({
       return false;
     },
     // Browser Back/Forward landed on `path`. True when handled.
-    handlePopState(path) {
+    handlePopState(pathname) {
+      const path = withoutLocale(pathname);
       // A multiplayer game stays on screen: put the URL back instead of
       // opening the hub or a run over it.
       if (inGame && isQuizPath(path)) {
-        window.history.replaceState({}, '', '/');
+        window.history.replaceState({}, '', localizedPath('/', lang));
         return true;
       }
       if (isHubPath(path)) { openHub({ fromLanding: true }); return true; }
@@ -237,12 +238,15 @@ export function useQuizScreens({
       return false;
     },
     // Title / description / canonical for our landing pages, or null.
-    meta(initial) {
-      if (initial === HUB) return { title: text('quizzesTabTitle'), desc: text('quizzesDescMeta'), canonical: 'https://www.worldguessr.com/quizzes' };
-      const page = landingOf(initial);
-      if (page) return { title: text(landingKey(page, 'TabTitle')), desc: text(landingKey(page, 'DescMeta')), canonical: `https://www.worldguessr.com${landingPath(page)}` };
-      if (!QUIZ_IDS.includes(initial)) return null;
-      return { title: text(quizKey(initial, 'TabTitle')), desc: text(quizKey(initial, 'DescMeta')), canonical: `https://www.worldguessr.com${QUIZ_PATHS[initial]}` };
+    meta() {
+      if (screen === HUB || hubBootRef.current) {
+        return { title: text('quizzesTabTitle'), desc: text('quizzesDescMeta'), alternatePath: localizedPath('/quizzes', lang) };
+      }
+      if (!run || (screen !== RUN && !bootRef.current)) return null;
+      const page = run.landing ? landingPage : landingForBoard(run.mode, run.region);
+      const label = (part) => text(page ? landingKey(page, part) : quizKey(run.mode, part));
+      const path = page ? landingPath(page) : QUIZ_PATHS[run.mode];
+      return { title: label('TabTitle'), desc: label('DescMeta'), alternatePath: localizedPath(path, lang) };
     },
     // The About panel (components/aboutPanel.js) for our landing pages: the
     // page's heading, two plain paragraphs (<key>AboutP1 / P2) and links to
@@ -259,7 +263,7 @@ export function useQuizScreens({
         ...QUIZ_LANDINGS
           .filter((l) => l.mode === (page?.mode || initial) || l.region === page?.region)
           .map((l) => ({ href: landingPath(l), label: landingKey(l, 'Heading') })),
-      ].filter((l) => l.href !== here);
+      ].filter((l) => l.href !== here).map((link) => ({ ...link, href: localizedPath(link.href, lang) }));
       return { h1: `${base}Heading`, paragraphs: [`${base}AboutP1`, `${base}AboutP2`], faq: [], links };
     },
     // Is this party game ours to render? (Its mode is a quiz.)
@@ -315,8 +319,6 @@ export function useQuizScreens({
               secret={session?.token?.secret}
               onLogin={onLogin}
               countryCode={quizCountry(session)}
-              // Arrived on /quizzes itself: the page explains itself below the hub.
-              landing={initialScreen === HUB && !skipUrlSync}
               partyEnabled={QUIZ_PARTIES && partyEnabled}
               fromRun={prevScreenRef.current === RUN}
               historyOk={!skipUrlSync}

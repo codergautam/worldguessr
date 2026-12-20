@@ -1808,8 +1808,7 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     font-family: lexend, "Lexend Fallback", sans-serif;
     -webkit-tap-highlight-color: transparent;
 }
-/* The landing text under the hub (a visit that starts on /quizzes) is
-   reached by scrolling, with no scroll bar drawn beside the hub. */
+/* Hide the scroll bar on short screens. */
 .quizzesPage {
     scrollbar-width: none;
 }
@@ -1873,13 +1872,56 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     gap: 12px;
 }
 .quizzesPage__title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    container-type: inline-size;
+    gap: 8px;
     flex: none;
-    margin: 0 0 0 4px;
+    margin: 0 4px;
     font-size: clamp(48px, 5.4vw, 84px);
     font-weight: 600;
     line-height: 1.08;
     text-shadow: 2px 3px 6px rgba(0, 0, 0, 0.45);
     animation: var(--qh-list-in) backwards;
+}
+.quizzesPage__title h1 {
+    margin: 0;
+    font: inherit;
+}
+/* Keep the Guide button in the same row on the narrow two-column rail. */
+.quizzesPage__title h1:not(:only-child) {
+    font-size: min(1em, (100cqi - 88px) / 4);
+}
+.quizzesPage__title h1:lang(ru):not(:only-child) {
+    font-size: min(1em, (100cqi - 72px) / 5.8);
+}
+.quizzesPage__title button {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 7px;
+    height: 44px;
+    padding: 0 2px;
+    /* Center on the lowercase letters in the heading. */
+    transform: translateY(clamp(4px, 0.6vw, 9px));
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 500;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    opacity: 0.9;
+}
+.quizzesPage__title button:hover {
+    opacity: 1;
+}
+.quizzesPage__title button > svg {
+    width: 20px;
+    height: 20px;
+}
+.quizzesPage__meta > svg {
+    display: none;
 }
 .quizzesPage--many .quizzesPage__title {
     font-size: clamp(38px, 3.7vw, 56px);
@@ -2007,6 +2049,12 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     place-items: center;
     color: inherit;
     transition: transform 0.35s var(--qh-ease-spring);
+}
+img.quizzesPage__tile {
+    height: auto;
+    aspect-ratio: 1.2;
+    object-fit: cover;
+    border-radius: min(12px, calc(var(--qh-tile) * 0.2));
 }
 .quizzesPage__mode--on .quizzesPage__tile {
     transform: scale(1.08) rotate(-4deg);
@@ -2658,7 +2706,7 @@ dialog.quizTop[open]::backdrop { animation: quizHubFadeIn 240ms ease-out; }
 @keyframes quizTopIn {
     from { opacity: 0; transform: translateY(32px) scale(.9); }
 }
-dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
+dialog.quizTop header { justify-content: flex-start; padding-bottom: 6px; }
 .quizTop__thumb { flex: none; width: 60px; height: 46px; border-radius: 10px; object-fit: cover; }
 .quizTop__title { flex: 1; min-width: 0; }
 .quizTop__title p { margin: 3px 0 0; font-size: 15px; line-height: 1.3; color: #ffffffb8; }
@@ -2666,11 +2714,19 @@ dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
     .quizTop__thumb { width: 52px; height: 40px; }
     .quizTop__title h2 { font-size: 1.25rem; }
 }
+.quizTop__meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    margin-bottom: 4px;
+}
 .quizTop__window {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin: 0 0 12px;
+    margin: 0;
     padding: 5px 11px 5px 9px;
     border-radius: 999px;
     background: #ffffff12;
@@ -2679,8 +2735,13 @@ dialog.quizTop header { justify-content: flex-start; padding-bottom: 14px; }
     color: #ffffffc4;
 }
 .quizTop__window svg { flex: none; font-size: 15px; }
-dialog.quizTop .quizTop__login { color: #ffda72; font-size: 15px; text-align: left; }
-dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
+dialog.quizTop .quizTop__login {
+    color: #ffffffc4;
+    font-size: 14px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+dialog.quizTop .quizTop__login:hover { color: white; }
 .quizTop__list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .quizTopRow {
     display: flex;
@@ -3394,13 +3455,16 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     }
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
-        margin-left: 2px;
-        font-size: 44px;
+        font-size: min(11vw, 44px);
+    }
+    .quizzesPage__meta .quizzesPage__of {
+        display: none;
     }
     .quizzesPage__modes {
         --qh-row: clamp(82px, 12svh, 104px);
         --qh-fs: 24px;
-        --qh-tile: 62px;
+        --qh-tile: clamp(52px, 16vw, 72px);
+        --qh-list-gap: clamp(8px, 6vw - 11px, 16px);
         --qh-gap: 0px;
     }
     .quizzesPage--many .quizzesPage__modes {
@@ -3420,6 +3484,7 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     .quizzesPage .quizzesPage__mode {
         color: white;
         --qh-fs: inherit;
+        --qh-line-h: calc(var(--qh-fs) * 1.25);
         --qh-meta-fs: max(15px, calc(var(--qh-fs) * 0.62));
         height: auto;
         min-height: var(--qh-row);
@@ -3427,8 +3492,8 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
         grid-template-columns: var(--qh-tile) minmax(0, 1fr) 18px;
         align-content: center;
         align-items: center;
-        column-gap: 14px;
-        padding: 12px 10px 12px 12px;
+        column-gap: var(--qh-list-gap);
+        padding: 12px 4px;
         font-weight: 600;
         border-radius: 16px;
     }
@@ -3437,6 +3502,22 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     }
     .quizzesPage__go {
         display: none;
+    }
+    .quizzesPage__meta {
+        flex-direction: row;
+        align-items: center;
+        gap: 5px;
+        color: #ffdc66;
+    }
+    .quizzesPage__metaLabel {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+    .quizzesPage__meta > svg {
+        display: block;
+        width: 1em;
+        height: 1em;
+        flex: none;
     }
     .quizzesPage__chev {
         display: block;
@@ -3448,8 +3529,8 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
         display: none;
     }
     .quizzesPage__summary {
-        margin-top: 5px;
-        color: rgba(255, 255, 255, 0.76);
+        margin-top: 3px;
+        color: rgba(255, 255, 255, 0.82);
         font-size: clamp(13px, 3.8vw, 16px);
         font-weight: 400;
         line-height: 1.25;
@@ -3457,19 +3538,12 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     .quizzesPage__mode + .quizzesPage__mode::before {
         content: '';
         position: absolute;
-        inset: 0 12px auto;
+        inset: 0 4px auto calc(4px + var(--qh-tile) + var(--qh-list-gap));
         height: 1px;
         background: rgba(255, 255, 255, 0.15);
     }
     .quizzesPage__mode:active {
         opacity: 0.75;
-    }
-
-    @media (max-width: 399px) {
-        .quizzesPage .quizzesPage__mode {
-            padding-inline: 0;
-            column-gap: 8px;
-        }
     }
 
     /* the sheet: swipe down, the scrim, the close button or Back close it */
@@ -3598,11 +3672,11 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     }
     .quizzesPage__title,
     .quizzesPage--many .quizzesPage__title {
-        font-size: 56px;
+        font-size: 50px;
     }
     .quizzesPage__modes {
-        --qh-fs: 30px;
-        --qh-tile: 60px;
+        --qh-fs: 28px;
+        --qh-tile: 78px;
     }
     .quizzesPage--many .quizzesPage__modes {
         --qh-row: 64px;
@@ -3624,7 +3698,7 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     }
     .quizzesPage__modes {
         --qh-fs: 23px;
-        --qh-tile: 54px;
+        --qh-tile: min(16vw, 54px);
     }
     .quizzesPage__show {
         height: calc(100dvh - 56px);
@@ -3791,90 +3865,48 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
 }
 
 
-/* ---------- Landing text (components/quiz/QuizAbout.js) ----------
-   For a visitor who arrived on a quiz URL from a search or a link. On
-   /quizzes: a section under the hub, reached by scrolling, so the hub is
-   still the first screen. On a mode's URL: a card over the round's space,
-   before the round starts. */
-.quizAbout {
-    position: relative;
-    box-sizing: border-box;
-    max-width: 1100px;
-    margin: 0 auto;
-    padding: 8px 5vw 72px;
-    color: rgba(255, 255, 255, 0.86);
-    line-height: 1.55;
-}
-.quizAbout__heading {
-    margin: 0 0 10px;
-    font-size: clamp(26px, 3vw, 38px);
-    font-weight: 600;
-    color: white;
-    text-wrap: balance;
-}
-.quizAbout__intro {
-    max-width: 62ch;
-    margin: 0 0 28px;
-    font-size: 17px;
-}
-.quizAbout__modes {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 16px;
-    margin-bottom: 36px;
-}
+/* The hub guide and board instructions share a dialog. */
 .quizAbout__mode {
-    padding: 18px 20px;
-    border-radius: 16px;
-    background: var(--qh-plate);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    margin: 20px 0;
 }
-.quizAbout__mode h3 {
-    margin: 0 0 6px;
-    font-size: 19px;
-    font-weight: 600;
-}
-.quizAbout__mode a {
-    color: white;
-    text-decoration: underline;
-    text-decoration-color: rgba(255, 255, 255, 0.35);
-    text-underline-offset: 3px;
-}
-.quizAbout__mode a:hover {
-    text-decoration-color: white;
-}
-.quizAbout__mode p {
-    margin: 0;
-    font-size: 15px;
+.quizAbout__mode img {
+    border-radius: 8px;
+    object-fit: cover;
 }
 .quizAbout__more {
-    margin: 16px 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
-    line-height: 1.9;
     font-size: 14px;
 }
-.quizAbout__more a {
+.quizInstructions a {
     color: white;
     text-underline-offset: 3px;
-    text-decoration-color: rgba(255, 255, 255, 0.35);
+    text-decoration-color: rgba(255, 255, 255, 0.4);
 }
-.quizAbout__more a:hover {
+.quizInstructions a:hover {
     text-decoration-color: white;
 }
-.quizAbout__faq {
-    display: grid;
-    gap: 18px;
-    max-width: 70ch;
-    margin: 0;
-}
-.quizAbout__faq dt {
-    font-weight: 600;
-    color: white;
-}
-.quizAbout__faq dd {
-    margin: 4px 0 0;
+.quizInstructions summary {
+    cursor: pointer;
+    padding: 6px 0;
     font-size: 15px;
+    line-height: 1.4;
+}
+.quizAbout__mode summary {
+    color: #a1e9aa;
+    font-size: 14px;
+}
+.quizAbout__mode .quizAbout__more {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    column-gap: 12px;
+}
+.quizAbout__faq {
+    margin-top: 24px;
 }
 
 /* A mode's own URL, before its round: a title screen. The planet turns in
@@ -3989,7 +4021,7 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
 }
 .quizInstructions {
     box-sizing: border-box;
-    width: min(440px, 94vw);
+    width: min(484px, 94vw);
     max-height: 88dvh;
     margin: auto;
     padding: 0;
@@ -4008,13 +4040,21 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     background: rgba(0, 0, 0, 0.65);
 }
 .quizInstructions > div {
-    padding: 22px;
+    padding: 0 22px 18px;
 }
-.quizInstructions button {
+.quizInstructions header {
     position: sticky;
     z-index: 1;
     top: 0;
-    float: right;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 0 10px;
+    background: var(--mf-plate-bg);
+}
+.quizInstructions button {
+    flex: none;
     display: grid;
     place-items: center;
     width: 36px;
@@ -4027,7 +4067,7 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     cursor: pointer;
 }
 .quizInstructions h2 {
-    margin: 0 44px 10px 0;
+    margin: 0;
     font-size: 21px;
 }
 .quizInstructions p {
@@ -4036,18 +4076,42 @@ dialog.quizTop .quizTop__login:hover { text-decoration: underline; }
     font-size: 15px;
     line-height: 1.5;
 }
-.quizInstructions__example {
-    display: block;
-    width: 100%;
-    margin-bottom: 16px;
-    border-radius: 12px;
+.quizInstructions .quizAbout__mode p {
+    margin-bottom: 0;
 }
-.quizInstructions__tip {
-    border-top: 1px solid #ffffff24;
-    padding-top: 16px;
+.quizExample {
+    margin: 0 0 20px;
+}
+.quizExample > div {
+    display: flex;
+    align-items: center;
+    border-radius: 12px;
+    background: #102235;
+    overflow: hidden;
+}
+.quizExample span {
+    box-sizing: border-box;
+    width: 35%;
+    padding: 0 4px;
+    text-align: center;
+    font-size: clamp(13px, 3.6vw, 17px);
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+.quizExample svg {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+.quizExample figcaption {
+    margin-top: 8px;
+    color: #b6e9bd;
+    font-size: 14px;
+    line-height: 1.5;
 }
 .quizInstructions h3 {
-    margin: 0;
+    margin: 0 0 5px;
     font-size: 16px;
 }
 .quizInstructions .quizAbout__more {

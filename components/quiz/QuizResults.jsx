@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FaChevronDown, FaChevronRight, FaRedo, FaShareAlt, FaTimes, FaTrophy } from 'react-icons/fa';
 import { formatMs, MAX_SCORE } from '@mapfinder/quiz-kit/core';
-import { asset } from '@/lib/basePath';
+import { asset, localizedPath } from '@/lib/basePath';
 import { landingForBoard, landingKey, landingPath } from '@/shared/modes/landings';
 import { NO_PROFILE_LINKS } from '../utils/externalLinks';
 import { partyQuizLabels } from '@/shared/modes/party';
 import { quizKey, quizOf, regionLabel } from '@/shared/modes/client';
 import { QUIZ_PATHS, quizUrl } from '../modes/quizClient';
 
-export function resultLink(mode, region, islands) {
+export function resultLink(mode, region, islands, lang) {
   const page = landingForBoard(mode, region);
   const path = page ? landingPath(page) : QUIZ_PATHS[mode];
-  return 'https://www.worldguessr.com' + quizUrl(path, '', region === 'all' && islands);
+  return 'https://www.worldguessr.com' + quizUrl(localizedPath(path, lang), '', region === 'all' && islands);
 }
 
 // The share card leads with the challenge, then the score to beat and the
@@ -163,7 +163,7 @@ export default function QuizResults({ host, mode, region, islands, rank, result,
       {placement && <strong role="status">{placement}</strong>}
       <div className="quizResultButtons">
         {canShare && <QuizShare onShare={onShare} t={t} lang={lang} placement={placement} mode={mode} quiz={quizName(t, mode, region)} result={value}
-          max={time ? '' : (history.length * MAX_SCORE).toLocaleString(lang)} detail={detail} url={resultLink(mode, region, islands)} />}
+          max={time ? '' : (history.length * MAX_SCORE).toLocaleString(lang)} detail={detail} url={resultLink(mode, region, islands, lang)} />}
         <button type="button" className={`mf-btn mf-btn--${canShare ? 'secondary' : 'primary'}`} onClick={play}>{t('playAgain')}</button>
       </div>
       <div className="quizResultLinks">

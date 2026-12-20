@@ -7,8 +7,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { MODES, DEFAULT_MODE } from "../shared/modes/catalog.js";
-import { QUIZ_LANDINGS } from "../shared/modes/landings.js";
+import { QUIZ_IDS } from "../shared/modes/client.js";
+import { quizRoutes } from "../lib/quizRoutes.js";
 
 const SITE_URL = "https://www.worldguessr.com";
 const portal = ["NEXT_PUBLIC_COOLMATH", "NEXT_PUBLIC_POKI", "NEXT_PUBLIC_GAMEDISTRIBUTION", "NEXT_PUBLIC_6X", "NEXT_PUBLIC_SCHOOLGUESSR"]
@@ -44,13 +44,9 @@ const pages = [
   { loc: "/maps", changefreq: "daily", priority: "0.9" },
   { loc: "/china", changefreq: "weekly", priority: "0.7" },
   { loc: "/country-guesser", changefreq: "weekly", priority: "0.8" },
-  { loc: "/quizzes", changefreq: "weekly", priority: "0.8" },
-  // Every selectable quiz mode's landing page (pages/quizzes/<id>.js).
-  ...Object.values(MODES)
-    .filter((m) => m.id !== DEFAULT_MODE && m.enabled)
-    .map((m) => ({ loc: `/quizzes/${m.id}`, changefreq: "weekly", priority: "0.8" })),
-  // The region pages (shared/modes/landings.js).
-  ...QUIZ_LANDINGS.map((l) => ({ loc: `/quizzes/${l.slug}`, changefreq: "weekly", priority: "0.7" })),
+  ...quizRoutes.map(({ path, slug }) => ({
+    loc: path, changefreq: "weekly", priority: !slug || QUIZ_IDS.includes(slug) ? "0.8" : "0.7",
+  })),
   { loc: "/hall-of-fame", changefreq: "weekly", priority: "0.5" },
   { loc: "/leaderboard", changefreq: "daily", priority: "0.5" },
   { loc: "/privacy", changefreq: "yearly", priority: "0.1" },

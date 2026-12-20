@@ -25,10 +25,10 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
     }
     if (/^\/(map|user|daily)(?:\/|$)/.test(screen)) return screen + url.search + url.hash;
 
-    if (!/^\/quizzes(?:\/|$)/.test(route)) return path;
-    const mode = quizModeFromPath(route);
+    if (!/^\/quizzes(?:\/|$)/.test(screen)) return path;
+    const mode = quizModeFromPath(screen);
     if (mode) return '/quiz/' + mode + (url.searchParams.get('islands') === '1' ? '?islands=1' : '');
-    const board = landingFromPath(route);
+    const board = landingFromPath(screen);
     return board ? '/quiz/' + board.mode + '?region=' + encodeURIComponent(board.region) : '/quiz';
   } catch {
     return '/';

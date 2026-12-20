@@ -43,7 +43,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import dynamic from "next/dynamic";
 import continentFromCode, { ALL_CONTINENTS } from "@/components/utils/continentFromCode";
 import { useRouter } from 'next/router';
-import { asset, navigate, stripBase } from '@/lib/basePath';
+import { asset, navigate, pageLocale, stripBase } from '@/lib/basePath';
 import { preloadPinImages } from '@/lib/markerIcons';
 // ChinaGuessr (temporary)
 import { isChinaMode, CHINA_SLUG, CHINA_MAP_NAME, CHINA_MAX_DIST, CHINA_EXTENT } from '@/components/china/chinaMode';
@@ -2387,16 +2387,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             let detectedLang = "en";
             try {
                 const knownLangs = ["en", "es", "fr", "de", "ru"];
-                const urlSegment = stripBase(window.location.pathname).split("/").filter(Boolean)[0];
                 if (process.env.NEXT_PUBLIC_6X === "true") {
                     detectedLang = knownLangs.includes(window.language) ? window.language : "en";
-                } else if (knownLangs.includes(urlSegment)) {
-                    detectedLang = urlSegment;
                 } else {
-                    const storedLang = window.localStorage.getItem("lang");
-                    if (storedLang && knownLangs.includes(storedLang)) {
-                        detectedLang = storedLang;
-                    }
+                    const language = pageLocale(stripBase(window.location.pathname)) || window.localStorage.getItem("lang");
+                    if (knownLangs.includes(language)) detectedLang = language;
                 }
             } catch(e) {}
 
@@ -5894,6 +5889,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 inGameDistribution={inGameDistribution}
                 titleOverride={initialScreen === 'daily' ? text('dailyTabTitle') : initialScreen === 'china' ? `${text('chinaGuessr')} - WorldGuessr` : initialScreen === 'countryGuesser' ? text('countryGuesserTabTitle') : modeMeta?.title}
                 descOverride={initialScreen === 'daily' ? text('dailyDescMeta') : initialScreen === 'china' ? text('chinaGuessrTagline') : initialScreen === 'countryGuesser' ? text('countryGuesserDescMeta') : modeMeta?.desc}
+                alternatePath={modeMeta?.alternatePath}
                 canonicalOverride={initialScreen === 'daily' ? 'https://www.worldguessr.com/daily' : initialScreen === 'china' ? 'https://www.worldguessr.com/china' : initialScreen === 'countryGuesser' ? 'https://www.worldguessr.com/country-guesser' : modeMeta?.canonical}
                 aboutContent={staticAboutContent}
             />

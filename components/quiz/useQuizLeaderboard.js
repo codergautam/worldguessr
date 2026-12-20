@@ -11,7 +11,7 @@ import { partyMapImage } from '../../shared/game/partyMapImage';
 
 // The hub places the button in different layouts and manages dialog history.
 // Direct quiz pages use the same board with a regular modal like How to Play.
-export default function useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay, busy, iconOnly, openPicker, leavePicker }) {
+export default function useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay, busy, iconOnly, buttonLabel, openPicker, leavePicker }) {
   const { t: text, lang } = useTranslation('common');
   const topRef = useRef(null);
   const [showTop, setShowTop] = useState(false);
@@ -34,14 +34,14 @@ export default function useQuizLeaderboard({ secret, onLogin, mode, region, isla
   const showIslands = islandOption(mode, region);
   const quiz = quizOf(mode);
   const topButton = (
-    <button type="button" className="quizTopButton" aria-haspopup="dialog" title={text('leaderboard')} aria-label={text('leaderboard') + ' ' + text('quizTopWindow')}
+    <button type="button" className="quizTopButton" aria-haspopup="dialog" title={text('leaderboard')} aria-label={[buttonLabel, text('leaderboard'), text('quizTopWindow')].filter(Boolean).join(' ')}
       onClick={() => {
         setShowTop(true);
         if (openPicker) openPicker(topRef);
         else topRef.current.showModal();
       }}>
       <IoTrophy aria-hidden="true" />
-      {!iconOnly && text('leaderboard')}
+      {!iconOnly && (buttonLabel || text('leaderboard'))}
     </button>
   );
   const topDialog = (
@@ -57,12 +57,14 @@ export default function useQuizLeaderboard({ secret, onLogin, mode, region, isla
           </div>
           <button type="button" aria-label={text('close')} onClick={() => topRef.current.close()}><IoClose /></button>
         </header>
-        <p className="quizTop__window"><IoTimeOutline aria-hidden="true" />{text('quizTopWindow')}</p>
-        {!secret && onLogin && <div>
-          <button type="button" className="quizTop__login" onClick={() => { topRef.current.close(); onLogin(); }}>
-            {text('quizTopLogin')}
-          </button>
-        </div>}
+        <div className="quizTop__meta">
+          <p className="quizTop__window"><IoTimeOutline aria-hidden="true" />{text('quizTopWindow')}</p>
+          {!secret && onLogin && (
+            <button type="button" className="quizTop__login" title={text('quizTopLogin')} onClick={() => { topRef.current.close(); onLogin(); }}>
+              {text('signIn')}
+            </button>
+          )}
+        </div>
         <div className="quizTop__results" aria-busy={rows === null}>
           <div className="quizTop__list is-loading" aria-hidden={rows !== null} role="status" aria-label={text('loading')}>
             {[0, 1, 2, 3, 4].map(i => <div key={i} className="quizTopRow"><b /><span /><strong /></div>)}
