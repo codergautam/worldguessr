@@ -6,8 +6,10 @@
 // malformed guess from scoring 5000 the way raw calcPoints does.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { CAPITALS } from '@mapfinder/quiz-kit/core';
 import calcPoints from '../components/calcPoints.js';
-import { buildCountryIndex } from '../shared/country/findCountry.js';
+import { buildCountryIndex, pointInCountry } from '../shared/country/findCountry.js';
 import {
   haversineKm,
   pointsForDistance,
@@ -51,6 +53,25 @@ describe('pointsForDistance parity with calcPoints', () => {
 });
 
 describe('country targets', () => {
+  it('scores the selected island marker even where it covers water in solo Shapes', () => {
+    // Exercise the kit's actual solo pick through scoring, before its reveal effects.
+    const kit = fs.readFileSync(new URL('../node_modules/@mapfinder/quiz-kit/dist/index.js', import.meta.url), 'utf8');
+    const find = kit.slice(kit.indexOf('function QuizFindRound('));
+    const handler = find.slice(find.indexOf('const onPick ='), find.indexOf('if (!r.correct)'));
+    for (const [country, lat, lng] of [['SB', -7.76, 159], ['VU', -16, 167], ['BS', 24.25, -76]]) {
+      const [markerLat, markerLng] = CAPITALS[country].slice(4);
+      expect(haversineKm(lat, lng, markerLat, markerLng)).toBeLessThan(35);
+      expect(pointInCountry(index, lat, lng, country)).toBe(false);
+      const round = { country, lat: markerLat, long: markerLng };
+      const pick = runInNewContext(`${handler}return r; }; onPick`, {
+        phase: 'guess', leaving: false, spec: { id: 'shapes' }, round, countries: { index },
+        history: [], wrong: [], hint: null, usedHint: false, scoreGuessDetailed,
+      });
+      expect(pick({ country: null, disc: country, lat, lng })).toMatchObject({ correct: true, points: 5000 });
+      expect(pick({ country: null, disc: 'FJ', lat: -17.3, lng: 178 })).toMatchObject({ correct: false, points: 0 });
+    }
+  });
+
   it('scores 5000 inside the answer and halves on a hint', () => {
     expect(scoreGuess({ mode: 'flags', location: IT, guess: ROME, countryIndex: index })).toBe(5000);
     expect(scoreGuess({ mode: 'flags', location: IT, guess: ROME, usedHint: true, countryIndex: index })).toBe(2500);

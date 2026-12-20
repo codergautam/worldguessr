@@ -1,0 +1,13 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -4090,7 +4090,9 @@
+       return;
+     }
+     const attempt = hint ? MAX_TRIES + 1 : wrong.length + 1;
+-    const r = scoreGuessDetailed({ mode: spec.id, location: round, guess: pick, countryIndex: countries?.index ?? null, attempt, usedHint });
++    // A hit on the target's disc counts even where the marker covers water.
++    const countryIndex = p.disc === round.country ? null : countries?.index ?? null;
++    const r = scoreGuessDetailed({ mode: spec.id, location: round, guess: pick, countryIndex, attempt, usedHint });
+     if (!r.correct) {
+       label(pick, code, "wrong", false, answerAt);
+       setStamp({ key, code, tone: "wrong" });
