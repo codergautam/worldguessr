@@ -16,6 +16,8 @@ export function supportedLangs() {
 const langMap = { en, es, fr, de, ru };
 
 export function getLangFromPath(path) {
+  // /map/denmark, for example, must keep the same language as the game.
+  if(path.startsWith("/map/")) return null;
   if(path.includes("/ru")) return "ru";
   if(path.includes("/es")) return "es";
   if(path.includes("/fr")) return "fr";

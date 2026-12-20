@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import styles from '@/styles/MapPage.module.css';
@@ -28,16 +28,18 @@ function MapBanner({ data, active }) {
     }
     return points;
   });
-  const [current, setCurrent] = useState(0);
+  // Fade in the first panorama before starting the next download.
+  const [current, setCurrent] = useState(-1);
   const [loaded, setLoaded] = useState(-1);
   useEffect(() => {
     // An incoming frame discarded offscreen has to load again before fading.
-    if (!active) setLoaded(last => Math.min(last, current));
+    if (!active && current >= 0) setLoaded(last => Math.min(last, current));
   }, [active, current]);
 
   // Keep the incoming iframe mounted when it becomes the visible one.
   // Google fires load before the panorama tiles finish painting.
-  const frames = active && locations.length > 1 && loaded >= current ? [current, current + 1] : [current];
+  const frames = [Math.max(0, current)];
+  if (current >= 0 && active && locations.length > 1) frames.push(current + 1);
   return frames.map(index => (
     <iframe
       key={index}
@@ -56,7 +58,8 @@ export default function MapPage({ }) {
   const router = useRouter();
   const { t: text } = useTranslation('common');
   const [mapData, setMapData] = useState({});
-  const [launching, setLaunching] = useState(false);
+  const [launchTarget, setLaunchTarget] = useState(null);
+  const launching = !!launchTarget;
   const [bannerVisible, setBannerVisible] = useState(false);
   const foldRef = useRef(null);
 
@@ -160,21 +163,25 @@ export default function MapPage({ }) {
     }
   }, [router]);
 
-  const handlePlayButtonClick = async () => {
+  const handlePlayButtonClick = () => {
     const crazy = window.location.search.includes('crazygames');
     const target = `${localePath('/')}?map=${encodeURIComponent(mapData.countryCode || mapData.slug)}${crazy ? '&crazygames=true' : ''}`;
     if (!isMainSite || crazy) {
       window.location.href = target;
       return;
     }
-    setLaunching(true);
-    try {
-      if (!await router.push(target)) setLaunching(false);
-    } catch (error) {
-      if (error.cancelled) setLaunching(false);
-      else window.location.href = target;
-    }
+    setLaunchTarget(target);
   };
+
+  // A prefetched route can replace the page partway through the fade.
+  const openGame = useCallback(async () => {
+    try {
+      if (!await router.push(launchTarget)) setLaunchTarget(null);
+    } catch (error) {
+      if (error.cancelled) setLaunchTarget(null);
+      else window.location.href = launchTarget;
+    }
+  }, [launchTarget, router]);
 
   const backToGame = () => {
     window.location.href = `${localePath('/')}${window.location.search.includes('crazygames') ? '?crazygames=true' : ''}`;
@@ -328,7 +335,7 @@ export default function MapPage({ }) {
       </div>
       {launching && (
         <>
-          <MapLaunch label={`${text('loading')}...`} />
+          <MapLaunch label={`${text('loading')}...`} mapName={mapData.name} onCovered={openGame} />
           <Navbar shown loading screen="singleplayer" backBtnPressed={backToGame} onNavbarPress={backToGame}
             gameOptions={{ location: mapData.countryCode || mapData.slug, countryMap: !!mapData.countryCode, communityMapName: mapData.name }} />
         </>

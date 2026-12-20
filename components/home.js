@@ -17,7 +17,7 @@ import { isLiveDuel, leaveConfirmation, partyEntryWarning } from "@/shared/game/
 import { isBlinkTimer, blinkCovers, timerForMode } from "@/shared/game/blink";
 import usePlaygamaPause from "@/components/usePlaygamaPause";
 import BannerText from "@/components/bannerText";
-import { MapLaunch } from "@/components/MapLaunch";
+import { MapLaunch, useLaunchMapName } from "@/components/MapLaunch";
 import shuffle from "@/utils/shuffle";
 // findLatLongRandom is dynamically imported when needed to avoid loading Google Maps API on page load
 import Link from "next/link";
@@ -377,7 +377,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     }, []);
     const [gameOptionsModalShown, setGameOptionsModalShown] = useState(false);
     // location aka map slug
-    const [gameOptions, setGameOptions] = useState({ location: "all", maxDist: 20000, official: true, countryMap: false, communityMapName: "", extent: null, showRoadName: true, timePerRound: 0 }) // rate limit fix: showRoadName true
+    const launchMapName = useLaunchMapName();
+    const [gameOptions, setGameOptions] = useState({ location: "all", maxDist: 20000, official: true, countryMap: false, communityMapName: launchMapName || "", extent: null, showRoadName: true, timePerRound: 0 }) // rate limit fix: showRoadName true
     // ChinaGuessr (temporary): mirror for the popstate handler, same idea as screenRef.
     const gameOptionsRef = useRef(gameOptions);
     gameOptionsRef.current = gameOptions;

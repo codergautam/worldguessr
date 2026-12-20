@@ -5,6 +5,14 @@ import en from '../public/locales/en/common.json';
 import overrides from '../mobile/src/shared/localeOverrides.json';
 import webNews from '../components/changelog.json';
 import appNews from '../mobile/src/data/changelog.json';
+import { getLangFromPath } from '../components/useTranslations';
+
+it('keeps map slugs from changing the language before Play', () => {
+  for (const slug of ['denmark', 'estonia', 'france', 'russia']) {
+    expect(getLangFromPath(`/map/${slug}`)).toBeNull();
+  }
+  expect(getLangFromPath('/de?map=DK')).toBe('de');
+});
 
 describe('shipping translations', () => {
   const slots = value => (value.match(/{{\w+}}/g) || []).sort();

@@ -36,7 +36,16 @@
 }
 
 .page[inert] .topbar {
-  visibility: hidden;
+  opacity: 0;
+  transition: opacity 100ms ease-out;
+}
+
+.page[inert] + :global(.navbar) {
+  animation: enterGameBar 150ms ease-out 100ms backwards;
+}
+
+@keyframes enterGameBar {
+  from { opacity: 0; }
 }
 
 .topbar {
@@ -86,7 +95,6 @@
   position: relative;
   height: clamp(0px, var(--fold-room, 40vh), min(40vh, 480px));
   overflow: hidden;
-  background: #0b0b0b;
 }
 
 .iframe,
@@ -115,6 +123,13 @@
 
 .incoming.ready {
   animation: revealPano 1s ease-in-out 4s forwards;
+}
+
+/* The embed loads before Google's blank canvas is replaced by the tiles.
+   For the first view, keep the site's dimmed photo behind it until then. */
+.incoming.ready:first-child {
+  animation-delay: 2s;
+  animation-duration: 650ms;
 }
 
 @keyframes revealPano {
