@@ -55,7 +55,6 @@ export function QuizAbout({ dialogRef, onClose }) {
   return (
     <QuizDialog dialogRef={dialogRef} title={text('quizzesHeading')} onClose={onClose}>
       <article className="quizGuide" aria-label={text('quizzesHeading')}>
-        <p>{text('quizzesIntro')}</p>
         <p>{text('quizCountriesGuide')}</p>
 
         <h3>{text('quizMissGuideTitle')}</h3>
