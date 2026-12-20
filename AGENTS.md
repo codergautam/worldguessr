@@ -186,6 +186,8 @@ Prefer single-file or single-test runs during iteration. Full suites are for the
 
 ## 11. Project Learnings
 
+- Load production credentials on the server. Keep secrets out of command arguments, tool output, logs and Git. Redact sensitive fields before output leaves the server, including on errors.
+
 - In launch reviews, reserve critical bugs for failures that spread, affect many players or seriously disrupt play. List rollout dependencies and tuning questions separately.
 
 - Keep the 2.6.0 release number aligned across Expo, web, mobile, embed and both What’s New changelogs. Give each feature a small thumbnail, a heading and a short, playful invitation to try it with a concrete gameplay detail. Link release discussions below the highlights with “Read more on the forum” on web and mobile. Keep OK as the only footer action. Raise each minimum supported version only after its store release is live. (Corrected 2026-12-18.)
