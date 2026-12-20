@@ -2027,7 +2027,8 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     animation: var(--qh-list-in) calc(40ms + min(var(--i), 10) * 50ms) backwards;
     /* the record's size, and the height of the name's line: the name's own,
        and never less than the record's two lines ("Best" over its number) */
-    --qh-fs: max(18px, min(36px, 10cqi, calc(var(--qh-row) * 0.42), calc((100cqi - var(--qh-tile) * 1.34 - 50px) / 6.6)));
+    --qh-name-fit: calc((100cqi - var(--qh-tile) * 1.34 - 50px) / 6.6);
+    --qh-fs: max(18px, min(36px, 10cqi, calc(var(--qh-row) * 0.42), var(--qh-name-fit)));
     --qh-meta-fs: max(13px, calc(var(--qh-fs) * 0.5));
     --qh-line-h: max(calc(var(--qh-fs) * 1.25), calc(var(--qh-meta-fs) * 2.1 + 6px));
 }
@@ -2198,6 +2199,18 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     .quizzesPage__mode--on .quizzesPage__go {
         opacity: 1;
         transform: none;
+    }
+}
+/* Fit "Hauptstädte" and "Spielen" together without resizing on hover.
+   Cap the size even when WebKit includes the layout zoom in 100cqi. */
+@media (hover: hover) and (pointer: fine) and (min-width: 700px) {
+    @container (width > 280px) {
+        .quizzesPage .quizzesPage__mode:lang(de) {
+            --qh-name-fit: min(35px, (100cqi - var(--qh-tile) * 1.34 - 90px) / 8);
+        }
+        .quizzesPage__mode:lang(de) .quizzesPage__line {
+            column-gap: 8px;
+        }
     }
 }
 /* A slim rail (a compact window): the name keeps the row. The record and
