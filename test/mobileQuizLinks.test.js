@@ -7,6 +7,30 @@ vi.mock('@shared/modes/client', () => import('../shared/modes/client.js'));
 vi.mock('@shared/modes/landings', () => import('../shared/modes/landings.js'));
 const { redirectSystemPath } = await import('../mobile/app/+native-intent.tsx');
 
+describe('incoming screen links', () => {
+  it.each([
+    ['https://www.worldguessr.com/map?s=rochester-mn&v=50cd0734e', '/map/rochester-mn'],
+    ['https://worldguessr.com/map?slug=rochester-mn', '/map/rochester-mn'],
+    ['https://worldguessr.com/?map=rochester-mn', '/map/rochester-mn'],
+    ['worldguessr://map/rochester-mn', '/map/rochester-mn'],
+    ['worldguessr:///map?s=rochester-mn', '/map/rochester-mn'],
+    ['/de/map/rochester-mn', '/map/rochester-mn'],
+    ['/es/map/?s=rochester-mn', '/map/rochester-mn'],
+    ['/fr/?map=rochester-mn', '/map/rochester-mn'],
+    ['/en/daily', '/daily'],
+    ['/ru/user?id=123&u=Test', '/user?id=123&u=Test'],
+    ['worldguessr://user/Test', '/user/Test'],
+  ])('routes %s on cold and warm opens', (path, target) => {
+    for (const initial of [true, false]) expect(redirectSystemPath({ path, initial })).toBe(target);
+  });
+
+  it('leaves invitations, sign-in callbacks and unrelated hosts alone', () => {
+    for (const path of ['/?party=391272&map=test', '/?code=test', 'https://elsewhere.example/map?s=test']) {
+      expect(redirectSystemPath({ path, initial: true })).toBe(path);
+    }
+  });
+});
+
 describe('incoming quiz links', () => {
   it('round trips every shared board, including small nations, on cold and warm opens', () => {
     for (const initial of [true, false]) for (const mode of QUIZ_IDS) {

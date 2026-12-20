@@ -419,6 +419,7 @@ describe('mobile party invitations', () => {
     let onMessage, onUrl;
     const app = { currentState: 'active' };
     const joinPrivateGame = vi.fn(() => true);
+    const push = vi.fn();
     const socket = {
       checkingLiveness: true, isVerified: true,
       onMessage: fn => { onMessage = fn; return () => { onMessage = null; }; },
@@ -436,14 +437,47 @@ describe('mobile party invitations', () => {
       exportName: 'useDeepLinkInvite', state: { verified: true, joinPrivateGame },
       modules: {
         'react-native': { AppState: app },
-        'expo-linking': linking, 'expo-router': { useRootNavigationState: () => ({ key: 'root' }) },
+        'expo-linking': linking, 'expo-router': { router: { push }, useRootNavigationState: () => ({ key: 'root' }) },
         websocket: { wsService: socket }, partyEntry: { confirmPartyEntry: (_, send) => send() },
       },
     });
     const render = () => { screen.render(); screen.flushEffects(); };
     const resume = () => { socket.checkingLiveness = false; onMessage?.({ type: 'timeSync' }); };
-    return { app, screen, joinPrivateGame, render, resume, linking, open: url => onUrl({ url }) };
+    return { app, screen, joinPrivateGame, push, render, resume, linking, open: url => onUrl({ url }) };
   }
+
+  it.each(['/map?s=rochester-mn&v=50cd0734e', '/map/rochester-mn', '/?map=rochester-mn', '/daily', '/user?u=Test'])(
+    'leaves %s to Expo Router on launch and on a second tap', path => {
+      const url = 'https://www.worldguessr.com' + path;
+      const a = invite(url);
+      a.render();
+      a.open(url);
+      expect(a.push).not.toHaveBeenCalled();
+      expect(a.joinPrivateGame).not.toHaveBeenCalled();
+      a.screen.unmount();
+    },
+  );
+
+  it.each(['https://www.worldguessr.com/es/map?s=rochester-mn', 'worldguessr://map/rochester-mn'])(
+    'cancels a pending invitation if the player opens %s before reconnecting', url => {
+      const a = invite('https://worldguessr.com/?party=391272');
+      a.render();
+      a.open(url);
+      a.resume();
+      expect(a.joinPrivateGame).not.toHaveBeenCalled();
+      a.screen.unmount();
+    },
+  );
+
+  it('keeps a queued invite through an auth callback or malformed link', () => {
+    const a = invite('https://worldguessr.com/?party=391272');
+    a.render();
+    a.open('https://worldguessr.com/?code=auth');
+    a.open('invalid URL');
+    a.resume();
+    expect(a.joinPrivateGame).toHaveBeenCalledOnce();
+    a.screen.unmount();
+  });
 
   it('defers the latest link until the connection probe and replay settle, then joins once', () => {
     const a = invite('https://worldguessr.com/?party=391272');

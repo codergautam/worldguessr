@@ -2,9 +2,8 @@ import { quizModeFromPath } from '@shared/modes/client';
 import { landingFromPath } from '@shared/modes/landings';
 
 // Rewrite before Expo Router handles either a cold start or an incoming URL.
-// A second listener would race the unmatched-route redirect back to home.
+// Pushing the same screen from a listener can remount the root during startup.
 export function redirectSystemPath({ path }: { path: string; initial: boolean }) {
-  if (!path.includes('quizzes')) return path;
   try {
     const url = new URL(path, 'https://www.worldguessr.com');
     let route = url.pathname;
@@ -13,6 +12,19 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
     } else if (url.protocol !== 'https:' || !['worldguessr.com', 'www.worldguessr.com'].includes(url.hostname)) {
       return path;
     }
+
+    // The website also shares localized links and query-style map URLs.
+    const screen = route.replace(/^\/(en|fr|es|de|ru)(?=\/|$)/i, '') || '/';
+    if (screen === '/' && !url.searchParams.has('party')) {
+      const slug = url.searchParams.get('map');
+      if (slug) return '/map/' + encodeURIComponent(slug);
+    }
+    if (screen === '/map' || screen === '/map/') {
+      const slug = url.searchParams.get('s') || url.searchParams.get('slug');
+      if (slug) return '/map/' + encodeURIComponent(slug);
+    }
+    if (/^\/(map|user|daily)(?:\/|$)/.test(screen)) return screen + url.search + url.hash;
+
     if (!/^\/quizzes(?:\/|$)/.test(route)) return path;
     const mode = quizModeFromPath(route);
     if (mode) return '/quiz/' + mode + (url.searchParams.get('islands') === '1' ? '?islands=1' : '');
