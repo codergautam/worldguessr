@@ -7,7 +7,7 @@
 // each the same questions (see the returned object), so another family of
 // non-Street-View modes plugs in as one more unit, not as edits all over home.
 
-import { useLayoutEffect, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@/components/useTranslations';
 import { localizedPath, withoutLocale } from '@/lib/basePath';
@@ -92,6 +92,7 @@ export function useQuizScreens({
   // (QuizIntro) over the round's own planet, which only turns until Play
   // (the kit's `standby`): one planet, from the intro into the first round.
   const [introDone, setIntroDone] = useState(!landingMode);
+  const [globeVisible, setGlobeVisible] = useState(false);
   // Play starts the round at once; the intro's words fade out over it.
   const [introLeft, setIntroLeft] = useState(!landingMode);
   // The screen the intro's words cover: the planet turns above them.
@@ -99,10 +100,10 @@ export function useQuizScreens({
   // During play the planet frames itself below the question card.
   const [stageEl, setStageEl] = useState(null);
   const roundInsets = useRoundInsets(stageEl);
-  const playFromIntro = () => {
+  const playFromIntro = useCallback(() => {
     setIntroDone(true);
     setTimeout(() => setIntroLeft(true), INTRO_OUT_MS);
-  };
+  }, []);
   // Mount the selected globe under the hub's exit. Standby holds the
   // clock and input until the ad callback starts the same round.
   const [launch, setLaunch] = useState(null);
@@ -293,6 +294,7 @@ export function useQuizScreens({
               inert={fading || warming || undefined}
               onAnimationEnd={(e) => {
                 if (e.animationName === 'wgQuizStageOut') setOutgoing(null);
+                if (solo.landing && e.animationName === 'mfGlobeIn') setGlobeVisible(true);
               }}
             >
               <SoloRound
@@ -310,7 +312,7 @@ export function useQuizScreens({
                 onPlaying={onSoloPlaying}
               />
               {solo?.landing && !introLeft && (
-                <QuizIntro run={solo} page={landingPage} secret={session?.token?.secret} onLogin={onLogin} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} />
+                <QuizIntro run={solo} page={landingPage} secret={session?.token?.secret} onLogin={onLogin} leaving={introDone} onPlay={playFromIntro} onInsets={setIntroInsets} globeVisible={globeVisible} />
               )}
             </div>
           )}

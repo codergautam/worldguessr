@@ -60,3 +60,21 @@ const body = JSON.stringify({ type: 'FeatureCollection', features });
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, body);
 console.log(`[globeCountries] wrote ${features.length} features (${(body.length / 1024).toFixed(0)} KB) to ${out}`);
+
+// The web download stores each ring as flat millidegree deltas. The points
+// are already rounded to this precision above. See components/modes/loadShapes.js.
+function encodeRing(ring) {
+  let x = 0, y = 0;
+  return ring.flatMap(([lng, lat]) => {
+    const nextX = Math.round(lng * 1000), nextY = Math.round(lat * 1000);
+    const delta = [nextX - x, nextY - y];
+    x = nextX;
+    y = nextY;
+    return delta;
+  });
+}
+for (const { geometry } of features) {
+  const { type, coordinates } = geometry;
+  geometry.coordinates = type === 'Polygon' ? coordinates.map(encodeRing) : coordinates.map(poly => poly.map(encodeRing));
+}
+fs.writeFileSync(path.resolve('public/modes/countries-delta.json'), JSON.stringify({ type: 'FeatureCollection', features }));

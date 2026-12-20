@@ -1,20 +1,19 @@
 /**
- * What the quiz hub shows for a mode (web: components/quiz/hubPreviews.js): a
- * small Tile for its row and a live Preview for its sheet or panel. A mode gets the
- * view made for its pool (capitals), else the one for its stimulus kind (the
+ * Live previews for the quiz hub (web: components/quiz/hubPreviews.js).
+ * A mode gets the view made for its pool (capitals), else the one for its stimulus kind (the
  * flag hand, the outlines), so a new mode of a known kind needs nothing here.
  * test/mobileQuizHub.test.js fails when an enabled mode's kind has no renderer.
  */
-import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { Image, useImage } from 'expo-image';
 import Svg, { Defs, FeColorMatrix, FeGaussianBlur, Filter, G, Image as SvgImage, Mask, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import shapesData from '@modes/shapes.json';
 import stateShapesData from '@modes/states/shapes.json';
 import { QUIZ_COUNTRIES } from '@shared/modes/data/countries';
 import { generateRounds } from '@shared/modes/rounds';
-import { defaultRegion, flagSrc, quizOf } from '@shared/modes/client';
+import { flagWave, FLAG_WAVE_MS } from '@shared/modes/flagWave';
+import { flagSrc, quizOf } from '@shared/modes/client';
 import { colors } from '../../shared';
 import { GAME_HUD_MAX_FONT_MULT } from '../../styles/webType';
 
@@ -51,9 +50,7 @@ const shapeAspect = (code: string) => {
   return w / h;
 };
 
-// The mode's tile, seeded by the mode id (two flag modes do not share one). An
-// outline tile is a country about as wide as it is tall: a sliver of Chile
-// reads as nothing at tile size.
+// A stable first example for each mode, favoring compact outlines.
 function seededCode(mode: string, stimulus: string): string {
   let pool = COUNTRIES.filter((c) => c.tier === 1 && (stimulus !== 'outline' || c.shapeOk));
   if (stimulus === 'outline') {
@@ -66,8 +63,6 @@ function seededCode(mode: string, stimulus: string): string {
 }
 
 // Recognisable countries first: the big ones, unless the region has too few.
-// The mode's tile leads when the region has it, so the preview opens on the
-// picture its row shows.
 function previewPool(mode: string, stimulus: string, region: string): string[] {
   const all = COUNTRIES.filter((c) => (region === 'all' || c.continent === region) && (stimulus !== 'outline' || c.shapeOk));
   const big = all.filter((c) => c.tier === 1);
@@ -216,43 +211,25 @@ function Flag({ code, src, maxW, maxH, radius }: { code: string; src: number; ma
   );
 }
 
-/**
- * A flag that waves once each time `waveKey` changes (not 0), drawn as
- * vertical strips that rise and fall in turn, the fly end swinging most
- * (web: components/ui/WavingFlag.js; the hub gives a key to the front card
- * only). The flag stays drawn under the strips, so a seam between two shows
- * the flag, never the photo. Only the front card prepares strips for its wave:
- * each holds a full copy of the flag, too many layers to keep on every card.
- */
+// Neighbouring strips meet at the same height and shade. Sample the
+// shared wave once so translation, shear and light run on one native clock.
 const CLOTH_STRIPS = 14;
-// The kit's cloth (quiz-kit.css: mfCloth, mfClothShade): 5px, five steps over
-// 1.6s, each strip darkened in step with its swing; the stagger is counted as
-// on the kit's 24-strip flag (24ms a step, styles/quiz.css), so it lasts as
-// long with fewer strips.
-const CLOTH_AMP = 5;
-const CLOTH_STEP_MS = 320;
-const CLOTH_STAGGER_MS = (24 * 23) / (CLOTH_STRIPS - 1);
-const CLOTH_SWING = [0, -1, 0.8, -0.5, 0.25, 0];
-const CLOTH_SHADE = [0, 0.18, 0.04, 0.12, 0.03, 0];
-// CSS ease-in-out, which the kit's keyframes use for each step
-const EASE_IN_OUT = Easing.bezier(0.42, 0, 0.58, 1);
-// One native clock drives the entire flag. Sample each eased step once so
-// the strips do not need JS timers to start or advance to the next step.
-const CLOTH_MS = (CLOTH_SWING.length - 1) * CLOTH_STEP_MS + (CLOTH_STRIPS - 1) * CLOTH_STAGGER_MS;
-const clothFrames = Array.from({ length: (CLOTH_SWING.length - 1) * 8 + 1 }, (_, i) => i / 8);
-const clothCurve = (values: number[]) => clothFrames.map((frame) => {
-  const step = Math.min(Math.floor(frame), values.length - 2);
-  return values[step] + (values[step + 1] - values[step]) * EASE_IN_OUT(frame - step);
+const clothTimes = Array.from({ length: FLAG_WAVE_MS / 50 + 1 }, (_, i) => i * 50);
+const clothEdges = Array.from({ length: CLOTH_STRIPS + 1 }, (_, i) =>
+  clothTimes.map((ms) => flagWave(i / CLOTH_STRIPS, ms)));
+const clothStrips = Array.from({ length: CLOTH_STRIPS }, (_, i) => {
+  const left = clothEdges[i];
+  const right = clothEdges[i + 1];
+  return {
+    center: left.map(({ y }, j) => (y + right[j].y) / 2),
+    skew: left.map(({ y }, j) => `${Math.atan((right[j].y - y) * CLOTH_STRIPS)}rad`),
+  };
 });
-const clothShade = clothCurve(CLOTH_SHADE);
-const clothStrips = Array.from({ length: CLOTH_STRIPS }, (_, i) => ({
-  times: clothFrames.map((frame) => i * CLOTH_STAGGER_MS + frame * CLOTH_STEP_MS),
-  swing: clothCurve(CLOTH_SWING).map((s) => s * (0.2 + (0.8 * i) / (CLOTH_STRIPS - 1)) * CLOTH_AMP),
-}));
-function WavingFlag({ code, src, maxW, maxH, radius, waveKey, front }: {
-  code: string; src: number; maxW: number; maxH: number; radius: number; waveKey: number; front: boolean;
+const EASE_IN_OUT = Easing.bezier(0.42, 0, 0.58, 1);
+
+function WavingFlag({ code, src, maxW, maxH, radius, waveKey, front, position }: {
+  code: string; src: number; maxW: number; maxH: number; radius: number; waveKey: number; front: boolean; position: Animated.Value;
 }) {
-  // The base and every animated strip share one decoded native image.
   const image = useImage(flagSrc(code, src), { maxWidth: src });
   const aspect = image ? image.width / image.height : 1.5;
   const [waving, setWaving] = useState(true);
@@ -263,7 +240,7 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey, front }: {
     if (!waveKey) return undefined;
     wave.setValue(0);
     setWaving(true);
-    const run = Animated.timing(wave, { toValue: CLOTH_MS, duration: CLOTH_MS, delay: 40, easing: Easing.linear, useNativeDriver: true });
+    const run = Animated.timing(wave, { toValue: FLAG_WAVE_MS, duration: FLAG_WAVE_MS, delay: 40, easing: Easing.linear, useNativeDriver: true });
     run.start(({ finished }) => {
       if (finished) setWaving(false);
     });
@@ -272,40 +249,59 @@ function WavingFlag({ code, src, maxW, maxH, radius, waveKey, front }: {
       setWaving(false);
     };
   }, [waveKey, wave]);
-  // Reuse the strip views and their native interpolation nodes when the
-  // prepared sheet opens or the halo updates.
-  const stripW = width / CLOTH_STRIPS;
-  const strips = useMemo(() => image && front && waving && clothStrips.map(({ times, swing }, i) => (
-    <Animated.View
-      key={i}
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: Math.floor(i * stripW),
-        width: Math.ceil(stripW) + 1,
-        height,
-        overflow: 'hidden',
-        borderTopLeftRadius: i === 0 ? radius : 0,
-        borderBottomLeftRadius: i === 0 ? radius : 0,
-        borderTopRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
-        borderBottomRightRadius: i === CLOTH_STRIPS - 1 ? radius : 0,
-        transform: [{ translateY: wave.interpolate({ inputRange: times, outputRange: swing, extrapolate: 'clamp' }) }],
-      }}
-    >
-      <Image source={image} style={{ position: 'absolute', top: 0, left: -Math.floor(i * stripW), width, height }} contentFit="cover" />
-      <Animated.View style={[styles.clothShade, { opacity: wave.interpolate({ inputRange: times, outputRange: clothShade, extrapolate: 'clamp' }) }]} />
-    </Animated.View>
-  )), [front, waving, stripW, width, height, radius, wave, image]);
-  return (
-    <View style={{ width, height }}>
-      <Image
-        source={image}
-        style={{ width, height, borderRadius: radius }}
-        contentFit="cover"
-      />
-      {strips}
-    </View>
-  );
+
+  // Keep the side card's dimming attached to the cloth as it comes forward.
+  // A single image replaces the strips when flat, never underneath them.
+  const picture = useMemo(() => {
+    if (!image) return null;
+    const dim = position.interpolate({ inputRange: POS, outputRange: [0.4, 0.4, 0, 0.4, 0.4] });
+    const flag = (left: number, folds?: ReactNode) => (
+      <View style={{ position: 'absolute', left: -left, width, height, borderRadius: radius, overflow: 'hidden' }}>
+        <Image source={image} style={StyleSheet.absoluteFill} contentFit="cover" />
+        {/* Follow Nepal's transparent cutout instead of shading a rectangle. */}
+        {code === 'NP' ? (
+          <Animated.View style={[StyleSheet.absoluteFill, { opacity: dim }]}>
+            <Image source={image} style={StyleSheet.absoluteFill} tintColor={colors.black} contentFit="cover" />
+          </Animated.View>
+        ) : (
+          <>
+            <Animated.View style={[StyleSheet.absoluteFill, { opacity: dim, backgroundColor: colors.black }]} />
+            {folds}
+          </>
+        )}
+      </View>
+    );
+    if (!front || !waving) return flag(0);
+    const stripW = width / CLOTH_STRIPS;
+    // Bleed one pixel on both sides to cover rounding at the clip edges
+    // without moving the centre of the shear.
+    const bleed = StyleSheet.hairlineWidth;
+    const shades = clothEdges.map((edge) => wave.interpolate({ inputRange: clothTimes, outputRange: edge.map((p) => p.shade) }));
+    return clothStrips.map(({ center, skew }, i) => (
+      <Animated.View
+        key={i}
+        style={{
+          position: 'absolute',
+          left: i * stripW - bleed,
+          width: stripW + 2 * bleed,
+          height,
+          overflow: 'hidden',
+          transform: [
+            { translateY: wave.interpolate({ inputRange: clothTimes, outputRange: center.map((y) => y * width) }) },
+            { skewY: wave.interpolate({ inputRange: clothTimes, outputRange: skew }) },
+          ],
+        }}
+      >
+        {flag(i * stripW - bleed, (
+          <View style={{ position: 'absolute', left: i * stripW - 2 * bleed, width: stripW + 4 * bleed, height }}>
+            <Animated.View style={[styles.foldLeft, { opacity: shades[i] }]} />
+            <Animated.View style={[styles.foldRight, { opacity: shades[i + 1] }]} />
+          </View>
+        ))}
+      </Animated.View>
+    ));
+  }, [code, front, waving, width, height, radius, wave, image, position]);
+  return <View style={{ width, height }}>{picture}</View>;
 }
 
 /**
@@ -411,7 +407,6 @@ export function Outline({ code, maxW, maxH, fill, stroke, shapes = SHAPES }: { c
 }
 
 type PreviewProps = { mode: string; region: string; on: boolean; stage: Stage; compact?: boolean };
-type TileProps = { mode: string; size: number; color: string };
 
 // Flags: a fanned hand on a conveyor; the side cards sit in light shade and
 // stay whole inside the stage (web: styles/quiz.css, the narrow rules).
@@ -455,10 +450,10 @@ function FlagsHand({ mode, region, on, stage, compact, onFront }: PreviewProps &
                   maxW={box.w}
                   maxH={box.h}
                   radius={8}
+                  position={p}
                   front={it.pos === 0}
                   waveKey={on && it.pos === 0 ? it.key : 0}
                 />
-                <Animated.View style={[styles.shade, { opacity: p.interpolate({ inputRange: POS, outputRange: [0.4, 0.4, 0, 0.4, 0.4] }) }]} />
               </View>
             </Drift>
           )}
@@ -552,51 +547,24 @@ function roundsFor(mode: string, region: string): Round[] {
   }
 }
 
-function FlagTile({ mode, size, color }: TileProps) {
-  if (quizOf(mode)?.race) return <Ionicons name="earth" size={size * 0.78} color={color} />;
-  return (
-    <View style={styles.tileFlag}>
-      <Flag code={seededCode(mode, 'flag')} src={160} maxW={size - 2} maxH={size} radius={5} />
-    </View>
-  );
-}
-function ShapeTile({ mode, size, color }: TileProps) {
-  return <Outline code={seededCode(mode, 'outline')} maxW={size} maxH={size * 0.88} fill={color} />;
-}
-// The default country's best-known state (web: StatesTile).
-function StateTile({ mode, size, color }: TileProps) {
-  const code = boardCodes(defaultRegion(mode))[0];
-  return code ? <Outline code={code} shapes={STATE_SHAPES} maxW={size} maxH={size * 0.88} fill={color} /> : null;
-}
-// Text has no picture small enough for a row; its tile is a glyph.
-function GlyphTile({ size, color }: TileProps) {
-  return <Ionicons name={'text-outline' as ComponentProps<typeof Ionicons>['name']} size={size * 0.78} color={color} />;
-}
-
-type HubView = { Preview: ComponentType<PreviewProps>; Tile: ComponentType<TileProps> };
+type HubView = { Preview: ComponentType<PreviewProps> };
 // A new region deals a new hand: the preview is made again (web: byRegion).
 const byRegion = (Inner: ComponentType<PreviewProps>) => function ByRegion(props: PreviewProps) {
   return <Inner key={props.region} {...props} />;
 };
 const VIEWS: Record<string, HubView> = {
-  flag: { Preview: FlagsPreview, Tile: FlagTile },
-  outline: { Preview: byRegion(ShapesPreview), Tile: ShapeTile },
-  text: { Preview: byRegion(TextPreview), Tile: GlyphTile },
+  flag: { Preview: FlagsPreview },
+  outline: { Preview: byRegion(ShapesPreview) },
+  text: { Preview: byRegion(TextPreview) },
 };
 const POOL_VIEWS: Record<string, HubView> = {
-  capitals: { Preview: byRegion(CapitalsPreview), Tile: ({ size, color }) => <Ionicons name="location-sharp" size={size * 0.78} color={color} /> },
-  board: { Preview: byRegion(StatesPreview), Tile: StateTile },
+  capitals: { Preview: byRegion(CapitalsPreview) },
+  board: { Preview: byRegion(StatesPreview) },
 };
 function hubView(mode: string): HubView {
   const spec = quizOf(mode);
   return POOL_VIEWS[spec?.pool ?? ''] ?? VIEWS[spec?.stimulus ?? ''] ?? VIEWS.text;
 }
-
-/** The mode's tile for a row or the sheet's head. */
-export const HubTile = memo(function HubTile(props: TileProps) {
-  const { Tile } = hubView(props.mode);
-  return <Tile {...props} />;
-});
 
 /**
  * The shown mode's preview (in the sheet or the panel): fills its stage and
@@ -622,9 +590,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.55,
     shadowRadius: 14,
   },
-  shade: { ...StyleSheet.absoluteFill, borderRadius: 8, backgroundColor: colors.black },
-  // a strip's fold in shadow as it swings (web: the kit's mf-cloth__strip::after)
-  clothShade: { ...StyleSheet.absoluteFill, backgroundColor: colors.black },
+  foldLeft: { ...StyleSheet.absoluteFill, backgroundImage: 'linear-gradient(to right, black, transparent)' },
+  foldRight: { ...StyleSheet.absoluteFill, backgroundImage: 'linear-gradient(to left, black, transparent)' },
   halo: { position: 'absolute', transform: [{ scale: HALO_SCALE }] },
   filled: {
     ...StyleSheet.absoluteFill,
@@ -649,10 +616,4 @@ const styles = StyleSheet.create({
     textShadowRadius: 12,
   },
   sample: { color: colors.white, fontFamily: 'Lexend-Medium', textAlign: 'center' },
-  tileFlag: {
-    shadowColor: colors.black,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.45,
-    shadowRadius: 4,
-  },
 });

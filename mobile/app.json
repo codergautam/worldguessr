@@ -225,6 +225,9 @@
       [
         "expo-build-properties",
         {
+          "android": {
+            "extraProguardRules": "-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }"
+          },
           "ios": {
             "useFrameworks": "static",
             "buildReactNativeFromSource": true

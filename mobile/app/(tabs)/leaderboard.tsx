@@ -442,6 +442,7 @@ export default function LeaderboardScreen() {
       ? (isDailyLeaderboard ? t('leaderboardTopXpDay', undefined, 'Most XP (24h)') : t('leaderboardTopXp', undefined, 'Most XP'))
       : (isDailyLeaderboard ? t('leaderboardTopClimbersDay', undefined, 'Top climbers (24h)') : t('leaderboardTopRanked', undefined, 'Top ranked players'));
 
+  const lang = getCurrentLanguage();
   const countryName = country && (nameFromCode(country, lang) || country);
   const countryAnim = useSharedValue(0);
   const afterCountryClose = useRef<(() => void) | null>(null);
@@ -470,7 +471,6 @@ export default function LeaderboardScreen() {
     transform: [{ translateY: (1 - countryAnim.value) * 8 }, { scale: 0.96 + 0.04 * countryAnim.value }],
   }));
 
-  const lang = getCurrentLanguage();
   const myCountry = data.myCountryCode;
   const countryOptions = useMemo(() => {
     const named = VALID_COUNTRY_CODES.map((code) => ({ code, name: nameFromCode(code, lang) }))

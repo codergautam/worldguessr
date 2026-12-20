@@ -16,6 +16,10 @@ import { OptionDropdown, PartyTimerStepper, type PartyField } from '../game/MapS
 
 const quizThumbnails = require.context('../../../../public/modes/party', false, /\.png$/);
 
+export function quizThumbnail(mode: string, region?: string) {
+  return quizThumbnails(`./${partyQuizImage(mode, region)}`);
+}
+
 function PartyFlag({ countryCode, size }: { countryCode: string; size: number }) {
   const [ratio, setRatio] = useState(1.5);
   const width = size * 1.5;
@@ -34,7 +38,7 @@ export function PartyGameArtwork({ mode, map, region, size = 42 }: { mode: strin
   const [failed, setFailed] = useState<string>();
   const country = !quiz && partyMapCountry(map);
   if (country) return <PartyFlag key={country} countryCode={country} size={size} />;
-  const source = quiz ? quizThumbnails(`./${partyQuizImage(quiz.id, region)}`)
+  const source = quiz ? quizThumbnail(quiz.id, region)
     : !map ? require('../../../assets/street1.jpg')
     : map === 'all' ? require('../../../assets/world-tile.jpg')
     : failed === uri ? require('../../../assets/street2.jpg') : { uri };

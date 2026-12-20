@@ -14,7 +14,7 @@ import {
 import { useTranslation } from '@/components/useTranslations';
 import { IS_PORTAL_BUILD } from '@/lib/siteBackground';
 import { asset } from '@/lib/basePath';
-import { partyQuizImage } from '../../shared/game/partyMapImage';
+import { partyMapImage } from '../../shared/game/partyMapImage';
 import { quizOf, QUIZ_IDS, MODE_LABEL_KEYS, groupKey, quizKey } from '../modes/quizClient';
 import {
   HUB_GROUPED as GROUPED, HUB_GROUPS as GROUPS, HUB_LAUNCH_MS, HUB_ORDER as ORDER, fmtBest, maxBest,
@@ -213,6 +213,7 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
     if (historyOk) window.history.pushState({ wgQuizDialog: pickerRef.current?.open ? 'help' : true }, '');
     activeDialog.current = ref.current;
     ref.current.showModal();
+    if (ref === guideRef) ref.current.scrollTop = 0;
   };
   const leavePicker = () => {
     if (pickerRef.current?.open) {
@@ -554,7 +555,6 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
     return s && s !== key ? s : null;
   };
   const name = text(MODE_LABEL_KEYS[mode]);
-  const { Tile: ShownTile } = hubView(quiz);
 
   const boardRegions = regionsOf(mode, countryCode);
   const regionButtons = boardRegions.map((r) => (
@@ -623,6 +623,9 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
   }
   const pickerFace = pickerFaceRef.current;
 
+  const tile = (id) => (
+    <img className="quizzesPage__tile" src={asset(partyMapImage(null, id, regionFor(id)))} alt="" draggable={false} />
+  );
   let rowIndex = 0;
   const row = (id) => {
     const i = rowIndex++;
@@ -647,7 +650,7 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
         onPointerLeave={() => clearTimeout(hoverRef.current)}
         disabled={busy}
       >
-        <img className="quizzesPage__tile" src={asset('/modes/tiles/' + partyQuizImage(id, regionFor(id)))} alt="" />
+        {tile(id)}
         <span className="quizzesPage__label">
           {/* One line: the name, then the row's far end (the record, or
               "Play" on the shown row). The end is on the line only while the
@@ -743,7 +746,7 @@ export default function QuizzesPage({ secret, onLogin, countryCode: playerCountr
         >
           <span className="quizzesPage__grab" aria-hidden="true" />
           <div className="quizzesPage__shead">
-            <span className={`quizzesPage__tile quizzesPage__tile--${quiz.stimulus}`}><ShownTile mode={mode} /></span>
+            {tile(mode)}
             {/* a small label: the question below is the sheet's title */}
             <span className="quizzesPage__sname">{name}</span>
             {narrow && topButton}

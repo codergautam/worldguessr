@@ -148,18 +148,19 @@
   align-items: center;
   justify-content: center;
   container-type: size;
-  --mf-flag-radius: 0px;
 }
 
-/* The shadow is the picture's, not the box's: the picture stays still under
-   the cloth, so the moving strips never make the shadow be drawn again. */
+/* Follow the flag's silhouette while the cloth moves and at rest. */
+.flagLit > span {
+  filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.5));
+}
+
 .flagImg {
   display: block;
   width: auto;
   height: auto;
   max-width: 100cqw;
   max-height: 100cqh;
-  filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.5));
 }
 
 /* The flag's glow: a blurred copy of the flag, exactly as large as the flag,

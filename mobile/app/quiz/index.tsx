@@ -20,7 +20,6 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { partyQuizImage } from '@shared/game/partyMapImage';
 import { bestId, hubBoard } from '@shared/modes/run';
 import { QUIZ_PARTIES } from '@shared/modes/catalog';
 import {
@@ -33,8 +32,8 @@ import BackButton from '../../src/components/ui/BackButton';
 import WgWordmark from '../../src/components/ui/WgWordmark';
 import { Pressable } from '../../src/components/ui/SfxPressable';
 import { SmallNationsDialog } from '../../src/components/quiz/SmallNationsInfo';
-import { HubPreview, HubTile } from '../../src/components/quiz/hubTiles';
-import { PartyGameArtwork } from '../../src/components/multiplayer/PartyQuizSettings';
+import { HubPreview } from '../../src/components/quiz/hubTiles';
+import { PartyGameArtwork, quizThumbnail } from '../../src/components/multiplayer/PartyQuizSettings';
 import CountryFlag from '../../src/components/CountryFlag';
 import { CLOSE_BOX, GROUP_HEAD_H, HUB_MAX_W, HUB_SHORT_LANDSCAPE_H, PANEL_BLEED, RAIL_PAD_V, hubLayout } from '../../src/components/quiz/hubLayout';
 import { colors, getCurrentLanguage, t } from '../../src/shared';
@@ -52,8 +51,6 @@ import { useMultiplayerStore, type PartyQuizOptions } from '../../src/store/mult
 import { wsService } from '../../src/services/websocket';
 import { spacing } from '../../src/styles/theme';
 import { GAME_HUD_MAX_FONT_MULT } from '../../src/styles/webType';
-
-const quizTiles = require.context('../../../public/modes/tiles', false, /\.png$/);
 
 // Web's easings (styles/quiz.css --qh-ease-*).
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
@@ -766,6 +763,10 @@ export default function QuizHubScreen() {
   const previewOn = !launching && focused && (!sheet || sheetNear || (!open && !closed));
 
   // ---- the rail: the title and the rows (the same in every layout) ----
+  const tile = (id: string, size: number) => (
+    <Image source={quizThumbnail(id, regionFor(id))}
+      style={{ width: size, height: size / 1.2, borderRadius: Math.min(12, size * 0.2) }} />
+  );
   const rail = (
     <>
       <Slide enter={listIn(0)} exit={railExit}>
@@ -827,8 +828,7 @@ export default function QuizHubScreen() {
                 >
                   {sheet && i > 0 && <View pointerEvents="none" style={styles.rowDivider} />}
                   <RowTile on={on} size={L.tile} scale={L.tipScale} deg={L.tipDeg}>
-                    <Image source={quizTiles(`./${partyQuizImage(id, regionFor(id))}`)}
-                      style={{ width: L.tile, height: L.tile / 1.2, borderRadius: Math.min(12, L.tile * 0.2) }} />
+                    {tile(id, L.tile)}
                   </RowTile>
                   <Nudge on={on} dx={L.nudge} style={styles.rowText}>
                     <RowTop
@@ -921,8 +921,8 @@ export default function QuizHubScreen() {
 
   const topButton = (
     <Pressable accessibilityRole="button" accessibilityLabel={t('leaderboard') + ' ' + t('quizTopWindow')} hitSlop={5}
-      style={[styles.topButton, !sheet && styles.topCorner]} onPress={() => setShowTop(true)}>
-      <Ionicons name="trophy" size={17} color="rgba(255, 255, 255, 0.65)" />
+      style={sheet ? styles.close : styles.topCorner} onPress={() => setShowTop(true)}>
+      <Ionicons name="trophy" size={17} color={sheet ? '#ffdc66' : 'rgba(255, 255, 255, 0.65)'} />
     </Pressable>
   );
 
@@ -1345,9 +1345,7 @@ export default function QuizHubScreen() {
                     <View style={styles.grab} />
                     {/* a small label: the question below is the sheet's title */}
                     <View style={[styles.sheetHead, { minHeight: L.headH }]}>
-                      <View style={[styles.tile, styles.headTile]}>
-                        <HubTile mode={mode} size={30} color={SOFT} />
-                      </View>
+                      {tile(mode, 30)}
                       <Text maxFontSizeMultiplier={GAME_HUD_MAX_FONT_MULT} style={styles.sheetName} numberOfLines={1}>
                         {t(MODE_LABEL_KEYS[mode])}
                       </Text>
@@ -1488,7 +1486,6 @@ const styles = StyleSheet.create({
   sheetTop: { paddingTop: 8 },
   grab: { alignSelf: 'center', width: 44, height: 5, marginBottom: -2, borderRadius: 3, backgroundColor: 'rgba(255, 255, 255, 0.28)' },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  headTile: { width: 30, height: 30 },
   sheetName: { flex: 1, color: SOFT, fontFamily: 'Lexend-SemiBold', fontSize: 19 },
   closeBox: { width: CLOSE_BOX, height: CLOSE_BOX, margin: (40 - CLOSE_BOX) / 2, alignItems: 'center', justifyContent: 'center' },
   close: {
@@ -1514,8 +1511,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 12,
   },
   lede: { color: 'rgba(255, 255, 255, 0.8)', fontFamily: 'Lexend' },
-  topButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  topCorner: { position: 'absolute', top: 0, end: 0 },
+  topCorner: { position: 'absolute', top: 0, end: 0, width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   topDialog: { maxWidth: 400, maxHeight: '100%' },
   topBoard: { marginTop: 2, color: 'rgba(255, 255, 255, 0.72)', fontFamily: 'Lexend-Medium', fontSize: 15 },
   topWindow: {

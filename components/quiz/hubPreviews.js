@@ -1,6 +1,6 @@
 // What the Quizzes page shows of each quiz mode: a live Preview for the card
 // (props: mode, region, on — `on` while it is the shown mode; a new region
-// deals a new hand, see byRegion) and a small Tile for the list (props: mode).
+// deals a new hand, see byRegion).
 // hubView(spec) picks, in order: a view made for the mode's pool (the
 // languages chat), one made for its stimulus kind (the flag hand, the
 // outlines), else the generic view, which previews the mode's own rounds
@@ -8,7 +8,6 @@
 // content with no entry here; an entry is only for a nicer custom look.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { IoEarth, IoGridOutline, IoImageOutline, IoLanguageOutline, IoLocationSharp, IoTextOutline } from 'react-icons/io5';
 import { generateRounds } from '../../shared/modes/rounds.js';
 import nameFromCode from '../utils/nameFromCode';
 import ModeStimulus from '../modes/ModeStimulus';
@@ -16,7 +15,6 @@ import WavingFlag from '../ui/WavingFlag';
 import { QUIZ_COUNTRIES } from '../../shared/modes/data/countries.js';
 import { QUIZ_LANGUAGES } from '../../shared/modes/data/languages.js';
 import { flagSrc, quizOf } from '../modes/quizClient';
-import { defaultRegion } from '../../shared/modes/client.js';
 import { loadShapes, shapeFor, shapesData } from '../modes/loadShapes';
 
 const inRegion = (c, region) => region === 'all' || c.continent === region;
@@ -24,7 +22,7 @@ const countriesIn = (stimulus, region) => QUIZ_COUNTRIES.filter((c) => inRegion(
 
 // A preview steps every PERIOD ms while its mode is selected, the first time
 // after LEAD ms, so a newly selected mode moves at once. The flags' first
-// motion is the front flag's wave (about 2.15s), so their first step waits a
+// motion is the front flag's wave (2.1s), so their first step waits a
 // whole period: a card never leaves the front in the middle of its wave.
 const PERIOD = { flag: 2200, outline: 2600, text: 3400, rounds: 2600 };
 const LEAD = { flag: PERIOD.flag, outline: 1200, text: 500, rounds: 1200 };
@@ -39,8 +37,6 @@ function shuffled(list) {
 }
 
 // Recognisable countries first: the big ones, unless the region has too few.
-// The mode's tile leads when the region has it, so the preview opens on the
-// picture its row shows.
 function previewPool(mode, stimulus, region) {
   const all = countriesIn(stimulus, region);
   const big = all.filter((c) => c.tier === 1);
@@ -130,7 +126,7 @@ function FlagsHand({ mode, region, on, onFront }) {
     <>
       <Deck state={deck} kind="flags" render={(code, it) => (
         // only the front card waves, once, as it gets there; any card ripples under the mouse
-        <span className="quizzesPage__drift"><WavingFlag className="quizzesPage__flag" src={flagSrc(code, 640)} wave={it.pos === 0 ? it.key : 0} /></span>
+        <span className="quizzesPage__drift"><WavingFlag className="quizzesPage__flag" src={flagSrc(code, 640)} wave={on && it.pos === 0 ? it.key : 0} /></span>
       )} />
     </>
   );
@@ -194,11 +190,6 @@ function StatesDeck({ data, region, on }) {
   }, [data, region]);
   const deck = useConveyor(list, on, PERIOD.outline, LEAD.outline);
   return <Deck state={deck} kind="shapes" render={(code) => <Outline code={code} path={STATE_SHAPES} />} />;
-}
-// The row's tile: the default country's best-known state.
-function StatesTile({ mode }) {
-  const code = boardCodes(useShapes(STATE_SHAPES), defaultRegion(mode))[0];
-  return code ? <Outline code={code} path={STATE_SHAPES} /> : null;
 }
 
 // One sentence of each sample, never a paragraph.
@@ -328,10 +319,7 @@ function RoundsPreview({ mode, region, on }) {
   );
 }
 
-// A tile is the mode's own content where it is a picture, seeded by the mode
-// id (two flag modes do not share a tile); else an icon for its kind. An
-// outline tile is a country about as wide as it is tall (a sliver of Chile
-// reads as nothing at tile size); shapes must be loaded for that.
+// A stable first example for each mode, favoring compact outlines.
 function seededCode(mode, stimulus) {
   let pool = QUIZ_COUNTRIES.filter((c) => c.tier === 1 && (stimulus !== 'outline' || c.shapeOk));
   if (stimulus === 'outline') {
@@ -345,32 +333,17 @@ function seededCode(mode, stimulus) {
   for (const ch of String(mode)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return pool[h % pool.length]?.code || 'BR';
 }
-function FlagTile({ mode }) {
-  if (quizOf(mode)?.race) return <IoEarth />;
-  return <img src={flagSrc(seededCode(mode, 'flag'), 80)} alt="" draggable={false} />;
-}
-function ShapeTile({ mode }) {
-  return useShapes() ? <Outline code={seededCode(mode, 'outline')} /> : null;
-}
-function LanguageTile() {
-  return <IoLanguageOutline />;
-}
-const KIND_ICONS = { text: IoTextOutline, image: IoImageOutline };
-function KindTile({ mode }) {
-  const Icon = KIND_ICONS[quizOf(mode)?.stimulus] || IoGridOutline;
-  return <Icon />;
-}
 
 const POOL_VIEWS = {
-  languages: { Preview: byRegion(LanguagesPreview), Tile: LanguageTile },
-  capitals: { Preview: byRegion(CapitalsPreview), Tile: IoLocationSharp },
-  board: { Preview: byRegion(StatesPreview), Tile: StatesTile },
+  languages: { Preview: byRegion(LanguagesPreview) },
+  capitals: { Preview: byRegion(CapitalsPreview) },
+  board: { Preview: byRegion(StatesPreview) },
 };
 const KIND_VIEWS = {
-  flag: { Preview: FlagsPreview, Tile: FlagTile },
-  outline: { Preview: byRegion(ShapesPreview), Tile: ShapeTile },
+  flag: { Preview: FlagsPreview },
+  outline: { Preview: byRegion(ShapesPreview) },
 };
-const GENERIC = { Preview: byRegion(RoundsPreview), Tile: KindTile };
+const GENERIC = { Preview: byRegion(RoundsPreview) };
 export function hubView(spec) {
   return POOL_VIEWS[spec?.pool] || KIND_VIEWS[spec?.stimulus] || GENERIC;
 }

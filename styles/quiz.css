@@ -2044,13 +2044,7 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
 .quizzesPage__tile {
     flex: none;
     width: var(--qh-tile);
-    height: var(--qh-tile);
-    display: grid;
-    place-items: center;
-    color: inherit;
     transition: transform 0.35s var(--qh-ease-spring);
-}
-img.quizzesPage__tile {
     height: auto;
     aspect-ratio: 1.2;
     object-fit: cover;
@@ -2058,26 +2052,6 @@ img.quizzesPage__tile {
 }
 .quizzesPage__mode--on .quizzesPage__tile {
     transform: scale(1.08) rotate(-4deg);
-}
-.quizzesPage__tile img {
-    display: block;
-    width: calc(var(--qh-tile) - 2px);
-    border-radius: 5px;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
-}
-.quizzesPage__tile .quizzesPage__shape {
-    width: auto;
-    height: calc(var(--qh-tile) * 0.88);
-    max-width: var(--qh-tile);
-    filter: drop-shadow(1px 2px 2px rgba(0, 0, 0, 0.5));
-}
-.quizzesPage__tile .quizzesPage__shape path {
-    fill: currentColor;
-    stroke: none;
-}
-.quizzesPage__tile > svg:not(.quizzesPage__shape) {
-    width: calc(var(--qh-tile) * 0.78);
-    height: calc(var(--qh-tile) * 0.78);
 }
 .quizzesPage__label {
     flex: 1 1 auto;
@@ -2349,19 +2323,13 @@ img.quizzesPage__tile {
 /* The hand fits its stage: the side flags stay whole inside the column
    (front half-width 23cqw + spread 23cqw + a side flag's half 14cqw).
    Each flag drifts a little, out of step with its neighbours; the front
-   one waves once as it gets there (the round's own wave), and any of them
+   one waves once as it gets there, and any of them
    ripples under the mouse (components/ui/WavingFlag.js). */
 .quizzesPage__deck--flags {
     /* In a short stage the flags are small (their height is the limit), so
        the side ones move in with them: about the front flag's half-width
        out, as in a tall stage. The hand stays a fan. */
     --spread: min(23cqw, 62cqh);
-    --mf-flag-radius: 8px;
-}
-/* The wave runs along the flag a little faster than in a round, so it is
-   over before the card leaves the front (the carousel steps every 2.2s). */
-.quizzesPage__deck--flags .mf-cloth__strip {
-    animation-delay: calc(var(--i) * 24ms);
 }
 .quizzesPage__drift {
     position: relative;
@@ -2672,9 +2640,8 @@ img.quizzesPage__tile {
     font-weight: 500;
     cursor: pointer;
 }
-.quizzesPage__shead .quizTopButton {
-    width: 36px;
-    color: rgba(255, 255, 255, 0.65);
+.quizzesPage__shead .quizTopButton svg {
+    color: #ffdc66;
     font-size: 17px;
 }
 .quizzesPage__about .quizTopButton {
@@ -3632,9 +3599,9 @@ dialog.quizTop .quizTop__login:hover { color: white; }
     }
     .quizzesPage__shead .quizzesPage__tile {
         --qh-tile: 30px;
-        color: rgba(255, 255, 255, 0.85);
     }
     .quizzesPage__sname {
+        flex: 1;
         min-width: 0;
         font-size: 19px;
         font-weight: 600;
@@ -3643,11 +3610,11 @@ dialog.quizTop .quizTop__login:hover { color: white; }
         overflow: hidden;
         text-overflow: ellipsis;
     }
+    .quizzesPage__shead .quizTopButton,
     .quizzesPage .quizzesPage__close {
         flex: none;
         width: 40px;
         height: 40px;
-        margin-inline-start: auto;
         display: grid;
         place-items: center;
         border: 0;
@@ -3866,16 +3833,6 @@ dialog.quizTop .quizTop__login:hover { color: white; }
 
 
 /* The hub guide and board instructions share a dialog. */
-.quizAbout__mode {
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    margin: 20px 0;
-}
-.quizAbout__mode img {
-    border-radius: 8px;
-    object-fit: cover;
-}
 .quizAbout__more {
     margin: 0;
     padding: 0;
@@ -3891,22 +3848,48 @@ dialog.quizTop .quizTop__login:hover { color: white; }
     text-decoration-color: white;
 }
 .quizInstructions summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     cursor: pointer;
-    padding: 6px 0;
+    padding: 8px 0;
     font-size: 15px;
     line-height: 1.4;
 }
-.quizAbout__mode summary {
-    color: #a1e9aa;
-    font-size: 14px;
+.quizInstructions summary::-webkit-details-marker {
+    display: none;
 }
-.quizAbout__mode .quizAbout__more {
+.quizInstructions summary > svg {
+    flex: none;
+    margin-left: auto;
+    color: var(--mf-text-muted);
+}
+.quizInstructions summary:hover > svg {
+    color: white;
+}
+.quizInstructions details[open] > summary > svg {
+    transform: rotate(180deg);
+}
+.quizAbout__maps section {
+    margin-top: 14px;
+}
+.quizAbout__maps .quizAbout__more {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
     column-gap: 12px;
 }
+.quizAbout__resources,
 .quizAbout__faq {
-    margin-top: 24px;
+    margin-top: 18px;
+}
+.quizAbout__resources a {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    padding: 7px 0;
+    font-size: 15px;
+    color: #a1e9aa;
 }
 
 /* A mode's own URL, before its round: a title screen. The planet turns in
@@ -3925,6 +3908,30 @@ dialog.quizTop .quizTop__login:hover { color: white; }
     color: white;
     font-family: lexend, "Lexend Fallback", sans-serif;
     pointer-events: none;
+}
+/* A still from the satellite globe fills the same space as the live map
+   before JS arrives. Keep it in place until the canvas has started fading in. */
+.quizLanding__sky { display: none; }
+@supports (width: 1cqw) {
+    .wg-quiz-stage:has(.mf-globe) .quizLanding__sky {
+        display: grid;
+        place-items: center;
+        container-type: size;
+        flex: 1;
+        width: 100%;
+        margin-bottom: var(--landing-gap);
+        transition: opacity 0.25s ease-in-out 0.25s;
+    }
+    .quizLanding__globe {
+        /* The kit fills 96% of the shorter side up to its opening zoom cap. */
+        width: min(96cqw, 96cqh, 360px + 8vh, 470px);
+        height: auto;
+        border-radius: 50%;
+        box-shadow: 0 0 34px rgba(146, 194, 244, 0.32);
+    }
+    .wg-quiz-stage:has(.mf-globe--in) .quizLanding__sky {
+        opacity: 0;
+    }
 }
 /* Only enough shade for the words to read over space and the planet's edge. */
 .quizLanding__wash {
@@ -4053,7 +4060,7 @@ dialog.quizTop .quizTop__login:hover { color: white; }
     padding: 16px 0 10px;
     background: var(--mf-plate-bg);
 }
-.quizInstructions button {
+.quizInstructions header button {
     flex: none;
     display: grid;
     place-items: center;
@@ -4075,9 +4082,6 @@ dialog.quizTop .quizTop__login:hover { color: white; }
     color: var(--mf-text-muted);
     font-size: 15px;
     line-height: 1.5;
-}
-.quizInstructions .quizAbout__mode p {
-    margin-bottom: 0;
 }
 .quizExample {
     margin: 0 0 20px;
@@ -4121,6 +4125,49 @@ dialog.quizTop .quizTop__login:hover { color: white; }
     display: block;
     padding: 5px 0;
     line-height: 1.5;
+}
+.quizInstructions:has(.quizGuide) {
+    width: min(668px, 94vw);
+}
+.quizGuide h3 {
+    margin: 26px 0 8px;
+    font-size: 19px;
+    line-height: 1.3;
+    text-wrap: balance;
+}
+.quizGuide p {
+    margin: 0 0 14px;
+    line-height: 1.6;
+    text-wrap: pretty;
+}
+.quizGuide p:first-child {
+    color: white;
+    font-size: 16px;
+}
+.quizGuide figure {
+    margin: 18px auto;
+    max-width: 510px;
+}
+.quizGuide img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+}
+.quizGuide figcaption {
+    margin-top: 8px;
+    color: #b6e9bd;
+    font-size: 14px;
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+@media (max-width: 480px) {
+    .quizInstructions:has(.quizGuide) > div { padding-inline: 14px; }
+    .quizInstructions:has(.quizGuide) h2 { font-size: 18px; text-wrap: balance; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+    .quizInstructions:has(.quizGuide) header { padding-block: 8px; }
+    .quizGuide figure { max-width: 100dvh; margin-inline: auto; }
 }
 /* Country Guesser: a still of the first street covers the live game (and
    its loading cover) until Play, so only a light shade is needed. */
@@ -4211,6 +4258,12 @@ dialog.quizTop .quizTop__login:hover { color: white; }
    the planet turns on the left (LandingIntro reads --landing-side to frame
    it there). Country Guesser's still keeps the words under it. */
 @media (max-height: 520px) and (min-aspect-ratio: 3/2) {
+    .wg-quiz-stage:has(.mf-globe) .quizLanding__sky {
+        position: absolute;
+        inset: 0 50% 0 0;
+        width: auto;
+        margin-bottom: 0;
+    }
     .quizLanding:not(.quizLanding--poster) {
         --landing-side: 1;
         align-items: flex-end;

@@ -2,21 +2,11 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { sheetDismissal, regionsOf, quizOf, QUIZ_IDS } from '../shared/modes/client.js';
-import { partyQuizImage } from '../shared/game/partyMapImage.js';
 import { OUTBOUND, INBOUND } from '../shared/embed/protocol.js';
 
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 describe('the mobile quiz hub', () => {
-  it('ships a mobile tile for every quiz and regional board', () => {
-    for (const id of QUIZ_IDS) {
-      for (const region of regionsOf(id)) {
-        const tile = partyQuizImage(id, region);
-        expect(fs.statSync(path.join(__dirname, '../public/modes/tiles', tile)).size).toBeGreaterThan(0);
-      }
-    }
-  });
-
   it('keeps the leaderboard trophy out of the question and personal best rows', () => {
     const hub = read('mobile/app/quiz/index.tsx');
     const question = hub.slice(hub.indexOf('const panelQuestion ='), hub.indexOf('const panelRegions ='));

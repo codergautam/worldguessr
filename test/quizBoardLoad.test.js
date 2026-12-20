@@ -1,4 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { loadCountryData } from '@mapfinder/quiz-kit';
 import { loadQuizBoard } from '../components/modes/loadShapes.js';
 
@@ -22,13 +24,16 @@ test('States shares one board between the map and the questions after a dropped 
 });
 
 test('an invalid countries file can be retried and Shapes reuses the world board', async () => {
-  const board = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { code: 'DE' }, geometry }] };
-  const fetchFile = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json(board))
-    .mockResolvedValueOnce(Response.json({ shapes: { DE: { d: 'M0 0' } } }));
+  const read = path => readFileSync(new URL('../public' + path, import.meta.url), 'utf8');
+  const board = read('/modes/countries.json');
+  const fetchFile = vi.fn(path => Promise.resolve(new Response(read(path)))).mockResolvedValueOnce(Response.json({}));
   vi.stubGlobal('fetch', fetchFile);
   await expect(loadQuizBoard('countries', 'all')).rejects.toThrow();
   const countries = await loadQuizBoard('countries', 'all');
   const shapes = await loadQuizBoard('shapes', 'all');
+  // The web globe must draw exactly the polygons the server scores.
+  expect(JSON.stringify(countries.countriesUrl) === board).toBe(true);
+  expect(gzipSync(read(fetchFile.mock.calls[1][0])).length).toBeLessThan(gzipSync(board).length * 0.6);
   expect(countries.shapesUrl).toBeUndefined();
   expect(shapes.countriesUrl).toBe(countries.countriesUrl);
   expect(shapes.shapesUrl).toMatch(/^blob:/);

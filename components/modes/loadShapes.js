@@ -5,8 +5,22 @@ import { asset } from '../../lib/basePath';
 import { countriesUrlFor, quizOf } from '../../shared/modes/client.js';
 
 const COUNTRIES = '/modes/shapes.json';
+const WORLD = '/modes/countries-delta.json';
 // path -> { promise, data }
 const files = new Map();
+
+// Restore the original GeoJSON once per page, before the map and the
+// question pool share it. Accumulate in integers so borders stay exact.
+function decodeRing(deltas) {
+  const ring = [];
+  let x = 0, y = 0;
+  for (let i = 0; i < deltas.length; i += 2) {
+    x += deltas[i];
+    y += deltas[i + 1];
+    ring.push([x / 1000, y / 1000]);
+  }
+  return ring;
+}
 
 export function loadShapes(path = COUNTRIES) {
   const hit = files.get(path);
@@ -23,6 +37,12 @@ export function loadShapes(path = COUNTRIES) {
     .then((data) => {
       const valid = path.endsWith('/shapes.json') ? data?.shapes : data?.features?.length;
       if (!valid) throw new Error(`Invalid quiz data: ${path}`);
+      if (path === WORLD) {
+        for (const { geometry } of data.features) {
+          const { type, coordinates } = geometry;
+          geometry.coordinates = type === 'Polygon' ? coordinates.map(decodeRing) : coordinates.map(poly => poly.map(decodeRing));
+        }
+      }
       entry.data = data;
       return data;
     })
@@ -42,7 +62,7 @@ export async function loadQuizBoard(mode, region) {
   const spec = quizOf(mode);
   if (!spec || spec.input === 'choice') return {};
   const board = spec.pool === 'board';
-  const path = board ? `/modes/states/${region.toLowerCase()}.json` : '/modes/countries.json';
+  const path = board ? `/modes/states/${region.toLowerCase()}.json` : WORLD;
   const [data, shapes] = await Promise.all([loadShapes(path), spec.pool === 'shapes' && loadShapes()]);
   if (shapes && !silhouettes) {
     silhouettes = URL.createObjectURL(new Blob([JSON.stringify(shapes)], { type: 'application/json' }));
