@@ -137,6 +137,25 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
     expect(await request(leaderboard, query)).toEqual({ rows: [{ username: 'Alex', me: true, value: 50000 }] });
   });
 
+  it('ranks same-second finishes by milliseconds, including a new personal best on a cached board', async () => {
+    const board = { mode: 'countries', region: 'South America', islands: true };
+    const codes = raceBoardCodes(board);
+    await User.collection.insertOne({ secret: 'second', username: 'Sam' });
+    const submit = (secret, elapsedMs) => request(storeGame, {
+      ...board, secret, official: true, rounds: [],
+      race: { islands: true, count: codes.length, first: codes.length, elapsedMs,
+        finds: codes.map(code => ({ code, tier: 'first', took: Math.round(elapsedMs / codes.length) })) },
+    });
+    expect(await submit('test', 8123)).toEqual({ success: true, rank: 1 });
+    expect(await submit('second', 8124)).toEqual({ success: true, rank: 2 });
+    expect(await submit('second', 8122)).toEqual({ success: true, rank: 1 });
+    expect((await request(leaderboard, board)).rows).toEqual([
+      { username: 'Sam', value: 8122, me: false }, { username: 'Alex', value: 8123, me: false },
+    ]);
+    // Only an exact millisecond tie falls back to the newest finish.
+    expect(await submit('test', 8122)).toEqual({ success: true, rank: 1 });
+  });
+
   it.each([['states', 'US', false], ['countries', 'Europe', true]])('ranks full %s replays by elapsed time', async (mode, region, islands) => {
     const codes = raceBoardCodes({ mode, region, islands });
     const race = { islands, count: codes.length, first: codes.length, elapsedMs: codes.length * 1000,

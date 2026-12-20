@@ -23,7 +23,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { bestId, hubBoard } from '@shared/modes/run';
 import { QUIZ_PARTIES } from '@shared/modes/catalog';
 import {
-  HUB_GROUPS, HUB_ORDER, HUB_LAUNCH_MS, MODE_LABEL_KEYS, standingTime, fmtBest, groupKey, maxBest, quizKey, quizOf,
+  HUB_GROUPS, HUB_ORDER, HUB_LAUNCH_MS, MODE_LABEL_KEYS, leaderboardValue, fmtBest, groupKey, maxBest, quizKey, quizOf,
   defaultRegion, flagSrc, hubAskKeys, isRegionOf, manyRegions, islandOption, playChoice, regionLabel, regionStoreKey, regionsOf, sheetDismissal,
 } from '@shared/modes/client';
 import QuizRunScreen, { QUIZ_HUB_VEIL } from './[mode]';
@@ -1214,7 +1214,7 @@ export default function QuizHubScreen() {
                           </View>
                           {!!row.countryCode && <CountryFlag countryCode={row.countryCode} size={14} />}
                           <Text numberOfLines={1} style={[styles.topText, { flex: 1 }, row.me && styles.topMeText]}>{row.username}</Text>
-                          <Text style={[styles.topText, styles.topValue, row.me && styles.topMeText]}>{spec?.race ? standingTime(row.value) : fmtBest(mode, row.value)}</Text>
+                          <Text style={[styles.topText, styles.topValue, row.me && styles.topMeText]}>{leaderboardValue(mode, getCurrentLanguage(), topRows, i)}</Text>
                         </Pressable>
                       ))}
                     </View>

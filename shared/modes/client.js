@@ -102,13 +102,23 @@ export function standingTime(ms) {
   const whole = Math.floor(ms / 1000);
   return whole >= 60 ? `${Math.floor(whole / 60)}m ${whole % 60}s` : `${whole}s`;
 }
+function preciseStandingTime(lang, ms) {
+  const secs = (Math.floor(ms % 60000) / 1000).toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  return ms >= 60000 ? `${Math.floor(ms / 60000)}m ${secs}s` : `${secs}s`;
+}
 export function standingTimeTitle(lang, ms, times) {
   const whole = Math.floor(ms / 1000);
   if (!times.some(time => time != null && time !== ms && Math.floor(time / 1000) === whole)) return undefined;
-  const secs = (Math.floor(ms % 60000) / 1000).toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-  return whole >= 60 ? `${Math.floor(whole / 60)}m ${secs}s` : `${secs}s`;
+  return preciseStandingTime(lang, ms);
 }
 export const fmtBest = (id, v) => (quizOf(id)?.race ? fmtRaceTime(v) : v.toLocaleString());
+export function leaderboardValue(mode, lang, rows, index) {
+  const { value } = rows[index];
+  if (!quizOf(mode)?.race) return fmtBest(mode, value);
+  const whole = Math.floor(value / 1000);
+  const tied = rows.some((row, i) => i !== index && Math.floor(row.value / 1000) === whole);
+  return tied ? preciseStandingTime(lang, value) : standingTime(value);
+}
 // The most a run can score: full points in every round. Null for a race.
 export const maxBest = (id) => (!quizOf(id) || quizOf(id).race ? null : quizOf(id).defaultRounds * TRY_POINTS[0]);
 // A region's string key (public/locales): the world, or its continent.

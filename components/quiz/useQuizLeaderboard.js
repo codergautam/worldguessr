@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { IoTrophy, IoTimeOutline, IoClose, IoPlay } from 'react-icons/io5';
 import { useTranslation } from '@/components/useTranslations';
-import { quizOf, MODE_LABEL_KEYS } from '../modes/quizClient';
-import { standingTime, standingTimeTitle, fmtBest, regionLabel, islandOption, playChoice } from '../../shared/modes/client.js';
+import { MODE_LABEL_KEYS } from '../modes/quizClient';
+import { leaderboardValue, regionLabel, islandOption, playChoice } from '../../shared/modes/client.js';
 import nameFromCode from '../utils/nameFromCode';
 import CountryFlag from '../utils/countryFlag';
 import { NO_PROFILE_LINKS } from '../utils/externalLinks';
@@ -32,7 +32,6 @@ export default function useQuizLeaderboard({ secret, onLogin, mode, region, isla
   const name = text(MODE_LABEL_KEYS[mode]);
   const regionName = regionLabel(mode, region, { t: text, countryName: (c) => nameFromCode(c, lang) });
   const showIslands = islandOption(mode, region);
-  const quiz = quizOf(mode);
   const topButton = (
     <button type="button" className="quizTopButton" aria-haspopup="dialog" title={text('leaderboard')} aria-label={[buttonLabel, text('leaderboard'), text('quizTopWindow')].filter(Boolean).join(' ')}
       onClick={() => {
@@ -74,7 +73,7 @@ export default function useQuizLeaderboard({ secret, onLogin, mode, region, isla
               const cells = <>
                 <b className={i < 3 ? 'is-medal' : undefined}>{i + 1}</b>
                 <span>{row.countryCode && <CountryFlag countryCode={row.countryCode} marginRight="0" />}<em>{row.username}</em></span>
-                <strong title={quiz.race ? standingTimeTitle(lang, row.value, rows.map(r => r.value)) : undefined}>{quiz.race ? standingTime(row.value) : fmtBest(mode, row.value)}</strong>
+                <strong>{leaderboardValue(mode, lang, rows, i)}</strong>
               </>;
               const cls = 'quizTopRow' + (row.me ? ' is-me' : '');
               // A new tab keeps the hub and this board open; builds without

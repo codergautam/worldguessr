@@ -24,6 +24,7 @@ export declare const finishTime: (ms: number) => string;
 export declare function standingTime(ms: number): string;
 export declare function standingTimeTitle(lang: string, ms: number, times: (number | null | undefined)[]): string | undefined;
 export declare const fmtBest: (id: string, v: number) => string;
+export declare function leaderboardValue(mode: string, lang: string, rows: { value: number }[], index: number): string;
 export declare const maxBest: (id: string) => number | null;
 export declare const regionKey: (region: string) => string;
 export declare const regionsOf: (id: string, countryCode?: string | null) => readonly string[];
