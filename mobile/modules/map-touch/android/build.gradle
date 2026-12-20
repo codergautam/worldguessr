@@ -1,0 +1,18 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.worldguessr.maptouch'
+version = '1.0.0'
+
+android {
+  namespace "com.worldguessr.maptouch"
+  defaultConfig {
+    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+  }
+}
+
+dependencies {
+  androidTestImplementation 'androidx.test:runner:1.7.0'
+}

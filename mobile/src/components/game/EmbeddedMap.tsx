@@ -17,6 +17,7 @@ import { playSfx, toGain } from '../../services/sound';
 import { useSettingsStore } from '../../store/settingsStore';
 import streetViewUrl from '../../utils/streetViewUrl';
 import LeafletMap from './LeafletMap';
+import MapTouchView from './MapTouchView';
 
 /**
  * Renders the web app's real Leaflet map — the actual components/Map.js and
@@ -333,8 +334,9 @@ export default function EmbeddedMap({
     );
   }
 
+  const Container = route === 'map' ? MapTouchView : View;
   return (
-    <View style={[styles.container, route === 'results' && styles.clear, style]}>
+    <Container style={[styles.container, route === 'results' && styles.clear, style]}>
       <Animated.View style={[styles.webview, route === 'results' && styles.clear, { opacity: mapOpacity }]}>
         <WebView
           ref={webRef}
@@ -374,7 +376,7 @@ export default function EmbeddedMap({
           <ActivityIndicator size="large" color="#7cc4a0" />
         </View>
       )}
-    </View>
+    </Container>
   );
 }
 

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { StyleSheet, View, Platform } from 'react-native';
+import { StyleSheet, Platform } from 'react-native';
 import { type WebViewMessageEvent } from 'react-native-webview';
 import { WebView, type WebViewHandle } from '../ui/WebView';
+import MapTouchView from './MapTouchView';
 
 /**
  * Leaflet map in a WebView — replaces react-native-maps (which crashes on the
@@ -210,7 +211,7 @@ export default function LeafletMap({
   );
 
   return (
-    <View style={styles.container}>
+    <MapTouchView style={styles.container}>
       <WebView
         key={'lm-' + HTML.length}
         ref={webRef}
@@ -228,7 +229,7 @@ export default function LeafletMap({
         // iOS WKWebView is hardware-accelerated; keep gestures inside the map.
         {...(Platform.OS === 'ios' ? { allowsInlineMediaPlayback: true } : {})}
       />
-    </View>
+    </MapTouchView>
   );
 }
 
