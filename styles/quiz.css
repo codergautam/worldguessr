@@ -1217,6 +1217,17 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     color: var(--mf-gold);
     animation: quizBestIn .6s cubic-bezier(.34, 1.56, .64, 1) 1.05s backwards;
 }
+.quizResult .quizResultClaim {
+    background: none;
+    border: 0;
+    padding: 8px 0;
+    margin-bottom: -8px;
+    color: #fff;
+    cursor: pointer;
+    font: 600 14px/1.4 var(--mf-font-body);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
 @keyframes quizBestIn { from { opacity: 0; transform: scale(.6); } }
 .quizResultButtons { position: relative; display: flex; gap: 10px; margin-top: 20px; }
 .mf-quiz .quizResult .mf-btn { padding-inline: 7px; flex: 1; white-space: normal; }

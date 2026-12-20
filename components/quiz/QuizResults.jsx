@@ -5,6 +5,7 @@ import { asset, localizedPath } from '@/lib/basePath';
 import { landingForBoard, landingKey, landingPath } from '@/shared/modes/landings';
 import { NO_PROFILE_LINKS } from '../utils/externalLinks';
 import { partyQuizLabels } from '@/shared/modes/party';
+import { QUIZ_RANK_LIMIT } from '@/shared/modes/run';
 import { quizKey, quizOf, regionLabel } from '@/shared/modes/client';
 import { QUIZ_PATHS, quizUrl } from '../modes/quizClient';
 
@@ -129,7 +130,7 @@ function cheer(fixing, time, score, max) {
   return 'quizResultStart';
 }
 
-export default function QuizResults({ host, mode, region, islands, rank, result, onShare }) {
+export default function QuizResults({ host, mode, region, islands, rank, guest, onClaim, result, onShare }) {
   const { t, lang } = host;
   const { time, score, history, tag, onRow, play, practice, fixing, onReview, onFocus } = result;
   const [review, setReview] = useState(false);
@@ -147,7 +148,8 @@ export default function QuizResults({ host, mode, region, islands, rank, result,
   const value = fixing ? t('quizRaceFixedScore', { found: result.first, total: result.count }) : time || score.toLocaleString(lang);
   const detail = time ? '' : '/ ' + (history.length * MAX_SCORE).toLocaleString(lang);
   const best = result.newBest ?? (!time && score > 0 && score >= result.best);
-  const placement = !fixing && rank >= 1 && rank <= 10 ? t('quizPlacement', { rank }) : '';
+  const placement = !fixing && rank >= 1 && rank <= QUIZ_RANK_LIMIT
+    ? t(guest ? 'quizGuestPlacement' : 'quizPlacement', { rank }) : '';
   const canShare = !fixing && !NO_PROFILE_LINKS;
   const shown = useRoll(value, lang);
   return (
@@ -161,6 +163,9 @@ export default function QuizResults({ host, mode, region, islands, rank, result,
       {!time && perfect > 0 && <p>{t('quizFullPoints', { perfect, count: history.length })}</p>}
       {best && !fixing && <strong><FaTrophy aria-hidden="true" /> {t('quizNewBest')}</strong>}
       {placement && <strong role="status">{placement}</strong>}
+      {placement && guest && onClaim && (
+        <button type="button" className="quizResultClaim" onClick={onClaim}>{t('quizClaim')}</button>
+      )}
       <div className="quizResultButtons">
         {canShare && <QuizShare onShare={onShare} t={t} lang={lang} placement={placement} mode={mode} quiz={quizName(t, mode, region)} result={value}
           max={time ? '' : (history.length * MAX_SCORE).toLocaleString(lang)} detail={detail} url={resultLink(mode, region, islands, lang)} />}

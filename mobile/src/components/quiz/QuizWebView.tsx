@@ -48,6 +48,8 @@ interface SoloProps {
   /** board: a race's board ("islands" keeps its own best). */
   onBest: (mode: string, total: number, board?: string) => void;
   onRun: (body: QuizRunBody) => Promise<number | undefined> | undefined;
+  onPreview?: (body: QuizRunBody, report: (rank?: number, guest?: boolean) => void) => void;
+  onClaim: () => void;
   onRunEnd: () => void;
   /** Play again was pressed: resolve when the run may restart (after an ad). */
   onPlayAgain: () => Promise<void>;
@@ -222,10 +224,16 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         break;
       case OUTBOUND.QUIZ_RUN:
         if (msg.body && Array.isArray(msg.body.rounds)) {
-          onRun(msg.body)?.then(rank => {
-            if (rank) send({ type: INBOUND.UPDATE_PROPS, props: { placement: { id: msg.id, rank } } });
-          });
+          const report = (rank?: number, guest?: boolean) => {
+            if (attempt !== attemptRef.current || !readyRef.current) return;
+            send({ type: INBOUND.UPDATE_PROPS, props: { placement: { id: msg.id, rank, guest } } });
+          };
+          if (current.onPreview) current.onPreview(msg.body, report);
+          else onRun(msg.body)?.then(rank => report(rank));
         }
+        break;
+      case OUTBOUND.QUIZ_CLAIM:
+        current.onClaim();
         break;
       case OUTBOUND.QUIZ_RUN_END:
         solo.current?.finish();

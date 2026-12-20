@@ -80,9 +80,9 @@ export default function SetUsernameModal({ shown, session, method = null, onSave
       // after 1s at most (gtag blocked or slow), so the reload cannot cut it.
       let ev = firstUsernameSignUpEvent(r, method);
       if (ev && !claimSignUpOnce(session.token.accountId)) ev = null;
-      if (onSaved) {
+      if (onSaved && (onCancel || !r.data?.pendingReview)) {
         window.settingName = false;
-        if (ev) sendEvent(ev.name, { ...ev.params, source: 'party_lobby' });
+        if (ev) sendEvent(ev.name, onCancel ? { ...ev.params, source: 'party_lobby' } : ev.params);
         if (r.data?.pendingReview) onCancel();
         else onSaved(username);
         return;

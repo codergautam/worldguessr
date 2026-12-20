@@ -15,7 +15,7 @@ const render = (mode, result, rank) => renderToStaticMarkup(createElement(QuizRe
 }));
 
 describe('solo quiz results', () => {
-  it('dates share images and includes only earned top-ten placements', () => {
+  it('dates share images and includes only top-50 placements', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date(2026, 11, 19, 12));
@@ -25,7 +25,14 @@ describe('solo quiz results', () => {
       expect(first).toContain('<strong role="status">#1 worldwide today!</strong>');
       expect(image(first)).toContain('#1 worldwide today! Dec 19, 2026');
       expect(image(render('countries', { time: '1:06.5' }, 10))).toContain('#10 worldwide today! Dec 19, 2026');
-      for (const rank of [undefined, 11]) {
+      expect(image(render('shapes', run, 50))).toContain('#50 worldwide today!');
+      const guest = renderToStaticMarkup(createElement(QuizResults, {
+        host, mode: 'shapes', region: 'all', result: run, rank: 50, guest: true, onClaim: () => {},
+      }));
+      expect(image(guest)).toContain('Would rank #50 worldwide today!');
+      expect(guest).toContain('Sign in to post this result');
+      expect(first).not.toContain('Sign in to post this result');
+      for (const rank of [undefined, 51]) {
         const unranked = image(render('shapes', run, rank));
         expect(unranked).toContain('Dec 19, 2026');
         expect(unranked).not.toContain('worldwide');

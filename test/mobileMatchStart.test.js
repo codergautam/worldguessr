@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isBlinkTimer } from '../shared/game/blink.js';
 import { isLiveDuel, leaveConfirmation } from '../shared/game/leaveConfirmation.js';
+import { quizPreview } from '../shared/modes/run.js';
 import { usesPanorama } from '../shared/modes/catalog.js';
 import { defaultRegion, playChoice, quizOf } from '../shared/modes/client.js';
 import { canEndQuizRound, partyQuizOf, partyStartStatus } from '../shared/modes/party.js';
@@ -228,6 +229,48 @@ describe('mobile solo quiz rewards', () => {
     expect(await onRun(body)).toBe(3);
     expect(storeGame).toHaveBeenCalledExactlyOnceWith('me', body);
     expect(auth.applyGameResult).toHaveBeenCalledExactlyOnceWith({ xp, gamesPlayed: 1 });
+  });
+
+  it('keeps a guest run private through cancel and posts it once after sign-in and naming', async () => {
+    const auth = { secret: null, user: null, applyGameResult: vi.fn() };
+    const useAuthStore = Object.assign(selector => selector(auth), { getState: () => auth });
+    const api = {
+      quizPreview: vi.fn().mockResolvedValue({ rank: 50 }),
+      storeGame: vi.fn().mockResolvedValue({ success: true, rank: 49 }),
+    };
+    const screen = screenHarness('quiz/[mode].tsx', {
+      params: { mode: 'shapes' },
+      modules: { authStore: { useAuthStore }, api: { api }, run: { quizPreview }, quizStore: { readBests: async () => ({}) } },
+    });
+    const render = () => {
+      const tree = screen.render();
+      screen.flushEffects();
+      return nodes(tree, 'AccountSelectSheet')[0].props;
+    };
+    const report = vi.fn();
+    const body = { mode: 'shapes', region: 'all', rounds: Array(10).fill({ points: 5000 }) };
+    const run = nodes(screen.render(), 'QuizWebView')[0].props;
+    screen.flushEffects();
+    run.onPreview(body, report);
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith(50, true));
+    expect(api.quizPreview).toHaveBeenCalledExactlyOnceWith({ mode: 'shapes', region: 'all', islands: false, value: 50000 });
+    run.onClaim();
+    const sheet = render();
+    expect(sheet.visible).toBe(true);
+    sheet.onClose();
+    expect(render().visible).toBe(false);
+    run.onClaim();
+    render();
+    auth.secret = 'me';
+    auth.user = { totalGamesPlayed: 0, totalXp: 0 };
+    render();
+    expect(api.storeGame).not.toHaveBeenCalled();
+    auth.user.username = 'Alex';
+    render();
+    render();
+    await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith(49));
+    expect(api.storeGame).toHaveBeenCalledExactlyOnceWith('me', body);
+    expect(auth.applyGameResult).toHaveBeenCalledExactlyOnceWith({ xp: 200, gamesPlayed: 1 });
   });
 
   it('does not apply a failed save or a late response to another account', async () => {

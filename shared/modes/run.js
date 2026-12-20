@@ -3,6 +3,17 @@
 
 import { quizOf } from './client.js';
 
+export const QUIZ_RANK_LIMIT = 50;
+
+// Only send the board and value for a guest preview. The full run stays on
+// the device until the player chooses to sign in and submit it.
+export function quizPreview({ mode, region, rounds, race }) {
+  return {
+    mode, region, islands: race?.islands ?? false,
+    value: race ? race.elapsedMs : rounds.reduce((sum, r) => sum + r.points, 0),
+  };
+}
+
 // A race's record is its time in ms, so lower wins; a score's record is higher.
 export function isBetter(mode, total, had) {
   return quizOf(mode)?.race ? !(had > 0 && total >= had) : total > had;

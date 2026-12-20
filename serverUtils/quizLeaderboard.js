@@ -1,3 +1,4 @@
+import { QUIZ_RANK_LIMIT } from '../shared/modes/run.js';
 import Game from '../models/Game.js';
 import User from '../models/User.js';
 import { isRegionOf, playChoice, quizOf } from '../shared/modes/client.js';
@@ -39,7 +40,7 @@ export function rankedBoard({ mode, region, official, race, rounds }, replay) {
 }
 
 const BOARD_WINDOW_MS = 86400000;
-export function quizTopTen(board, mode, now = new Date()) {
+export function quizTopRows(board, mode, now = new Date()) {
   const race = quizOf(mode).race;
   const order = { value: race ? 1 : -1, endedAt: -1, _id: -1 };
   return Game.aggregate([
@@ -57,33 +58,34 @@ export function quizTopTen(board, mode, now = new Date()) {
     { $lookup: { from: User.collection.name, localField: 'account', foreignField: '_id', as: 'player' } },
     { $unwind: '$player' },
     { $match: { 'player.banned': { $ne: true }, 'player.pendingNameChange': { $ne: true }, 'player.username': { $type: 'string', $ne: '' } } },
-    { $limit: 10 },
+    { $limit: QUIZ_RANK_LIMIT },
     { $project: { _id: 0, account: 1, gameId: 1, endedAt: 1, value: 1, username: '$player.username', countryCode: '$player.countryCode' } },
   ]).option({ maxTimeMS: 2000 });
 }
 
 // Every hub open and every ranked save reads the board, so keep each board's
-// top ten for 30s. A save that could place refreshes it, so its rank is exact.
+// top 50 for 30s. A save that could place refreshes it, so its rank is exact.
 const TOP_TTL_MS = 30000;
 const tops = new Map();
-export async function cachedTopTen(board, mode, submittedValue) {
+export async function cachedTopRows(board, mode, submittedValue) {
   const hit = tops.get(board);
   if (hit && Date.now() - hit.at < TOP_TTL_MS) {
     const top = await hit.rows;
     const cutoff = Date.now() - BOARD_WINDOW_MS;
     if (top.every(row => row.endedAt > cutoff) &&
-        (submittedValue === undefined || !couldPlace(top, mode, submittedValue))) return top;
+        (submittedValue === undefined || previewRank(top, mode, submittedValue) === null)) return top;
   }
-  // A fresh query after a save already includes the new run, even in tenth place.
-  const rows = quizTopTen(board, mode).exec();
+  // A fresh query after a save already includes the new run, even in the last spot.
+  const rows = quizTopRows(board, mode).exec();
   tops.set(board, { at: Date.now(), rows });
   rows.catch(() => { if (tops.get(board)?.rows === rows) tops.delete(board); });
   return rows;
 }
 
-// A new run tied with tenth can place because the latest submission wins ties.
-function couldPlace(top, mode, value) {
-  if (top.length < 10) return true;
-  const last = top[top.length - 1].value;
-  return quizOf(mode).race ? value <= last : value >= last;
+// The newest run wins ties. A preview never changes the cached standings.
+export function previewRank(top, mode, value) {
+  const race = quizOf(mode).race;
+  const index = top.findIndex(row => race ? value <= row.value : value >= row.value);
+  if (index !== -1) return index + 1;
+  return top.length < QUIZ_RANK_LIMIT ? top.length + 1 : null;
 }

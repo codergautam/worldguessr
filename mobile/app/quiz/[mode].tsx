@@ -8,10 +8,11 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { bestId, type QuizRunBody } from '@shared/modes/run';
+import { bestId, quizPreview, type QuizRunBody } from '@shared/modes/run';
 import { useQuizCountry } from '../../src/components/quiz/useQuizCountry';
 import { useSoloPresence } from '../../src/hooks/useWebSocket';
 import { defaultRegion, playChoice, quizOf } from '@shared/modes/client';
+import AccountSelectSheet from '../../src/components/auth/AccountSelectSheet';
 import QuizWebView from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
 import SiteBackground from '../../src/components/SiteBackground';
@@ -83,6 +84,29 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
       .catch(() => undefined);
   }, [navigation, secret]);
 
+  // Keep the guest's full run here until they explicitly sign in from its result.
+  type Report = (rank?: number, guest?: boolean) => void;
+  const pending = useRef<{ body: QuizRunBody; report: Report } | null>(null);
+  const [claiming, setClaiming] = useState(false);
+  const username = useAuthStore(s => s.user?.username);
+  const onPreview = (body: QuizRunBody, report: Report) => {
+    if (!navigation.isFocused()) return;
+    const run = { body, report };
+    pending.current = run;
+    api.quizPreview(quizPreview(body)).then(({ rank }) => {
+      if (rank && pending.current === run) report(rank, true);
+    }).catch(() => {});
+  };
+
+  useEffect(() => {
+    const run = pending.current;
+    if (!claiming || !secret || !username || !run || !active) return;
+    pending.current = null;
+    setClaiming(false);
+    run.report();
+    onRun(run.body)?.then(rank => run.report(rank));
+  }, [claiming, secret, username, active, onRun]);
+
   // A new best is saved and kept in this screen too, so a page that the OS
   // reloads gets the new record, not the one read at mount.
   const onBest = useCallback((m: string, total: number, board?: string) => {
@@ -98,6 +122,8 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
   }, [navigation]);
   const onPlayAgain = useCallback(() => {
     if (!navigation.isFocused()) return Promise.resolve();
+    pending.current = null;
+    setClaiming(false);
     return runGameInterstitial('singleplayer').finally(() => {
       if (navigation.isFocused()) setPlaying(true);
     });
@@ -118,14 +144,19 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
           islands={choice.islands}
           bests={bests}
           standby={standby}
-          onReady={() => setPlaying(true)}
+          onReady={() => { pending.current = null; setClaiming(false); setPlaying(true); }}
           onBest={onBest}
           onRun={onRun}
+          onPreview={secret ? undefined : onPreview}
+          onClaim={() => { if (pending.current) setClaiming(true); }}
           onRunEnd={onRunEnd}
           onPlayAgain={onPlayAgain}
           onExit={exit}
         />
       )}
+      <AccountSelectSheet visible={claiming && !secret} onClose={() => {
+        if (!useAuthStore.getState().secret) setClaiming(false);
+      }} />
       {/* In the band the kit keeps clear above its cards for the host's navbar. */}
       <BackButton onPress={exit} style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]} />
     </View>

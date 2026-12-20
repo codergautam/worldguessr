@@ -9,7 +9,7 @@ import Game from '../ws/classes/Game.js';
 import { getMode } from '../shared/modes/catalog.js';
 import { runBody } from '../shared/modes/run.js';
 import { raceHistory, savedPartyQuiz, canOpenHistory, opensAsQuiz } from '../shared/modes/history.js';
-import { postRun } from '../components/quiz/runStore.js';
+import { postRun, previewRun } from '../components/quiz/runStore.js';
 import { raceBoardCodes } from '../ws/partyOptions.js';
 
 vi.mock('../components/utils/ratelimitMiddleware.js', () => ({ default: handler => handler }));
@@ -46,6 +46,19 @@ async function request(handler, body = {}) {
   await handler({ method: 'POST', body: { secret: user.secret, ...(handler === gameHistory && { gameType: '' }), ...body } }, res);
   return res;
 }
+
+test('guest previews send only the board and score or time, without a session or replay', async () => {
+  vi.stubGlobal('window', { cConfig: { apiUrl: 'https://example.test' } });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => ({ rank: 42 }) }));
+  const history = Array.from({ length: 10 }, () => ({ country: 'US', points: 5000 }));
+  const race = { count: 195, first: 193, islands: true, elapsedMs: 45200, finds: [{ code: 'US' }] };
+  expect(await previewRun({ spec: getMode('shapes'), region: 'Europe', history })).toEqual({ rank: 42 });
+  await previewRun({ spec: getMode('countries'), region: 'all', history: [], race });
+  expect(fetch.mock.calls.map(([url, req]) => [url, JSON.parse(req.body)])).toEqual([
+    ['https://example.test/api/quizLeaderboard', { mode: 'shapes', region: 'Europe', islands: false, value: 50000 }],
+    ['https://example.test/api/quizLeaderboard', { mode: 'countries', region: 'all', islands: true, value: 45200 }],
+  ]);
+});
 
 test('web posts a race only for the signed-in player, even with no scored rounds', () => {
   vi.stubGlobal('window', { cConfig: { apiUrl: 'https://example.test' } });

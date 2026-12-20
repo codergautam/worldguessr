@@ -143,7 +143,7 @@ export function QuizIntro({ run, page, secret, onLogin, onPlay, leaving = false,
     return () => clearTimeout(timer);
   }, [queued, loading, leaving, board, onPlay]);
   const label = (part) => text(page ? landingKey(page, part) : quizKey(mode, part));
-  const { topButton, topDialog } = useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay: play, busy: leaving || queued, buttonLabel: text('quizTopTen') });
+  const { topButton, topDialog } = useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay: play, busy: leaving || queued });
   return (
     <LandingIntro heading={label('Heading')} intro={label('Intro')} onPlay={play} leaving={leaving} onInsets={onInsets}
       globe={globe} queued={queued}>

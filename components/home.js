@@ -416,6 +416,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // The email + code login modal (components/auth/LoginModal.js). Opened by
     // window.login, which auth.js signIn() calls from every sign-in prompt.
     const [loginModalOpen, setLoginModalOpen] = useState(false);
+    const afterLogin = useRef(null);
     const [options, setOptions] = useState({
     });
     const [multiplayerError, setMultiplayerError] = useState(null);
@@ -1137,6 +1138,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     });
     // Dismissing the dialog also cancels any gated join awaiting login.
     const closeLoginModal = () => {
+        afterLogin.current = null;
         if (partyLogin.attempt) return partyLogin.cancel();
         setLoginModalOpen(false);
         joinAfterLoginRef.current = null;
@@ -1477,6 +1479,13 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
             setLinkGoogleModalOpen(false);
         }
     }, [session?.token?.secret, loginModalOpen, linkGoogleModalOpen]);
+
+    useEffect(() => {
+        if (!afterLogin.current || !session?.token?.secret || !session.token.username) return;
+        const done = afterLogin.current;
+        afterLogin.current = null;
+        done(session);
+    }, [session]);
 
     // Open the LoginModal itself on the home screen for logged-out users.
     //   1st time  — any home visit (never seen before).
@@ -2508,7 +2517,14 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
         inGame: !!multiplayerState?.inGame,
         partyMode: multiplayerState?.inGame ? multiplayerState.gameData?.mode : null,
         session,
-        onLogin: HIDE_ACCOUNT_UI ? undefined : () => openLoginUpsell(null),
+        onLogin: HIDE_ACCOUNT_UI ? undefined : (done) => {
+            afterLogin.current = done;
+            if (window.inCrazyGames) {
+                window.CrazyGames?.SDK?.user?.showAuthPrompt(error => {
+                    if (error && (error.code || error) !== 'userAlreadySignedIn') afterLogin.current = null;
+                });
+            } else openLoginUpsell(null);
+        },
         partyEnabled: !!multiplayerState?.connected && partyQuizVersion >= 2 && !maintenance,
         midgameAd: (then) => crazyMidgame(then),
         startParty: (config) => handleMultiplayerAction("createLobby", "party", config),
@@ -5924,7 +5940,8 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     }}
                 />
             )}
-            {session?.token?.secret && !session.token.username && <SetUsernameModal shown={true} session={session} method={signUpMethod} />}
+            {session?.token?.secret && !session.token.username && <SetUsernameModal shown={true} session={session} method={signUpMethod}
+                onSaved={afterLogin.current ? username => publishSignIn({ ...session.token, username }) : undefined} />}
             {partyLogin.attempt?.naming && (
                 <SetUsernameModal shown session={{ token: partyLogin.attempt.data }} method={partyLogin.attempt.method}
                     onCancel={partyLogin.attempt.data.username ? undefined : partyLogin.cancel}

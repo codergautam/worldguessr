@@ -9,6 +9,7 @@ export const OUTBOUND: {
   SV_PREFETCHED: "svPrefetched";
   QUIZ_BEST: "quizBest";
   QUIZ_RUN: "quizRun";
+  QUIZ_CLAIM: "quizClaim";
   QUIZ_RUN_END: "quizRunEnd";
   QUIZ_SHARE: "quizShare";
   QUIZ_PLAY_AGAIN: "quizPlayAgain";

@@ -41,7 +41,9 @@ export const OUTBOUND = {
   // { type, id, body } — a finished run's storeGame body (shared/modes/run.js);
   // the host adds the session secret and posts it.
   QUIZ_RUN: "quizRun",
-  // { type } — a run reached its summary (races too, which send no QUIZ_RUN).
+  // { type } — sign in to submit the run currently being previewed.
+  QUIZ_CLAIM: "quizClaim",
+  // { type } — a run reached its summary.
   QUIZ_RUN_END: "quizRunEnd",
   QUIZ_SHARE: "quizShare",
   // { type } — Play again was pressed; the page waits for INBOUND.QUIZ_RESUME.

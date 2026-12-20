@@ -7,7 +7,7 @@ import { createUUID } from '../components/createUUID.js';
 import { getMode, isQuizMode } from '../shared/modes/catalog.js';
 import { isRegionOf } from '../shared/modes/client.js';
 import { resolveQuizOptions } from '../shared/modes/party.js';
-import { cachedTopTen, rankedBoard } from '../serverUtils/quizLeaderboard.js';
+import { cachedTopRows, rankedBoard } from '../serverUtils/quizLeaderboard.js';
 import { raceBoardCodes } from '../ws/partyOptions.js';
 
 const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : undefined);
@@ -282,7 +282,7 @@ async function guess(req, res) {
 
         if (board) {
           try {
-            const top = await cachedTopTen(board, mode, race ? race.elapsedMs : totalPoints);
+            const top = await cachedTopRows(board, mode, race ? race.elapsedMs : totalPoints);
             const rank = top.findIndex(row => row.gameId === gameId) + 1;
             if (rank) return res.status(200).json({ success: true, rank });
           } catch (error) {

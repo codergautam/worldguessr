@@ -4,7 +4,7 @@ import User from '../models/User.js';
 import Game from '../models/Game.js';
 import leaderboard from '../api/quizLeaderboard.js';
 import storeGame from '../api/storeGame.js';
-import { quizBoard, quizTopTen, rankedBoard } from '../serverUtils/quizLeaderboard.js';
+import { quizBoard, quizTopRows, rankedBoard } from '../serverUtils/quizLeaderboard.js';
 import { scoreGuess } from '../shared/modes/score.js';
 import { generateRounds } from '../shared/modes/rounds.js';
 import { raceBoardCodes } from '../ws/partyOptions.js';
@@ -72,6 +72,29 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
     }
   });
 
+  it('previews a guest score privately, then ranks the authenticated submission at the current cutoff', async () => {
+    const query = { mode: 'shapes', region: 'Africa', islands: false };
+    const board = quizBoard(query.mode, query.region, false);
+    const users = Array.from({ length: 51 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'Place' + i }));
+    await User.collection.insertMany(users);
+    await Game.collection.insertMany(users.map((user, i) => ({
+      gameId: 'rank-' + i, gameType: 'singleplayer', quizBoard: board, endedAt: new Date(Date.now() - 10000),
+      players: [{ accountId: String(user._id), totalPoints: i < 49 ? 50000 : 48000 }],
+    })));
+    const preview = value => request(leaderboard, { ...query, value });
+    expect(await preview(50000)).toEqual({ rank: 1 });
+    expect(await preview(48000)).toEqual({ rank: 50 });
+    expect(await preview(47000)).toEqual({ rank: null });
+    await request(leaderboard, { ...query, value: -1 }, 400);
+    expect(await Game.countDocuments({ quizBoard: board })).toBe(51);
+    const body = { ...scored('shapes', 'Africa'), secret: 'test' };
+    body.rounds[0].points = 3000;
+    expect(await request(storeGame, body)).toEqual({ success: true, rank: 50 });
+    const { rows } = await request(leaderboard, query);
+    expect(rows).toHaveLength(50);
+    expect(rows[49]).toEqual({ username: 'Alex', value: 48000, me: false });
+  });
+
   it('awards tenth on a cold board and refreshes it for a new best', async () => {
     const board = quizBoard('shapes', 'Europe', false);
     const users = Array.from({ length: 9 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'Earlier' + i }));
@@ -92,14 +115,14 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
   it('puts the newest perfect score first on a cached full board, even on a repeat', async () => {
     const query = { mode: 'shapes', region: 'Asia', islands: false };
     const board = quizBoard('shapes', 'Asia', false);
-    const users = Array.from({ length: 10 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'Perfect' + i }));
+    const users = Array.from({ length: 50 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'Perfect' + i }));
     await User.collection.insertMany(users);
     const now = Date.now();
     await Game.collection.insertMany(users.map((user, i) => ({
       gameId: 'perfect-' + i, gameType: 'singleplayer', quizBoard: board, endedAt: new Date(now - 10000 + i),
       players: [{ accountId: String(user._id), totalPoints: 50000 }],
     })));
-    expect((await request(leaderboard, query)).rows).toHaveLength(10);
+    expect((await request(leaderboard, query)).rows).toHaveLength(50);
     const body = { ...scored('shapes', 'Asia'), secret: 'test' };
     expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
     expect(await request(storeGame, body)).toEqual({ success: true, rank: 1 });
@@ -146,7 +169,10 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
       race: { islands: true, count: codes.length, first: codes.length, elapsedMs,
         finds: codes.map(code => ({ code, tier: 'first', took: Math.round(elapsedMs / codes.length) })) },
     });
+    expect(await request(leaderboard, { ...board, value: 8123 })).toEqual({ rank: 1 });
     expect(await submit('test', 8123)).toEqual({ success: true, rank: 1 });
+    expect(await request(leaderboard, { ...board, value: 8124 })).toEqual({ rank: 2 });
+    expect(await request(leaderboard, { ...board, value: 8123 })).toEqual({ rank: 1 });
     expect(await submit('second', 8124)).toEqual({ success: true, rank: 2 });
     expect(await submit('second', 8122)).toEqual({ success: true, rank: 1 });
     expect((await request(leaderboard, board)).rows).toEqual([
@@ -173,10 +199,10 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
     expect(rows).toEqual([{ username: 'Alex', value: codes.length * 1000, me: true }]);
   });
 
-  it('expires at 24 hours, breaks ties by latest finish and limits eligible accounts to ten', async () => {
+  it('expires at 24 hours, breaks ties by latest finish and limits eligible accounts to fifty', async () => {
     const board = quizBoard('capitals', 'all', false);
     const now = new Date();
-    const users = Array.from({ length: 13 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'P' + i, banned: i === 0 }));
+    const users = Array.from({ length: 53 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), username: 'P' + i, banned: i === 0 }));
     await User.collection.insertMany(users);
     const entry = (i, points, age, gameType = 'singleplayer') => ({
       gameId: String(age), gameType, quizBoard: board, endedAt: new Date(now - age),
@@ -187,9 +213,9 @@ describe.skipIf(!uri)('rolling solo quiz placements', () => {
       entry(1, 50000, 86400000), entry(2, 50000, 500, 'private_multiplayer'),
       entry(3, 48000, 86399999), entry(3, 45000, 600),
     ]);
-    const top = await quizTopTen(board, 'capitals', now);
-    expect(top.map(r => r.username)).toEqual(['P3', 'P1', 'P2', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P10']);
-    expect((await quizTopTen(board, 'capitals', new Date(+now + 1)))[0].value).toBe(45000);
+    const top = await quizTopRows(board, 'capitals', now);
+    expect(top.map(r => r.username)).toEqual(['P3', 'P1', 'P2', ...users.slice(4, 51).map(u => u.username)]);
+    expect((await quizTopRows(board, 'capitals', new Date(+now + 1)))[0].value).toBe(45000);
     const body = { ...scored('capitals', 'all'), secret: 'test' };
     body.rounds.forEach(r => {
       r.lat = -r.actualLat;

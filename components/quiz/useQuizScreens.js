@@ -307,6 +307,7 @@ export function useQuizScreens({
                 region={solo.region}
                 islands={solo.islands}
                 session={session}
+                onLogin={onLogin}
                 onExit={() => openHub()}
                 onPlayAgainSp={(then) => midgameAd(then)}
                 onPlaying={onSoloPlaying}

@@ -11,7 +11,7 @@ import { partyMapImage } from '../../shared/game/partyMapImage';
 
 // The hub places the button in different layouts and manages dialog history.
 // Direct quiz pages use the same board with a regular modal like How to Play.
-export default function useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay, busy, iconOnly, buttonLabel, openPicker, leavePicker }) {
+export default function useQuizLeaderboard({ secret, onLogin, mode, region, islands, onPlay, busy, iconOnly, openPicker, leavePicker }) {
   const { t: text, lang } = useTranslation('common');
   const topRef = useRef(null);
   const [showTop, setShowTop] = useState(false);
@@ -33,14 +33,14 @@ export default function useQuizLeaderboard({ secret, onLogin, mode, region, isla
   const regionName = regionLabel(mode, region, { t: text, countryName: (c) => nameFromCode(c, lang) });
   const showIslands = islandOption(mode, region);
   const topButton = (
-    <button type="button" className="quizTopButton" aria-haspopup="dialog" title={text('leaderboard')} aria-label={[buttonLabel, text('leaderboard'), text('quizTopWindow')].filter(Boolean).join(' ')}
+    <button type="button" className="quizTopButton" aria-haspopup="dialog" title={text('leaderboard')} aria-label={text('leaderboard') + ' ' + text('quizTopWindow')}
       onClick={() => {
         setShowTop(true);
         if (openPicker) openPicker(topRef);
         else topRef.current.showModal();
       }}>
       <IoTrophy aria-hidden="true" />
-      {!iconOnly && (buttonLabel || text('leaderboard'))}
+      {!iconOnly && text('leaderboard')}
     </button>
   );
   const topDialog = (

@@ -3,7 +3,7 @@
 // signed-in players. QuizGame and QuizFind both finish runs through here.
 
 import gameStorage from '../utils/localStorage';
-import { bestId, isBetter, runBody } from '../../shared/modes/run.js';
+import { bestId, isBetter, quizPreview, runBody } from '../../shared/modes/run.js';
 
 const bestKey = (mode, board) => `wg_quiz_best_${bestId(mode, board)}`;
 
@@ -17,11 +17,21 @@ export function saveBest(mode, total, board) {
   try { gameStorage.setItem(bestKey(mode, board), String(total)); } catch {}
 }
 
-export function postRun({ session, ...run }) {
-  if (!session?.token?.secret || (!run.history.length && !run.race) || typeof window === 'undefined' || !window.cConfig?.apiUrl) return;
-  return fetch(window.cConfig.apiUrl + '/api/storeGame', {
+function sendRun(path, body) {
+  if (typeof window === 'undefined' || !window.cConfig?.apiUrl) return;
+  return fetch(window.cConfig.apiUrl + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ secret: session.token.secret, ...runBody(run) }),
-  }).then(res => res.ok ? res.json() : null).catch((e) => console.error(e));
+    body: JSON.stringify(body),
+  }).then(res => res.ok ? res.json() : null).catch(() => null);
+}
+
+export function previewRun(run) {
+  if (!run.history.length && !run.race) return;
+  return sendRun('/api/quizLeaderboard', quizPreview(runBody(run)));
+}
+
+export function postRun({ session, ...run }) {
+  if (!session?.token?.secret || (!run.history.length && !run.race)) return;
+  return sendRun('/api/storeGame', { secret: session.token.secret, ...runBody(run) });
 }

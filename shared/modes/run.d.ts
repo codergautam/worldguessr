@@ -36,6 +36,10 @@ export interface QuizRunBody {
   race?: SoloRace;
   rounds: QuizRunRound[];
 }
+export declare const QUIZ_RANK_LIMIT: number;
+export declare function quizPreview(body: QuizRunBody): {
+  mode: string; region?: string; islands: boolean; value: number;
+};
 export declare function isBetter(mode: string, total: number, had: number): boolean;
 export declare function bestId(mode: string, board?: string | null): string;
 export declare function bestBoards(mode: string): Array<string | undefined>;

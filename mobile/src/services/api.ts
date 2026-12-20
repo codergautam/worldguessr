@@ -1,6 +1,6 @@
 import { GameSettings, t } from '../shared';
 import type { RaceResult } from '@shared/modes/history';
-import type { SoloRace } from '@shared/modes/run';
+import type { quizPreview, SoloRace } from '@shared/modes/run';
 import { API_URL, AUTH_URL, HTTP_TIMEOUT_MS } from '../constants/config';
 import { fetchWithTimeout, TimeoutError } from './fetchWithTimeout';
 import type {
@@ -660,6 +660,12 @@ export const api = {
       myDuoCount?: number;
     }>(`/api/leaderboard?${params.toString()}`);
   },
+
+  quizPreview: (query: ReturnType<typeof quizPreview>) =>
+    fetchApi<{ rank: number | null }>('/api/quizLeaderboard', {
+      method: 'POST',
+      body: JSON.stringify(query),
+    }),
 
   quizLeaderboard: (secret: string | null, mode: string, board: { region: string; islands: boolean }) =>
     fetchApi<{ rows: { username: string; value: number; me: boolean; countryCode?: string }[] }>('/api/quizLeaderboard', {

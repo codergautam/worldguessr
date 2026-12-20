@@ -14,7 +14,7 @@ import { loadQuizBoard } from '../modes/loadShapes';
 import nameFromCode from '../utils/nameFromCode';
 import { getSfxVolume } from '../utils/audio';
 import { HIDE_ACCOUNT_UI } from '../utils/accountUi';
-import { readBest, saveBest, postRun } from './runStore';
+import { readBest, saveBest, postRun, previewRun } from './runStore';
 import { cityIntel } from './cityIntel';
 import { translatedHost } from './translatedHost';
 import { quizRoundChip } from './quizRoundChip';
@@ -124,7 +124,7 @@ const noop = () => {};
 // the rest), then the room below the question card once Play is pressed
 // (useRoundInsets). `insetsKeepZoom`: a change during the run keeps the
 // planet's size.
-export function SoloRound({ mode, region, islands, session, fallback: Fallback, standby = false, insets, insetsKeepZoom, onExit, onPlayAgainSp, onPlaying }) {
+export function SoloRound({ mode, region, islands, session, onLogin, fallback: Fallback, standby = false, insets, insetsKeepZoom, onExit, onPlayAgainSp, onPlaying }) {
   const { host, pending, status } = useHost(session, mode, region);
   const [short] = useState(devShort);
   const [analytics] = useState(() => soloQuizAnalytics(sendEvent, { mode, region, islands }));
@@ -133,13 +133,24 @@ export function SoloRound({ mode, region, islands, session, fallback: Fallback, 
   }, [standby, pending, analytics]);
   // `onPlaying(active)`: the run is in play (portal gameplay events). False
   // in standby, on the end screen and through the ad before a replay.
-  const [rank, setRank] = useState(null);
+  const [placement, setPlacement] = useState(null);
   const submission = useRef(0);
   const saveRun = (run) => {
     const id = ++submission.current;
-    setRank(null);
-    host.postRun(run)?.then(data => {
-      if (id === submission.current) setRank(data?.rank);
+    setPlacement(null);
+    const guest = !session?.token?.secret;
+    const request = guest ? previewRun(run) : host.postRun(run);
+    request?.then(data => {
+      if (!mountedRef.current || id !== submission.current || !data?.rank) return;
+      const onClaim = guest && onLogin ? () => onLogin(signedIn => {
+        if (!mountedRef.current || id !== submission.current) return;
+        const claim = ++submission.current;
+        setPlacement(null);
+        postRun({ session: signedIn, ...run })?.then(saved => {
+          if (claim === submission.current && mountedRef.current) setPlacement({ rank: saved?.rank });
+        });
+      }) : undefined;
+      setPlacement({ rank: data.rank, guest, onClaim });
     });
   };
   const [ended, setEnded] = useState(false);
@@ -158,6 +169,8 @@ export function SoloRound({ mode, region, islands, session, fallback: Fallback, 
   }, []);
   const playAgain = (restart) => {
     const resume = () => {
+      submission.current++;
+      setPlacement(null);
       restart();
       setEnded(false);
       analytics.replay();
@@ -182,7 +195,7 @@ export function SoloRound({ mode, region, islands, session, fallback: Fallback, 
       standby={standby}
       insets={insets}
       insetsKeepZoom={insetsKeepZoom}
-      renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} rank={rank} result={result} />}
+      renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} {...placement} result={result} />}
       onExit={onExit}
       onRunEnd={() => {
         setEnded(true);
