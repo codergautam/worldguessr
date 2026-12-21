@@ -13,7 +13,7 @@ import { useQuizCountry } from '../../src/components/quiz/useQuizCountry';
 import { useSoloPresence } from '../../src/hooks/useWebSocket';
 import { defaultRegion, playChoice, quizOf } from '@shared/modes/client';
 import AccountSelectSheet from '../../src/components/auth/AccountSelectSheet';
-import QuizWebView from '../../src/components/quiz/QuizWebView';
+import QuizWebView, { type ReportPlacement } from '../../src/components/quiz/QuizWebView';
 import BackButton from '../../src/components/ui/BackButton';
 import SiteBackground from '../../src/components/SiteBackground';
 import { api } from '../../src/services/api';
@@ -77,25 +77,28 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
         const otherRuns = savedRuns.current - savedBefore;
         savedRuns.current++;
         if (before && auth.user && auth.user.totalGamesPlayed > before.totalGamesPlayed + otherRuns &&
-            auth.user.totalXp >= before.totalXp + xp) return rank;
+            auth.user.totalXp >= before.totalXp + xp) return rank ?? null;
         auth.applyGameResult({ xp, gamesPlayed: 1 });
-        return rank;
+        // null is a confirmed save without a placement. undefined means no confirmation.
+        return rank ?? null;
       })
       .catch(() => undefined);
   }, [navigation, secret]);
 
   // Keep the guest's full run here until they explicitly sign in from its result.
-  type Report = (rank?: number, guest?: boolean) => void;
-  const pending = useRef<{ body: QuizRunBody; report: Report } | null>(null);
+  const pending = useRef<{ body: QuizRunBody; report: ReportPlacement } | null>(null);
   const [claiming, setClaiming] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const username = useAuthStore(s => s.user?.username);
-  const onPreview = (body: QuizRunBody, report: Report) => {
+  const onPreview = (body: QuizRunBody, report: ReportPlacement) => {
     if (!navigation.isFocused()) return;
     const run = { body, report };
     pending.current = run;
     api.quizPreview(quizPreview(body)).then(({ rank }) => {
-      if (rank && pending.current === run) report(rank, true);
-    }).catch(() => {});
+      if (pending.current === run) report(rank ?? undefined, true);
+    }).catch(() => {
+      if (pending.current === run) report(undefined, true, 'quizTopError');
+    });
   };
 
   useEffect(() => {
@@ -103,8 +106,11 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
     if (!claiming || !secret || !username || !run || !active) return;
     pending.current = null;
     setClaiming(false);
-    run.report();
-    onRun(run.body)?.then(rank => run.report(rank));
+    run.report(undefined, false, 'loading');
+    onRun(run.body)?.then(rank => {
+      if (rank) run.report(rank);
+      else run.report(undefined, false, rank === null ? 'quizClaimSaved' : 'quizClaimFailed');
+    });
   }, [claiming, secret, username, active, onRun]);
 
   // A new best is saved and kept in this screen too, so a page that the OS
@@ -148,13 +154,25 @@ export default function QuizRunScreen({ hub }: { hub?: HubRun } = {}) {
           onBest={onBest}
           onRun={onRun}
           onPreview={secret ? undefined : onPreview}
-          onClaim={() => { if (pending.current) setClaiming(true); }}
+          onRetryPreview={() => {
+            const run = pending.current;
+            if (!run) return;
+            run.report(undefined, true, 'loading');
+            onPreview(run.body, run.report);
+          }}
+          onClaim={() => {
+            if (!pending.current) return;
+            setLoginOpen(!secret);
+            setClaiming(true);
+          }}
           onRunEnd={onRunEnd}
           onPlayAgain={onPlayAgain}
           onExit={exit}
         />
       )}
-      <AccountSelectSheet visible={claiming && !secret} onClose={() => {
+      {/* The sheet closes itself after the new email account's welcome finishes. */}
+      <AccountSelectSheet visible={loginOpen} onClose={() => {
+        setLoginOpen(false);
         if (!useAuthStore.getState().secret) setClaiming(false);
       }} />
       {/* In the band the kit keeps clear above its cards for the host's navbar. */}

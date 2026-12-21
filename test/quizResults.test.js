@@ -42,6 +42,22 @@ describe('solo quiz results', () => {
     }
   });
 
+  it('offers a retry only for failed previews and keeps save notices off the share image', () => {
+    const result = { time: '0:42.0', first: 6, count: 14 };
+    const card = notice => renderToStaticMarkup(createElement(QuizResults, {
+      host, mode: 'countries', region: 'Oceania', result, notice, onRetry: () => {},
+    }));
+    const preview = card('quizTopError');
+    expect(preview).toContain(en.quizTopError);
+    expect(preview).toContain('>Retry</button>');
+    for (const notice of ['quizClaimSaved', 'quizClaimFailed']) {
+      const markup = card(notice);
+      expect(markup).toContain(en[notice]);
+      expect(markup).not.toContain('>Retry</button>');
+      expect(markup.match(/<canvas[^>]*>/)[0]).not.toContain(en[notice]);
+    }
+  });
+
   it('keeps the World board choice on reload without leaking it into other URLs', () => {
     const path = '/quizzes/countries';
     const selected = quizUrl(path, '?crazygames=true&foo=1', true);

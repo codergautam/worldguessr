@@ -345,6 +345,7 @@ export default function QuizHubScreen() {
   const secret = useAuthStore(s => s.secret);
   const [topLogin, setTopLogin] = useState(false);
   const [showTop, setShowTop] = useState(false);
+  const [topAttempt, retryTop] = useState(0);
   const [topRows, setTopRows] = useState<Awaited<ReturnType<typeof api.quizLeaderboard>>['rows'] | false | null>(null);
   useEffect(() => {
     if (!showTop) return;
@@ -354,7 +355,7 @@ export default function QuizHubScreen() {
       .then(data => { if (live) setTopRows(data.rows); })
       .catch(() => { if (live) setTopRows(false); });
     return () => { live = false; };
-  }, [secret, showTop, mode, region, islands]);
+  }, [secret, showTop, mode, region, islands, topAttempt]);
   const closeTop = () => { setShowTop(false); setTopRows(null); };
   const [open, setOpen] = useState(false);
   // The sheet is open and has finished sliding up.
@@ -1219,7 +1220,12 @@ export default function QuizHubScreen() {
                       ))}
                     </View>
                   ) : topRows === false ? (
-                    <Text style={[styles.sheetBest, { marginTop: 4 }]}>{t('quizTopError')}</Text>
+                    <View>
+                      <Text style={[styles.sheetBest, { marginTop: 4 }]}>{t('quizTopError')}</Text>
+                      <Pressable accessibilityRole="button" style={styles.topLogin} onPress={() => retryTop(n => n + 1)}>
+                        <Text style={[styles.topWindowText, styles.topMeText]}>{t('retry')}</Text>
+                      </Pressable>
+                    </View>
                   ) : (
                     <View style={styles.topEmpty}>
                       <View style={styles.topCup}><Ionicons name="trophy" size={40} color={GOLD} /></View>

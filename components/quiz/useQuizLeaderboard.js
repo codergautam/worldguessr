@@ -16,6 +16,7 @@ export default function useQuizLeaderboard({ secret, onLogin, mode, region, isla
   const topRef = useRef(null);
   const [showTop, setShowTop] = useState(false);
   const [rows, setRows] = useState(null);
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!showTop) return;
     let live = true;
@@ -27,7 +28,7 @@ export default function useQuizLeaderboard({ secret, onLogin, mode, region, isla
       .then(data => { if (live) setRows(data?.rows ?? false); })
       .catch(() => { if (live) setRows(false); });
     return () => { live = false; };
-  }, [secret, showTop, mode, region, islands]);
+  }, [secret, showTop, mode, region, islands, attempt]);
 
   const name = text(MODE_LABEL_KEYS[mode]);
   const regionName = regionLabel(mode, region, { t: text, countryName: (c) => nameFromCode(c, lang) });
@@ -81,7 +82,9 @@ export default function useQuizLeaderboard({ secret, onLogin, mode, region, isla
               return <li key={i}>{NO_PROFILE_LINKS ? <div className={cls}>{cells}</div>
                 : <a className={cls} href={`${navigate('/user')}?u=${encodeURIComponent(row.username)}`} target="_blank" rel="noopener noreferrer">{cells}</a>}</li>;
             })}
-          </ol> : rows === null ? null : rows === false ? <p className="quizTop__error" role="status">{text('quizTopError')}</p> : <div className="quizTop__empty" role="status">
+          </ol> : rows === null ? null : rows === false ? <p className="quizTop__error" role="status">
+            {text('quizTopError')} <button type="button" className="quizTop__login" onClick={() => retry(n => n + 1)}>{text('retry')}</button>
+          </p> : <div className="quizTop__empty" role="status">
             <span className="quizTop__cup"><IoTrophy aria-hidden="true" /></span>
             <h3>{text('quizTopEmpty')}</h3>
             <p>{secret && text('quizTopEmptyHint')}</p>

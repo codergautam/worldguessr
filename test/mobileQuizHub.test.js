@@ -104,7 +104,7 @@ describe('the mobile quiz hub', () => {
     const host = read('mobile/src/components/quiz/QuizWebView.tsx');
     const page = read('embed/quizEntry.jsx');
     expect(page).toMatch(/renderResults=\{result => <QuizResults/);
-    for (const k of ['QUIZ_BEST', 'QUIZ_RUN', 'QUIZ_CLAIM', 'QUIZ_RUN_END', 'QUIZ_SHARE', 'QUIZ_PLAY_AGAIN', 'QUIZ_EXIT']) {
+    for (const k of ['QUIZ_BEST', 'QUIZ_RUN', 'QUIZ_RETRY_PREVIEW', 'QUIZ_CLAIM', 'QUIZ_RUN_END', 'QUIZ_SHARE', 'QUIZ_PLAY_AGAIN', 'QUIZ_EXIT']) {
       expect(OUTBOUND[k], k).toBeTruthy();
       expect(host, k).toContain(`OUTBOUND.${k}`);
       expect(page, k).toContain(`OUTBOUND.${k}`);

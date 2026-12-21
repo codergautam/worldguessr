@@ -227,8 +227,9 @@ function Run({ run, reviewBackRef }) {
         region={region}
         islands={!!run.islands}
         renderResults={result => <QuizResults host={host} mode={run.mode} region={region} islands={!!run.islands}
-          rank={run.placement?.id === submission.current ? run.placement.rank : undefined}
-          guest={run.placement?.guest} onClaim={() => postOut({ type: OUTBOUND.QUIZ_CLAIM })}
+          {...(run.placement?.id === submission.current ? run.placement : null)}
+          onRetry={() => postOut({ type: OUTBOUND.QUIZ_RETRY_PREVIEW })}
+          onClaim={() => postOut({ type: OUTBOUND.QUIZ_CLAIM })}
           result={result.time || dev ? result : { ...result, newBest: newScoreBest.current }}
           onShare={shareResult} />}
         onRunEnd={() => postOut({ type: OUTBOUND.QUIZ_RUN_END })}

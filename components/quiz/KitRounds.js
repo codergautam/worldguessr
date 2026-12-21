@@ -141,13 +141,20 @@ export function SoloRound({ mode, region, islands, session, onLogin, fallback: F
     const guest = !session?.token?.secret;
     const request = guest ? previewRun(run) : host.postRun(run);
     request?.then(data => {
-      if (!mountedRef.current || id !== submission.current || !data?.rank) return;
+      if (!mountedRef.current || id !== submission.current) return;
+      if (guest && !data) {
+        setPlacement({ notice: 'quizTopError', onRetry: () => saveRun(run) });
+        return;
+      }
+      if (!data?.rank) return;
       const onClaim = guest && onLogin ? () => onLogin(signedIn => {
         if (!mountedRef.current || id !== submission.current) return;
         const claim = ++submission.current;
-        setPlacement(null);
+        setPlacement({ notice: 'loading' });
         postRun({ session: signedIn, ...run })?.then(saved => {
-          if (claim === submission.current && mountedRef.current) setPlacement({ rank: saved?.rank });
+          if (claim !== submission.current || !mountedRef.current) return;
+          setPlacement(saved?.rank ? { rank: saved.rank }
+            : { notice: saved?.success ? 'quizClaimSaved' : 'quizClaimFailed' });
         });
       }) : undefined;
       setPlacement({ rank: data.rank, guest, onClaim });

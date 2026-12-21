@@ -251,9 +251,14 @@ describe('mobile solo quiz rewards', () => {
     const body = { mode: 'shapes', region: 'all', rounds: Array(10).fill({ points: 5000 }) };
     const run = nodes(screen.render(), 'QuizWebView')[0].props;
     screen.flushEffects();
+    api.quizPreview.mockRejectedValueOnce(new Error('offline'));
     run.onPreview(body, report);
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith(undefined, true, 'quizTopError'));
+    expect(api.storeGame).not.toHaveBeenCalled();
+    run.onRetryPreview();
     await vi.waitFor(() => expect(report).toHaveBeenCalledWith(50, true));
-    expect(api.quizPreview).toHaveBeenCalledExactlyOnceWith({ mode: 'shapes', region: 'all', islands: false, value: 50000 });
+    expect(api.quizPreview).toHaveBeenCalledTimes(2);
+    expect(api.quizPreview).toHaveBeenLastCalledWith({ mode: 'shapes', region: 'all', islands: false, value: 50000 });
     run.onClaim();
     const sheet = render();
     expect(sheet.visible).toBe(true);
@@ -266,8 +271,11 @@ describe('mobile solo quiz rewards', () => {
     render();
     expect(api.storeGame).not.toHaveBeenCalled();
     auth.user.username = 'Alex';
-    render();
-    render();
+    // The sign-in sheet owns the email welcome and dismisses itself when it finishes.
+    const welcome = render();
+    expect(welcome.visible).toBe(true);
+    welcome.onClose();
+    expect(render().visible).toBe(false);
     await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith(49));
     expect(api.storeGame).toHaveBeenCalledExactlyOnceWith('me', body);
     expect(auth.applyGameResult).toHaveBeenCalledExactlyOnceWith({ xp: 200, gamesPlayed: 1 });

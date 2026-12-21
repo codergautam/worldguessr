@@ -37,6 +37,8 @@ function quizSource(mode: string | undefined, region: string) {
   return { html: QUIZ_HEADER + maps + QUIZ_EMBED_HTML, baseUrl: SITE_URL };
 }
 
+export type ReportPlacement = (rank?: number, guest?: boolean, notice?: string) => void;
+
 interface SoloProps {
   party?: undefined;
   mode: string;
@@ -47,8 +49,9 @@ interface SoloProps {
   bests: QuizBests | null;
   /** board: a race's board ("islands" keeps its own best). */
   onBest: (mode: string, total: number, board?: string) => void;
-  onRun: (body: QuizRunBody) => Promise<number | undefined> | undefined;
-  onPreview?: (body: QuizRunBody, report: (rank?: number, guest?: boolean) => void) => void;
+  onRun: (body: QuizRunBody) => Promise<number | null | undefined> | undefined;
+  onPreview?: (body: QuizRunBody, report: ReportPlacement) => void;
+  onRetryPreview: () => void;
   onClaim: () => void;
   onRunEnd: () => void;
   /** Play again was pressed: resolve when the run may restart (after an ad). */
@@ -224,13 +227,16 @@ export default function QuizWebView(props: SoloProps | PartyProps) {
         break;
       case OUTBOUND.QUIZ_RUN:
         if (msg.body && Array.isArray(msg.body.rounds)) {
-          const report = (rank?: number, guest?: boolean) => {
+          const report: ReportPlacement = (rank, guest, notice) => {
             if (attempt !== attemptRef.current || !readyRef.current) return;
-            send({ type: INBOUND.UPDATE_PROPS, props: { placement: { id: msg.id, rank, guest } } });
+            send({ type: INBOUND.UPDATE_PROPS, props: { placement: { id: msg.id, rank, guest, notice } } });
           };
           if (current.onPreview) current.onPreview(msg.body, report);
-          else onRun(msg.body)?.then(rank => report(rank));
+          else onRun(msg.body)?.then(rank => report(rank ?? undefined));
         }
+        break;
+      case OUTBOUND.QUIZ_RETRY_PREVIEW:
+        current.onRetryPreview();
         break;
       case OUTBOUND.QUIZ_CLAIM:
         current.onClaim();

@@ -5941,7 +5941,11 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 />
             )}
             {session?.token?.secret && !session.token.username && <SetUsernameModal shown={true} session={session} method={signUpMethod}
-                onSaved={afterLogin.current ? username => publishSignIn({ ...session.token, username }) : undefined} />}
+                onSaved={afterLogin.current ? username => {
+                    // Keeping the result open skips the reload that normally refreshes the socket's username.
+                    sendMessage({ type: "verify", secret: session.token.secret, username, teamSupport: true });
+                    publishSignIn({ ...session.token, username });
+                } : undefined} />}
             {partyLogin.attempt?.naming && (
                 <SetUsernameModal shown session={{ token: partyLogin.attempt.data }} method={partyLogin.attempt.method}
                     onCancel={partyLogin.attempt.data.username ? undefined : partyLogin.cancel}

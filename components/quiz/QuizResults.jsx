@@ -130,7 +130,7 @@ function cheer(fixing, time, score, max) {
   return 'quizResultStart';
 }
 
-export default function QuizResults({ host, mode, region, islands, rank, guest, onClaim, result, onShare }) {
+export default function QuizResults({ host, mode, region, islands, rank, guest, onClaim, notice, onRetry, result, onShare }) {
   const { t, lang } = host;
   const { time, score, history, tag, onRow, play, practice, fixing, onReview, onFocus } = result;
   const [review, setReview] = useState(false);
@@ -163,6 +163,9 @@ export default function QuizResults({ host, mode, region, islands, rank, guest, 
       {!time && perfect > 0 && <p>{t('quizFullPoints', { perfect, count: history.length })}</p>}
       {best && !fixing && <strong><FaTrophy aria-hidden="true" /> {t('quizNewBest')}</strong>}
       {placement && <strong role="status">{placement}</strong>}
+      {!fixing && notice && <p role="status">{t(notice)}{notice === 'quizTopError' && onRetry && (
+        <> <button type="button" className="quizResultClaim" onClick={onRetry}>{t('retry')}</button></>
+      )}</p>}
       {placement && guest && onClaim && (
         <button type="button" className="quizResultClaim" onClick={onClaim}>{t('quizClaim')}</button>
       )}
