@@ -7,7 +7,7 @@ vi.mock('../models/Game.js', () => ({ default: { aggregate: (...args) => aggrega
 const { profileHistory } = await import('../serverUtils/profileHistory.js');
 
 const isStreakRead = pipeline => !!pipeline[0].$match.gameType;
-const streakRows = [{ solo: [{ current: 2, best: 3 }], team: [] }];
+const streakRows = [{ _id: 'ranked_duel', outcomes: [true, true, true, false, true, true] }];
 
 // answer(pipeline) returns the rows, or a promise of them.
 function serve(answer) {
