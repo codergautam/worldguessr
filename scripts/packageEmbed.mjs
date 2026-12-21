@@ -108,7 +108,9 @@ function toDosTimestamp(date) {
 // public/compare/ is the screenshots for the /compare-to-* articles (~2MB).
 // Those pages are noindex on every portal build and comparePage.js renders
 // no figures there, so nothing in a portal export references these files.
-const excludedArchiveDirs = new Set(['music-96k', 'backgrounds', 'compare']);
+//
+// public/quiz-previews/ contains social previews used only on worldguessr.com.
+const excludedArchiveDirs = new Set(['music-96k', 'backgrounds', 'compare', 'quiz-previews']);
 
 async function collectFiles(directory, prefix = '') {
     const files = [];

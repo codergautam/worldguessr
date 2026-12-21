@@ -12,7 +12,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@/components/useTranslations';
 import { localizedPath, withoutLocale } from '@/lib/basePath';
 import { isQuizMode, QUIZ_PARTIES } from '../../shared/modes/catalog.js';
-import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey, quizUrl } from '../modes/quizClient';
+import { quizOf, QUIZ_IDS, QUIZ_PATHS, quizModeFromPath, quizKey, quizUrl, quizShareImage } from '../modes/quizClient';
 import { quizCountry } from './quizCountry';
 import { HUB_LAUNCH_MS, defaultRegion, playChoice } from '../../shared/modes/client.js';
 import QuizzesPage, { onSheetEntry } from './QuizzesPage';
@@ -241,16 +241,24 @@ export function useQuizScreens({
       if (owns(screenRef.current)) { setRun(null); setScreen('home'); return true; }
       return false;
     },
-    // Title / description / canonical for our landing pages, or null.
+    // Metadata for the hub and quiz landing pages, or null.
     meta() {
       if (screen === HUB || hubBootRef.current) {
-        return { title: text('quizzesTabTitle'), desc: text('quizzesDescMeta'), alternatePath: localizedPath('/quizzes', lang) };
+        return {
+          title: text('quizzesTabTitle'), desc: text('quizzesDescMeta'),
+          alternatePath: localizedPath('/quizzes', lang),
+          image: { path: quizShareImage(), alt: text('quizzesPreviewAlt') },
+        };
       }
       if (!run || (screen !== RUN && !bootRef.current)) return null;
       const page = run.landing ? landingPage : landingForBoard(run.mode, run.region);
       const label = (part) => text(page ? landingKey(page, part) : quizKey(run.mode, part));
       const path = page ? landingPath(page) : QUIZ_PATHS[run.mode];
-      return { title: label('TabTitle'), desc: label('DescMeta'), alternatePath: localizedPath(path, lang) };
+      return {
+        title: label('TabTitle'), desc: label('DescMeta'),
+        alternatePath: localizedPath(path, lang),
+        image: { path: quizShareImage(page?.slug || run.mode, lang), alt: label('PreviewAlt') },
+      };
     },
     // The About panel (components/aboutPanel.js) for our landing pages: the
     // page's heading, two plain paragraphs (<key>AboutP1 / P2) and links to

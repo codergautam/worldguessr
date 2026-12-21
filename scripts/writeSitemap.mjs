@@ -7,7 +7,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { QUIZ_IDS } from "../shared/modes/client.js";
+import { QUIZ_IDS, quizShareImage } from "../components/modes/quizClient.js";
 import { quizRoutes } from "../lib/quizRoutes.js";
 
 const SITE_URL = "https://www.worldguessr.com";
@@ -44,8 +44,9 @@ const pages = [
   { loc: "/maps", changefreq: "daily", priority: "0.9" },
   { loc: "/china", changefreq: "weekly", priority: "0.7" },
   { loc: "/country-guesser", changefreq: "weekly", priority: "0.8" },
-  ...quizRoutes.map(({ path, slug }) => ({
+  ...quizRoutes.map(({ path, slug, lang }) => ({
     loc: path, changefreq: "weekly", priority: !slug || QUIZ_IDS.includes(slug) ? "0.8" : "0.7",
+    image: quizShareImage(slug, lang),
   })),
   { loc: "/hall-of-fame", changefreq: "weekly", priority: "0.5" },
   { loc: "/leaderboard", changefreq: "daily", priority: "0.5" },
@@ -61,12 +62,13 @@ for (const m of countryMaps) {
 
 const esc = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[c]));
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${pages.map((p) => `  <url>
     <loc>${SITE_URL}${esc(p.loc)}</loc>
     <lastmod>${today}</lastmod>
     <changefreq>${p.changefreq}</changefreq>
-    <priority>${p.priority}</priority>
+    <priority>${p.priority}</priority>${p.image ? `
+    <image:image><image:loc>${SITE_URL}${esc(p.image)}</image:loc></image:image>` : ""}
   </url>`).join("\n")}
 </urlset>
 `;

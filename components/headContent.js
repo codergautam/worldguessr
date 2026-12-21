@@ -40,7 +40,7 @@ const BRANDS = {
   },
 };
 
-export default function HeadContent({ text, inCoolMathGames, inCrazyGames = false, inGameDistribution = false, titleOverride, descOverride, canonicalOverride, alternatePath, aboutContent }) {
+export default function HeadContent({ text, inCoolMathGames, inCrazyGames = false, inGameDistribution = false, titleOverride, descOverride, imageOverride, canonicalOverride, alternatePath, aboutContent }) {
   useEffect(() => {
     // Bridge owns platform detection in the 6x build, including CrazyGames
     // launches. Load it before any legacy portal URL/SDK checks.
@@ -267,6 +267,10 @@ ads.js"></script>*/
     process.env.NEXT_PUBLIC_POKI !== "true" && process.env.NEXT_PUBLIC_COOLMATH !== "true" &&
     process.env.NEXT_PUBLIC_6X !== "true";
   const brand = isSchoolGuessr ? BRANDS.schoolguessr : BRANDS.worldguessr;
+  const hasPageImage = isMainSite && !canonicalOverride && !!imageOverride;
+  const ogImage = hasPageImage
+    ? { url: SITE_URL + imageOverride.path, alt: imageOverride.alt, width: 1280, height: 720, type: "image/jpeg" }
+    : brand.ogImage;
   const pathLang = getLangFromPath(stripBase(router.asPath));
   const homeCanonical = SITE_URL + localizedPath('/', pathLang);
   const localizedCanonical = alternatePath ? SITE_URL + alternatePath : homeCanonical;
@@ -328,27 +332,43 @@ ads.js"></script>*/
 
 
     <meta property="og:site_name" content={brand.siteName} />
-    <meta property="og:image" content={brand.ogImage.url} />
-    <meta property="og:image:width" content={String(brand.ogImage.width)} />
-    <meta property="og:image:height" content={String(brand.ogImage.height)} />
-    <meta property="og:image:type" content={brand.ogImage.type} />
+    <meta property="og:image" content={ogImage.url} />
+    <meta property="og:image:width" content={String(ogImage.width)} />
+    <meta property="og:image:height" content={String(ogImage.height)} />
+    <meta property="og:image:type" content={ogImage.type} />
+    {hasPageImage && <meta property="og:image:alt" content={ogImage.alt} />}
     <meta property="og:url" content={isSchoolGuessr ? brand.siteUrl : canonicalOverride || (isMainSite ? localizedCanonical : SITE_URL)} />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content={brand.twitterCard} />
     <meta name="twitter:title" content={resolvedOgTitle} />
     <meta name="twitter:description" content={resolvedOgDesc} />
-    <meta name="twitter:image" content={brand.ogImage.url} />
+    <meta name="twitter:image" content={ogImage.url} />
+    {hasPageImage && <meta name="twitter:image:alt" content={ogImage.alt} />}
+    {hasPageImage && <meta name="robots" content="max-image-preview:large" />}
     {(isMainSite || isSchoolGuessr) && (
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: JSON.stringify(hasPageImage ? {
+            "@context": "https://schema.org",
+            "@type": "WebPage",
+            name: resolvedTitle,
+            url: localizedCanonical,
+            inLanguage: pathLang,
+            primaryImageOfPage: {
+              "@type": "ImageObject",
+              url: ogImage.url,
+              width: ogImage.width,
+              height: ogImage.height,
+              caption: ogImage.alt,
+            },
+          } : {
             "@context": "https://schema.org",
             "@type": "WebSite",
             name: brand.siteName,
             url: brand.siteUrl,
             image: brand.searchImages,
-          }),
+          }).replace(/</g, "\\u003c"),
         }}
       />
     )}

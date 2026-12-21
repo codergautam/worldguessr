@@ -13,6 +13,12 @@ export {
 // Locale prefixes are applied at the link or navigation boundary.
 export const QUIZ_PATHS = Object.fromEntries(QUIZ_IDS.map((id) => [id, `/quizzes/${id}`]));
 
+export function quizShareImage(slug, lang = 'en') {
+  // Keep previews outside /modes/ because robots.txt disallows the /mod prefix.
+  const suffix = QUIZ_IDS.includes(slug) && lang !== 'en' ? '-' + lang : '';
+  return `/quiz-previews/${slug || 'geography-quizzes'}${suffix}.jpg`;
+}
+
 // Keep portal parameters intact when changing boards or leaving the quiz.
 export function quizUrl(path, search, islands) {
   const params = new URLSearchParams(search);

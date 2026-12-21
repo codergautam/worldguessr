@@ -5906,6 +5906,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                 titleOverride={initialScreen === 'daily' ? text('dailyTabTitle') : initialScreen === 'china' ? `${text('chinaGuessr')} - WorldGuessr` : initialScreen === 'countryGuesser' ? text('countryGuesserTabTitle') : modeMeta?.title}
                 descOverride={initialScreen === 'daily' ? text('dailyDescMeta') : initialScreen === 'china' ? text('chinaGuessrTagline') : initialScreen === 'countryGuesser' ? text('countryGuesserDescMeta') : modeMeta?.desc}
                 alternatePath={modeMeta?.alternatePath}
+                imageOverride={modeMeta?.image}
                 canonicalOverride={initialScreen === 'daily' ? 'https://www.worldguessr.com/daily' : initialScreen === 'china' ? 'https://www.worldguessr.com/china' : initialScreen === 'countryGuesser' ? 'https://www.worldguessr.com/country-guesser' : modeMeta?.canonical}
                 aboutContent={staticAboutContent}
             />
