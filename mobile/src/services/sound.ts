@@ -41,7 +41,7 @@
  * web audio.js PLAYLISTS and the copy below, plus the loudnorm check.
  */
 
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useSettingsStore } from '../store/settingsStore';
@@ -710,7 +710,10 @@ function onMusicVolumeChanged(): void {
       return;
     }
     if (musicOn && musicPlayer && !playlistSwitchTimer) {
-      fadePlayer(musicPlayer, musicTargetVolume(), 0.1);
+      // A system pause leaves musicOn set. Resume on a slider change, but
+      // don't let every drag event replace a track that's still loading.
+      if (duckFactor > 0 && trackHadReady && !musicPlayer.playing) startMusic();
+      else fadePlayer(musicPlayer, musicTargetVolume(), 0.1);
     }
     if (!musicOn) startMusic(); // unmuting resumes
   } catch {}
@@ -754,7 +757,9 @@ export function initSoundSystem(): void {
   initialized = true;
   try {
     setAudioModeAsync({
-      playsInSilentMode: false,
+      // Expo now applies this to Android vibrate too. Only iOS follows
+      // the silent switch. Android game audio follows media volume.
+      playsInSilentMode: Platform.OS === 'android',
       interruptionMode: 'mixWithOthers',
       interruptionModeAndroid: 'duckOthers',
       shouldPlayInBackground: false,
