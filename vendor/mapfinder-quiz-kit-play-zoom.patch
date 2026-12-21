@@ -1,0 +1,42 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -919,7 +919,12 @@
+   // The planet while a run waits for its first question: a step smaller than
+   // home, or with a host's insets (its intro's words) the whole planet filling
+   // the room they leave (a region's box would zoom past them).
+-  const openingZoom = (map) => Math.max(0.4 + startScale, Math.min(1.55 + startScale, live.current.insets ? homeZoom(map, ins()) : s.home - 0.5));
++  const openingZoom = (map) => {
++    // The player may have panned since the intro's first measurement.
++    const scale = latScale(map.getCenter().lat) - latScale(18);
++    const zoom = live.current.insets ? homeZoom(map, ins()) : s.home - 0.5;
++    return Math.max(0.4 + scale, Math.min(1.55 + scale, zoom));
++  };
+   const fitBox = (map, i, box) => {
+     const c = map.getContainer();
+     const W = c.clientWidth;
+@@ -1221,6 +1226,12 @@
+     };
+   };
+   const lastInsets = useRef2(null);
++  // Stop the landing globe's momentum before measuring the play area.
++  // A new gesture after Play still takes priority over a late question.
++  useEffect2(() => {
++    if (s.wasIdle && !props.idle) s.map?.stop();
++    s.wasIdle = props.idle;
++  }, [props.idle]);
+   const applyInsets = () => {
+     const map = s.map;
+     if (!map || !s.ready) return;
+@@ -2138,8 +2149,11 @@
+     const target = s.homeCenter || new LngLat(lng, lat);
+     const c = map.getCenter();
+     const turn = Math.abs((target.lng - c.lng + 540) % 360 - 180);
++    // Use the untouched intro's zoom even if the player panned to a pole.
++    // Regional boards have their own fitted center and zoom.
++    const zoom = first && props.introCenter && !s.homeCenter ? s.homeNorm + latScale(startCenter[1]) : s.home;
+     map.easeTo({
+-      center: target, zoom: s.home, pitch: 0, bearing: 0, padding: ins(),
++      center: target, zoom, pitch: 0, bearing: 0, padding: ins(),
+       duration: first && props.openNow ? 0 : 950 + 5 * turn, easing: (t) => t * t * (3 - 2 * t), essential: true
+     });
+   }, [openKey, ready]);
