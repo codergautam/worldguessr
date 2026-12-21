@@ -1143,6 +1143,8 @@
   "aboutPopularMaps": "Популярные карты",
   "aboutMapsThousands": "тысячи",
   "quizBest": "Рекорд {{score}}",
+  "quizClaimSaved": "Результат сохранён в истории игр.",
+  "quizClaimFailed": "Не удалось подтвердить сохранение. Проверь историю игр.",
   "quizGuestPlacement": "Сегодня это было бы {{rank}}-е место в мире!",
   "quizClaim": "Войти и опубликовать результат",
   "quizTopWindow": "За 24 часа",

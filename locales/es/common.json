@@ -1143,6 +1143,8 @@
   "aboutPopularMaps": "Mapas populares",
   "aboutMapsThousands": "miles de",
   "quizBest": "Mejor {{score}}",
+  "quizClaimSaved": "Guardado en el historial de partidas.",
+  "quizClaimFailed": "No se pudo confirmar el guardado. Revisa el historial de partidas.",
   "quizGuestPlacement": "¡Hoy estarías en el puesto {{rank}} del mundo!",
   "quizClaim": "Inicia sesión para publicar este resultado",
   "quizTopWindow": "Últimas 24 h",

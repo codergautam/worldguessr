@@ -1143,6 +1143,8 @@
   "aboutPopularMaps": "Beliebte Karten",
   "aboutMapsThousands": "tausende",
   "quizBest": "Rekord {{score}}",
+  "quizClaimSaved": "Im Spielverlauf gespeichert.",
+  "quizClaimFailed": "Speichern nicht bestätigt. Prüfe deinen Spielverlauf.",
   "quizGuestPlacement": "Du wärst heute weltweit auf Platz {{rank}}!",
   "quizClaim": "Anmelden und Ergebnis veröffentlichen",
   "quizTopWindow": "Letzte 24 Stunden",
