@@ -1270,6 +1270,8 @@
   "quizPlay": "Play",
   "quizParty": "Party",
   "quizBest": "Best {{score}}",
+  "quizClaimSaved": "Saved to Game History.",
+  "quizClaimFailed": "Couldn’t confirm the save. Check Game History.",
   "quizGuestPlacement": "Would rank #{{rank}} worldwide today!",
   "quizClaim": "Sign in to post this result",
   "quizTopWindow": "Last 24 hours",
