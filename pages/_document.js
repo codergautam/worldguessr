@@ -20,7 +20,7 @@ function stripCssComments(css) {
 // mixed the language variants up in search results.
 const PATH_LANGS = { "/es": "es", "/fr": "fr", "/de": "de", "/ru": "ru" };
 
-export default function Document({ pathname }) {
+export default function Document({ pathname, quizLanding }) {
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
   const backgroundUrl = `${basePath}${DEFAULT_BACKGROUND_PATH}`;
   // Country Guesser's page opens on a still of its first street, not the
@@ -31,18 +31,17 @@ export default function Document({ pathname }) {
   const firstFrame = pathname === '/country-guesser' ? `${basePath}/country-guesser/intro-p15-1908.webp` : null;
 
   return (
-    <Html lang={PATH_LANGS[pathname] || "en"} translate="no" className={firstFrame ? "notranslate cg-first-frame" : "notranslate"} style={{ backgroundColor: '#000000' }}>
+    <Html lang={PATH_LANGS[pathname] || "en"} translate="no" className={`notranslate${firstFrame ? ' cg-first-frame' : quizLanding ? ' wg-quiz-first-frame' : ''}`} style={{ backgroundColor: '#000000' }}>
       <Head>
         <meta name="google" content="notranslate" />
-        {/* The site background (lib/siteBackground.js) is the LCP asset every
-            visitor downloads before first paint, so it is preloaded at high
+        {/* On pages that open on the site photo, it is preloaded at high
             priority and declared as a plain CSS var below — BAKED, not
             computed. Baked matters twice: no script sits in front of first
             paint, and scripts/packageEmbed.mjs rewrites baked asset refs when
             it builds the offline portal zips, which a runtime-computed URL
             would escape. A purchased background overrides the var after
             hydration (pages/_app.js). */}
-        <link rel="preload" href={firstFrame || backgroundUrl} as="image" type="image/webp" fetchPriority="high" />
+        {!quizLanding && <link rel="preload" href={firstFrame || backgroundUrl} as="image" type="image/webp" fetchPriority="high" />}
         {firstFrame && (
           <style dangerouslySetInnerHTML={{ __html:
             `html.cg-first-frame{background:#000 url("${firstFrame}") center -285px/auto calc(100vh + 300px) no-repeat!important}` +
@@ -55,8 +54,8 @@ export default function Document({ pathname }) {
             below, because it is the only script on this page that first paint
             waits for; it reads one localStorage key and returns for everyone
             who has not bought a background, which is nearly everyone. The
-            preload above stays exactly as it was: the default is still the
-            baked, scanner-discovered LCP asset for every new visitor. */}
+            preload above stays exactly as it was for pages that show the
+            home photo on entry. */}
         {!IS_PORTAL_BUILD && (
           <script dangerouslySetInnerHTML={{ __html: PREPAINT_SITE_BG_SCRIPT }} />
         )}
@@ -115,6 +114,16 @@ export default function Document({ pathname }) {
               background-color: #000000 !important;
               margin: 0;
               padding: 0;
+            }
+            /* A direct quiz landing paints the kit's sky before the stage
+               and its stylesheet arrive. useQuizScreens releases it at boot. */
+            html.wg-quiz-first-frame,
+            html.wg-quiz-first-frame body {
+              background-color: var(--mf-space-bg, #01020d) !important;
+            }
+            html.wg-quiz-first-frame body::before,
+            html.wg-quiz-first-frame.site-bg-swap::before {
+              display: none;
             }
             /* THE RESTING LAYER, and at rest the only one.
                THREE LAYERS IN ONE STACK, and the order is the feature: a 50%
@@ -256,6 +265,8 @@ Document.getInitialProps = async (ctx) => {
   const initialProps = await ctx.defaultGetInitialProps(ctx);
   // Dynamic quiz exports have a route pattern in pathname and the actual
   // language in the static path parameters.
-  const pathname = ctx.pathname.startsWith('/[lang]/quizzes') ? '/' + ctx.query.lang : ctx.pathname;
-  return { ...initialProps, pathname };
+  const localizedQuiz = ctx.pathname.startsWith('/[lang]/quizzes');
+  const pathname = localizedQuiz ? '/' + ctx.query.lang : ctx.pathname;
+  const quizLanding = ctx.pathname.startsWith('/quizzes/') || (localizedQuiz && !!ctx.query.board?.[0]);
+  return { ...initialProps, pathname, quizLanding };
 };

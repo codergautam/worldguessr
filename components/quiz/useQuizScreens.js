@@ -177,6 +177,7 @@ export function useQuizScreens({
     } else if (bootRef.current) {
       // the run is already rendered; only the screen is still 'home'
       bootRef.current = false;
+      document.documentElement.classList.remove('wg-quiz-first-frame');
       lastModeRef.current = landingMode;
       setScreen(RUN);
     } else if (landingMode) openRun(landingMode, { region: landingPage?.region, islands: sharedIslands(), fromLanding: true });
