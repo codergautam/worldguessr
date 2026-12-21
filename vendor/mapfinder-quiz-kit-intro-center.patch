@@ -1,0 +1,54 @@
+--- a/package/dist/index.js
++++ b/package/dist/index.js
+@@ -1052,6 +1052,7 @@
+   };
+   const [startCenter] = useState(() => {
+     if (props.idle && props.frame) return new LngLatBounds(props.frame).getCenter().toArray();
++    if (props.idle && props.introCenter) return props.introCenter;
+     return [START_LNGS[Math.floor(partyRng(props.partyRunId, "start")() * START_LNGS.length)], 18];
+   });
+   // Keep the same whole-globe size as the usual 18° opening, even far north.
+@@ -3769,6 +3770,7 @@
+         basemap,
+         bordersUrl,
+         idle: standby,
++        introCenter: props.introCenter,
+         region,
+         leaving,
+         roundKey: `${runKey}:${reconcileKey}:${phase}`,
+@@ -4254,6 +4256,7 @@
+         basemap,
+         bordersUrl,
+         idle: standby,
++        introCenter: props.introCenter,
+         region,
+         docked: compact,
+         leaving,
+@@ -4850,6 +4853,7 @@
+         basemap,
+         bordersUrl,
+         idle: standby,
++        introCenter: props.introCenter,
+         region,
+         docked: compact,
+         leaving,
+--- a/package/dist/index.d.ts
++++ b/package/dist/index.d.ts
+@@ -283,6 +283,8 @@
+     onGesture?: (active: boolean) => void;
+     /** A screen with no pick open (the summary): the planet idles in a slow spin, as on MapFinder's menus. */
+     idle?: boolean;
++    /** Initial [longitude, latitude] for a world globe under the host's intro. */
++    introCenter?: [number, number];
+ };
+ /** A past marker's readout (MapFinder's hover tip): hover on desktop, a tap on touch. */
+ interface QuizMarkTip {
+@@ -471,6 +473,8 @@
+      *  menu spin, no card or chip, and the run starts when this turns false
+      *  (so the same planet carries on into the first round). */
+     standby?: boolean;
++    /** Initial [longitude, latitude] for a world globe under the host's intro. */
++    introCenter?: [number, number];
+     /** Screen space the host covers (its intro's words): the planet frames
+      *  itself in the rest. Race, find and capitals runs only. */
+     insets?: Insets | null;

@@ -124,7 +124,7 @@ const noop = () => {};
 // the rest), then the room below the question card once Play is pressed
 // (useRoundInsets). `insetsKeepZoom`: a change during the run keeps the
 // planet's size.
-export function SoloRound({ mode, region, islands, session, onLogin, fallback: Fallback, standby = false, insets, insetsKeepZoom, onExit, onPlayAgainSp, onPlaying }) {
+export function SoloRound({ mode, region, islands, session, onLogin, fallback: Fallback, standby = false, introCenter, insets, insetsKeepZoom, onExit, onPlayAgainSp, onPlaying }) {
   const { host, pending, status } = useHost(session, mode, region);
   const [short] = useState(devShort);
   const [analytics] = useState(() => soloQuizAnalytics(sendEvent, { mode, region, islands }));
@@ -200,6 +200,7 @@ export function SoloRound({ mode, region, islands, session, onLogin, fallback: F
       region={region}
       islands={islands}
       standby={standby}
+      introCenter={introCenter}
       insets={insets}
       insetsKeepZoom={insetsKeepZoom}
       renderResults={result => <QuizResults host={host} mode={mode} region={region} islands={islands} {...placement} result={result} />}

@@ -3944,7 +3944,8 @@ dialog.quizTop .quizTop__login:hover { color: white; }
         flex: 1;
         width: 100%;
         margin-bottom: var(--landing-gap);
-        transition: opacity 0.25s ease-in-out 0.25s;
+        /* Finish with mfGlobeIn (450ms), before a queued Play moves the map. */
+        transition: opacity 0.2s ease-in-out 0.25s;
     }
     .quizLanding__globe {
         /* The kit fills 96% of the shorter side up to its opening zoom cap. */

@@ -61,6 +61,8 @@ let soloRunStarted = false;
 
 // The intro's fade-out (styles/quiz.css .quizLanding--leaving).
 const INTRO_OUT_MS = 220;
+// Match landing-globe.webp until the live globe takes over.
+const INTRO_CENTER = [15, 18];
 // After Play the round has the whole screen again.
 const FULL_SCREEN = { top: 0, right: 0, bottom: 0, left: 0 };
 const HUB = 'quizzes';
@@ -300,6 +302,7 @@ export function useQuizScreens({
               <SoloRound
                 fallback={SpaceFallback}
                 standby={!!warming || (!!solo.landing && !introDone)}
+                introCenter={solo.landing ? INTRO_CENTER : undefined}
                 insets={solo.landing && !introDone ? introInsets : (roundInsets || (solo.landing ? FULL_SCREEN : undefined))}
                 insetsKeepZoom
                 key={`${solo.mode}:${solo.region}:${solo.islands ? 1 : 0}`}
