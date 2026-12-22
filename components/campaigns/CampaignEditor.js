@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState } from 'react';
+import { LuArrowUpRight, LuCheck, LuCopy, LuImagePlus, LuLink2, LuX } from 'react-icons/lu';
+import { sizes, dateKey, daysBetween, offsetDay, summary } from '@/shared/campaigns';
+import { demo, number, usd } from './CampaignStats';
+import s from './campaigns.module.css';
+
+export function Dialog({ title, close, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog className={s.dialog} ref={ref} aria-label={title} onCancel={close}>
+    <div className={s.line}><h2>{title}</h2><button className={s.icon} aria-label="Close" onClick={close}><LuX /></button></div>
+    {children}
+  </dialog>;
+}
+
+export function Editor({ campaign, close, submit }) {
+  const start = dateKey(Date.now());
+  const [input, setInput] = useState(() => {
+    const defaults = { name: '', client: '', size: sizes[0], start, end: offsetDay(start, 29), cap: '', cpm: '', destination: '', image: '', delivery: 'manual' };
+    return Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, campaign?.[key] ?? value]));
+  });
+  const field = key => ({ value: input[key], onChange: e => setInput({ ...input, [key]: e.target.value }) });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [regions, setRegions] = useState(() => campaign?.allowedCountries?.join(', ') || '');
+  const automatic = input.delivery === 'backfill';
+  const duration = daysBetween(input.start, input.end) + 1;
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try { await submit({
+      ...input, cap: Number(input.cap), cpm: Number(input.cpm),
+      allowedCountries: automatic ? regions.trim().toUpperCase().split(/[,\s]+/).filter(Boolean) : undefined,
+      allAges: automatic && event.currentTarget.elements.allAges.checked
+    }); }
+    catch (err) { setError(err.message); setBusy(false); }
+  }
+  function upload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    event.target.value = '';
+    if (file.size > 1000000) return setError('Choose an image under 1 MB.');
+    const reader = new FileReader();
+    reader.onload = () => { setInput(prev => ({ ...prev, image: reader.result })); setError(''); };
+    reader.readAsDataURL(file);
+  }
+  return <Dialog title={campaign ? 'Edit campaign' : 'New campaign'} close={close}>
+    <form onSubmit={save}>
+      <div className={s.grid}>
+        <label>Campaign name<input autoFocus required maxLength="100" placeholder="e.g. Summer launch" {...field('name')} /></label>
+        <label>Client<input required maxLength="100" placeholder="Company name" {...field('client')} /></label>
+        <label>Start date<input required type="date" {...field('start')} /></label>
+        <label>End date<input required type="date" min={input.start} max={input.start ? offsetDay(input.start, 365) : undefined} {...field('end')} /></label>
+        <label>Impression goal<input required type="number" min="1" max="10000000000" placeholder="5000000" {...field('cap')} /></label>
+        <label>CPM (USD)<input required type="number" min="0.01" step="0.01" max="100000" disabled={!!campaign?.days.length} placeholder="1.50" {...field('cpm')} /></label>
+        <div className={s.estimate + ' ' + s.full}>
+          <div>Budget <b>{usd(input.cap * input.cpm / 1000)}</b></div>
+          <div>{duration > 0 && `${duration} days · ${number(Math.round(input.cap / duration))} views/day`}</div>
+        </div>
+        <label>Delivery<select {...field('delivery')} disabled={!!campaign?.days.length}
+          onChange={e => setInput({ ...input, delivery: e.target.value, size: e.target.value === 'manual' ? input.size : '728x90' })}>
+          <option value="manual">Manual reporting</option><option value="measure">Measure only</option>
+          <option value="backfill">Unfilled only</option>
+        </select></label>
+        <label>Banner size<select {...field('size')} disabled={input.delivery !== 'manual'}>{sizes.map(size => <option key={size} value={size}>{size.replace('x', ' × ')}</option>)}</select></label>
+        {input.delivery === 'measure' && <p className={s.full}>Measure available 728 × 90 inventory without showing an ad or charging the client.</p>}
+        {automatic && <>
+          <label className={s.full}>Approved countries
+            <input required value={regions} onChange={e => setRegions(e.target.value)} placeholder="Two-letter codes, separated by commas" />
+            <small>Use * only for worldwide approval. Country lists exclude unknown locations.</small>
+          </label>
+          <label className={s.full + ' ' + s.approval}><input type="checkbox" required name="allAges" />
+            Approved for a general audience in the selected countries.</label>
+          <p className={s.full + ' ' + s.note}>Saves paused. Activate after review to serve only on empty Playwire slots.</p>
+        </>}
+        {input.delivery !== 'measure' && <label className={s.full}>Destination {!automatic && <small>Optional</small>}<input required={automatic} type="url" placeholder="https://" {...field('destination')} /></label>}
+        {input.delivery !== 'measure' && (input.image ? <div className={s.full + ' ' + s.line}>
+          <div role="img" aria-label="Banner preview" className={s.thumb} style={{ backgroundImage: `url("${input.image}")` }} />
+          <button type="button" className={s.secondary} onClick={() => setInput({ ...input, image: '' })}>Remove</button>
+        </div> : <label className={s.upload + ' ' + s.full}><LuImagePlus />Upload banner
+          <small>{automatic ? 'Required' : 'Optional'} · {input.size} · PNG, JPEG or WebP</small>
+          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
+        </label>)}
+      </div>
+      {error && <p className={s.error} role="alert">{error}</p>}
+      <div className={s.actions}>
+        <button type="button" onClick={close} className={s.secondary}>Cancel</button>
+        <button disabled={busy} className={s.primary}>{automatic ? 'Save paused' : campaign ? 'Save changes' : 'Create campaign'}</button>
+      </div>
+    </form>
+  </Dialog>;
+}
+
+export function Share({ c, close, act }) {
+  const url = c.reportKey ? location.origin + '/campaign-report#' + c.reportKey : '';
+  const [copied, setCopied] = useState(false);
+  const link = useRef(null);
+  async function copy() {
+    try { await navigator.clipboard.writeText(url); setCopied(true); }
+    catch { link.current.select(); }
+  }
+  return <Dialog title="Share report" close={close}>
+    <h3>{c.name}</h3>
+    <p>Anyone with the link can view this campaign’s stats. They cannot make changes or see other campaigns.</p>
+    {demo && <p className={s.note}>Local preview only. This link works on this Mac and contains simulated data.</p>}
+    {url ? <>
+      <div className={s.line}><input ref={link} readOnly value={url} aria-label="Client report link" onFocus={e => e.target.select()} />
+        <button className={s.primary} onClick={copy}>{copied ? <LuCheck /> : <LuCopy />}{copied ? 'Copied' : 'Copy link'}</button>
+      </div>
+      <div className={s.line}>
+        <button className={s.danger} onClick={() => { setCopied(false); act('revoke'); }}>Revoke link</button>
+        <a href={url} target="_blank" rel="noreferrer">Open report <LuArrowUpRight /></a>
+      </div>
+    </> : <div className={s.actions}><button className={s.primary} onClick={() => act('share')}><LuLink2 />Create link</button></div>}
+  </Dialog>;
+}
+
+export function RecordDay({ c, close, submit }) {
+  const today = dateKey(Date.now());
+  const last = c.end < today ? c.end : today;
+  const [date, setDate] = useState(last);
+  const [error, setError] = useState('');
+  const day = c.days.find(row => row.date === date);
+  async function save(e) {
+    e.preventDefault();
+    const values = new FormData(e.currentTarget);
+    try { await submit({ date, impressions: Number(values.get('impressions')), clicks: Number(values.get('clicks')) }); }
+    catch (err) { setError(err.message); }
+  }
+  return <Dialog title="Update daily stats" close={close}>
+    <p>Enter totals for one day. Saving replaces that day’s figures in the client report.</p>
+    <form onSubmit={save}>
+      <label>Date (UTC)<input type="date" min={c.start} max={last} value={date} onChange={e => setDate(e.target.value)} required /></label>
+      <div key={date} className={s.grid}>
+        <label>Impressions<input type="number" name="impressions" min="0" max={c.cap} required defaultValue={day?.impressions} /></label>
+        <label>Clicks<input type="number" name="clicks" min="0" required defaultValue={day?.clicks} /></label>
+      </div>
+      {error && <p className={s.error} role="alert">{error}</p>}
+      <div className={s.actions}><button className={s.primary}>Save totals</button></div>
+    </form>
+  </Dialog>;
+}
+
+export function BannerTest({ c, close, act }) {
+  const ref = useRef(null);
+  const [token, setToken] = useState(null);
+  const [status, setStatus] = useState('Ready');
+  const stats = summary(c);
+  const room = Math.max(0, stats.target - stats.impressions);
+  const canShow = room > 0 && stats.status === 'Active';
+  useEffect(() => {
+    if (!token || status !== 'Showing') return;
+    let timer, visible = false;
+    const check = () => {
+      clearTimeout(timer);
+      if (visible && !document.hidden) timer = setTimeout(async () => {
+        if (await act('impression', { token })) setStatus('View counted');
+      }, 1000);
+    };
+    const observer = new IntersectionObserver(([entry]) => { visible = entry.intersectionRatio >= 0.5; check(); }, { threshold: 0.5 });
+    observer.observe(ref.current);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearTimeout(timer); observer.disconnect(); document.removeEventListener('visibilitychange', check); };
+  }, [act, status, token]);
+
+  const [width, height] = c.size.split('x');
+  return <Dialog title="Test delivery" close={close}>
+    <p>{stats.status === 'Active' ? `${number(room)} impressions available today.` : `Campaign is ${stats.status.toLowerCase()}.`} This test updates simulated stats only.</p>
+    <button className={s.banner} ref={ref} disabled={status !== 'View counted'}
+      style={{ width: Number(width), aspectRatio: width + '/' + height, backgroundImage: c.image ? `url("${c.image}")` : undefined }}
+      onClick={async () => { if (await act('click', { token })) setStatus('Click counted'); }}>
+      {!c.image && 'WorldGuessr · ' + c.size}
+    </button>
+    <p role="status">{status === 'Showing' ? 'Keep half the banner visible for one second.' : status === 'View counted' ? 'View counted. Click the banner to test.' : status}</p>
+    <div className={s.actions}>
+      <button className={s.secondary} disabled={!canShow || status === 'Showing'} onClick={async () => {
+        if (await act('fill')) setStatus('Daily target reached');
+      }}>Fill to target</button>
+      <button className={s.primary} disabled={!canShow || status === 'Showing'} onClick={async () => {
+        const data = await act('show');
+        if (data) { setToken(data.token); setStatus('Showing'); }
+      }}>Test impression</button>
+    </div>
+  </Dialog>;
+}

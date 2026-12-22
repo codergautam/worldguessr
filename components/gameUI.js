@@ -1778,6 +1778,7 @@ export default function GameUI({ inCoolMathGames, inGameDistribution, miniMapSho
     <div className={`topAdFixed ${(multiplayerTimerShown || onboardingTimerShown || singlePlayerRound)?'moreDown':''}`}>
       <BannerAd
         selectorId="pw-game-ad"
+        allowBackfill={!onboardingActive}
         showAdvertisementText={false} screenH={height} types={playwireAdTypes} screenW={playwireAdScreenW} vertThresh={0.3} />
     </div>
 )}

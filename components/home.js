@@ -6468,6 +6468,7 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
                     <div className={`topAdFixed ${multiplayerTimerShownForAd ? 'moreDown' : ''}`}>
                         <BannerAd
                             selectorId="pw-game-ad"
+                            allowBackfill={multiplayerGameUiShown}
                             showAdvertisementText={false} screenH={height} types={inGameAdTypes(Math.max(400, width - 450), height)} screenW={Math.max(400, width - 450)} vertThresh={0.3} />
                     </div>
                 }

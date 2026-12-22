@@ -81,7 +81,7 @@ export default function Document({ pathname, quizLanding }) {
             agreement bars tracking tools it hasn't approved (DuckMath, a Poki
             build variant, keeps GA). Every gtag caller in _app.js goes through
             `window.gtag?.()`, so with no stub they are no-ops. */}
-        {process.env.NEXT_PUBLIC_6X !== 'true' &&
+        {pathname !== '/campaign-report' && pathname !== '/campaigns' && process.env.NEXT_PUBLIC_6X !== 'true' &&
           !(process.env.NEXT_PUBLIC_POKI === 'true' && process.env.NEXT_PUBLIC_DUCKMATH !== 'true') && (
         <script
           dangerouslySetInnerHTML={{

@@ -1,6 +1,8 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { rampQue, sweepVideoUnits } from "./utils/playwire";
 import sendEvent from "./utils/sendEvent";
+import { bindBackfill } from "./utils/bannerDelivery";
+import getPlatform from "./utils/getPlatform";
 
 // Nitro-style slot lifecycle: WE pick the creative size client-side from
 // viewport fit and mount/unmount per screen — RAMP's device detection is
@@ -73,9 +75,11 @@ function PlaywireAd({
   screenW,
   screenH,
   showAdvertisementText = true,
+  allowBackfill = false,
 }) {
   const [isClient, setIsClient] = useState(false); // false | true | "debug"
   const adDivRef = useRef(null);
+  const fallbackRef = useRef(null);
 
   useEffect(() => {
     // ?pwtest forces real injection on localhost (wiring checks through a
@@ -96,10 +100,22 @@ function PlaywireAd({
     // The call runs through ramp.que, which can fire long after mount (the
     // stack loads on first interaction) — a slot that unmounted or resized
     // to a different unit in the meantime must not declare a stale layout.
-    let alive = true;
+    let alive = true, unbind;
 
     const cancelDeclare = rampQue(() => {
       if (!alive || !adDivRef.current) return;
+      // A missing or incompatible event API must never interrupt spaAds.
+      try {
+        if (fallbackRef.current && getPlatform() === "worldguessr" && window.top === window.self) {
+          const gpt = window.googletag ||= {};
+          (gpt.cmd ||= []).push(() => {
+            if (!alive || !adDivRef.current || !fallbackRef.current) return;
+            try {
+              unbind = bindBackfill(adDivRef.current, fallbackRef.current, gpt.pubads(), window.ramp);
+            } catch (e) {}
+          });
+        }
+      } catch (e) {}
       try {
         // Fresh id per declare, stamped on the live div first (header
         // rule 3) — pageos then resolves the id to THIS element, never a
@@ -121,6 +137,7 @@ function PlaywireAd({
 
     return () => {
       alive = false;
+      try { unbind?.(); } catch (e) {}
       cancelDeclare();
       cancelSweep();
     };
@@ -165,6 +182,7 @@ function PlaywireAd({
           position: "relative",
         }}
         ref={adDivRef}
+        data-backfill={allowBackfill ? "yes" : "no"}
       >
         {isClient === "debug" && (
           <div
@@ -186,6 +204,8 @@ function PlaywireAd({
           </div>
         )}
       </div>
+      {selectorId === "pw-game-ad" && unitType === "standard_iab_head2" && isClient === true &&
+        <div ref={fallbackRef} style={{ position: "absolute", top: 10, left: 0, width: 728, height: 90, pointerEvents: "none" }} />}
     </div>
   );
 }
@@ -197,6 +217,7 @@ function PlaywireAd({
 export function propsEqual(a, b) {
   if (
     a.selectorId !== b.selectorId ||
+    a.allowBackfill !== b.allowBackfill ||
     a.screenW !== b.screenW ||
     a.screenH !== b.screenH ||
     a.vertThresh !== b.vertThresh ||

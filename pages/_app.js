@@ -59,7 +59,8 @@ if (typeof window !== 'undefined') {
   if (process.env.NEXT_PUBLIC_GAMEDISTRIBUTION === 'true') {
     installGdFetchShim();
   }
-  __errorTrackingCleanup = installErrorTracking();
+  // A private report link carries its access key in the URL fragment.
+  if (!/\/campaign-report\/?$/.test(window.location.pathname)) __errorTrackingCleanup = installErrorTracking();
   // Before hydration: page effects rewrite the URL (pages/map.js, the
   // ?code= sign-in return) and child effects run before ours, so a later
   // read could miss the campaign params. Tagged landings queue their event

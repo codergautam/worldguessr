@@ -1,0 +1,189 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { canBackfill, countryCode, countryTotals, countryRows, inventorySummary } from '../shared/bannerDelivery.js';
+import { bindBackfill } from '../components/utils/bannerDelivery.js';
+
+const campaign = { delivery: 'backfill', size: '728x90', name: 'City', client: 'Example', destination: 'https://example.org', image: 'banner', allAges: true };
+describe('incremental inventory', () => {
+  it('requires an explicit general audience campaign and a complete banner', () => {
+    expect(canBackfill(campaign)).toBe(true);
+    for (const patch of [{ delivery: 'manual' }, { delivery: 'measure' }, { size: '320x50' }, { allAges: false },
+      { image: '' }, { destination: '' }]) {
+      expect(canBackfill({ ...campaign, ...patch })).toBe(false);
+    }
+  });
+  it('keeps incomplete and pre-tracking data in Unknown without double counting', () => {
+    const days = [
+      { date: '2026-12-20', impressions: 4, clicks: 1 },
+      { date: '2026-12-21', impressions: 7, clicks: 2, countries: {
+        CA: { impressions: 3, clicks: 1 }, DE: { impressions: 2 }, ZZ: { impressions: 1, clicks: 1 }
+      } }
+    ];
+    expect(countryTotals(days, ['impressions', 'clicks'])).toEqual({
+      CA: { impressions: 3, clicks: 1 }, DE: { impressions: 2, clicks: 0 }, ZZ: { impressions: 6, clicks: 2 }
+    });
+    expect(countryRows(days, 'CA', ['impressions', 'clicks']).map(row => row.impressions)).toEqual([0, 3]);
+    expect(countryCode('ca')).toBe('CA');
+    for (const missing of ['XX', 'T1', 'UU', '$x.y', '', undefined]) expect(countryCode(missing)).toBe('ZZ');
+  });
+  it('excludes today and the first partial day, and includes zero days', () => {
+    const rows = [{ _id: '2026-12-17', viewable: 800 }, { _id: '2026-12-18', viewable: 100 },
+      { _id: '2026-12-20', viewable: 50 }, { _id: '2026-12-21', viewable: 500 }];
+    expect(inventorySummary(rows, '2026-12-21')).toMatchObject({ days: 3, average: 50, month: 1500 });
+    expect(inventorySummary(rows.slice(-1), '2026-12-21').month).toBeNull();
+  });
+});
+
+function stack() {
+  const handlers = {};
+  const pubads = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    removeEventListener: (name, fn) => { if (handlers[name] === fn) delete handlers[name]; }
+  };
+  const slot = { getSlotElementId: () => 'head2' };
+  const element = { isConnected: true };
+  const unit = { slot, element, imps: 0, refreshes: 0, isEmpty: true, rules: { refresh: { blankAdSetting: 'next' } } };
+  const ramp = { settings: { slots: { head2: unit } }, configurations: { houseAds: {} }, blockRefresh: vi.fn() };
+  let creative = false;
+  const container = { isConnected: true, dataset: { backfill: 'yes' }, contains: e => e === element,
+    querySelector: () => creative ? {} : null };
+  const host = { replaceChildren: vi.fn(), append: vi.fn() };
+  const send = vi.fn(async action => action === 'blank' ? { token: 'one' } : action === 'offer'
+    ? { image: 'img', destination: 'https://example.org', client: 'Demo' } : { ok: true });
+  const img = {};
+  const doc = { hidden: false, createElement: tag => tag === 'img' ? img : { style: {}, append: vi.fn() }, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  let mutation;
+  vi.stubGlobal('MutationObserver', class { constructor(fn) { mutation = fn; } observe() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { constructor(fn) { this.fn = fn; } observe() { this.fn([{ intersectionRatio: 1 }]); } disconnect() {} });
+  const stop = bindBackfill(container, host, pubads, ramp, send);
+  const request = () => handlers.slotRequested({ slot });
+  const render = (isEmpty = true) => handlers.slotRenderEnded({ slot, isEmpty });
+  return { request, render, send, stop, host, img, handlers, ramp, unit, container,
+    startAuction() { unit.refreshes++; mutation?.(); },
+    takeover() { creative = true; mutation?.(); } };
+}
+
+describe('incremental banner lifecycle', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it('does not compete with a fill, an unknown response, or a late empty from a previous slot', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render(false); s.render();
+    s.request(); s.render(null);
+    s.request(); s.unit.slot = {}; s.render();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(s.send).not.toHaveBeenCalled();
+    expect(s.ramp.blockRefresh).not.toHaveBeenCalled();
+    s.stop();
+    expect(s.handlers).toEqual({});
+  });
+  it.each(['house', 'active house', 'refresh', 'creative', 'hidden', 'disallowed', 'immediate'])('does not offer on %s', async reason => {
+    vi.useFakeTimers();
+    const s = stack();
+    if (reason === 'house') s.ramp.configurations.houseAds['728x90'] = {};
+    if (reason === 'active house') s.ramp.activeConfig = { houseAds: { '728x90': {} } };
+    if (reason === 'refresh') s.unit.refreshes = 1;
+    if (reason === 'creative') s.takeover();
+    if (reason === 'hidden') document.hidden = true;
+    if (reason === 'disallowed') s.container.dataset.backfill = 'no';
+    if (reason === 'immediate') s.unit.rules.refresh.blankAdSetting = 'immediately';
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(s.send.mock.calls.map(c => c[0])).not.toContain('offer');
+    expect(s.host.append).not.toHaveBeenCalled();
+    s.stop();
+  });
+  it('cancels an offer still in flight on the next request', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    let resolve;
+    s.send.mockResolvedValueOnce({ token: 'one' }).mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(1100);
+    s.request();
+    resolve({ image: 'img' });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.host.append).not.toHaveBeenCalled();
+    s.stop();
+  });
+  it.each(['refresh', 'takeover', 'unmount'])('removes a loading banner before it counts on %s', async reason => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(1100);
+    s.img.onload();
+    expect(s.host.append).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(999);
+    if (reason === 'refresh') s.request();
+    if (reason === 'takeover') s.takeover();
+    if (reason === 'unmount') s.stop();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(s.host.replaceChildren).toHaveBeenCalledOnce();
+    expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer']);
+    expect(s.ramp.blockRefresh).not.toHaveBeenCalled();
+  });
+  it.each([30000, 30700])('tracks late clicks through bidding until a request at %i ms', async requestAt => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(1100);
+    s.img.onload();
+    const link = s.host.append.mock.calls[0][0];
+    await vi.advanceTimersByTimeAsync(26500);
+    s.startAuction();
+    await vi.advanceTimersByTimeAsync(900);
+    link.onclick();
+    expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer', 'view', 'click']);
+    await vi.advanceTimersByTimeAsync(requestAt - 28500);
+    expect(s.host.replaceChildren).not.toHaveBeenCalled();
+    s.request();
+    expect(s.host.replaceChildren).toHaveBeenCalledOnce();
+    link.onclick();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(s.send).toHaveBeenCalledTimes(4);
+    expect(s.host.replaceChildren).toHaveBeenCalledOnce();
+    expect(s.ramp.blockRefresh).not.toHaveBeenCalled();
+    s.stop();
+  });
+  it('expires a displayed banner after 30 seconds if Playwire never requests again', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(1300);
+    s.img.onload();
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(s.host.replaceChildren).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.host.replaceChildren).toHaveBeenCalledOnce();
+    expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer', 'view']);
+    s.stop();
+  });
+  it('does not mount a late image after the next auction starts', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(1100);
+    s.startAuction();
+    s.img.onload();
+    expect(s.host.append).not.toHaveBeenCalled();
+    s.stop();
+  });
+  it('only counts a loaded creative after a second, and removes it on refresh', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(s.host.append).not.toHaveBeenCalled();
+    s.img.onload();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(s.send).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    const link = s.host.append.mock.calls[0][0];
+    link.onclick();
+    expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer', 'view', 'click']);
+    s.request();
+    expect(s.host.replaceChildren).toHaveBeenCalledOnce();
+    s.stop();
+  });
+});

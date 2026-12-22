@@ -256,9 +256,8 @@ export function setSfxVolume(v) {
 // (.g2_nav_ui) keeps its distinct 'ui_click', everything else (next round,
 // back, map selector, modals, ...) gets the subtler 'click_2'. Container-
 // scoped split, so new menu entries inherit the menu sound and every other
-// button works with zero wiring. Buttons whose press already triggers its own
-// immediate sound can opt out with data-no-click-sfx (e.g. the singleplayer
-// guess button, where the reveal whoosh lands on the same press). Capture
+// button works with zero wiring. Use data-no-click-sfx on a button or its
+// container to opt out (e.g. the guess button or campaign pages). Capture
 // phase so handlers that stopPropagation can't eat it; the shared per-sound
 // cooldown absorbs double-fires. Call once from the app shell.
 export function attachUiClickSounds() {
@@ -288,7 +287,7 @@ export function attachUiClickSounds() {
     window.addEventListener('online', () => startMusic());
     document.addEventListener('click', (e) => {
       const el = e.target && e.target.closest && e.target.closest('button, [role="button"]');
-      if (!el || el.disabled || el.hasAttribute('data-no-click-sfx')) return;
+      if (!el || el.disabled || el.closest('[data-no-click-sfx]')) return;
       playSfx(el.closest('.g2_nav_ui') ? 'ui_click' : 'click_2');
     }, true);
     // Hover tick. pointerenter doesn't bubble, so delegate pointerover and
