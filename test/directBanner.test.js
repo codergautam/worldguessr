@@ -133,6 +133,57 @@ describe('Playwire competition', () => {
     expect(report).toHaveBeenLastCalledWith('opaqueAmazon');
   });
 
+  it.each([
+    ['blank', 'gapBlankChanged', 'frameGpt', 'previousBlank'],
+    ['retained', 'gapNeverTracked', 'frameGpt', 'previousBlank'],
+    ['duplicate', 'gapExtraRender', 'frameGpt', 'previousPaid'],
+    ['source', 'gapSourceChanged', 'frameGpt', 'previousPaid'],
+    ['replacement', 'gapNodeChanged', 'framePlaywire', 'previousPaid'],
+    ['other', 'gapNeverTracked', 'frameNonIframe', 'previousUnknown']
+  ])('explains blocked refreshes without clearing the slot (%s)', async (scenario, gap, kind, previous) => {
+    const { container, pubads, ramp, slot, run, refresh, send, loaded } = setup();
+    const rotation = { trackOnly: true };
+    const unbind = bindBackfill(container, {}, pubads, ramp, send, '320x50', rotation);
+    const diagnose = vi.fn();
+    const stop = run({ rotation, diagnose });
+    await vi.advanceTimersByTimeAsync(1);
+    loaded(false);
+    const frame = Object.assign(new EventTarget(), { tagName: 'IFRAME', id: 'google_ads_iframe_test', isConnected: true,
+      getBoundingClientRect: () => ({ width: 320, height: 50, top: 0, left: 0 }) });
+    let content = frame;
+    container.querySelector = () => content;
+    slot.getResponseInformation = () => {
+      if (scenario === 'other') throw new Error('Unavailable');
+      return previous === 'previousPaid' ? { creativeId: 123 } : null;
+    };
+    document.elementFromPoint = () => content;
+    pubads.clear = vi.fn();
+    const event = type => pubads.dispatchEvent(Object.assign(new Event(type), {
+      slot, isEmpty: scenario === 'blank' || scenario === 'retained', slotContentChanged: scenario !== 'retained'
+    }));
+    if (scenario === 'other') content = { tagName: 'IMG' };
+    else {
+      event('slotRequested');
+      event('slotRenderEnded');
+      event('slotOnload');
+      if (scenario === 'duplicate') event('slotRenderEnded');
+      if (scenario === 'source') frame.src = 'changed';
+      if (scenario === 'replacement') content = { tagName: 'IFRAME', id: 'pw_ads_iframe_test' };
+      if (scenario === 'source' || scenario === 'replacement') frame.dispatchEvent(new Event('load'));
+    }
+    await vi.advanceTimersByTimeAsync(31000);
+    refresh();
+    const response = scenario === 'other' ? 'responseUnknown' : previous === 'previousPaid' ? 'responsePresent' : 'responseEmpty';
+    expect(diagnose.mock.calls.filter(c => c[1] === 'refresh').map(c => c[2])).toEqual([
+      gap, kind, previous, response, content === frame ? 'boxFull' : 'boxUnknown', 'unknownFrame'
+    ]);
+    expect(send).not.toHaveBeenCalled();
+    expect(pubads.clear).not.toHaveBeenCalled();
+    expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(2);
+    stop();
+    unbind();
+  });
+
   it('distinguishes SDK setup failure from a deferred auction timeout', async () => {
     const { run, ramp, normal } = setup();
     const diagnose = vi.fn();

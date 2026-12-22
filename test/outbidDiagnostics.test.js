@@ -26,12 +26,17 @@ it('batches only labels and reports client and server decisions separately', asy
     expect(post(invalid)).toBe(400);
   }
   expect(post(events)).toBe(204);
+  expect(post(['320x50.refresh.gapSourceChanged', '320x50.refresh.frameGpt', '320x50.refresh.previousPaid',
+    '320x50.refresh.responsePresent', '320x50.refresh.boxFull'])).toBe(204);
+  expect(post(['320x50.refresh.frameGpt123'])).toBe(400);
   recordOutbid('320x50', 'priceLost');
   recordOutbid('320x50', 'priceLost');
   await vi.advanceTimersByTimeAsync(30001);
   expect(log).toHaveBeenCalledOnce();
   expect(JSON.parse(log.mock.calls[0][1]).counts).toEqual({
-    '320x50.initial.selected': 1, '320x50.refresh.submitted': 1, '320x50.server.priceLost': 2
+    '320x50.initial.selected': 1, '320x50.refresh.submitted': 1, '320x50.server.priceLost': 2,
+    '320x50.refresh.gapSourceChanged': 1, '320x50.refresh.frameGpt': 1, '320x50.refresh.previousPaid': 1,
+    '320x50.refresh.responsePresent': 1, '320x50.refresh.boxFull': 1
   });
   expect(fetch).toHaveBeenCalledOnce();
 });

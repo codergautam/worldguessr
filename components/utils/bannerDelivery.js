@@ -28,13 +28,15 @@ export function fitBanner(link, img, slotSize, creativeSize = slotSize) {
 export function bindBackfill(container, host, pubads, ramp, send = sendDelivery, size = '728x90', rotation = {}) {
   const [slotWidth, slotHeight] = size.split('x').map(Number);
   let pending, active, fill;
+  let gap = 'gapNeverTracked', previousRender = 'previousUnknown';
   const contentSelector = 'iframe, img, video, canvas, object, embed, a[href]';
   const current = slot => {
     const unit = ramp.settings?.slots?.[slot.getSlotElementId()];
     return unit?.slot === slot && unit.element?.isConnected && container.contains(unit.element) ? unit : null;
   };
   const inGame = () => container.dataset.backfill === 'yes';
-  function forgetFill() {
+  function forgetFill(reason) {
+    if (reason) gap = reason;
     fill?.stop?.();
     fill = null;
   }
@@ -75,10 +77,16 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
     const reloaded = () => {
       if (fill !== ad) return;
       forgetFill();
-      if (pending || active || current(slot) !== unit || unit.isEmpty || frame.src !== source
-          || container.querySelector(contentSelector) !== frame) return;
-      fill = { unit, slot };
-      trackFill(fill);
+      if (pending) gap = 'gapReloadPending';
+      else if (active) gap = 'gapReloadBackfill';
+      else if (current(slot) !== unit) gap = 'gapSlotChanged';
+      else if (unit.isEmpty) gap = 'gapReloadBlank';
+      else if (frame.src !== source) gap = 'gapSourceChanged';
+      else if (container.querySelector(contentSelector) !== frame) gap = 'gapNodeChanged';
+      else {
+        fill = { unit, slot };
+        trackFill(fill);
+      }
     };
     frame.addEventListener('load', reloaded);
     document.addEventListener('visibilitychange', sample);
@@ -105,7 +113,27 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
     if (current(unit.slot) !== unit) return blocked('slotChanged');
     const content = container.querySelector(contentSelector);
     if (!content && fill?.unit !== unit) return 0;
-    if (fill?.unit !== unit) return blocked('unknownFrame');
+    if (fill?.unit !== unit) {
+      // Keep the original decision count. Only report fixed labels about
+      // the last render, why we lost track of it and what remains now.
+      if (report) {
+        let kind = 'frameOther', response = 'responseUnknown', box = 'boxUnknown';
+        try {
+          if (content.tagName !== 'IFRAME') kind = 'frameNonIframe';
+          else if (content.id === 'google_ads_iframe_' + unit.slot.getSlotId()) kind = 'frameGpt';
+          else if (content.id?.startsWith('google_ads_iframe_')) kind = 'frameOtherGpt';
+          else if (content.id?.startsWith('pw_ads_iframe_')) kind = 'framePlaywire';
+        } catch {}
+        try {
+          if (unit.slot.getResponseInformation) response = unit.slot.getResponseInformation() ? 'responsePresent' : 'responseEmpty';
+          const rect = content.getBoundingClientRect?.();
+          if (rect) box = !rect.width || !rect.height ? 'boxZero'
+            : rect.width < slotWidth - 1 || rect.height < slotHeight - 1 ? 'boxSmall' : 'boxFull';
+        } catch {}
+        report('unknownFrame', fill ? 'gapOtherUnit' : gap, kind, previousRender, response, box);
+      }
+      return Infinity;
+    }
     if (!fill.frame) return blocked('frameMissing');
     if (content !== fill.frame) return blocked('otherContent');
     if (!pubads.clear) return blocked('clearMissing');
@@ -117,7 +145,7 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
     if (rotation.remaining(unit) !== 0) return false;
     clear();
     if (fill?.unit !== unit) return true;
-    forgetFill();
+    forgetFill('gapDirectClear');
     return pubads.clear([unit.slot]) && !container.querySelector(contentSelector);
   };
   function requested({ slot }) {
@@ -128,15 +156,21 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
     pending = { slot, unit, refreshes: unit.refreshes, imps: unit.imps };
   }
   function rendered({ slot, isEmpty, slotContentChanged }) {
+    if (pending?.slot === slot || fill?.slot === slot) {
+      previousRender = isEmpty === true ? 'previousBlank' : isEmpty === false ? 'previousPaid' : 'previousUnknown';
+    }
     if (isEmpty !== true) {
       if (active?.slot === slot) clear();
-      if (fill?.slot === slot) forgetFill();
+      if (fill?.slot === slot) forgetFill(pending?.slot === slot ? 'gapUnknownRender' : 'gapExtraRender');
     }
     // Consume each Playwire request once, including refreshes on the same slot.
     if (pending?.slot !== slot) return;
     const { unit, refreshes, imps, loaded } = pending;
     pending = null;
-    if (current(slot) !== unit) return;
+    if (current(slot) !== unit) {
+      gap = 'gapSlotChanged';
+      return;
+    }
     if (isEmpty === false) {
       forgetFill();
       fill = { slot, unit };
@@ -144,7 +178,8 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
       return;
     }
     if (isEmpty !== true) return;
-    if (slotContentChanged !== false || loaded) forgetFill();
+    if (slotContentChanged !== false || loaded) forgetFill(loaded ? 'gapBlankLoaded'
+      : slotContentChanged === true ? 'gapBlankChanged' : 'gapBlankUnspecified');
     if (rotation.trackOnly) return;
     const previous = fill?.unit === unit && fill.frame && typeof pubads.clear === 'function' ? fill : null;
     const inGameAtRender = inGame();
@@ -249,7 +284,7 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
           if (!fitBanner(link, img, size, data.creativeSize)) return stop();
           if (retained()) {
             if (!previous.visible() || previous.visibleMs < 30000) return stop();
-            forgetFill();
+            forgetFill('gapBackfillClear');
             try {
               if (!pubads.clear([slot]) || !valid()) return stop();
             } catch { return stop(); }

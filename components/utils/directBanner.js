@@ -231,7 +231,11 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
         if (!eligible()) return skip('ineligible');
         if (ramp.settings.roadblockActive) return skip('roadblock');
         let blocked = 'clockRunning';
-        if (rotation?.remaining?.(unit, reason => { blocked = reason; }) > DECISION_MS + HANDOFF_MS) return skip(blocked);
+        const remaining = rotation?.remaining?.(unit, (reason, ...details) => {
+          blocked = reason;
+          details.forEach(trace);
+        });
+        if (remaining > DECISION_MS + HANDOFF_MS) return skip(blocked);
         const bid = headerPrice(ramp, unit.id, since, trace);
         if (!bid) return release();
         show('outbid', bid).catch(() => { if (auction === round && auction === currentRound() && !released) skip('offerFailed'); });
