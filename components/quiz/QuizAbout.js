@@ -193,6 +193,14 @@ function QuizInstructions({ mode, page }) {
         <nav aria-labelledby="quizRelatedTitle">
           <h3 id="quizRelatedTitle">{text('moreQuizzes')}</h3>
           <ul className="quizAbout__more">
+            {mode === 'countries' && !page && ['Europe', 'Africa'].map((region) => {
+              const related = landingForBoard(mode, region);
+              return (
+                <li key={region}>
+                  <a href={localizedPath(landingPath(related), lang)}>{text(landingKey(related, 'Heading'))}</a>
+                </li>
+              );
+            })}
             {QUIZ_IDS.filter((id) => id !== mode).map((id) => {
               const related = page && landingForBoard(id, page.region);
               return (

@@ -38,7 +38,14 @@ const MODES = (mapCount) => [
     for the location, written by <a href={GEOCOACH_URL} target="_blank" rel="noopener">geocoach.me</a>: the sign, plate,
     bollard or script that gives the country away, so a round teaches you something even when your guess misses.
   </>],
-  ["Country Guesser and Continent Guesser", "Instead of placing a pin, name the country or the continent you are in. Fast rounds, good for learning the clues of the road."],
+  ["Country Guesser and Continent Guesser", <>
+    In <a href="/country-guesser">Country Guesser</a>, read the signs and look at the roads in Street View to pick the
+    right country. In Continent Guesser, you only need to name the continent.
+  </>],
+  ["Geography quizzes", <>
+    Race to find every country on the globe in the <a href="/quizzes/countries">Countries of the World Quiz</a>.
+    For a shorter game, try the <a href="/quizzes/europe-map-quiz">Europe Map Quiz</a> or the <a href="/quizzes/africa-map-quiz">Africa Map Quiz</a>.
+  </>],
   ["Community Maps", <>
     <MapCount count={mapCount} /> maps made by players: single countries, cities, stadiums, capitals, landmarks, and stranger
     themes. That is the largest map library of any free GeoGuessr alternative, and it grows every day. Anyone can build a map
