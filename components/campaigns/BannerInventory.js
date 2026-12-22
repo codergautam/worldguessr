@@ -87,6 +87,7 @@ export function LiveInventory({ campaign }) {
   const { data, updated, error, refresh } = useInventory(campaign);
   const today = dateKey(updated || Date.now());
   const row = data?.find(r => r._id === today);
+  const rotation = row?.rotation;
   const revenue = inventoryRevenue(campaign, data || [], today);
   const start = campaign.inventoryBaseline;
   const reasons = Object.entries(blankReasons).filter(([key]) => key !== 'eligible' && row?.reasons?.[key])
@@ -111,6 +112,10 @@ export function LiveInventory({ campaign }) {
     </div>
     <p>{revenue.start && revenue.start < today && <b>{usd(revenue.total)} potential since {dateLabel(revenue.start)}. </b>}
       Estimate at {usd(campaign.cpm)} CPM if every viewable slot were billable, up to the pacing limit and before audience filters.</p>
+    {rotation?.blanks > 0 && <p>
+      <b>30s refresh check</b> · {number(rotation.viewable || 0)} of {number(rotation.blanks)} blanks were viewable
+      {' '}({((rotation.viewable || 0) * 100 / rotation.blanks).toFixed(1)}%). Includes <b>{number(rotation.recovered || 0)}</b> where the previous ad had been visible for 30 seconds.
+    </p>}
     {excluded > 0 && <details>
       <summary>Why {number(excluded)} blanks were excluded</summary>
       {reasons.map(([label, count]) => <div className={s.line} key={label}><span>{label}</span><b>{number(count)}</b></div>)}

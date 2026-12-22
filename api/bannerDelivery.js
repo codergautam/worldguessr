@@ -88,7 +88,7 @@ async function countView(ticket, now) {
 
 export async function delivery(req, res) {
   res.set('Cache-Control', 'private, no-store');
-  const { action, token, candidate, reason } = req.body || {};
+  const { action, token, candidate, reason, retained } = req.body || {};
   const now = new Date();
   const date = dateKey(now);
   const noAd = () => res.json({ ok: false });
@@ -102,13 +102,18 @@ export async function delivery(req, res) {
     if (typeof candidate !== 'boolean') return res.sendStatus(400);
     const country = countryCode(req.headers?.['cf-ipcountry']);
     const fields = { blanks: 1, candidates: Number(candidate), viewable: 0, offered: 0, impressions: 0 };
+    // Older tabs have no retained flag. Keep the comparison on the same
+    // population for both blanks and viewable opportunities.
+    const rotation = typeof retained === 'boolean';
+    if (rotation) fields['rotation.blanks'] = 1;
     if (typeof reason === 'string' && Object.hasOwn(blankReasons, reason) && candidate === (reason === 'eligible')) {
       fields['reasons.' + reason] = 1;
     }
     await count(country, fields);
     if (!candidate) return noAd();
     const key = randomUUID();
-    await BannerTicket.create({ _id: key, state: 'blank', date, country, nextAt: new Date(+now + 1000), expires: new Date(+now + 25000) });
+    await BannerTicket.create({ _id: key, state: 'blank', date, country, retained: rotation ? retained : undefined,
+      nextAt: new Date(+now + 1000), expires: new Date(+now + 25000) });
     return res.json({ token: key });
   }
   const state = { offer: 'blank', view: 'offered', click: 'viewed' }[action];
@@ -118,7 +123,10 @@ export async function delivery(req, res) {
   }, { $set: { state: 'claimed' } }).lean();
   if (!ticket || !ticket.country) return noAd();
   if (action === 'offer') {
-    await count(ticket.country, { viewable: 1 });
+    const fields = { viewable: 1 };
+    if (typeof ticket.retained === 'boolean') fields['rotation.viewable'] = 1;
+    if (ticket.retained) fields['rotation.recovered'] = 1;
+    await count(ticket.country, fields);
     const campaigns = await Campaign.find(active(date, ticket.country)).select('start end cap cpm destination days.date days.impressions days.clicks __v').lean();
     if (!campaigns.length) return noAd();
     const release = await claimAd(date, network(req));

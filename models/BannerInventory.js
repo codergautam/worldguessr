@@ -3,11 +3,12 @@ import mongoose from 'mongoose';
 const inventory = new mongoose.Schema({
   _id: String, blanks: Number, candidates: Number, viewable: Number, offered: Number, impressions: Number,
   countries: mongoose.Schema.Types.Mixed,
-  reasons: mongoose.Schema.Types.Mixed
+  reasons: mongoose.Schema.Types.Mixed,
+  rotation: mongoose.Schema.Types.Mixed
 }, { versionKey: false });
 
 const ticket = new mongoose.Schema({
-  _id: String, date: String, country: String, state: String, nextAt: Date,
+  _id: String, date: String, country: String, state: String, retained: Boolean, nextAt: Date,
   expires: { type: Date, expires: 0 }, campaign: mongoose.Schema.Types.ObjectId, version: Number
 }, { versionKey: false });
 

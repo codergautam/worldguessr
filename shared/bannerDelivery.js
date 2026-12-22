@@ -24,6 +24,7 @@ export function inventorySince(rows, baseline) {
     _id: row._id,
     ...subtract(row, baseline, inventoryFields),
     reasons: subtract(row.reasons, baseline.reasons, Object.keys(blankReasons)),
+    rotation: subtract(row.rotation, baseline.rotation, ['blanks', 'viewable', 'recovered']),
     countries: Object.fromEntries(Object.entries(row.countries || {}).map(([code, counts]) =>
       [code, subtract(counts, baseline.countries?.[code], inventoryFields)]))
   });

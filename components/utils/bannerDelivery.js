@@ -11,15 +11,62 @@ export async function sendDelivery(action, data) {
   if (res.ok) return res.json();
 }
 
-// Observe one declaration. Only the separate WG host is writable. RAMP keeps
-// ownership of its element, auction schedule and visibility for the whole game.
+// RAMP owns the slot and auction schedule. Only GPT can retire a retained
+// creative, and only after a fresh no-fill with a replacement ready to show.
 export function bindBackfill(container, host, pubads, ramp, send = sendDelivery) {
-  let pending, active;
+  let pending, active, fill;
+  const contentSelector = 'iframe, img, video, canvas, object, embed, a[href]';
   const current = slot => {
     const unit = ramp.settings?.slots?.[slot.getSlotElementId()];
     return unit?.slot === slot && unit.element?.isConnected && container.contains(unit.element) ? unit : null;
   };
   const inGame = () => container.dataset.backfill === 'yes';
+  function forgetFill() {
+    fill?.stop?.();
+    fill = null;
+  }
+  // GPT can fire slotOnload on either side of slotRenderEnded. Match both
+  // to the same request. A refresh timer also runs in background tabs.
+  function loaded({ slot }) {
+    if (pending?.slot === slot) pending.loaded = true;
+    else if (fill?.slot === slot && !fill.frame) trackFill(fill);
+  }
+  function trackFill(ad) {
+    const { unit, slot } = ad;
+    const frame = container.querySelector('iframe');
+    if (!frame || !slot.getSlotId || frame.id !== 'google_ads_iframe_' + slot.getSlotId() || !unit.element.contains(frame)) return;
+    const source = frame.src;
+    ad.frame = frame;
+    ad.visibleMs = 0;
+    ad.visible = () => {
+      if (document.hidden || !frame.isConnected || frame.src !== source || !unit.element.contains(frame)
+          || frame.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) return false;
+      const { left, top, width, height } = frame.getBoundingClientRect();
+      return width >= 727 && height >= 89 && [.25, .75].every(x => [.25, .75].every(y =>
+        document.elementFromPoint(left + width * x, top + height * y) === frame));
+    };
+    let last;
+    const sample = () => {
+      const now = performance.now();
+      if (!ad.visible()) last = undefined;
+      else {
+        // Don't credit a suspended tab or a long gap in observations.
+        if (last !== undefined && now - last <= 1000) ad.visibleMs += now - last;
+        last = now;
+      }
+      if (ad.visibleMs >= 30000) clearInterval(timer);
+    };
+    const timer = setInterval(sample, 500);
+    // Navigation can reuse the iframe node for different content.
+    frame.addEventListener('load', forgetFill);
+    document.addEventListener('visibilitychange', sample);
+    ad.stop = () => {
+      clearInterval(timer);
+      frame.removeEventListener('load', forgetFill);
+      document.removeEventListener('visibilitychange', sample);
+    };
+    sample();
+  }
   function clear() {
     const old = active;
     active = null;
@@ -32,13 +79,25 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
     clear();
     pending = { slot, unit, refreshes: unit.refreshes, imps: unit.imps };
   }
-  function rendered({ slot, isEmpty }) {
-    if (active?.slot === slot && isEmpty !== true) clear();
+  function rendered({ slot, isEmpty, slotContentChanged }) {
+    if (isEmpty !== true) {
+      if (active?.slot === slot) clear();
+      if (fill?.slot === slot) forgetFill();
+    }
     // Consume each Playwire request once, including refreshes on the same slot.
     if (pending?.slot !== slot) return;
-    const { unit, refreshes, imps } = pending;
+    const { unit, refreshes, imps, loaded } = pending;
     pending = null;
-    if (isEmpty !== true || current(slot) !== unit) return;
+    if (current(slot) !== unit) return;
+    if (isEmpty === false) {
+      forgetFill();
+      fill = { slot, unit };
+      if (loaded) trackFill(fill);
+      return;
+    }
+    if (isEmpty !== true) return;
+    if (slotContentChanged !== false || loaded) forgetFill();
+    const previous = fill?.unit === unit && fill.frame && typeof pubads.clear === 'function' ? fill : null;
     const inGameAtRender = inGame();
     // RAMP increments refreshes when bidding starts. A counted banner can
     // stay clickable until slotRequested, but never start a new ad mid-bid.
@@ -53,7 +112,9 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
       const house = (ramp.activeConfig || ramp.settings.config || ramp.configurations)?.houseAds;
       if (!house || Array.isArray(house)) return 'unknownHouse';
       if (house['728x90']) return 'house';
-      const content = container.querySelector('iframe, img, video, canvas, object, embed, a[href]');
+      const content = container.querySelector(contentSelector);
+      if (previous && fill === previous && content === previous.frame && container.querySelectorAll(contentSelector).length === 1
+          && unit.element.contains(content)) return;
       if (content) return content.tagName === 'IFRAME' ? 'iframe' : 'creative';
     };
     // Allow the SDK's own render listener to finish, including house ads.
@@ -61,13 +122,26 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
     active = run;
     Promise.resolve().then(async () => {
       if (active !== run) return;
-      const reason = blocked();
-      const reply = await send('blank', { candidate: !reason, reason: reason || 'eligible' });
+      // The refresh clock starts before the old creative finishes loading.
+      // Give it time to finish its 30s without ever delaying Playwire.
+      const retained = () => previous && container.querySelector(contentSelector) === previous.frame;
+      if (!blocked() && retained() && previous.visibleMs < 30000) {
+        await new Promise(resolve => {
+          const deadline = performance.now() + 20000;
+          const wait = setInterval(() => {
+            if (blocked() || !retained() || previous.visibleMs >= 30000 || performance.now() >= deadline) run.stop();
+          }, 250);
+          run.stop = () => { clearInterval(wait); resolve(); };
+        });
+      }
+      const reason = active !== run ? 'auction' : blocked() || (retained() && previous.visibleMs < 30000 ? 'iframe' : null);
+      const reply = await send('blank', { candidate: !reason, reason: reason || 'eligible', retained: !reason && !!retained() });
       if (reason || active !== run || !reply?.token || blocked()) return;
       const token = reply.token;
       let timer, observation, since, step = 'offer';
       const valid = () => active === run && !blocked();
       const visible = () => {
+        if (retained()) return previous.visible();
         if (observation.isVisible !== false) return true;
         // Chromium counts the transparent navbar over the slot as covering it.
         // Hit testing skips it but still finds dialogs and other real covers.
@@ -117,6 +191,13 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
         img.onerror = stop;
         img.onload = () => {
           if (!valid()) return stop();
+          if (retained()) {
+            if (!previous.visible() || previous.visibleMs < 30000) return stop();
+            forgetFill();
+            try {
+              if (!pubads.clear([slot]) || !valid()) return stop();
+            } catch { return stop(); }
+          }
           host.append(link);
           // A hidden or blocked slot may never request again. Bound the
           // display time independently of the wait for the image to load.
@@ -162,11 +243,14 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
     }).catch(() => { if (active === run) clear(); });
   }
   pubads.addEventListener('slotRequested', requested);
+  pubads.addEventListener('slotOnload', loaded);
   pubads.addEventListener('slotRenderEnded', rendered);
   return () => {
     pending = null;
     clear();
+    forgetFill();
     pubads.removeEventListener('slotRequested', requested);
+    pubads.removeEventListener('slotOnload', loaded);
     pubads.removeEventListener('slotRenderEnded', rendered);
   };
 }

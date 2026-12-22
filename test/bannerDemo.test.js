@@ -95,13 +95,16 @@ describe('direct campaign comparison', () => {
 
 describe('measure-only inventory revenue', () => {
   it('subtracts the snapshot once, including country counts, without changing sitewide history', () => {
-    const baseline = { _id: today, blanks: 20, candidates: 6, viewable: 4, countries: { CA: { viewable: 4 } } };
+    const baseline = { _id: today, blanks: 20, candidates: 6, viewable: 4, countries: { CA: { viewable: 4 } },
+      rotation: { blanks: 3, viewable: 2, recovered: 1 } };
     const rows = [{ _id: '2026-12-20', viewable: 70 },
-      { _id: today, blanks: 27, candidates: 9, viewable: 6, countries: { CA: { viewable: 5 }, FR: { viewable: 1 } } },
+      { _id: today, blanks: 27, candidates: 9, viewable: 6, countries: { CA: { viewable: 5 }, FR: { viewable: 1 } },
+        rotation: { blanks: 10, viewable: 4, recovered: 2 } },
       { _id: '2026-12-22', viewable: 7 }];
     const result = inventorySince(rows, baseline);
     expect(result).toHaveLength(2);
     expect(result[0]).toMatchObject({ blanks: 7, candidates: 3, viewable: 2, countries: { CA: { viewable: 1 }, FR: { viewable: 1 } } });
+    expect(result[0].rotation).toEqual({ blanks: 7, viewable: 2, recovered: 1 });
     expect(result[1]).toEqual(rows[2]);
     expect(inventorySince(rows)[1].countries.CA.viewable).toBe(5);
   });

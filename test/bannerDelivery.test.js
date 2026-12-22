@@ -44,7 +44,7 @@ function stack(covered = false) {
     addEventListener: (name, fn) => { handlers[name] = fn; },
     removeEventListener: (name, fn) => { if (handlers[name] === fn) delete handlers[name]; }
   };
-  const slot = { getSlotElementId: () => 'head2' };
+  const slot = { getSlotElementId: () => 'head2', getSlotId: () => 'test_0' };
   const element = { isConnected: true };
   const unit = { slot, element, imps: 0, refreshes: 0, isEmpty: true, rules: { refresh: { blankAdSetting: 'next' } } };
   const ramp = { settings: { slots: { head2: unit } }, configurations: { houseAds: {} }, blockRefresh: vi.fn() };
@@ -72,8 +72,26 @@ function stack(covered = false) {
   });
   const stop = bindBackfill(container, host, pubads, ramp, send);
   const request = () => handlers.slotRequested({ slot });
-  const render = (isEmpty = true) => handlers.slotRenderEnded({ slot, isEmpty });
-  return { request, render, send, stop, host, img, handlers, ramp, unit, container,
+  const render = (isEmpty = true, slotContentChanged = !isEmpty) => handlers.slotRenderEnded({ slot, isEmpty, slotContentChanged });
+  function paid(early = false) {
+    request();
+    const frame = { id: 'google_ads_iframe_test_0', tagName: 'IFRAME', isConnected: true,
+      getBoundingClientRect: host.getBoundingClientRect, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    element.contains = node => node === frame;
+    container.querySelector = () => creative ? frame : null;
+    container.querySelectorAll = () => creative ? [frame] : [];
+    document.elementFromPoint = () => covered ? {} : creative ? frame : element;
+    host.parentElement.contains = node => node === element || node === frame;
+    pubads.clear = vi.fn(() => { creative = false; frame.isConnected = false; return true; });
+    creative = true;
+    unit.isEmpty = false;
+    unit.imps++;
+    if (early) handlers.slotOnload?.({ slot });
+    render(false);
+    if (!early) handlers.slotOnload?.({ slot });
+    return frame;
+  }
+  return { request, render, paid, pubads, send, stop, host, img, handlers, ramp, unit, container,
     cover() { covered = true; },
     uncover() { covered = false; },
     inMatch(yes) { container.dataset.backfill = yes ? 'yes' : 'no'; mutation(); },
@@ -115,12 +133,12 @@ describe('incremental banner lifecycle', () => {
     s.inMatch(false);
     s.request(); s.render();
     await Promise.resolve();
-    expect(s.send).toHaveBeenCalledWith('blank', { candidate: false, reason: 'outsideGame' });
+    expect(s.send).toHaveBeenCalledWith('blank', { candidate: false, reason: 'outsideGame', retained: false });
     s.inMatch(true);
     s.container.querySelector = () => ({ tagName: 'IFRAME' });
     s.request(); s.render();
     await Promise.resolve();
-    expect(s.send).toHaveBeenLastCalledWith('blank', { candidate: false, reason: 'iframe' });
+    expect(s.send).toHaveBeenLastCalledWith('blank', { candidate: false, reason: 'iframe', retained: false });
     s.stop();
   });
   it('cancels an offer still in flight on the next request', async () => {
@@ -266,6 +284,75 @@ describe('incremental banner lifecycle', () => {
     expect(await next()).toEqual(['blank', 'offer']);
     s.stop();
   });
+  it.each([true, false])('retires only a known fill after 30 visible seconds with the replacement ready (early load %s)', async early => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.paid(early);
+    await vi.advanceTimersByTimeAsync(29900);
+    s.startAuction(); s.request(); s.unit.isEmpty = true; s.render();
+    await vi.advanceTimersByTimeAsync(99);
+    expect(s.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(s.send).toHaveBeenCalledWith('blank', { candidate: true, reason: 'eligible', retained: true });
+    expect(s.pubads.clear).not.toHaveBeenCalled();
+    s.img.onload();
+    expect(s.pubads.clear).toHaveBeenCalledWith([s.unit.slot]);
+    expect(s.host.append).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1100);
+    s.startAuction(); s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(1200);
+    s.img.onload();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(s.pubads.clear).toHaveBeenCalledOnce();
+    expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer', 'view', 'blank', 'offer', 'view']);
+    s.startAuction(); s.paid();
+    expect(s.host.replaceChildren).toHaveBeenCalledTimes(2);
+    s.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['measure', 'changed', 'other', 'hidden', 'covered', 'navigation', 'failed', 'remains', 'new auction', 'unmount'])('protects the previous creative on %s', async reason => {
+    vi.useFakeTimers();
+    const s = stack();
+    const frame = s.paid();
+    if (reason === 'measure') s.send.mockResolvedValueOnce({ token: 'test' }).mockResolvedValue({ ok: false });
+    if (reason === 'hidden') document.hidden = true;
+    if (reason === 'covered') s.cover();
+    await vi.advanceTimersByTimeAsync(31000);
+    if (reason === 'other') s.container.querySelectorAll = () => [frame, {}];
+    if (reason === 'failed' || reason === 'remains') s.pubads.clear.mockImplementation(() => reason === 'remains');
+    s.startAuction(); s.request(); s.unit.isEmpty = true; s.render(true, reason === 'changed');
+    await vi.advanceTimersByTimeAsync(1800);
+    if (reason === 'measure') expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer']);
+    if (reason === 'new auction') s.startAuction();
+    if (reason === 'navigation') frame.addEventListener.mock.calls.find(([name]) => name === 'load')[1]();
+    if (reason === 'unmount') s.stop();
+    s.img.onload?.();
+    expect(s.host.append).not.toHaveBeenCalled();
+    expect(s.pubads.clear).toHaveBeenCalledTimes(['failed', 'remains'].includes(reason) ? 1 : 0);
+    s.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('counts only foreground time and cancels the wait if a new fill arrives', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.paid();
+    await vi.advanceTimersByTimeAsync(20000);
+    document.hidden = true;
+    await vi.advanceTimersByTimeAsync(10000);
+    document.hidden = false;
+    s.startAuction(); s.request(); s.unit.isEmpty = true; s.render();
+    await vi.advanceTimersByTimeAsync(9500);
+    expect(s.send).not.toHaveBeenCalled();
+    s.startAuction(); s.paid();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(s.send.mock.calls).toEqual([['blank', { candidate: false, reason: 'auction', retained: false }]]);
+    expect(s.host.append).not.toHaveBeenCalled();
+    s.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('uses fresh tickets on consecutive blanks between paid fills without changing Playwire refreshes', async () => {
     vi.useFakeTimers();
     const s = stack();
@@ -342,6 +429,24 @@ describe('banner abuse limits', () => {
     for (const [, change] of update.mock.calls.slice(1)) {
       expect(Object.keys(change.$inc).some(k => k.startsWith('reasons.'))).toBe(false);
     }
+  });
+
+  it('attributes a recovered opportunity to its original ticket and counts it only once in viewable', async () => {
+    const update = vi.spyOn(BannerInventory, 'updateOne').mockResolvedValue({});
+    const create = vi.spyOn(BannerTicket, 'create').mockResolvedValue({});
+    vi.spyOn(Campaign, 'find').mockReturnValue({ select: () => ({ lean: async () => [] }) });
+    const headers = { 'cf-ipcountry': 'CA' };
+    const res = response();
+    await delivery({ method: 'POST', headers, body: { action: 'blank', candidate: true, reason: 'eligible', retained: true } }, res);
+    const ticket = create.mock.calls[0][0];
+    expect(ticket.retained).toBe(true);
+    expect(update.mock.calls[0][1].$inc).toMatchObject({ blanks: 1, 'rotation.blanks': 1, 'countries.CA.rotation.blanks': 1 });
+    vi.spyOn(BannerTicket, 'findOneAndUpdate').mockReturnValue({ lean: async () => ticket });
+    await delivery({ method: 'POST', headers: {}, body: { action: 'offer', token: res.data.token, retained: false } }, res);
+    expect(update.mock.calls[1][1].$inc).toMatchObject({ viewable: 1, 'rotation.viewable': 1, 'rotation.recovered': 1,
+      'countries.CA.rotation.recovered': 1 });
+    expect(res.data).toEqual({ ok: false });
+    expect(update).toHaveBeenCalledTimes(2);
   });
 
   it('identifies a network by the Cloudflare address and the IPv6 /64', () => {
