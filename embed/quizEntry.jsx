@@ -113,7 +113,17 @@ style.textContent =
   '.mf-summary,.mf-recapdock{padding:calc(' + inset('top', 8) + ' + var(--mf-band,56px)) ' + inset('right', 16) + ' ' + inset('bottom', 16) + ' ' + inset('left', 16) + ';}' +
   '@media (min-width:640px){.mf-summary,.mf-recapdock{padding-right:32px;padding-bottom:' + inset('bottom', 32) + ';padding-left:' + inset('left', 32) + ';}}' +
   '@media (max-height:500px){.mf-recapdock{padding-bottom:' + inset('bottom', 12) + ';}}' +
-  '.mf-facts--sheet{bottom:' + inset('bottom', 12) + ';}';
+  '.mf-facts--sheet{bottom:' + inset('bottom', 12) + ';}' +
+  // Older Android WebViews also drop min/max/clamp. Keep the question below
+  // the timer and give Shapes' absolutely positioned outline a visible slot.
+  '@supports not (width:min(1px,2px)){' +
+    '.wg-quiz-stage .mf-quiz .mf-quiz__chip{top:calc(var(--wg-inset-top,0px) + 8px);right:16px;}' +
+    '.wg-quiz-stage .mf-quiz--find .mf-card.mf-find,.wg-quiz-stage .mf-quiz--capitals .mf-card.mf-mission{top:var(--mf-float-top,60px);width:94vw;max-width:34rem;}' +
+    '.mf-quiz--find .mf-find .mf-find__stim{height:13vh;min-height:64px;max-height:120px;}' +
+    '.mf-quiz .round-chip{background:var(--wg-quiz-round-chip-bg);}' +
+    '.mf-quiz-chip__count{margin-right:10px;}' +
+    '.mf-facts--sheet{bottom:var(--mf-float-bottom,12px);}' +
+  '}';
 document.head.appendChild(style);
 
 const LANGS = ['en', 'es', 'fr', 'de', 'ru'];

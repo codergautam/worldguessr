@@ -35,16 +35,16 @@ const SHIMS = {
 // honest, and none of that belongs in an asset the app loads off disk. Minify on
 // the way in: comments and whitespace go, every rule survives. leaflet.css takes
 // the same trip and comes out a few KB lighter for free.
-const cssMinifyPlugin = {
+const cssMinifyPlugin = (supported) => ({
   name: 'embed-css-minify',
   setup(b) {
     b.onLoad({ filter: /\.css$/ }, async (args) => {
       const src = await fs.promises.readFile(args.path, 'utf8');
-      const { code } = await esbuild.transform(src, { loader: 'css', minify: true });
+      const { code } = await esbuild.transform(src, { loader: 'css', minify: true, supported });
       return { contents: code, loader: 'text' };
     });
   },
-};
+});
 
 const resolvePlugin = {
   name: 'embed-resolve',
@@ -93,7 +93,7 @@ const textPlugin = {
 };
 
 // One esbuild config shared by every bundle — only the entry differs.
-async function buildBundle({ entry, head = '', out, exportName, maps }) {
+async function buildBundle({ entry, head = '', out, exportName, maps, cssSupported }) {
   const result = await esbuild.build({
     entryPoints: [path.join(root, entry)],
     bundle: true,
@@ -134,7 +134,7 @@ async function buildBundle({ entry, head = '', out, exportName, maps }) {
       '.woff2': 'dataurl',
       '.css': 'text',
     },
-    plugins: [textPlugin, resolvePlugin, cssMinifyPlugin],
+    plugins: [textPlugin, resolvePlugin, cssMinifyPlugin(cssSupported)],
     logLevel: 'info',
   });
 
@@ -204,6 +204,8 @@ if (wanted('quiz')) {
     entry: 'embed/quizEntry.jsx',
     out: 'quizEmbedHtml.ts',
     exportName: 'QUIZ_EMBED_HTML',
+    // Android 10's original WebView ignores inset:0, collapsing the quiz to 0x0.
+    cssSupported: { 'inset-property': false },
     maps,
   });
 }

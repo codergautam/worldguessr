@@ -38,6 +38,14 @@ describe('the mobile quiz hub', () => {
     expect(css).toMatch(/\.mf-quiz \.wg-globe-marker\s*\{\s*position: absolute;/);
   });
 
+  it('fills the screen on Android WebViews that ignore CSS inset', () => {
+    const page = read('mobile/src/generated/quizEmbedHtml.ts');
+    for (const name of ['wg-quiz-stage', 'mf-quiz', 'mf-globe', 'mf-globe__map', 'wg-globe__canvases']) {
+      const rule = page.split(`.${name}{`).map(part => part.split('}', 1)[0]).find(css => css.startsWith('position:'));
+      for (const edge of ['top', 'right', 'bottom', 'left']) expect(rule, name).toContain(`${edge}:0`);
+    }
+  });
+
   it('ships every selectable map in the native embed as a separate data block', () => {
     const page = read('mobile/src/generated/quizEmbedHtml.ts');
     const maps = JSON.parse(page.match(/export const QUIZ_MAPS: .*? = (.*);/)[1]);

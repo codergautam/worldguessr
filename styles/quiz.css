@@ -1030,7 +1030,8 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
     left: 0;
     right: 0;
     width: fit-content;
-    margin-inline: auto;
+    margin-left: auto;
+    margin-right: auto;
 }
 /* Keep wrong-answer guidance, but skip praise and streak pop-ups. */
 .mf-quiz .mf-praise:not(.mf-praise--note) {
@@ -1095,7 +1096,9 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
 .mf-race-prompt .mf-find__target::after {
     content: "";
     position: absolute;
-    inset: 100% 0 auto;
+    top: 100%;
+    right: 0;
+    left: 0;
     height: .28em;
     background: currentColor;
     --swoosh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6Q36 -1 98 2Q102 4 98 5Q43 3 3 10Q0 10 1 6Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
@@ -1386,7 +1389,10 @@ li.is-open > .wg-quiz-roster__more { grid-template-rows: 1fr; opacity: 1; }
 .mf-quiz .mf-card.mf-find .mf-statbar {
     --mf-tone-2: rgba(255, 255, 255, .19);
     --mf-bar: var(--mf-target);
-    inset: auto 16px 7px;
+    top: auto;
+    right: 16px;
+    bottom: 7px;
+    left: 16px;
     width: auto;
     height: 4px;
     border-radius: 4px;
