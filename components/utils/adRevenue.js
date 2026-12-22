@@ -30,6 +30,8 @@
 // slot, refresh, passive-mode or pageview call, and every vendor touch is in
 // a try/catch so ad code can never break the game.
 import sendEvent from './sendEvent';
+import getPlatform from './getPlatform';
+import { sendDelivery } from './bannerDelivery';
 
 // Multiplier for every estimate (reporting calibration lever).
 export const REVENUE_SCALE = 1.0;
@@ -86,7 +88,7 @@ const round6 = (v) => Math.round(v * 1e6) / 1e6;
 
 // The aggregation, without any browser API (test/adRevenue.test.js).
 // send(params) receives the ad_revenue_estimate params.
-export function createRevenueTracker({ send, now = () => Date.now(), scale = REVENUE_SCALE }) {
+export function createRevenueTracker({ send, onSample, now = () => Date.now(), scale = REVENUE_SCALE }) {
   let pending = []; // rendered, waiting up to MATCH_MS for a late bidWon
   let earlyWins = []; // bidWon that came before its render
   let totals = new Map(); // "placement|size" -> { placement, size, impressions, prebid, estimated }
@@ -101,6 +103,7 @@ export function createRevenueTracker({ send, now = () => Date.now(), scale = REV
     g.impressions += 1;
     if (imp.wonCpm !== null) g.prebid += (imp.wonCpm / 1000) * scale;
     else if (imp.floorCpm > 0) g.estimated += (imp.floorCpm / 1000) * scale;
+    if (imp.sampleSize) onSample?.({ size: imp.sampleSize, filled: true, bidder: imp.bidder, cpm: imp.wonCpm });
   };
 
   return {
@@ -108,29 +111,31 @@ export function createRevenueTracker({ send, now = () => Date.now(), scale = REV
     // element id and ad unit path; one code is fine); floorCpm = the best
     // Prebid bid of its latest auction (0 when none); placement and size
     // label the event it is reported in.
-    render(codes, floorCpm, { placement = 'unknown', size = 'unknown' } = {}) {
+    render(codes, floorCpm, { placement = 'unknown', size = 'unknown', sampleSize } = {}) {
       const t = now();
       const units = Array.isArray(codes) ? codes : [codes];
       earlyWins = earlyWins.filter((w) => t - w.at <= MATCH_MS);
       const i = earlyWins.findIndex((w) => units.includes(w.unit));
-      const wonCpm = i >= 0 ? earlyWins.splice(i, 1)[0].cpm : null;
-      pending.push({ units, at: t, floorCpm: floorCpm > 0 ? floorCpm : 0, wonCpm, placement, size });
+      const win = i >= 0 ? earlyWins.splice(i, 1)[0] : null;
+      pending.push({ units, at: t, floorCpm: floorCpm > 0 ? floorCpm : 0, wonCpm: win?.cpm ?? null,
+        bidder: win?.bidder, placement, size, sampleSize });
     },
     // A Prebid win of adUnitCode `unit` at `cpm` (USD): goes to the newest
     // unmatched render with that code inside MATCH_MS, else waits for its
     // render.
-    bidWon(unit, cpm) {
+    bidWon(unit, cpm, bidder) {
       const t = now();
       for (let i = pending.length - 1; i >= 0; i--) {
         const p = pending[i];
         if (p.units.includes(unit) && p.wonCpm === null && t - p.at <= MATCH_MS) {
           p.wonCpm = cpm;
+          p.bidder = bidder;
           return;
         }
       }
       // GPT can be blocked even while Prebid keeps reporting wins.
       earlyWins = earlyWins.filter((w) => t - w.at <= MATCH_MS);
-      earlyWins.push({ unit, cpm, at: t });
+      earlyWins.push({ unit, cpm, bidder, at: t });
     },
     // Settle every render older than MATCH_MS (all of them when `all`) and
     // send one event per placement and size that settled. Returns how many renders are still
@@ -202,11 +207,24 @@ function whenReady(check, fn, tries = READY_TRIES) {
 
 let started = false;
 
+// Sample resolved WorldGuessr slots uniformly, including no-fills. Use the
+// requested size even if GPT returned a smaller creative or no creative.
+function sampledSize(event, id) {
+  if (typeof event.isEmpty !== 'boolean' || Math.random() >= 0.01) return;
+  try {
+    if (window.top !== window.self || getPlatform() !== 'worldguessr') return;
+    const el = document.getElementById(id);
+    if (!['pw-home-ad', 'pw-game-ad'].includes(placementOf(el))) return;
+    return { 728: '728x90', 320: '320x50', 300: '300x250' }[el.closest('.playwire-ad-slot')?.dataset.width];
+  } catch { return; }
+}
+
 export function startAdRevenueTracking() {
   if (started || typeof window === 'undefined' || typeof document === 'undefined') return;
   started = true;
   try {
-    const tracker = createRevenueTracker({ send: (params) => sendEvent('ad_revenue_estimate', params) });
+    const onSample = data => sendDelivery('bidSample', data).catch(() => {});
+    const tracker = createRevenueTracker({ onSample, send: (params) => sendEvent('ad_revenue_estimate', params) });
     let timer = null;
     const flush = (all) => {
       try {
@@ -242,7 +260,7 @@ export function startAdRevenueTracking() {
             pb.onEvent('bidWon', (bid) => {
               try {
                 const cpm = usdCpm(bid);
-                if (bid?.adUnitCode && cpm > 0) tracker.bidWon(bid.adUnitCode, cpm);
+                if (bid?.adUnitCode && cpm > 0) tracker.bidWon(bid.adUnitCode, cpm, bid.bidderCode || bid.bidder);
               } catch (e) { /* analytics only */ }
             });
           } catch (e) { /* analytics only */ }
@@ -278,10 +296,14 @@ export function startAdRevenueTracking() {
             floorCpm = latestAuctionCpm(bidsForUnit(window.__pwpbjs__, code), t, since);
           } catch (e) { /* no bids for this code */ }
         }
-        if (event.isEmpty) return;
+        const sampleSize = sampledSize(event, id);
+        if (event.isEmpty) {
+          if (sampleSize) onSample({ size: sampleSize, filled: false });
+          return;
+        }
         let placement = 'unknown';
         try { placement = placementOf(document.getElementById(id)); } catch (e) { /* label only */ }
-        tracker.render(codes, floorCpm, { placement, size: sizeLabel(event.size) });
+        tracker.render(codes, floorCpm, { placement, size: sizeLabel(event.size), sampleSize });
         arm();
       } catch (e) { /* analytics only */ }
     };

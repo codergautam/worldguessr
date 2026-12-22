@@ -239,6 +239,34 @@ describe('startAdRevenueTracking', () => {
     delete globalThis.document;
   });
 
+  it('samples requested sizes, blanks, matched wins and hidden prices without sending ad or player IDs', async () => {
+    const page = fakePage();
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: async () => ({}) });
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      document.getElementById = () => ({ id: 'pw-game-ad-3', closest: () => ({ dataset: { width: '728' } }) });
+      await start();
+      page.handlers.slotRenderEnded({ slot: slot('empty'), isEmpty: true });
+      page.handlers.bidWon({ adUnitCode: 'early', cpm: 1, bidderCode: 'A', user: 'ignore' });
+      for (const id of ['early', 'late', 'hidden']) {
+        page.handlers.slotRenderEnded({ slot: slot(id), isEmpty: false, size: [320, 50] });
+      }
+      page.handlers.bidWon({ adUnitCode: 'late', cpm: 2, bidderCode: 'B' });
+      random.mockReturnValue(0.5);
+      page.handlers.slotRenderEnded({ slot: slot('unsampled'), isEmpty: true });
+      page.hide();
+      const fields = { action: 'bidSample', size: '728x90', supportsHosted: true, supportsScaling: true };
+      expect(fetch.mock.calls.map(([, options]) => JSON.parse(options.body))).toEqual([
+        { ...fields, filled: false }, { ...fields, filled: true, bidder: 'A', cpm: 1 },
+        { ...fields, filled: true, bidder: 'B', cpm: 2 }, { ...fields, filled: true, cpm: null }
+      ]);
+      expect(page.events()).toMatchObject([{ impressions: 3 }]);
+    } finally {
+      fetch.mockRestore();
+      random.mockRestore();
+    }
+  });
+
   it('counts filled renders, values Prebid wins and Google wins, sends one event on hide', async () => {
     vi.useFakeTimers();
     const now = Date.now();

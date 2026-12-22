@@ -10,12 +10,12 @@ import BannerInventory, { LiveInventory } from '@/components/campaigns/BannerInv
 import { estimateProfit } from '@/shared/campaignProfit';
 import s from '@/components/campaigns/campaigns.module.css';
 
-function CampaignList({ items, create, open, share, inventory }) {
+function CampaignList({ items, samples, create, open, share, inventory }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All');
   const rows = items.map(c => {
     const stats = summary(c);
-    return { c, stats, profit: estimateProfit(stats, comparisonFor(c, stats.impressions)).profit };
+    return { c, stats, profit: estimateProfit(stats, comparisonFor(c, stats.impressions), c, samples[c.size]).profit };
   });
   const clients = new Set(items.map(c => c.client)).size;
   const matches = rows.filter(({ c, stats }) => (stats.status === filter || filter === 'All')
@@ -75,6 +75,7 @@ export default function Campaigns() {
   const id = router.query.id;
   const [items, setItems] = useState(null);
   const [campaign, setCampaign] = useState(null);
+  const [samples, setSamples] = useState({});
   const [modal, setModal] = useState('');
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -93,6 +94,22 @@ export default function Campaigns() {
   const close = () => { setModal(''); setError(''); };
   const open = (c, profit) => router.push('/campaigns?id=' + c._id + (profit ? '&view=profit' : ''));
   const showProfit = router.query.view === 'profit';
+  useEffect(() => {
+    if (!router.isReady || demo || (id && !showProfit)) return;
+    let active = true;
+    const load = () => request('bidders').then(data => {
+      if (active) setSamples(data);
+    }).catch(() => {});
+    load();
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      load();
+      if (id) request('get', { id }).then(data => {
+        if (active) setCampaign(current => current?._id === id && current.__v === data.__v ? data : current);
+      }).catch(() => {});
+    }, 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [router.isReady, id, showProfit]);
   const share = async c => {
     try { setCampaign(await request('get', { id: c._id })); setModal('share'); }
     catch (err) { setError(err.message); }
@@ -112,7 +129,7 @@ export default function Campaigns() {
   const stats = detail && summary(campaign);
   return <Shell>
     {error && <p role="alert" className={s.error}>{error} <button onClick={() => setRefresh(refresh + 1)}>Retry</button></p>}
-    {!id && items ? <CampaignList items={items} create={() => setModal('create')} open={open} share={share} inventory={() => setModal('inventory')} />
+    {!id && items ? <CampaignList items={items} samples={samples} create={() => setModal('create')} open={open} share={share} inventory={() => setModal('inventory')} />
       : detail ? <>
         <button className={s.back} onClick={() => { setItems(null); router.push('/campaigns'); }}><LuArrowLeft />All campaigns</button>
         <div className={s.heading}>
@@ -139,7 +156,7 @@ export default function Campaigns() {
           <button aria-pressed={!showProfit} onClick={() => open(campaign)}>Performance</button>
           <button aria-pressed={showProfit} onClick={() => open(campaign, true)}>Profit &amp; bidders</button>
         </div>
-        {showProfit ? <CampaignProfit key={campaign._id + campaign.size + campaign.delivery} c={campaign} stats={stats} saved={setCampaign} />
+        {showProfit ? <CampaignProfit key={campaign._id + campaign.size + campaign.delivery} c={campaign} stats={stats} live={samples[campaign.size]} saved={setCampaign} />
           : <>
             {campaign.delivery === 'measure' && campaign.size === '728x90' && <LiveInventory campaign={campaign} />}
             <CampaignStats c={campaign} />

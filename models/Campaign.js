@@ -18,6 +18,7 @@ const schema = new mongoose.Schema({
   destination: String,
   delivery: { type: String, default: 'manual' },
   backfillImpressions: Number,
+  opportunity: { bids: Number, sweeps: Number, cpmSum: Number },
   allAges: Boolean,
   allowedCountries: { type: [String], default: undefined },
   holds: { type: [{ _id: false, token: String, expires: Date }], select: false, default: undefined },

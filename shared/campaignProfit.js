@@ -20,15 +20,40 @@ export function validComparison(input, size) {
   return attributed <= fills;
 }
 
-export function estimateProfit({ impressions, spend }, { backfill = 0, netRpm, sample } = {}) {
+function sampleRates(sample, automatic) {
   const { fills = 0, blanks = 0, bidders = [] } = sample || {};
   const priced = bidders.reduce((n, b) => n + b.priced, 0);
   const resolved = fills + blanks;
-  // CPM is per win. Reserved inventory displaces a request, which may go unfilled.
-  const sampleRpm = resolved && priced === fills ? bidders.reduce((n, b) => n + b.cpmSum, 0) / resolved : null;
-  const rpm = netRpm ?? sampleRpm;
-  const reserved = impressions - Math.round(impressions * backfill / 100);
-  const cost = !reserved ? 0 : rpm == null ? null : reserved * rpm / 1000;
+  const cpmSum = bidders.reduce((n, b) => n + b.cpmSum, 0);
+  // Estimate hidden wins at the visible mean only with enough coverage.
+  // An imported sample still needs all wins priced.
+  const sampleRpm = automatic
+    ? priced >= 20 && priced * 2 >= fills ? cpmSum / priced * fills / resolved : null
+    : resolved && priced === fills ? cpmSum / resolved : null;
+  return { sampleRpm, priced, resolved };
+}
+
+export function playwireRates(comparison, live) {
+  const { netRpm, sample } = comparison || {};
+  const rates = sampleRates(live || sample, !!live);
+  const fallback = live && sample && rates.sampleRpm == null ? sampleRates(sample, false).sampleRpm : null;
+  return { ...rates, rpm: netRpm ?? rates.sampleRpm ?? fallback };
+}
+
+export function estimateProfit({ impressions, spend }, comparison = {}, { backfillImpressions, opportunity } = {}, live) {
+  const rates = playwireRates(comparison, live);
+  const { bids = 0, sweeps = 0, cpmSum = 0 } = opportunity || {};
+  const reserved = impressions - (backfillImpressions ?? Math.round(impressions * (comparison.backfill ?? 0) / 100));
+  // Only older views and reservations without a price need today's rate.
+  const unpriced = reserved - bids - sweeps;
+  const cost = unpriced && rates.rpm == null ? null : (cpmSum + unpriced * (rates.rpm ?? 0)) / 1000;
   const profit = cost == null ? null : spend - cost;
-  return { reserved, rpm, sampleRpm, priced, resolved, cost, profit, margin: spend && profit != null ? profit / spend : null };
+  // Campaign CPM is fixed. Exclude both revenue and cost for missing views in the subtotal.
+  const covered = impressions - unpriced;
+  const revenue = impressions ? spend * covered / impressions : 0;
+  const tracked = covered > 0 && backfillImpressions != null ? {
+    impressions: covered, cost: cpmSum / 1000, profit: revenue - cpmSum / 1000,
+    margin: revenue ? (revenue - cpmSum / 1000) / revenue : null
+  } : null;
+  return { ...rates, reserved, unpriced, tracked, cost, profit, margin: spend && profit != null ? profit / spend : null };
 }

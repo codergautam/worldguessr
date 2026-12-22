@@ -190,7 +190,7 @@ main.wrap { padding: 36px 0 54px }
 .profitCards small { display: block; margin-top: 6px }
 .comparison { display: grid; grid-template-columns: minmax(310px, 1fr) minmax(0, 1.85fr); gap: 20px; align-items: start }
 .comparison .line { flex-wrap: wrap; gap: 10px }
-.comparison :is(small,.import) { display: inline-flex; gap: 6px; align-items: center }
+.comparison small { display: inline-flex; gap: 6px; align-items: center }
 .comparison small svg { width: 14px; height: 14px }
 .comparison form label { display: block; margin: 22px 0 0; font-size: 13px; font-weight: 490 }
 .comparison form label > div { display: flex; gap: 8px; align-items: center; color: var(--muted); border: 1px solid #d7deea; border-radius: 8px; padding: 0 12px; margin-top: 7px }
@@ -199,9 +199,6 @@ main.wrap { padding: 36px 0 54px }
 .comparison form .line:last-child { margin-top: 24px }
 .comparison p, .comparison [role=status], .page .formula { font-size: 12px; color: var(--muted); margin-top: 7px }
 .page .formula { margin-top: 18px }
-.comparison .import { position: relative; color: var(--blue); cursor: pointer; font-weight: 470; font-size: 13px }
-.import input { position: absolute; opacity: 0; inset: 0; width: 100%; cursor: pointer }
-.import:focus-within { outline: 2px solid var(--blue) }
 .bidTable { overflow: auto }
 .bidTable td:first-child { font-weight: 480; white-space: normal; overflow-wrap: anywhere; min-width: 96px }
 .bidTable td div { display: flex; align-items: center; justify-content: flex-end; gap: 14px }

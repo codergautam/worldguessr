@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isIPv6, SocketAddress } from 'node:net';
 import { clientIp, createIpLimiter } from '../serverUtils/ipThrottle.js';
+import { cachedSample, recordBidSample } from '../serverUtils/bannerBids.js';
 import Campaign from '../models/Campaign.js';
 import { BannerInventory, BannerNetworkDay, BannerTicket } from '../models/BannerInventory.js';
 import { dateKey, sizes, summary, otherWideSize } from '../shared/campaigns.js';
+import { playwireRates } from '../shared/campaignProfit.js';
 import { countryCode, blankReasons, deliveryLabels } from '../shared/bannerDelivery.js';
 import { recordOutbid } from './outbidDiagnostics.js';
 
@@ -57,7 +59,8 @@ async function reserve(campaigns, date, now, token, country) {
       ...active(date, country, c.delivery, c.size), _id: c._id, __v: c.__v,
       $expr: { $lt: [{ $add: [{ $sum: '$days.impressions' }, { $size: live }] }, target] }
     }, [{ $set: { holds: { $concatArrays: [live, [{ token, expires }]] } } }],
-    { projection: { image: 1, destination: 1, client: 1, delivery: 1, size: 1, __v: 1 }, timestamps: false }).lean();
+    { projection: { image: 1, destination: 1, client: 1, delivery: 1, size: 1, __v: 1,
+      ...(c.delivery === 'sweep' && { comparison: 1 }) }, timestamps: false }).lean();
     if (ad) return ad;
   }
 }
@@ -73,15 +76,24 @@ async function countView(ticket, now) {
       clicks: { $ifNull: [location + '.clicks', 0] }
     } }] }
   }] };
+  // Seed legacy views once, using the same rounding as a first mode switch.
+  const previous = { $sum: '$days.impressions' };
+  const legacyBlanks = ticket.delivery === 'backfill' ? previous : { $floor: { $add: [0.5,
+    { $divide: [{ $multiply: [previous, { $ifNull: ['$comparison.backfill', 0] }] }, 100] }
+  ] } };
+  const source = ticket.delivery === 'outbid' ? 'opportunity.bids' : 'opportunity.sweeps';
+  const add = (key, n) => ({ $add: [{ $ifNull: ['$' + key, 0] }, n] });
   const result = await Campaign.updateOne({
     ...active(date, country, ticket.delivery, ticket.size), _id: campaign, __v: version,
     holds: { $elemMatch: { token, expires: { $gt: now } } },
     $expr: { $lt: [{ $sum: '$days.impressions' }, '$cap'] }
   }, [{ $set: {
     holds: { $filter: { input: '$holds', as: 'hold', cond: { $ne: ['$$hold.token', token] } } },
-    ...(!ticket.direct && { backfillImpressions: { $cond: [
-      { $isNumber: '$backfillImpressions' }, { $add: ['$backfillImpressions', 1] }, '$$REMOVE'
-    ] } }),
+    backfillImpressions: { $add: [{ $ifNull: ['$backfillImpressions', legacyBlanks] }, ticket.direct ? 0 : 1] },
+    ...(ticket.direct && ticket.opportunityCpm != null && {
+      [source]: add(source, 1),
+      'opportunity.cpmSum': add('opportunity.cpmSum', ticket.opportunityCpm)
+    }),
     days: { $cond: [
       { $in: [date, '$days.date'] },
       { $map: { input: '$days', as: 'day', in: { $cond: [{ $eq: ['$$day.date', date] }, increment, '$$day'] } } },
@@ -105,6 +117,7 @@ export async function delivery(req, res) {
     return BannerInventory.updateOne({ _id }, { $inc: inc }, { upsert: true });
   };
   if (req.method !== 'POST') return res.sendStatus(405);
+  if (action === 'bidSample') return res.json({ ok: await recordBidSample(req.body, network(req)) });
   const country = countryCode(req.headers?.['cf-ipcountry']);
   // Older tabs don't check hosted image dimensions before clearing a retained ad.
   // The version check in reserve binds the offer to this same creative.
@@ -126,6 +139,9 @@ export async function delivery(req, res) {
         } else if (modes[size] !== 'sweep') modes[size] = c.delivery;
       }
     }
+    // Warm the price cache before a sweep reservation, without waiting for it.
+    const sweep = Object.keys(modes).find(size => modes[size] === 'sweep');
+    if (sweep) cachedSample(sweep);
     return res.json(modes);
   }
   const offer = async (list, key, region, direct, slotSize) => {
@@ -148,7 +164,9 @@ export async function delivery(req, res) {
     const fields = { state: 'offered', campaign: ad._id, version: ad.__v, delivery: ad.delivery, size: ad.size, slotSize,
       nextAt: new Date(Date.now() + 1000) };
     if (direct) {
-      await BannerTicket.create({ ...fields, direct: true, _id: key, date, country: region, expires: new Date(+now + 15000) });
+      const comparison = ad.size === slotSize ? ad.comparison : { netRpm: ad.comparison?.netRpm };
+      const opportunityCpm = ad.delivery === 'outbid' ? req.body.bid : playwireRates(comparison, cachedSample(slotSize)).rpm;
+      await BannerTicket.create({ ...fields, direct: true, opportunityCpm, _id: key, date, country: region, expires: new Date(+now + 15000) });
     } else {
       await BannerTicket.updateOne({ _id: key }, { $set: fields });
       await count(region, { offered: 1 }, slotSize);

@@ -6,6 +6,7 @@ import { sizes, dateKey, daysBetween, offsetDay, isHostedUrl, otherWideSize } fr
 import { validComparison } from '../shared/campaignProfit.js';
 import { automaticDelivery, canBackfill } from '../shared/bannerDelivery.js';
 import { BannerInventory } from '../models/BannerInventory.js';
+import { bidderSamples } from '../serverUtils/bannerBids.js';
 
 function validDate(date) {
   return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
@@ -68,6 +69,7 @@ export default async function handler(req, res) {
     return fail(403, 'Sign in with a WorldGuessr admin account to manage campaigns.');
   }
   if (action === 'list') return res.json(await Campaign.find().select('-image -destination -reportKey -days.countries -inventoryBaseline').sort({ createdAt: -1 }).lean());
+  if (action === 'bidders') return res.json(await bidderSamples());
   if (action === 'inventory') {
     const today = dateKey(Date.now());
     const days = await BannerInventory.find({ _id: { $gte: offsetDay(today, -30), $lte: today } }).sort({ _id: 1 }).lean();
