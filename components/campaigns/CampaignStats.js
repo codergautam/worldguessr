@@ -5,7 +5,7 @@ import { LuCalendarDays, LuChevronDown, LuEye, LuGlobe, LuMousePointerClick, LuP
 import { Chart, CategoryScale, LinearScale, PointElement, LineElement, BarElement, BarController, Tooltip } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import config from '@/clientConfig';
-import { dailyReport, dateKey, offsetDay, summary, totals, otherWideSize } from '@/shared/campaigns';
+import { dailyReport, dateKey, offsetDay, summary, totals } from '@/shared/campaigns';
 import { countryName, countryRows, countryTotals } from '@/shared/bannerDelivery';
 import s from './campaigns.module.css';
 
@@ -207,8 +207,7 @@ export function CampaignStats({ c }) {
           <dt>Budget</dt><dd>{usd(budget)}</dd>
           <dt>Remaining</dt><dd>{usd(Math.max(0, budget - spend))}</dd>
           <dt>CPM</dt><dd>{usd(c.cpm)}</dd>
-          <dt>Banner size</dt><dd>{c.size.replace('x', ' × ')}
-            {c.scaleWide && !['manual', 'measure'].includes(c.delivery) && ' and ' + otherWideSize(c.size).replace('x', ' × ')}</dd>
+          <dt>Banner size</dt><dd>{c.size.replace('x', ' × ')}</dd>
         </dl>
       </section>
       <section className={s.box}>
