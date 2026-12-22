@@ -1,4 +1,5 @@
 import config from '../../clientConfig';
+import { isHostedUrl } from '../../shared/campaigns';
 
 const demo = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_CAMPAIGN_DEMO === 'true';
 
@@ -6,7 +7,7 @@ export async function sendDelivery(action, data) {
   const api = demo ? 'http://127.0.0.1:4317' : config().apiUrl;
   const res = await fetch(api + '/api/bannerDelivery', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit',
-    referrerPolicy: 'no-referrer', keepalive: action === 'click', body: JSON.stringify({ action, ...data })
+    referrerPolicy: 'no-referrer', keepalive: action === 'click', body: JSON.stringify({ action, ...data, supportsHosted: true })
   });
   if (res.ok) return res.json();
 }
@@ -185,12 +186,15 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
         if (!data.image || !data.destination) return stop();
         destination = data.destination;
         const img = document.createElement('img');
+        const hosted = isHostedUrl(data.image);
+        if (hosted) link.target = '_top';
+        img.referrerPolicy = 'no-referrer';
         img.alt = 'Advertisement · ' + data.client;
         img.width = 728;
         img.height = 90;
         img.onerror = stop;
         img.onload = () => {
-          if (!valid()) return stop();
+          if (!valid() || (hosted && (img.naturalWidth !== 728 || img.naturalHeight !== 90))) return stop();
           if (retained()) {
             if (!previous.visible() || previous.visibleMs < 30000) return stop();
             forgetFill();
@@ -211,6 +215,7 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
         };
         link.append(img);
         img.src = data.image;
+        if (hosted) img.decode?.().catch(stop);
       };
       let destination;
       const link = document.createElement('a');

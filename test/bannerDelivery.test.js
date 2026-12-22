@@ -101,6 +101,32 @@ function stack(covered = false) {
 
 describe('incremental banner lifecycle', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it.each([728, 320])('checks a hosted image of width %i before releasing a retained ad', async width => {
+    vi.useFakeTimers();
+    const s = stack();
+    const image = 'https://cdn.example.org/serve/?cid=5';
+    const destination = 'https://example.org/visit?bta=42&nci=1';
+    s.send.mockResolvedValueOnce({ token: 'one' }).mockResolvedValueOnce({ image, destination });
+    s.paid();
+    await vi.advanceTimersByTimeAsync(31000);
+    s.unit.isEmpty = true;
+    s.request(); s.render(true, false);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(s.img).toMatchObject({ src: image, referrerPolicy: 'no-referrer' });
+    Object.assign(s.img, { naturalWidth: width, naturalHeight: 90 });
+    s.img.onload();
+    await vi.advanceTimersByTimeAsync(1200);
+    if (width === 728) {
+      expect(s.pubads.clear).toHaveBeenCalledOnce();
+      expect(s.host.append.mock.calls[0][0]).toMatchObject({ href: destination, target: '_top' });
+      expect(s.send).toHaveBeenLastCalledWith('view', { token: 'one' });
+    } else {
+      expect(s.pubads.clear).not.toHaveBeenCalled();
+      expect(s.host.append).not.toHaveBeenCalled();
+      expect(s.send).toHaveBeenCalledTimes(2);
+    }
+    s.stop();
+  });
   it('does not compete with a fill, an unknown response, or a late empty from a previous slot', async () => {
     vi.useFakeTimers();
     const s = stack();

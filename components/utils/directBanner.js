@@ -1,6 +1,7 @@
 import { sendDelivery } from './bannerDelivery';
 import { usdCpm } from './adRevenue';
 import { sweepVideoUnits } from './playwire';
+import { isHostedUrl } from '../../shared/campaigns';
 
 // Share one lookup across mounts. A slow or unavailable API must never block RAMP.
 let lookup, expires = 0;
@@ -95,12 +96,13 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
       if (!current() || released) return;
       if (!ad?.token || !ad.image || !ad.destination || !eligible() || document.hidden) return fail();
       const img = new Image();
+      img.referrerPolicy = 'no-referrer';
       img.src = ad.image;
       await img.decode();
       if (!current() || released) return;
       if (document.hidden || !eligible() || img.naturalWidth + 'x' + img.naturalHeight !== size || occupied()) return fail();
       const link = document.createElement('a');
-      link.target = '_blank';
+      link.target = isHostedUrl(ad.image) ? '_top' : '_blank';
       link.rel = 'sponsored noopener noreferrer';
       link.style.display = img.style.display = 'block';
       img.alt = 'Advertisement · ' + ad.client;

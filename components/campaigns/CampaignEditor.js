@@ -21,7 +21,8 @@ export function Dialog({ title, close, children }) {
   </dialog>;
 }
 
-function HostedPreview({ image, destination }) {
+function HostedPreview({ image, destination, size }) {
+  const [width, height] = size.split('x').map(Number);
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   if (error) return <p className={s.full + ' ' + s.error} role="alert">{error}</p>;
@@ -30,22 +31,22 @@ function HostedPreview({ image, destination }) {
     <button type="button" className={s.secondary} onClick={() => setShow(true)}>Preview</button>
   </div>;
   return <a className={s.full} target="_top" href={destination} rel="sponsored noreferrer">
-    <Image unoptimized loading="eager" src={image} width={728} height={90} alt="Banner preview" referrerPolicy="no-referrer"
+    <Image unoptimized loading="eager" src={image} width={width} height={height} alt="Banner preview" referrerPolicy="no-referrer"
       style={{ maxWidth: '100%', height: 'auto', border: 0 }}
       ref={img => {
         // Site error tracking can stop resource errors before onError fires.
         img?.decode?.().catch(() => { if (img.isConnected) setError('Could not load the hosted banner.'); });
       }}
       onLoad={({ currentTarget: img }) => {
-        if (img.naturalWidth !== 728 || img.naturalHeight !== 90) setError('The hosted banner must be 728 × 90.');
+        if (img.naturalWidth !== width || img.naturalHeight !== height) setError(`The hosted banner must be ${width} × ${height}.`);
       }} />
   </a>;
 }
 
 export function Editor({ campaign, close, submit }) {
   const start = dateKey(Date.now());
-  // Keep the preview URL separate so trying a delivery mode neither loads nor discards it.
-  const [hostedImage, setHostedImage] = useState(() => isHostedUrl(campaign?.image) ? campaign.image : '');
+  const [hosted, setHosted] = useState(() => !campaign?.image?.startsWith('data:'));
+  const [urls, setUrls] = useState(() => isHostedUrl(campaign?.image) ? { [campaign.size]: campaign.image } : {});
   const [uploads, setUploads] = useState(() => campaign?.image?.startsWith('data:') ? { [campaign.size]: campaign.image } : {});
   const [input, setInput] = useState(() => {
     const defaults = { name: '', client: '', size: sizes[0], start, end: offsetDay(start, 29), cap: '', cpm: '', destination: '', delivery: 'manual' };
@@ -58,14 +59,14 @@ export function Editor({ campaign, close, submit }) {
   const automatic = automaticDelivery(input.delivery);
   const fixedSize = ['measure', 'backfill'].includes(input.delivery);
   const size = fixedSize ? '728x90' : input.size;
-  const image = uploads[size] || '';
-  const hosted = input.delivery === 'measure' && (!!hostedImage || !image);
+  const image = (hosted ? urls : uploads)[size] || '';
+  const needsDestination = automatic || (hosted && !!image);
   const duration = daysBetween(input.start, input.end) + 1;
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try { await submit({
-      ...input, size, image: hosted ? hostedImage : image, cap: Number(input.cap), cpm: Number(input.cpm),
+      ...input, size, image, cap: Number(input.cap), cpm: Number(input.cpm),
       allowedCountries: automatic ? regions.trim().toUpperCase().split(/[,\s]+/).filter(Boolean) : undefined,
       allAges: automatic && event.currentTarget.elements.allAges.checked
     }); }
@@ -101,26 +102,23 @@ export function Editor({ campaign, close, submit }) {
         <label>Banner size<select value={size} onChange={field('size').onChange} disabled={fixedSize || (automatic && !!campaign?.days.length)}>{sizes.map(size => <option key={size} value={size}>{size.replace('x', ' × ')}</option>)}</select></label>
         {!!campaign?.days.length && <small className={s.full}>Delivery is locked after the first recorded impression.</small>}
         {input.delivery === 'measure' && <p className={s.full}>Measure available 728 × 90 inventory without showing an ad or charging the client.</p>}
-        {hosted && <>
-          <label className={s.full}>Hosted image URL <small>Optional</small>
-            <input type="url" placeholder="https://" value={hostedImage} onChange={e => setHostedImage(e.target.value)} />
-          </label>
-          {hostedImage && <>
-            <label className={s.full}>Destination<input required type="url" placeholder="https://" {...field('destination')} /></label>
-            {isHostedUrl(hostedImage) && isHostedUrl(input.destination) &&
-              <HostedPreview key={hostedImage + ' ' + input.destination} image={hostedImage} destination={input.destination} />}
-          </>}
-        </>}
-        {input.delivery !== 'measure' && hostedImage && <small className={s.full + ' ' + s.note}>
-          {automatic && !image ? 'Upload a banner to use this mode.' : 'Saving will replace the hosted preview.'} Switch back to Measure only to keep the hosted URL.
-        </small>}
-        {input.delivery !== 'measure' && (image ? <div className={s.full + ' ' + s.line}>
+        <div className={s.full + ' ' + s.tabs} role="group" aria-label="Banner source">
+          <button type="button" aria-pressed={hosted} onClick={() => { setHosted(true); setError(''); }}>Hosted URL</button>
+          <button type="button" aria-pressed={!hosted} onClick={() => { setHosted(false); setError(''); }}>Upload</button>
+        </div>
+        {hosted ? <label className={s.full}>Hosted image URL {!automatic && <small>Optional</small>}
+          <input type="url" required={automatic} placeholder="https://" value={image} onChange={e => setUrls({ ...urls, [size]: e.target.value })} />
+        </label> : image ? <div className={s.full + ' ' + s.line}>
           <div role="img" aria-label="Banner preview" className={s.thumb} style={{ backgroundImage: `url("${image}")` }} />
           <button type="button" className={s.secondary} onClick={() => setUploads({ ...uploads, [size]: '' })}>Remove</button>
         </div> : <label className={s.upload + ' ' + s.full}><LuImagePlus />Upload banner
           <small>{automatic ? 'Required' : 'Optional'} · {size} · PNG, JPEG or WebP</small>
           <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
-        </label>)}
+        </label>}
+        {(input.delivery !== 'measure' || needsDestination) && <label className={s.full}>Destination {!needsDestination && <small>Optional</small>}
+          <input required={needsDestination} type="url" placeholder="https://" {...field('destination')} /></label>}
+        {hosted && isHostedUrl(image) && isHostedUrl(input.destination) &&
+          <HostedPreview key={size + ' ' + image + ' ' + input.destination} size={size} image={image} destination={input.destination} />}
         {automatic && <>
           <label className={s.full}>Approved countries
             <input required value={regions} onChange={e => setRegions(e.target.value)} placeholder="Two-letter codes, separated by commas" />
@@ -134,7 +132,6 @@ export function Editor({ campaign, close, submit }) {
               ? 'Beat the highest visible header bid on new slots. Google’s final price is hidden, so revenue can fall.' + (size === '728x90' ? ' Also fills empty game slots.' : '')
               : 'Activate after review to serve only on empty Playwire slots.'}</small>
         </>}
-        {input.delivery !== 'measure' && <label className={s.full}>Destination {!automatic && <small>Optional</small>}<input required={automatic} type="url" placeholder="https://" {...field('destination')} /></label>}
       </div>
       {error && <p className={s.error} role="alert">{error}</p>}
       <div className={s.actions}>

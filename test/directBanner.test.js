@@ -18,8 +18,11 @@ describe('direct campaign delivery', () => {
     for (const size of ['728x90', '320x50', '300x250']) {
       const input = { ...ad, delivery, size };
       expect(validateCampaign(input, [])).toBeUndefined();
-      for (const invalid of [{ allAges: false }, { image: 'https://example.org/tag' }, { allowedCountries: [] }, { destination: '' }]) {
+      const hosted = { ...input, image: 'https://example.org/tag?cid=123' };
+      expect(validateCampaign(hosted, [])).toBeUndefined();
+      for (const invalid of [{ allAges: false }, { image: 'http://example.org/tag' }, { allowedCountries: [] }, { destination: '' }]) {
         expect(validateCampaign({ ...input, ...invalid }, [])).toBeTruthy();
+        expect(validateCampaign({ ...hosted, ...invalid }, [])).toBeTruthy();
       }
     }
   });
@@ -35,6 +38,10 @@ describe('direct campaign delivery', () => {
     };
     expect(await post({ action: 'modes' })).toEqual({ '320x50': 'outbid' });
     expect(find.mock.calls[0][0]).toMatchObject({ allowedCountries: { $in: ['*', 'CA'] }, allAges: true, paused: false });
+    const url = 'https://cdn.example.org/serve/?cid=5';
+    expect(find.mock.calls[0][0].image.test(url)).toBe(false);
+    await post({ action: 'modes', supportsHosted: true });
+    expect(find.mock.calls[1][0].image.test(url)).toBe(true);
     const body = { action: 'direct', size: ad.size, mode: 'outbid', country: 'US' };
     for (const bid of [undefined, null, '1', 0, -1, Infinity, 1.5, 1.51]) {
       expect((await post({ ...body, bid })).token).toBeUndefined();

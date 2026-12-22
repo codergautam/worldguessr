@@ -189,14 +189,17 @@ describe('campaign delivery', () => {
       expect(validateCampaign({ ...ad, allowedCountries }, [])).toBeUndefined();
     }
   });
-  it('only stores HTTPS hosted banners as measurement drafts', () => {
+  it('accepts hosted images in every mode but still validates links, size and audience', () => {
     const ad = { ...input, delivery: 'measure', image: 'https://cdn.example.org/serve/?cid=5' };
     expect(validateCampaign(ad, [])).toBeUndefined();
+    expect(validateCampaign({ ...ad, delivery: 'manual' }, [])).toBeUndefined();
+    expect(validateCampaign({ ...ad, delivery: 'backfill', allAges: true, allowedCountries: ['CA'] }, [])).toBeUndefined();
     for (const patch of [
       { image: 'http://cdn.example.org/img' }, { image: 'https://name:pass@example.org' },
       { image: '<img src=x>' }, { image: 'https://example.org/" onerror="bad' },
       { destination: '' }, { destination: 'javascript:test' }, { size: '320x50' },
-      { delivery: 'manual' }, { delivery: 'backfill', allAges: true, allowedCountries: ['*'] }
+      { delivery: 'backfill', allAges: false, allowedCountries: ['CA'] },
+      { delivery: 'backfill', allAges: true, allowedCountries: ['CA'], size: '320x50' }
     ]) expect(validateCampaign({ ...ad, ...patch }, [])).toBeTruthy();
   });
 });
@@ -250,9 +253,11 @@ describe('client reports', () => {
     const ad = { ...input, delivery: 'measure', image: 'https://cdn.example.org/serve/?cid=5',
       destination: 'https://example.org/visit?bta=42&nci=1' };
     const args = { id: c.id, secret: 'admin', version: 0, action: 'edit' };
-    for (const name of ['Draft', 'Renamed']) {
-      const response = await post({ ...args, input: { ...ad, name } });
-      expect(response.data.toObject()).toMatchObject({ ...ad, name, paused: true, allAges: false });
+    for (const delivery of ['measure', 'manual', 'backfill', 'sweep', 'outbid', 'measure']) {
+      const allAges = !['measure', 'manual'].includes(delivery);
+      if (allAges) c.paused = false;
+      const response = await post({ ...args, input: { ...ad, delivery, allAges, allowedCountries: ['CA'] } });
+      expect(response.data.toObject()).toMatchObject({ ...ad, delivery, paused: true, allAges });
     }
     expect(fetch).not.toHaveBeenCalled();
   });

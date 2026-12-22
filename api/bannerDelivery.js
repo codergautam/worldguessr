@@ -52,7 +52,7 @@ async function reserve(campaigns, date, now, token, country) {
     const { impressions, target } = summary(c, date);
     if (impressions >= target || !/^https:\/\//i.test(c.destination)) continue;
     const ad = await Campaign.findOneAndUpdate({
-      ...active(date, country, c.delivery, c.size), _id: c._id, __v: c.__v, image: /^data:image\//i,
+      ...active(date, country, c.delivery, c.size), _id: c._id, __v: c.__v,
       $expr: { $lt: [{ $add: [{ $sum: '$days.impressions' }, { $size: live }] }, target] }
     }, [{ $set: { holds: { $concatArrays: [live, [{ token, expires }]] } } }],
     { projection: { image: 1, destination: 1, client: 1, delivery: 1, size: 1, __v: 1 }, timestamps: false }).lean();
@@ -99,7 +99,10 @@ export async function delivery(req, res) {
   };
   if (req.method !== 'POST') return res.sendStatus(405);
   const country = countryCode(req.headers?.['cf-ipcountry']);
-  const candidates = (country, mode, size) => Campaign.find(active(date, country, mode, size))
+  // Older tabs don't check hosted image dimensions before clearing a retained ad.
+  // The version check in reserve binds the offer to this same creative.
+  const image = req.body?.supportsHosted === true ? /^(?:data:image\/|https:\/\/)/i : /^data:image\//i;
+  const candidates = (country, mode, size) => Campaign.find({ ...active(date, country, mode, size), image })
     .select('delivery size start end cap cpm destination days.date days.impressions days.clicks __v').lean();
   if (action === 'modes') {
     // A hint for new slots only. Recheck eligibility at reservation and view.
