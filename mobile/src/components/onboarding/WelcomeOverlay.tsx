@@ -123,8 +123,7 @@ export default function WelcomeOverlay({ visible, onModeSelected, onSkip }: Prop
         experimentalBlurMethod="dimezisBlurView"
         style={StyleSheet.absoluteFill}
       />
-      {/* Web's rgba(0,0,0,0.62) over the blur; also keeps the copy legible
-          if Android blur degrades. */}
+      {/* Keep the copy legible even when Android renders without blur. */}
       <Animated.View style={[styles.tintScrim, { opacity: exit }]} pointerEvents="none" />
       <Animated.ScrollView
         style={[styles.scrollWrap, { opacity: exit }]}
@@ -253,7 +252,7 @@ const styles = StyleSheet.create({
   },
   tintScrim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
   },
   scrollWrap: {
     flex: 1,
@@ -279,7 +278,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 24,
   },
   desc: {
-    color: 'rgba(255, 255, 255, 0.82)',
+    color: colors.white,
     fontFamily: 'Lexend',
     textAlign: 'center',
     maxWidth: 560,
@@ -339,7 +338,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.25)',
   },
   modeBtnClassic: {
-    borderColor: 'rgba(255, 255, 255, 0.28)',
+    borderColor: 'rgba(255, 255, 255, 0.4)',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   modeBtnClassicPressed: {
@@ -401,15 +400,15 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   modeSub: {
-    color: 'rgba(255, 255, 255, 0.65)',
+    color: 'rgba(255, 255, 255, 0.9)',
     fontSize: 13,
     fontFamily: 'Lexend',
   },
   modeSubRecommended: {
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: colors.white,
   },
   skip: {
-    color: 'rgba(255, 255, 255, 0.55)',
+    color: 'rgba(255, 255, 255, 0.85)',
     fontSize: 16,
     fontFamily: 'Lexend',
     paddingVertical: 8,
