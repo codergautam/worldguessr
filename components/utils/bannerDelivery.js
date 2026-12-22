@@ -43,25 +43,30 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
     // RAMP increments refreshes when bidding starts. A counted banner can
     // stay clickable until slotRequested, but never start a new ad mid-bid.
     let counted = false;
-    const free = () => {
+    const blocked = () => {
+      if (!inGameAtRender || !inGame()) return 'outsideGame';
+      if (!container.isConnected || current(slot) !== unit || unit.imps !== imps
+          || (!counted && unit.refreshes !== refreshes)) return 'auction';
+      if (unit.isEmpty !== true) return 'notEmpty';
+      if (unit.rules?.refresh?.blankAdSetting !== 'next') return 'refreshRule';
+      if (ramp.settings.roadblockActive) return 'roadblock';
       const house = (ramp.activeConfig || ramp.settings.config || ramp.configurations)?.houseAds;
-      return container.isConnected && inGame()
-        && current(slot) === unit && unit.imps === imps && (counted || unit.refreshes === refreshes) && unit.isEmpty === true
-        && unit.rules?.refresh?.blankAdSetting === 'next' && !ramp.settings.roadblockActive
-        && house && !Array.isArray(house) && !house['728x90']
-        && !container.querySelector('iframe, img, video, canvas, object, embed, a[href]');
+      if (!house || Array.isArray(house)) return 'unknownHouse';
+      if (house['728x90']) return 'house';
+      const content = container.querySelector('iframe, img, video, canvas, object, embed, a[href]');
+      if (content) return content.tagName === 'IFRAME' ? 'iframe' : 'creative';
     };
     // Allow the SDK's own render listener to finish, including house ads.
     const run = { slot };
     active = run;
     Promise.resolve().then(async () => {
       if (active !== run) return;
-      const candidate = inGameAtRender && !!free();
-      const reply = await send('blank', { candidate });
-      if (!candidate || active !== run || !reply?.token || !free()) return;
+      const reason = blocked();
+      const reply = await send('blank', { candidate: !reason, reason: reason || 'eligible' });
+      if (reason || active !== run || !reply?.token || blocked()) return;
       const token = reply.token;
       let timer, observation, since, step = 'offer';
-      const valid = () => active === run && free();
+      const valid = () => active === run && !blocked();
       const visible = () => {
         if (observation.isVisible !== false) return true;
         // Chromium counts the transparent navbar over the slot as covering it.

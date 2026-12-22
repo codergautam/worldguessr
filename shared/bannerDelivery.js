@@ -1,4 +1,4 @@
-import { daysBetween, offsetDay, dateKey } from './campaigns.js';
+import { daysBetween, offsetDay, dateKey, summary } from './campaigns.js';
 
 // Only general-audience banners can use this placement. Restricted campaigns
 // remain measurement-only until there's verified age and territory eligibility.
@@ -7,12 +7,49 @@ export function canBackfill(c) {
     && !!c.image && !!c.destination && /^https:\/\//i.test(c.destination);
 }
 
+export const blankReasons = {
+  eligible: 'Eligible', outsideGame: 'Queue or onboarding', auction: 'Auction or slot changed',
+  notEmpty: 'Playwire no longer empty', refreshRule: 'Playwire refresh rule', roadblock: 'Playwire roadblock',
+  unknownHouse: 'House ad settings unavailable', house: 'House ad configured', iframe: 'Iframe present', creative: 'Other ad content'
+};
+
+export const inventoryFields = ['blanks', 'candidates', 'viewable', 'offered', 'impressions'];
+
+// Keep the sitewide counters intact when a campaign starts measuring partway through a UTC day.
+export function inventorySince(rows, baseline) {
+  if (!baseline) return rows;
+  const subtract = (current, previous, keys) => Object.fromEntries(keys.map(key =>
+    [key, Math.max(0, (current?.[key] || 0) - (previous?.[key] || 0))]));
+  return rows.filter(row => row._id >= baseline._id).map(row => row._id !== baseline._id ? row : {
+    _id: row._id,
+    ...subtract(row, baseline, inventoryFields),
+    reasons: subtract(row.reasons, baseline.reasons, Object.keys(blankReasons)),
+    countries: Object.fromEntries(Object.entries(row.countries || {}).map(([code, counts]) =>
+      [code, subtract(counts, baseline.countries?.[code], inventoryFields)]))
+  });
+}
+
 export function inventorySummary(rows, today = dateKey(Date.now())) {
   const first = rows[0]?._id;
   const days = first ? Math.max(0, Math.min(7, daysBetween(first, today) - 1)) : 0;
   const start = offsetDay(today, -days);
   const count = rows.reduce((n, r) => n + (r._id >= start && r._id < today ? r.viewable : 0), 0);
   return { days, average: days ? Math.round(count / days) : null, month: days ? Math.round(count * 30 / days) : null };
+}
+
+// Inventory arrives in UTC date order. Like delivery, carry unmet goals forward,
+// but never use an earlier day's excess slots to meet a later day's target.
+export function inventoryRevenue(campaign, rows, today = dateKey(Date.now())) {
+  let start, views = 0, todayViews = 0;
+  for (const row of rows) {
+    if (row._id < campaign.start || row._id > campaign.end || row._id > today) continue;
+    start ||= row._id;
+    const { target, impressions } = summary(campaign, row._id);
+    const added = Math.min(row.viewable || 0, Math.max(0, target - impressions - views));
+    views += added;
+    if (row._id === today) todayViews = added;
+  }
+  return { start, today: todayViews * campaign.cpm / 1000, total: views * campaign.cpm / 1000 };
 }
 
 const regions = typeof Intl.DisplayNames === 'function' && new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });

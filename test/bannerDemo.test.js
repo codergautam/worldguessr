@@ -2,6 +2,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import { createSimulator, examples } from '../scripts/banner-demo/campaign.js';
 import { observeFill } from '../scripts/banner-demo/observeFill.js';
 import { dailyReport, summary, totals } from '../shared/campaigns.js';
+import { inventoryRevenue, inventorySince } from '../shared/bannerDelivery.js';
 import { estimateProfit, validComparison } from '../shared/campaignProfit.js';
 import handler, { validateCampaign } from '../api/campaigns.js';
 import Campaign from '../models/Campaign.js';
@@ -89,6 +90,36 @@ describe('direct campaign comparison', () => {
       { sample: { ...sample, bidders: [...sample.bidders, sample.bidders[0]] } }]) {
       expect(validComparison({ ...good, ...invalid }, '728x90')).toBe(false);
     }
+  });
+});
+
+describe('measure-only inventory revenue', () => {
+  it('subtracts the snapshot once, including country counts, without changing sitewide history', () => {
+    const baseline = { _id: today, blanks: 20, candidates: 6, viewable: 4, countries: { CA: { viewable: 4 } } };
+    const rows = [{ _id: '2026-12-20', viewable: 70 },
+      { _id: today, blanks: 27, candidates: 9, viewable: 6, countries: { CA: { viewable: 5 }, FR: { viewable: 1 } } },
+      { _id: '2026-12-22', viewable: 7 }];
+    const result = inventorySince(rows, baseline);
+    expect(result).toHaveLength(2);
+    expect(result[0]).toMatchObject({ blanks: 7, candidates: 3, viewable: 2, countries: { CA: { viewable: 1 }, FR: { viewable: 1 } } });
+    expect(result[1]).toEqual(rows[2]);
+    expect(inventorySince(rows)[1].countries.CA.viewable).toBe(5);
+  });
+  it('values only viewable slots inside the campaign without adding spend', () => {
+    const c = { ...input, delivery: 'measure', days: [] };
+    const rows = [{ _id: '2026-12-20', viewable: 1000 }, { _id: today, blanks: 7000, candidates: 460, viewable: 280 },
+      { _id: '2026-12-22', viewable: 500 }];
+    expect(inventoryRevenue(c, rows, today)).toEqual({ start: today, today: 0.42, total: 0.42 });
+    expect(summary(c, today).spend).toBe(0);
+    expect(inventoryRevenue(c, [], today).total).toBe(0);
+  });
+  it('uses cumulative daily pacing, allows catch-up and stops at the goal and end date', () => {
+    const c = { ...input, delivery: 'measure', end: '2026-12-23', cap: 3000, cpm: 2, days: [] };
+    const rows = [{ _id: today, viewable: 5000 }, { _id: '2026-12-22', viewable: 100 },
+      { _id: '2026-12-23', viewable: 4000 }, { _id: '2026-12-24', viewable: 800 }];
+    expect(inventoryRevenue(c, rows, '2026-12-22')).toEqual({ start: today, today: 0.2, total: 2.2 });
+    expect(inventoryRevenue(c, rows, '2026-12-23')).toEqual({ start: today, today: 3.8, total: 6 });
+    expect(inventoryRevenue(c, rows, '2026-12-24')).toEqual({ start: today, today: 0, total: 6 });
   });
 });
 

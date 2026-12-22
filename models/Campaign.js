@@ -20,6 +20,7 @@ const schema = new mongoose.Schema({
   allowedCountries: { type: [String], default: undefined },
   holds: { type: [{ _id: false, token: String, expires: Date }], select: false, default: undefined },
   paused: { type: Boolean, default: false },
+  inventoryBaseline: mongoose.Schema.Types.Mixed,
   reportKey: { type: String, unique: true, sparse: true },
   comparison: new mongoose.Schema({ backfill: Number, netRpm: Number, sample }, { _id: false }),
   days: [{ _id: false, date: String, impressions: Number, clicks: Number, countries: mongoose.Schema.Types.Mixed }]

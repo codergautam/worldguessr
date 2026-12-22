@@ -4,7 +4,7 @@ import { clientIp, createIpLimiter } from '../serverUtils/ipThrottle.js';
 import Campaign from '../models/Campaign.js';
 import { BannerInventory, BannerNetworkDay, BannerTicket } from '../models/BannerInventory.js';
 import { dateKey, summary } from '../shared/campaigns.js';
-import { countryCode } from '../shared/bannerDelivery.js';
+import { countryCode, blankReasons } from '../shared/bannerDelivery.js';
 
 const origins = ['https://www.worldguessr.com', 'https://worldguessr.com'];
 const active = (date, country) => ({
@@ -88,7 +88,7 @@ async function countView(ticket, now) {
 
 export async function delivery(req, res) {
   res.set('Cache-Control', 'private, no-store');
-  const { action, token, candidate } = req.body || {};
+  const { action, token, candidate, reason } = req.body || {};
   const now = new Date();
   const date = dateKey(now);
   const noAd = () => res.json({ ok: false });
@@ -101,7 +101,11 @@ export async function delivery(req, res) {
   if (action === 'blank') {
     if (typeof candidate !== 'boolean') return res.sendStatus(400);
     const country = countryCode(req.headers?.['cf-ipcountry']);
-    await count(country, { blanks: 1, candidates: Number(candidate), viewable: 0, offered: 0, impressions: 0 });
+    const fields = { blanks: 1, candidates: Number(candidate), viewable: 0, offered: 0, impressions: 0 };
+    if (typeof reason === 'string' && Object.hasOwn(blankReasons, reason) && candidate === (reason === 'eligible')) {
+      fields['reasons.' + reason] = 1;
+    }
+    await count(country, fields);
     if (!candidate) return noAd();
     const key = randomUUID();
     await BannerTicket.create({ _id: key, state: 'blank', date, country, nextAt: new Date(+now + 1000), expires: new Date(+now + 25000) });

@@ -110,6 +110,19 @@ describe('incremental banner lifecycle', () => {
     expect(s.host.append).not.toHaveBeenCalled();
     s.stop();
   });
+  it('distinguishes a queue blank from a remaining Playwire iframe', async () => {
+    const s = stack();
+    s.inMatch(false);
+    s.request(); s.render();
+    await Promise.resolve();
+    expect(s.send).toHaveBeenCalledWith('blank', { candidate: false, reason: 'outsideGame' });
+    s.inMatch(true);
+    s.container.querySelector = () => ({ tagName: 'IFRAME' });
+    s.request(); s.render();
+    await Promise.resolve();
+    expect(s.send).toHaveBeenLastCalledWith('blank', { candidate: false, reason: 'iframe' });
+    s.stop();
+  });
   it('cancels an offer still in flight on the next request', async () => {
     vi.useFakeTimers();
     const s = stack();
@@ -319,6 +332,17 @@ describe('banner abuse limits', () => {
   const from = ip => ({ headers: { 'cf-connecting-ip': ip, 'x-forwarded-for': String(Math.random()) } });
   const response = () => ({ set() {}, status(code) { this.code = code; return this; }, send() {},
     sendStatus(code) { this.code = code; }, json(data) { this.data = data; } });
+
+  it('counts only recognized exclusion reasons and still accepts older clients', async () => {
+    const update = vi.spyOn(BannerInventory, 'updateOne').mockResolvedValue({});
+    for (const reason of ['iframe', 'bad.key', undefined]) {
+      await delivery({ method: 'POST', body: { action: 'blank', candidate: false, reason }, headers: {} }, response());
+    }
+    expect(update.mock.calls[0][1].$inc['reasons.iframe']).toBe(1);
+    for (const [, change] of update.mock.calls.slice(1)) {
+      expect(Object.keys(change.$inc).some(k => k.startsWith('reasons.'))).toBe(false);
+    }
+  });
 
   it('identifies a network by the Cloudflare address and the IPv6 /64', () => {
     expect(network(from('203.0.113.9'))).toBe('203.0.113.9');

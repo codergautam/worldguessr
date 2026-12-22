@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 
 const inventory = new mongoose.Schema({
   _id: String, blanks: Number, candidates: Number, viewable: Number, offered: Number, impressions: Number,
-  countries: mongoose.Schema.Types.Mixed
+  countries: mongoose.Schema.Types.Mixed,
+  reasons: mongoose.Schema.Types.Mixed
 }, { versionKey: false });
 
 const ticket = new mongoose.Schema({

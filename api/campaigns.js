@@ -62,7 +62,7 @@ export default async function handler(req, res) {
   if (!secret || typeof secret !== 'string' || !await User.exists({ secret, admin: true })) {
     return fail(403, 'Sign in with a WorldGuessr admin account to manage campaigns.');
   }
-  if (action === 'list') return res.json(await Campaign.find().select('-image -destination -reportKey -days.countries').sort({ createdAt: -1 }).lean());
+  if (action === 'list') return res.json(await Campaign.find().select('-image -destination -reportKey -days.countries -inventoryBaseline').sort({ createdAt: -1 }).lean());
   if (action === 'inventory') {
     const today = dateKey(Date.now());
     const days = await BannerInventory.find({ _id: { $gte: offsetDay(today, -30), $lte: today } }).sort({ _id: 1 }).lean();

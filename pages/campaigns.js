@@ -5,7 +5,7 @@ import { summary, dateKey } from '@/shared/campaigns';
 import { CampaignStats, Shell, Metrics, Status, Delivery, request, demo, dateLabel, number, usd, percent } from '@/components/campaigns/CampaignStats';
 import { Editor, Share, RecordDay, BannerTest } from '@/components/campaigns/CampaignEditor';
 import CampaignProfit, { comparisonFor } from '@/components/campaigns/CampaignProfit';
-import BannerInventory from '@/components/campaigns/BannerInventory';
+import BannerInventory, { LiveInventory } from '@/components/campaigns/BannerInventory';
 import { estimateProfit } from '@/shared/campaignProfit';
 import s from '@/components/campaigns/campaigns.module.css';
 
@@ -139,7 +139,10 @@ export default function Campaigns() {
           <button aria-pressed={showProfit} onClick={() => open(campaign, true)}>Profit &amp; bidders</button>
         </div>
         {showProfit ? <CampaignProfit key={campaign._id + campaign.size} c={campaign} stats={stats} saved={setCampaign} />
-          : <CampaignStats c={campaign} />}
+          : <>
+            {campaign.delivery === 'measure' && campaign.size === '728x90' && <LiveInventory campaign={campaign} />}
+            <CampaignStats c={campaign} />
+          </>}
       </> : !error && <p className={s.empty}>Loading campaigns…</p>}
     {(modal === 'create' || modal === 'edit') && <Editor close={close} campaign={modal === 'edit' ? campaign : null}
       submit={async input => {

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { bindBackfill, sendDelivery } from '@/components/utils/bannerDelivery';
-import { countryRows, countryTotals, countryName, inventorySummary } from '@/shared/bannerDelivery';
+import { blankReasons, countryRows, countryTotals, countryName, inventoryFields as fields, inventorySummary, inventoryRevenue, inventorySince } from '@/shared/bannerDelivery';
 import { dateKey, daysBetween, offsetDay } from '@/shared/campaigns';
-import { CountryFilter, dateLabel, demo, number, request } from './CampaignStats';
+import { CountryFilter, dateLabel, demo, number, request, usd } from './CampaignStats';
 import { Dialog } from './CampaignEditor';
 import s from './campaigns.module.css';
 
@@ -61,20 +61,67 @@ function TestSlot({ refresh }) {
   </>;
 }
 
-const fields = ['blanks', 'candidates', 'viewable', 'offered', 'impressions'];
-
-export default function BannerInventory({ close, campaign }) {
-  const [data, setRows] = useState(null);
-  const [country, setCountry] = useState('');
+function useInventory(campaign) {
+  const [snapshot, setSnapshot] = useState(null);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
   const refresh = () => setTick(n => n + 1);
   useEffect(() => {
     let alive = true;
-    request('inventory').then(data => { if (alive) { setRows(data); setError(''); } })
+    request('inventory').then(data => { if (alive) { setSnapshot({ data, updated: new Date() }); setError(''); } })
       .catch(err => { if (alive) setError(err.message); });
-    return () => { alive = false; };
+    const update = () => { if (!document.hidden) refresh(); };
+    const timer = setInterval(update, 30000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
   }, [tick]);
+  const data = snapshot && inventorySince(snapshot.data, campaign?.inventoryBaseline);
+  return { data, updated: snapshot?.updated, error, refresh };
+}
+
+export function LiveInventory({ campaign }) {
+  const { data, updated, error, refresh } = useInventory(campaign);
+  const today = dateKey(updated || Date.now());
+  const row = data?.find(r => r._id === today);
+  const revenue = inventoryRevenue(campaign, data || [], today);
+  const start = campaign.inventoryBaseline;
+  const reasons = Object.entries(blankReasons).filter(([key]) => key !== 'eligible' && row?.reasons?.[key])
+    .map(([key, label]) => [label, row.reasons[key]]).sort((a, b) => b[1] - a[1]);
+  const excluded = (row?.blanks || 0) - (row?.candidates || 0);
+  const unknown = excluded - reasons.reduce((sum, [, count]) => sum + count, 0);
+  if (unknown > 0) reasons.push(['Reason unavailable', unknown]);
+  return <section className={s.liveInventory} aria-label="Sitewide inventory">
+    <div className={s.line}>
+      <h2>Sitewide inventory today <small>728 × 90 · {start?._id === today && 'Since ' + start.asOf.slice(11, 19) + ' '}UTC</small></h2>
+      <div className={s.filters}>
+        <small>{updated && 'Updated ' + updated.toISOString().slice(11, 19) + ' UTC · '}Every 30s</small>
+        <button className={s.secondary} onClick={refresh}>Refresh</button>
+      </div>
+    </div>
+    {error && <p role="alert" className={s.error}>{error} Trying again…</p>}
+    <div className={s.metrics}>
+      {['Blanks', 'Eligible', 'Viewable'].map((label, i) => <div key={label}>
+        <span className={s.label}>{label}</span><strong>{data ? number(row?.[fields[i]] || 0) : '—'}</strong>
+      </div>)}
+      <div><span className={s.label}>Potential revenue</span><strong>{data ? usd(revenue.today) : '—'}</strong></div>
+    </div>
+    <p>{revenue.start && revenue.start < today && <b>{usd(revenue.total)} potential since {dateLabel(revenue.start)}. </b>}
+      Estimate at {usd(campaign.cpm)} CPM if every viewable slot were billable, up to the pacing limit and before audience filters.</p>
+    {excluded > 0 && <details>
+      <summary>Why {number(excluded)} blanks were excluded</summary>
+      {reasons.map(([label, count]) => <div className={s.line} key={label}><span>{label}</span><b>{number(count)}</b></div>)}
+    </details>}
+    <h2>Campaign results</h2>
+  </section>;
+}
+
+export default function BannerInventory({ close, campaign }) {
+  const { data, error, refresh } = useInventory(campaign);
+  const [country, setCountry] = useState('');
   const countries = countryTotals(data || [], fields);
   const rows = countryRows(data || [], country, fields);
   const { average, month, days } = inventorySummary(rows);
@@ -82,7 +129,7 @@ export default function BannerInventory({ close, campaign }) {
   const dates = rows?.length ? Array.from({ length: Math.min(31, daysBetween(rows[0]._id, today) + 1) }, (_, i) => offsetDay(today, -i)) : [];
   const goal = campaign && Math.ceil(campaign.cap / (daysBetween(campaign.start, campaign.end) + 1));
   return <Dialog title="Unfilled inventory" close={close}>
-    <div className={s.line}><p>In-game · 728 × 90 · UTC</p>
+    <div className={s.line}><p>In-game · 728 × 90 · {campaign?.inventoryBaseline && 'Since ' + dateLabel(campaign.inventoryBaseline._id) + ' ' + campaign.inventoryBaseline.asOf.slice(11, 19) + ' '}UTC</p>
       <div className={s.filters}>
       <CountryFilter countries={countries} value={country} change={setCountry} />
       <button className={s.secondary} onClick={refresh}>Refresh</button>
