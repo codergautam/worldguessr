@@ -80,9 +80,12 @@ export default async function handler(req, res) {
   if (creating || action === 'edit') {
     const error = validateCampaign(input || {}, c.days);
     if (error) return fail(400, error);
-    if (!creating && c.days.length && (c.delivery !== (input.delivery || 'manual') || (automaticDelivery(c.delivery) && c.size !== input.size))) {
-      return fail(400, 'Delivery mode is fixed after the first impression.');
+    const delivery = input.delivery || 'manual';
+    const switching = c.delivery !== delivery;
+    if (c.days.length && switching && (c.delivery === 'manual' || delivery === 'manual')) {
+      return fail(400, 'Manual totals and tracked impressions must stay in separate campaigns.');
     }
+    if (c.days.length && c.delivery !== 'manual' && c.size !== input.size) return fail(400, 'Banner size is fixed after the first impression.');
     if (c.days.length && c.cpm !== input.cpm) return fail(400, 'CPM is fixed after the first impression.');
     if (input.image && input.image.startsWith('data:') && (input.image !== c.image || input.size !== c.size)) {
       try {
@@ -102,11 +105,21 @@ export default async function handler(req, res) {
         $nor: [{ 'days.date': { $lt: start } }, { 'days.date': { $gt: end } }]
       };
     }
-    const automatic = automaticDelivery(input.delivery);
+    // Freeze the previous cost assumption once. Subsequent views count actual
+    // blank slots, so changing modes cannot reprice earlier impressions.
+    if (switching && c.days.length && c.backfillImpressions == null && automaticDelivery(c.delivery)) {
+      const impressions = c.days.reduce((n, day) => n + day.impressions, 0);
+      const percent = c.delivery === 'backfill' ? 100 : c.comparison?.backfill ?? 0;
+      c.backfillImpressions = Math.round(impressions * percent / 100);
+      c.$where.$expr = { $eq: [{ $sum: '$days.impressions' }, impressions] };
+    }
+    const automatic = automaticDelivery(delivery);
+    if (switching && automaticDelivery(c.delivery)) c.holds = [];
     if (automatic) c.paused = true;
-    c.allowedCountries = automatic ? [...new Set(input.allowedCountries)] : undefined;
+    if (automatic) c.allowedCountries = [...new Set(input.allowedCountries)];
+    else if (delivery === 'manual') c.allowedCountries = undefined;
     if (c.size !== size) c.comparison = undefined;
-    c.delivery = input.delivery || 'manual';
+    c.delivery = delivery;
     c.allAges = automatic;
     c.set({ name: name.trim(), client: client.trim(), size, start, end, cap, cpm, destination, image });
   } else if (action === 'compare') {

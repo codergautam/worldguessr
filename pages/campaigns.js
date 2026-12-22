@@ -15,7 +15,7 @@ function CampaignList({ items, create, open, share, inventory }) {
   const [filter, setFilter] = useState('All');
   const rows = items.map(c => {
     const stats = summary(c);
-    return { c, stats, profit: estimateProfit(stats, comparisonFor(c)).profit };
+    return { c, stats, profit: estimateProfit(stats, comparisonFor(c, stats.impressions)).profit };
   });
   const clients = new Set(items.map(c => c.client)).size;
   const matches = rows.filter(({ c, stats }) => (stats.status === filter || filter === 'All')
@@ -139,7 +139,7 @@ export default function Campaigns() {
           <button aria-pressed={!showProfit} onClick={() => open(campaign)}>Performance</button>
           <button aria-pressed={showProfit} onClick={() => open(campaign, true)}>Profit &amp; bidders</button>
         </div>
-        {showProfit ? <CampaignProfit key={campaign._id + campaign.size} c={campaign} stats={stats} saved={setCampaign} />
+        {showProfit ? <CampaignProfit key={campaign._id + campaign.size + campaign.delivery} c={campaign} stats={stats} saved={setCampaign} />
           : <>
             {campaign.delivery === 'measure' && campaign.size === '728x90' && <LiveInventory campaign={campaign} />}
             <CampaignStats c={campaign} />

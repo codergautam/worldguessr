@@ -57,6 +57,9 @@ export function Editor({ campaign, close, submit }) {
   const [busy, setBusy] = useState(false);
   const [regions, setRegions] = useState(() => campaign?.allowedCountries?.join(', ') || '');
   const automatic = automaticDelivery(input.delivery);
+  const recorded = !!campaign?.days.length;
+  const manualHistory = recorded && campaign.delivery === 'manual';
+  const needs728 = recorded && campaign.size !== '728x90';
   const fixedSize = ['measure', 'backfill'].includes(input.delivery);
   const size = fixedSize ? '728x90' : input.size;
   const image = (hosted ? urls : uploads)[size] || '';
@@ -89,18 +92,21 @@ export function Editor({ campaign, close, submit }) {
         <label>Start date<input required type="date" {...field('start')} /></label>
         <label>End date<input required type="date" min={input.start} max={input.start ? offsetDay(input.start, 365) : undefined} {...field('end')} /></label>
         <label>Impression goal<input required type="number" min="1" max="10000000000" placeholder="5000000" {...field('cap')} /></label>
-        <label>CPM (USD)<input required type="number" min="0.01" step="0.01" max="100000" disabled={!!campaign?.days.length} placeholder="1.50" {...field('cpm')} /></label>
+        <label>CPM (USD)<input required type="number" min="0.01" step="0.01" max="100000" disabled={recorded} placeholder="1.50" {...field('cpm')} /></label>
         <div className={s.estimate + ' ' + s.full}>
           <div>Budget <b>{usd(input.cap * input.cpm / 1000)}</b></div>
           <div>{duration > 0 && `${duration} days · ${number(Math.round(input.cap / duration))} views/day`}</div>
         </div>
-        <label>Delivery<select value={input.delivery} disabled={!!campaign?.days.length}
+        <label>Delivery<select value={input.delivery} disabled={manualHistory}
           onChange={e => { setError(''); setInput({ ...input, delivery: e.target.value }); }}>
-          <option value="manual">Manual reporting</option><option value="measure">Measure only</option>
-          {Object.entries(deliveryLabels).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
+          <option value="manual" disabled={recorded && !manualHistory}>Manual reporting</option>
+          <option value="measure" disabled={needs728}>Measure only</option>
+          {Object.entries(deliveryLabels).map(([mode, label]) => <option key={mode} value={mode} disabled={needs728 && mode === 'backfill'}>{label}</option>)}
         </select></label>
-        <label>Banner size<select value={size} onChange={field('size').onChange} disabled={fixedSize || (automatic && !!campaign?.days.length)}>{sizes.map(size => <option key={size} value={size}>{size.replace('x', ' × ')}</option>)}</select></label>
-        {!!campaign?.days.length && <small className={s.full}>Delivery is locked after the first recorded impression.</small>}
+        <label>Banner size<select value={size} onChange={field('size').onChange} disabled={fixedSize || (recorded && !manualHistory)}>{sizes.map(size => <option key={size} value={size}>{size.replace('x', ' × ')}</option>)}</select></label>
+        {recorded && <small className={s.full}>{manualHistory
+          ? 'Campaigns with manual totals must stay in Manual reporting.'
+          : 'Changing delivery keeps past stats, CPM and banner size.'}</small>}
         {input.delivery === 'measure' && <p className={s.full}>Measure available 728 × 90 inventory without showing an ad or charging the client.</p>}
         <div className={s.full + ' ' + s.tabs} role="group" aria-label="Banner source">
           <button type="button" aria-pressed={hosted} onClick={() => { setHosted(true); setError(''); }}>Hosted URL</button>

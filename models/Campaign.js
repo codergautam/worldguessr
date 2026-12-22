@@ -16,6 +16,7 @@ const schema = new mongoose.Schema({
   image: String,
   destination: String,
   delivery: { type: String, default: 'manual' },
+  backfillImpressions: Number,
   allAges: Boolean,
   allowedCountries: { type: [String], default: undefined },
   holds: { type: [{ _id: false, token: String, expires: Date }], select: false, default: undefined },

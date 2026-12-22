@@ -262,6 +262,45 @@ describe('client reports', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('switches an existing campaign without rewriting its report or treating old sweep views as blanks', async () => {
+    vi.spyOn(User, 'exists').mockResolvedValue({ _id: 'admin' });
+    const ad = { ...input, delivery: 'sweep', image: 'https://cdn.example.org/banner?cid=5', allAges: true, allowedCountries: ['CA'] };
+    const days = [{ date: today, impressions: 4, clicks: 1, countries: { CA: { impressions: 4, clicks: 1 } } }];
+    const c = new Campaign({ ...ad, days, reportKey: 'x'.repeat(32), holds: [{ token: 'pending' }], __v: 3 });
+    vi.spyOn(c, 'save').mockResolvedValue(c);
+    vi.spyOn(Campaign, 'findById').mockResolvedValue(c);
+    const edit = patch => post({ id: c.id, version: 3, secret: 'admin', action: 'edit', input: { ...ad, ...patch } });
+    for (const patch of [{ delivery: 'manual' }, { delivery: 'outbid', size: '320x50' }, { cpm: 2 },
+      { delivery: 'outbid', allAges: false }, { allowedCountries: [] }, { cap: 3 }]) {
+      expect((await edit(patch)).code).toBe(400);
+    }
+    expect(c.save).not.toHaveBeenCalled();
+    for (const delivery of ['backfill', 'measure', 'outbid', 'sweep']) {
+      c.paused = false;
+      const measuring = delivery === 'measure';
+      const result = await edit({ delivery, allowedCountries: measuring ? undefined : ['CA'], allAges: !measuring });
+      expect(result.data).toBe(c);
+      expect(c.toObject()).toMatchObject({ delivery, days, reportKey: 'x'.repeat(32), paused: !measuring, allAges: !measuring,
+        image: ad.image, destination: ad.destination, allowedCountries: ['CA'], backfillImpressions: 0, holds: [] });
+      expect(summary(c, today)).toMatchObject({ impressions: 4, clicks: 1, spend: 0.006 });
+    }
+    expect((await post({ action: 'record', id: c.id, secret: 'admin', version: 3 })).code).toBe(400);
+  });
+
+  it('keeps historical blanks through repeated mode changes and protects manual records', async () => {
+    vi.spyOn(User, 'exists').mockResolvedValue({ _id: 'admin' });
+    const ad = { ...input, delivery: 'outbid', image: 'https://cdn.example.org/ad', allAges: true, allowedCountries: ['CA'] };
+    const c = new Campaign({ ...ad, delivery: 'manual', days: [{ date: today, impressions: 15, clicks: 0 }], __v: 2 });
+    vi.spyOn(c, 'save').mockResolvedValue(c);
+    vi.spyOn(Campaign, 'findById').mockResolvedValue(c);
+    const edit = delivery => post({ id: c.id, secret: 'admin', version: 2, action: 'edit', input: { ...ad, delivery } });
+    expect((await edit('sweep')).code).toBe(400);
+    c.delivery = 'backfill';
+    expect((await edit('outbid')).data.backfillImpressions).toBe(15);
+    c.days[0].impressions += 5;
+    expect((await edit('backfill')).data.backfillImpressions).toBe(15);
+  });
+
   it('saves edited backfill paused and leaves activation to an admin', async () => {
     vi.spyOn(User, 'exists').mockResolvedValue({ _id: 'admin' });
     const ad = { ...input, delivery: 'backfill', allAges: true, image: 'data:image/png;base64,YQ==', allowedCountries: ['CA'] };
@@ -280,7 +319,7 @@ describe('client reports', () => {
   it('limits a link to its campaign, excludes private fields and refuses revoked keys', async () => {
     const key = 'a'.repeat(32);
     const days = [{ date: today, impressions: 3, clicks: 1, countries: { CA: { impressions: 3, clicks: 1 } } }];
-    const record = { ...input, _id: 'internal', days, reportKey: key, image: 'private', comparison: { netRpm: 2 } };
+    const record = { ...input, _id: 'internal', days, reportKey: key, image: 'private', comparison: { netRpm: 2 }, backfillImpressions: 2 };
     const find = vi.spyOn(Campaign, 'findOne').mockImplementation(query => ({
       select: () => ({ lean: async () => query.reportKey === record.reportKey ? record : null })
     }));
@@ -289,7 +328,7 @@ describe('client reports', () => {
     const { data } = await post({ action: 'report', id: 'another campaign', key });
     expect(data.name).toEqual(record.name);
     expect(data.days).toEqual(days);
-    for (const field of ['_id', 'reportKey', 'image', 'destination', 'comparison']) expect(data).not.toHaveProperty(field);
+    for (const field of ['_id', 'reportKey', 'image', 'destination', 'comparison', 'backfillImpressions']) expect(data).not.toHaveProperty(field);
     expect(data).not.toHaveProperty('delivery');
     record.delivery = 'measure';
     expect(summary((await post({ action: 'report', key })).data, today).status).toBe('Measuring');

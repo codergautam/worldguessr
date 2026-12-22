@@ -5,7 +5,8 @@ import { demo, number, percent, usd, request } from './CampaignStats';
 import s from './campaigns.module.css';
 
 // Illustrative reference traffic, confined to the local manager.
-export function comparisonFor(c) {
+export function comparisonFor(c, impressions) {
+  if (c.backfillImpressions != null) return { ...c.comparison, backfill: 100 * c.backfillImpressions / impressions };
   if (c.delivery === 'backfill') return { ...c.comparison, backfill: 100 };
   if (c.comparison) return c.comparison;
   if (!demo) return { backfill: 0 };
@@ -26,13 +27,14 @@ const rate = n => n == null ? '—' : percent(n);
 const rpm = n => n == null ? '—' : '$' + n.toFixed(3);
 
 export default function CampaignProfit({ c, stats, saved }) {
-  const initial = comparisonFor(c);
+  const initial = comparisonFor(c, stats.impressions);
+  const fixed = c.delivery === 'backfill' || c.backfillImpressions != null;
   const [backfill, setBackfill] = useState(initial.backfill);
   const [net, setNet] = useState(initial.netRpm ?? '');
   const [sample, setSample] = useState(initial.sample);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const input = { backfill: Number(backfill), netRpm: net === '' ? null : Number(net), sample };
+  const input = { backfill: fixed ? initial.backfill : Number(backfill), netRpm: net === '' ? null : Number(net), sample };
   const valid = backfill !== '' && validComparison(input, c.size);
   const result = estimateProfit(stats, valid ? input : {});
   const { reserved, profit, margin, cost, priced, resolved, sampleRpm } = result;
@@ -82,8 +84,8 @@ export default function CampaignProfit({ c, stats, saved }) {
       <form className={s.box + ' ' + s.pad} onSubmit={save} onChange={() => setMessage('')}>
         <div className={s.line}><h2>Cost assumptions</h2><small><LuLockKeyhole /> Private</small></div>
         <label>Direct impressions on blanks
-          <div><input aria-label="Backfill percentage" type="number" min="0" max="100" step="any" required disabled={c.delivery === 'backfill'}
-            value={backfill} onChange={e => setBackfill(e.target.value)} /><span>%</span></div>
+          <div><input aria-label="Backfill percentage" type="number" min="0" max="100" step="any" required disabled={fixed}
+            value={fixed ? Number(initial.backfill.toFixed(2)) : backfill} onChange={e => setBackfill(e.target.value)} /><span>%</span></div>
         </label>
         <p>{number(stats.impressions - reserved)} impressions at zero opportunity cost.</p>
         <label>Net Playwire revenue per 1,000 requests

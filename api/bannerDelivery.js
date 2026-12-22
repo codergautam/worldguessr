@@ -77,6 +77,9 @@ async function countView(ticket, now) {
     $expr: { $lt: [{ $sum: '$days.impressions' }, '$cap'] }
   }, [{ $set: {
     holds: { $filter: { input: '$holds', as: 'hold', cond: { $ne: ['$$hold.token', token] } } },
+    ...(!ticket.direct && { backfillImpressions: { $cond: [
+      { $isNumber: '$backfillImpressions' }, { $add: ['$backfillImpressions', 1] }, '$$REMOVE'
+    ] } }),
     days: { $cond: [
       { $in: [date, '$days.date'] },
       { $map: { input: '$days', as: 'day', in: { $cond: [{ $eq: ['$$day.date', date] }, increment, '$$day'] } } },
