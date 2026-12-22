@@ -33,7 +33,7 @@ describe('incremental inventory', () => {
   });
 });
 
-function stack() {
+function stack(covered = false) {
   const handlers = {};
   const pubads = {
     addEventListener: (name, fn) => { handlers[name] = fn; },
@@ -46,20 +46,29 @@ function stack() {
   let creative = false;
   const container = { isConnected: true, dataset: { backfill: 'yes' }, contains: e => e === element,
     querySelector: () => creative ? {} : null };
-  const host = { replaceChildren: vi.fn(), append: vi.fn() };
+  const host = { parentElement: { contains: node => node === element }, replaceChildren: vi.fn(), append: vi.fn() };
   const send = vi.fn(async action => action === 'blank' ? { token: 'one' } : action === 'offer'
     ? { image: 'img', destination: 'https://example.org', client: 'Demo' } : { ok: true });
   const img = {};
   const doc = { hidden: false, createElement: tag => tag === 'img' ? img : { style: {}, append: vi.fn() }, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  doc.elementFromPoint = () => covered ? {} : element;
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
   let mutation;
   vi.stubGlobal('MutationObserver', class { constructor(fn) { mutation = fn; } observe() {} disconnect() {} });
-  vi.stubGlobal('IntersectionObserver', class { constructor(fn) { this.fn = fn; } observe() { this.fn([{ intersectionRatio: 1 }]); } disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(fn) { this.fn = fn; }
+    observe(target) {
+      this.fn([{ target, intersectionRatio: 1, intersectionRect: { left: 0, top: 5, width: 728, height: 90 },
+        isVisible: target === img && !covered }]);
+    }
+    disconnect() {}
+  });
   const stop = bindBackfill(container, host, pubads, ramp, send);
   const request = () => handlers.slotRequested({ slot });
   const render = (isEmpty = true) => handlers.slotRenderEnded({ slot, isEmpty });
   return { request, render, send, stop, host, img, handlers, ramp, unit, container,
+    cover() { covered = true; },
     startAuction() { unit.refreshes++; mutation?.(); },
     takeover() { creative = true; mutation?.(); } };
 }
@@ -78,9 +87,9 @@ describe('incremental banner lifecycle', () => {
     s.stop();
     expect(s.handlers).toEqual({});
   });
-  it.each(['house', 'active house', 'refresh', 'creative', 'hidden', 'disallowed', 'immediate'])('does not offer on %s', async reason => {
+  it.each(['house', 'active house', 'refresh', 'creative', 'hidden', 'covered', 'disallowed', 'immediate'])('does not offer on %s', async reason => {
     vi.useFakeTimers();
-    const s = stack();
+    const s = stack(reason === 'covered');
     if (reason === 'house') s.ramp.configurations.houseAds['728x90'] = {};
     if (reason === 'active house') s.ramp.activeConfig = { houseAds: { '728x90': {} } };
     if (reason === 'refresh') s.unit.refreshes = 1;
@@ -169,11 +178,34 @@ describe('incremental banner lifecycle', () => {
     expect(s.host.append).not.toHaveBeenCalled();
     s.stop();
   });
+  it('never bills a covered image even after the empty placement qualified', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer']);
+    s.cover();
+    s.img.onload();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(s.send).toHaveBeenCalledTimes(2);
+    s.stop();
+  });
+  it('rechecks the blank before requesting a banner', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(900);
+    s.cover();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank']);
+    s.stop();
+  });
   it('only counts a loaded creative after a second, and removes it on refresh', async () => {
     vi.useFakeTimers();
     const s = stack();
     s.request(); s.render();
     await vi.advanceTimersByTimeAsync(3000);
+    expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer']);
     expect(s.host.append).not.toHaveBeenCalled();
     s.img.onload();
     await vi.advanceTimersByTimeAsync(999);

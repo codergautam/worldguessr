@@ -58,17 +58,27 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
       const reply = await send('blank', { candidate });
       if (!candidate || active !== run || !reply?.token || !free()) return;
       const token = reply.token;
-      let timer, visible = false, step = 'offer';
+      let timer, observation, step = 'offer';
       const valid = () => active === run && free();
+      const visible = () => {
+        if (document.hidden || !observation || observation.intersectionRatio < .5) return false;
+        if (observation.isVisible !== false) return true;
+        // A transparent, empty host can fail paint visibility. Check the slot
+        // underneath before offering. Never use this fallback to bill an image.
+        if (step !== 'offer' || host.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) return false;
+        const { left, top, width, height } = observation.intersectionRect;
+        return width > 0 && height > 0 && [.25, .75].every(x => [.25, .75].every(y =>
+          host.parentElement.contains(document.elementFromPoint(left + width * x, top + height * y))));
+      };
       const check = () => {
         clearTimeout(timer);
         if (!valid()) return stop();
-        if (visible && !document.hidden && step) timer = setTimeout(() => advance().catch(stop), 1000);
+        if (step && visible()) timer = setTimeout(() => advance().catch(stop), 1000);
       };
       const stop = () => { if (active === run) clear(); };
       const advance = async () => {
         if (!valid()) return stop();
-        if (!visible || document.hidden || !step) return;
+        if (!step || !visible()) return;
         const action = step;
         step = null;
         const data = await send(action, { token });
@@ -95,8 +105,11 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
           // display time independently of the wait for the image to load.
           clearTimeout(expiry);
           expiry = setTimeout(stop, 30000);
+          // Start a fresh second on the loaded creative, not its empty host.
+          observer.disconnect();
+          observation = null;
           step = 'view';
-          check();
+          observer.observe(img);
         };
         link.append(img);
         img.src = data.image;
@@ -110,7 +123,8 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
       const mutations = new MutationObserver(() => { if (!valid()) stop(); });
       const observer = new IntersectionObserver(entries => {
         for (const entry of entries) {
-          visible = entry.intersectionRatio >= .5 && entry.isVisible !== false;
+          if (step === 'view' && entry.target === host) continue;
+          observation = entry;
           check();
         }
       }, { threshold: .5, trackVisibility: true, delay: 100 });
