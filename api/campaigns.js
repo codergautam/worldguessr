@@ -4,7 +4,7 @@ import User from '../models/User.js';
 import Campaign from '../models/Campaign.js';
 import { sizes, dateKey, daysBetween, offsetDay, isHostedUrl } from '../shared/campaigns.js';
 import { validComparison } from '../shared/campaignProfit.js';
-import { canBackfill } from '../shared/bannerDelivery.js';
+import { automaticDelivery, canBackfill } from '../shared/bannerDelivery.js';
 import { BannerInventory } from '../models/BannerInventory.js';
 
 function validDate(date) {
@@ -26,9 +26,10 @@ export function validateCampaign(input, days) {
     if (input.delivery !== 'measure' || size !== '728x90') return 'Hosted banners require Measure only and 728 × 90.';
     if (!isHostedUrl(destination)) return 'Enter an HTTPS destination for the hosted banner.';
   } else if (image && (typeof image !== 'string' || image.length > 1400000 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/i.test(image))) return 'Use a PNG, JPEG or WebP up to 1 MB.';
-  if (input.delivery != null && !['manual', 'backfill', 'measure'].includes(input.delivery)) return 'Choose a delivery mode.';
-  if (input.delivery === 'backfill') {
-    if (!canBackfill(input)) return 'Confirm audience approval and provide a 728 × 90 banner and HTTPS link.';
+  if (input.delivery != null && !['manual', 'measure'].includes(input.delivery) && !automaticDelivery(input.delivery)) return 'Choose a delivery mode.';
+  if (automaticDelivery(input.delivery)) {
+    if (input.delivery === 'backfill' && !canBackfill(input)) return 'Confirm audience approval and provide a 728 × 90 banner and HTTPS link.';
+    if (input.allAges !== true || !image || !destination) return 'Confirm audience approval and provide a banner and HTTPS link.';
     const codes = input.allowedCountries;
     if (!Array.isArray(codes) || !codes.length || codes.length > 250 || !(codes.length === 1 && codes[0] === '*')
         && !codes.every(code => typeof code === 'string' && /^[A-Z]{2}$/.test(code) && countries.isValid(code))) {
@@ -79,7 +80,7 @@ export default async function handler(req, res) {
   if (creating || action === 'edit') {
     const error = validateCampaign(input || {}, c.days);
     if (error) return fail(400, error);
-    if (!creating && c.days.length && (c.delivery !== (input.delivery || 'manual') || (c.delivery === 'backfill' && c.size !== input.size))) {
+    if (!creating && c.days.length && (c.delivery !== (input.delivery || 'manual') || (automaticDelivery(c.delivery) && c.size !== input.size))) {
       return fail(400, 'Delivery mode is fixed after the first impression.');
     }
     if (c.days.length && c.cpm !== input.cpm) return fail(400, 'CPM is fixed after the first impression.');
@@ -95,17 +96,18 @@ export default async function handler(req, res) {
     const { name, client, size, start, end, cap, cpm, destination, image } = input;
     // Live counters change independently of the editor version. Recheck the
     // cap and reporting window atomically, including a concurrent first view.
-    if (!creating && c.delivery === 'backfill') {
+    if (!creating && automaticDelivery(c.delivery)) {
       c.$where = !c.days.length ? { 'days.0': { $exists: false } } : {
         $expr: { $lte: [{ $sum: '$days.impressions' }, cap] },
         $nor: [{ 'days.date': { $lt: start } }, { 'days.date': { $gt: end } }]
       };
     }
-    if (input.delivery === 'backfill') c.paused = true;
-    c.allowedCountries = input.delivery === 'backfill' ? [...new Set(input.allowedCountries)] : undefined;
+    const automatic = automaticDelivery(input.delivery);
+    if (automatic) c.paused = true;
+    c.allowedCountries = automatic ? [...new Set(input.allowedCountries)] : undefined;
     if (c.size !== size) c.comparison = undefined;
     c.delivery = input.delivery || 'manual';
-    c.allAges = c.delivery === 'backfill';
+    c.allAges = automatic;
     c.set({ name: name.trim(), client: client.trim(), size, start, end, cap, cpm, destination, image });
   } else if (action === 'compare') {
     if (!validComparison(input, c.size)) return fail(400, 'Check the comparison inputs and banner size.');

@@ -1,5 +1,8 @@
 import { daysBetween, offsetDay, dateKey, summary } from './campaigns.js';
 
+export const deliveryLabels = { backfill: 'Unfilled only', sweep: 'Full sweep', outbid: 'Outbid Playwire' };
+export const automaticDelivery = mode => typeof mode === 'string' && Object.hasOwn(deliveryLabels, mode);
+
 // Only general-audience banners can use this placement. Restricted campaigns
 // remain measurement-only until there's verified age and territory eligibility.
 export function canBackfill(c) {

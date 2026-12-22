@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { rampQue, sweepVideoUnits } from "./utils/playwire";
 import sendEvent from "./utils/sendEvent";
 import { bindBackfill } from "./utils/bannerDelivery";
+import { campaignModes, startDirect } from "./utils/directBanner";
 import getPlatform from "./utils/getPlatform";
 
 // Nitro-style slot lifecycle: WE pick the creative size client-side from
@@ -67,6 +68,7 @@ export function inGameAdTypes(screenW, screenH) {
 }
 
 let mountSeq = 0;
+let startedGame = false;
 
 function PlaywireAd({
   types,          // [[w,h], ...] — must all exist in UNIT_FOR_SIZE
@@ -92,7 +94,12 @@ function PlaywireAd({
 
   const typeIdx = findAdType(screenW, screenH, types, vertThresh);
   const size = typeIdx === -1 ? null : types[typeIdx];
-  const unitType = size ? UNIT_FOR_SIZE[`${size[0]}x${size[1]}`] : null;
+  const sizeKey = size?.join("x");
+  const unitType = UNIT_FOR_SIZE[sizeKey];
+
+  useEffect(() => {
+    if (selectorId === "pw-game-ad" && allowBackfill) startedGame = true;
+  }, [selectorId, allowBackfill]);
 
   useEffect(() => {
     if (!unitType || !isClient || isClient === "debug") return;
@@ -100,13 +107,16 @@ function PlaywireAd({
     // The call runs through ramp.que, which can fire long after mount (the
     // stack loads on first interaction) — a slot that unmounted or resized
     // to a different unit in the meantime must not declare a stale layout.
-    let alive = true, unbind;
+    let alive = true, unbind, stopDirect, cancelSweep;
+    const site = getPlatform() === "worldguessr" && window.top === window.self;
+    const game = selectorId === "pw-game-ad";
+    if (site) campaignModes();
 
     const cancelDeclare = rampQue(() => {
       if (!alive || !adDivRef.current) return;
       // A missing or incompatible event API must never interrupt spaAds.
       try {
-        if (fallbackRef.current && getPlatform() === "worldguessr" && window.top === window.self) {
+        if (site && game && unitType === "standard_iab_head2" && fallbackRef.current) {
           const gpt = window.googletag ||= {};
           (gpt.cmd ||= []).push(() => {
             if (!alive || !adDivRef.current || !fallbackRef.current) return;
@@ -116,32 +126,37 @@ function PlaywireAd({
           });
         }
       } catch (e) {}
-      try {
+      const makeUnit = () => {
         // Fresh id per declare, stamped on the live div first (header
         // rule 3) — pageos then resolves the id to THIS element, never a
         // cached stale one.
         const injectionId = `${selectorId}-${++mountSeq}`;
         adDivRef.current.id = injectionId;
-        window.ramp.spaAds({
-          ads: [{ type: unitType, selectorId: injectionId }],
-          // PageOS counts the initial view at startup. Slot changes must not add views.
-          countPageview: false,
-        });
-        sendEvent(`ad_request_${size[0]}x${size[1]}_${unitType}`);
-      } catch (e) {}
+        sendEvent(`ad_request_${sizeKey}_${unitType}`);
+        return { type: unitType, selectorId: injectionId };
+      };
+      const normal = () => {
+        if (!alive || !adDivRef.current) return;
+        try {
+          window.ramp.spaAds({ ads: [makeUnit()], countPageview: false });
+          cancelSweep = sweepVideoUnits();
+        } catch (e) {}
+      };
+      const eligible = () => alive && (game ? adDivRef.current?.dataset.backfill === "yes"
+        : selectorId === "pw-home-ad" && startedGame);
+      if (!site || !eligible() || !fallbackRef.current) return normal();
+      stopDirect = startDirect({ container: adDivRef.current, host: fallbackRef.current,
+        ramp: window.ramp, size: sizeKey, eligible, makeUnit, normal });
     });
-    // Queued AFTER the declare (own que entry, so it runs post-spaAds
-    // whether RAMP is booted or not): a re-declare is when config-side
-    // auto units (corner_ad_video) could resurface — evict them again.
-    const cancelSweep = sweepVideoUnits();
 
     return () => {
       alive = false;
+      stopDirect?.();
       try { unbind?.(); } catch (e) {}
       cancelDeclare();
-      cancelSweep();
+      cancelSweep?.();
     };
-  }, [unitType, isClient, selectorId]);
+  }, [unitType, sizeKey, isClient, selectorId]);
 
   if (!size || !unitType || !isClient) return null;
 
@@ -204,8 +219,9 @@ function PlaywireAd({
           </div>
         )}
       </div>
-      {selectorId === "pw-game-ad" && unitType === "standard_iab_head2" && isClient === true &&
-        <div ref={fallbackRef} style={{ position: "absolute", top: 10, left: 0, width: 728, height: 90, pointerEvents: "none" }} />}
+      {isClient === true &&
+        <div ref={fallbackRef} style={{ position: "absolute", top: selectorId === "pw-game-ad" ? 10 : 0,
+          left: 0, width: size[0], height: size[1], pointerEvents: "none" }} />}
     </div>
   );
 }

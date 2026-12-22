@@ -9,6 +9,7 @@ const inventory = new mongoose.Schema({
 
 const ticket = new mongoose.Schema({
   _id: String, date: String, country: String, state: String, retained: Boolean, nextAt: Date,
+  delivery: String, size: String, direct: Boolean,
   expires: { type: Date, expires: 0 }, campaign: mongoose.Schema.Types.ObjectId, version: Number
 }, { versionKey: false });
 

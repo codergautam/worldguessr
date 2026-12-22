@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { LuArrowLeft, LuArrowUpRight, LuChartColumn, LuChevronRight, LuLink2, LuPause, LuPencil, LuPlay, LuPlus, LuSearch, LuShare2 } from 'react-icons/lu';
 import { summary, dateKey } from '@/shared/campaigns';
+import { automaticDelivery, deliveryLabels } from '@/shared/bannerDelivery';
 import { CampaignStats, Shell, Metrics, Status, Delivery, request, demo, dateLabel, number, usd, percent } from '@/components/campaigns/CampaignStats';
 import { Editor, Share, RecordDay, BannerTest } from '@/components/campaigns/CampaignEditor';
 import CampaignProfit, { comparisonFor } from '@/components/campaigns/CampaignProfit';
@@ -127,9 +128,9 @@ export default function Campaigns() {
         <div className={s.tools}>
           <Status value={stats.status} />
           {!['Completed', 'Ended'].includes(stats.status) && <button onClick={() => act(campaign.paused ? 'resume' : 'pause')}>
-            {campaign.paused ? <><LuPlay />{campaign.delivery === 'backfill' ? 'Activate' : 'Resume'}</> : <><LuPause />Pause</>}
+            {campaign.paused ? <><LuPlay />{automaticDelivery(campaign.delivery) ? 'Activate' : 'Resume'}</> : <><LuPause />Pause</>}
           </button>}
-          {campaign.delivery === 'backfill' && <small>Unfilled only · {campaign.allowedCountries?.includes('*') ? 'Worldwide' : campaign.allowedCountries?.join(', ')}</small>}
+          {automaticDelivery(campaign.delivery) && <small>{deliveryLabels[campaign.delivery]} · {campaign.allowedCountries?.includes('*') ? 'Worldwide' : campaign.allowedCountries?.join(', ')}</small>}
           {campaign.size === '728x90' && <button onClick={() => setModal('inventory')}>Unfilled inventory</button>}
           {campaign.delivery === 'manual' && campaign.start <= dateKey(Date.now()) && <button onClick={() => setModal('record')}><LuChartColumn />Update stats</button>}
           {demo && campaign.delivery === 'manual' && <button onClick={() => setModal('test')}><LuArrowUpRight />Test delivery</button>}

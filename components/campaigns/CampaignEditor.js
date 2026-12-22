@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import NextImage from 'next/image';
 import { LuArrowUpRight, LuCheck, LuCopy, LuImagePlus, LuLink2, LuX } from 'react-icons/lu';
 import { sizes, dateKey, daysBetween, offsetDay, summary, isHostedUrl } from '@/shared/campaigns';
+import { automaticDelivery, deliveryLabels } from '@/shared/bannerDelivery';
 import { demo, number, usd } from './CampaignStats';
 import s from './campaigns.module.css';
 
@@ -46,7 +47,7 @@ export function Editor({ campaign, close, submit }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [regions, setRegions] = useState(() => campaign?.allowedCountries?.join(', ') || '');
-  const automatic = input.delivery === 'backfill';
+  const automatic = automaticDelivery(input.delivery);
   const hosted = input.delivery === 'measure' && !input.image.startsWith('data:');
   const duration = daysBetween(input.start, input.end) + 1;
   async function save(event) {
@@ -82,11 +83,11 @@ export function Editor({ campaign, close, submit }) {
           <div>{duration > 0 && `${duration} days · ${number(Math.round(input.cap / duration))} views/day`}</div>
         </div>
         <label>Delivery<select {...field('delivery')} disabled={!!campaign?.days.length || !!(hosted && input.image)}
-          onChange={e => setInput({ ...input, delivery: e.target.value, size: e.target.value === 'manual' ? input.size : '728x90' })}>
+          onChange={e => setInput({ ...input, delivery: e.target.value, size: ['measure', 'backfill'].includes(e.target.value) ? '728x90' : input.size })}>
           <option value="manual">Manual reporting</option><option value="measure">Measure only</option>
-          <option value="backfill">Unfilled only</option>
+          {Object.entries(deliveryLabels).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
         </select></label>
-        <label>Banner size<select {...field('size')} disabled={input.delivery !== 'manual'}>{sizes.map(size => <option key={size} value={size}>{size.replace('x', ' × ')}</option>)}</select></label>
+        <label>Banner size<select {...field('size')} disabled={['measure', 'backfill'].includes(input.delivery) || (automatic && !!campaign?.days.length)}>{sizes.map(size => <option key={size} value={size}>{size.replace('x', ' × ')}</option>)}</select></label>
         {input.delivery === 'measure' && <p className={s.full}>Measure available 728 × 90 inventory without showing an ad or charging the client.</p>}
         {hosted && <>
           <label className={s.full}>Hosted image URL <small>Optional</small>
@@ -106,7 +107,11 @@ export function Editor({ campaign, close, submit }) {
           </label>
           <label className={s.full + ' ' + s.approval}><input type="checkbox" required name="allAges" />
             Approved for a general audience in the selected countries.</label>
-          <p className={s.full + ' ' + s.note}>Saves paused. Activate after review to serve only on empty Playwire slots.</p>
+          <small className={s.full}>Saves paused. {input.delivery === 'sweep'
+            ? 'Replaces Playwire on matching game and home banners after play starts. Pacing and limits still apply.'
+            : input.delivery === 'outbid'
+              ? 'Beat the highest visible header bid on new slots. Google’s final price is hidden, so revenue can fall.' + (input.size === '728x90' ? ' Also fills empty game slots.' : '')
+              : 'Activate after review to serve only on empty Playwire slots.'}</small>
         </>}
         {input.delivery !== 'measure' && <label className={s.full}>Destination {!automatic && <small>Optional</small>}<input required={automatic} type="url" placeholder="https://" {...field('destination')} /></label>}
         {input.delivery !== 'measure' && (input.image ? <div className={s.full + ' ' + s.line}>
