@@ -70,12 +70,21 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
       if (ad.visibleMs >= 30000) clearInterval(timer);
     };
     const timer = setInterval(sample, 500);
-    // Navigation can reuse the iframe node for different content.
-    frame.addEventListener('load', forgetFill);
+    // The iframe's own load can arrive after GPT's slotOnload. Start a new
+    // clock only for the same confirmed frame, never carry over visible time.
+    const reloaded = () => {
+      if (fill !== ad) return;
+      forgetFill();
+      if (pending || active || current(slot) !== unit || unit.isEmpty || frame.src !== source
+          || container.querySelector(contentSelector) !== frame) return;
+      fill = { unit, slot };
+      trackFill(fill);
+    };
+    frame.addEventListener('load', reloaded);
     document.addEventListener('visibilitychange', sample);
     ad.stop = () => {
       clearInterval(timer);
-      frame.removeEventListener('load', forgetFill);
+      frame.removeEventListener('load', reloaded);
       document.removeEventListener('visibilitychange', sample);
     };
     sample();

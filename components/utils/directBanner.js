@@ -18,7 +18,7 @@ const DECISION_MS = 1200;
 const HANDOFF_MS = 2000;
 const amazonQuote = (ramp, id) => ramp.settings.amazonSlots?.find(slot => slot.slotID === id)?.bidResponse;
 
-// Distinguish the empty APS response from a priced or opaque bid in the counters only.
+// APS uses "2" with an empty impression ID for no bid. It can repeat across auctions.
 const emptyAps = bid => bid?.amznbid === '2' && bid.amzniid === '' && !bid.hasBid;
 
 // PageOS has finished header bidding at pw-ad-loaded. Google hasn't bid yet.
@@ -43,12 +43,13 @@ export function headerPrice(ramp, id, started, report) {
     best = Math.max(best, price);
   }
   const amazon = amazonQuote(ramp, id);
+  if (emptyAps(amazon)) {
+    report?.(best ? 'emptyApsWithPrebid' : 'emptyApsOnly');
+    return best || undefined;
+  }
   if (amazon?.amzniid || amazon?.amznbid) {
     const price = Number(amazon.amznbid);
-    if (!amazon.hasBid || !Number.isFinite(price) || price <= 0) {
-      if (emptyAps(amazon)) return reject(best ? 'emptyApsWithPrebid' : 'emptyApsOnly');
-      return reject('opaqueAmazon');
-    }
+    if (!amazon.hasBid || !Number.isFinite(price) || price <= 0) return reject('opaqueAmazon');
     best = Math.max(best, price);
   }
   return best || reject('noPrice');
@@ -223,7 +224,8 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
         const quote = amazon?.amzniid || (amazon?.amznbid && amazon);
         const stale = quote && quote === lastAmazon;
         lastAmazon = quote;
-        if (stale) return skip(emptyAps(amazon) ? 'repeatedEmptyAps' : 'staleAmazon');
+        if (stale && !emptyAps(amazon)) return skip('staleAmazon');
+        if (stale) trace('repeatedEmptyAps');
         if (!detail.hbFilled) return skip(detail.hbFilled == null ? 'flagMissing' : 'noHeaderFill');
         if (document.hidden) return skip('hidden');
         if (!eligible()) return skip('ineligible');

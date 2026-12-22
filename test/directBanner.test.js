@@ -164,6 +164,41 @@ describe('Playwire competition', () => {
     bid.requestTimestamp -= 60000;
     expect(headerPrice(ramp, 'one', 0)).toBeUndefined();
   });
+  it('keeps fresh Prebid prices when APS reports no bid on load and refresh', async () => {
+    const { run, loaded, refresh, bid, ramp, send } = setup();
+    ramp.settings.amazonSlots.push({ slotID: 'one', bidResponse: {
+      slotID: 'one', amznbid: '2', amzniid: '', amznp: '2', amznsz: '0x0', size: '0x0'
+    } });
+    const diagnose = vi.fn();
+    const stop = run({ diagnose });
+    bid.cpm = 0.79;
+    await vi.advanceTimersByTimeAsync(1);
+    loaded();
+    await vi.advanceTimersByTimeAsync(30000);
+    bid.cpm = 0.53;
+    refresh();
+    await vi.advanceTimersByTimeAsync(30000);
+    window.__pwpbjs__.getHighestCpmBids = () => [];
+    refresh();
+    await vi.advanceTimersByTimeAsync(1);
+    stop();
+    expect(send.mock.calls.map(([, data]) => data.bid)).toEqual([0.79, 0.53]);
+    expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(3);
+    expect(diagnose).toHaveBeenCalledWith('320x50', 'initial', 'emptyApsWithPrebid');
+    expect(diagnose).toHaveBeenCalledWith('320x50', 'refresh', 'repeatedEmptyAps');
+    expect(diagnose).toHaveBeenCalledWith('320x50', 'refresh', 'emptyApsOnly');
+  });
+  it('keeps pending or opaque APS responses separate from a real $2 bid', () => {
+    const { ramp } = setup();
+    const response = { amznbid: '1', amzniid: '' };
+    ramp.settings.amazonSlots.push({ slotID: 'one', bidResponse: response });
+    const price = () => headerPrice(ramp, 'one', Date.now());
+    expect(price()).toBeUndefined();
+    Object.assign(response, { amznbid: '2', amzniid: 'real-id' });
+    expect(price()).toBeUndefined();
+    response.hasBid = true;
+    expect(price()).toBe(2);
+  });
 
   it('continues to compete when the diagnostics transport fails', async () => {
     const { run, loaded, send, ramp } = setup();
@@ -274,7 +309,7 @@ describe('Playwire competition', () => {
     stop();
   });
 
-  it.each(['first load', 'no header bid', 'paid', 'hidden', 'changed', 'decode error'])('verifies the creative before handoff (%s)', async scenario => {
+  it.each(['first load', 'no header bid', 'paid', 'frame reload', 'hidden', 'changed', 'decode error'])('verifies the creative before handoff (%s)', async scenario => {
     const { container, pubads, ramp, slot, run, refresh, send, loaded } = setup();
     const bounds = () => ({ left: 0, top: 0, width: 320, height: 50 });
     const frame = Object.assign(new EventTarget(), { id: 'google_ads_iframe_test', isConnected: true, getBoundingClientRect: bounds });
@@ -306,6 +341,11 @@ describe('Playwire competition', () => {
       await vi.advanceTimersByTimeAsync(500);
       paid = frame;
       event('slotOnload');
+      if (scenario === 'frame reload') {
+        await vi.advanceTimersByTimeAsync(5000);
+        frame.dispatchEvent(new Event('load'));
+        expect(rotation.remaining(ramp.settings.slots.one)).toBe(30000);
+      }
       await vi.advanceTimersByTimeAsync(29500);
     }
     send.mockResolvedValueOnce({ token: 'offer', image: 'https://example.org/image', creativeSize: '728x90', destination: ad.destination })
@@ -315,7 +355,10 @@ describe('Playwire competition', () => {
     await vi.advanceTimersByTimeAsync(499);
     expect(pubads.clear).not.toHaveBeenCalled();
     if (scenario === 'hidden') document.hidden = true;
-    if (scenario === 'changed') frame.src = 'new';
+    if (scenario === 'changed') {
+      frame.src = 'new';
+      frame.dispatchEvent(new Event('load'));
+    }
     await vi.advanceTimersByTimeAsync(300);
     if (['hidden', 'changed', 'decode error'].includes(scenario)) {
       expect(pubads.clear).not.toHaveBeenCalled();
