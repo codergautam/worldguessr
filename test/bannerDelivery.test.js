@@ -55,7 +55,7 @@ function stack(covered = false, size = '728x90') {
     getBoundingClientRect: () => ({ left: 0, top: 5, width: 728, height: 90 }) };
   const send = vi.fn(async action => action === 'blank' ? { token: 'one' } : action === 'offer'
     ? { image: 'img', destination: 'https://example.org', client: 'Demo' } : { ok: true });
-  const img = {};
+  const img = { style: {} };
   const doc = { hidden: false, createElement: tag => tag === 'img' ? img : { style: {}, append: vi.fn() }, addEventListener: vi.fn(), removeEventListener: vi.fn() };
   doc.elementFromPoint = () => covered ? {} : element;
   vi.stubGlobal('document', doc);

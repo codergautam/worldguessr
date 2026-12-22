@@ -7,7 +7,7 @@ export async function sendDelivery(action, data) {
   const api = demo ? 'http://127.0.0.1:4317' : config().apiUrl;
   const res = await fetch(api + '/api/bannerDelivery', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit',
-    referrerPolicy: 'no-referrer', keepalive: action === 'click', body: JSON.stringify({ action, ...data, supportsHosted: true, supportsScaling: true })
+    referrerPolicy: 'no-referrer', keepalive: action === 'click' || action === 'bidSample', body: JSON.stringify({ action, ...data, supportsHosted: true, supportsScaling: true })
   });
   if (res.ok) return res.json();
 }
@@ -241,6 +241,8 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
         img.alt = 'Advertisement · ' + data.client;
         img.width = slotWidth;
         img.height = slotHeight;
+        // Inline images leave a clickable gap below them.
+        img.style.display = 'block';
         img.onerror = stop;
         img.onload = () => {
           if (!valid() || ((hosted || data.creativeSize) && img.naturalWidth + 'x' + img.naturalHeight !== (data.creativeSize || size))) return stop();
