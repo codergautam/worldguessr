@@ -142,7 +142,8 @@ export function Editor({ campaign, close, submit }) {
           <small className={s.full}>Saves paused. {input.delivery === 'sweep'
             ? 'Replaces Playwire on matching game and home banners after play starts. Pacing and limits still apply.'
             : input.delivery === 'outbid'
-              ? 'Beat the highest visible header bid on initial loads and refreshes. Google’s final price is hidden, so revenue can fall.' + (size === '728x90' || (otherSize && scaleWide) ? ' Also fills empty game slots.' : '')
+              ? (size === '728x90' || (otherSize && scaleWide) ? 'Fills empty game slots first. ' : '') +
+                'Beats lower Playwire bids only when behind today’s pace (UTC). Google’s final price is hidden, so revenue can fall.'
               : 'Activate after review to serve only on empty Playwire slots.'}</small>
         </>}
       </div>

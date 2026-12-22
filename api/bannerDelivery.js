@@ -45,15 +45,25 @@ async function claimAd(date, key) {
   return () => BannerNetworkDay.updateOne({ _id }, { $inc: { offers: -1 } });
 }
 
+function reservation(campaign, date, now, outbid) {
+  const { impressions, target } = summary(campaign, date);
+  if (!outbid) return { campaign, impressions, target };
+  // Spread today's remaining allocation (including carryover) across the UTC day.
+  // Empty slots can still fill all the way to the end-of-day target.
+  const previous = impressions - (campaign.days.find(day => day.date === date)?.impressions || 0);
+  const elapsed = +now - Date.parse(date);
+  const pace = previous + Math.ceil((target - previous) * elapsed / 86400000);
+  return { campaign, impressions, target: Math.min(target, pace) };
+}
+
 async function reserve(campaigns, date, now, token, country) {
   const live = { $filter: { input: { $ifNull: ['$holds', []] }, as: 'hold', cond: { $gt: ['$$hold.expires', now] } } };
   const expires = new Date(+now + 15000);
   // Give every under-paced campaign a chance. The database checks the cap again
   // together with in-flight reservations so parallel tabs cannot oversell it.
-  const start = campaigns.every(c => c.delivery === 'outbid') ? 0 : Math.floor(Math.random() * campaigns.length);
+  const start = campaigns.every(({ campaign }) => campaign.delivery === 'outbid') ? 0 : Math.floor(Math.random() * campaigns.length);
   for (let i = 0; i < campaigns.length; i++) {
-    const c = campaigns[(start + i) % campaigns.length];
-    const { impressions, target } = summary(c, date);
+    const { campaign: c, impressions, target } = campaigns[(start + i) % campaigns.length];
     if (impressions >= target || !/^https:\/\//i.test(c.destination)) continue;
     const ad = await Campaign.findOneAndUpdate({
       ...active(date, country, c.delivery, c.size), _id: c._id, __v: c.__v,
@@ -146,19 +156,25 @@ export async function delivery(req, res) {
   }
   const offer = async (list, key, region, direct, slotSize) => {
     if (!list.length) return noAd();
+    const outbid = direct && req.body.mode === 'outbid';
+    const choices = list.map(c => reservation(c, date, now, outbid));
+    if (outbid && choices.every(({ impressions, target }) => impressions >= target)) {
+      recordOutbid(slotSize, 'onPace');
+      return noAd();
+    }
     const release = await claimAd(date, network(req));
     if (!release) {
-      if (direct && req.body.mode === 'outbid') recordOutbid(slotSize, 'networkCap');
+      if (outbid) recordOutbid(slotSize, 'networkCap');
       return noAd();
     }
     let ad;
     try {
-      ad = await reserve(list, date, now, key, region);
+      ad = await reserve(choices, date, now, key, region);
     } finally {
       if (!ad) await release();
     }
     if (!ad) {
-      if (direct && req.body.mode === 'outbid') recordOutbid(slotSize, 'reservationFailed');
+      if (outbid) recordOutbid(slotSize, 'reservationFailed');
       return noAd();
     }
     const fields = { state: 'offered', campaign: ad._id, version: ad.__v, delivery: ad.delivery, size: ad.size, slotSize,
