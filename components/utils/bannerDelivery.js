@@ -1,5 +1,5 @@
 import config from '../../clientConfig';
-import { isHostedUrl } from '../../shared/campaigns';
+import { isHostedUrl, otherWideSize } from '../../shared/campaigns';
 
 const demo = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_CAMPAIGN_DEMO === 'true';
 
@@ -7,14 +7,27 @@ export async function sendDelivery(action, data) {
   const api = demo ? 'http://127.0.0.1:4317' : config().apiUrl;
   const res = await fetch(api + '/api/bannerDelivery', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit',
-    referrerPolicy: 'no-referrer', keepalive: action === 'click', body: JSON.stringify({ action, ...data, supportsHosted: true })
+    referrerPolicy: 'no-referrer', keepalive: action === 'click', body: JSON.stringify({ action, ...data, supportsHosted: true, supportsScaling: true })
   });
   if (res.ok) return res.json();
 }
 
+// Size the link to the image itself, leaving any padding outside the click target.
+export function fitBanner(link, img, slotSize, creativeSize = slotSize) {
+  const [width, height] = slotSize.split('x').map(Number);
+  if (creativeSize === slotSize) return { width, height };
+  if (otherWideSize(slotSize) !== creativeSize) return;
+  const [w, h] = creativeSize.split('x').map(Number);
+  const scale = Math.min(width / w, height / h);
+  Object.assign(link.style, { position: 'absolute', inset: '0', margin: 'auto', width: w * scale + 'px', height: h * scale + 'px' });
+  Object.assign(img.style, { display: 'block', width: '100%', height: '100%' });
+  return { width: w * scale, height: h * scale };
+}
+
 // RAMP owns the slot and auction schedule. Only GPT can retire a retained
 // creative, and only after a fresh no-fill with a replacement ready to show.
-export function bindBackfill(container, host, pubads, ramp, send = sendDelivery) {
+export function bindBackfill(container, host, pubads, ramp, send = sendDelivery, size = '728x90') {
+  const [slotWidth, slotHeight] = size.split('x').map(Number);
   let pending, active, fill;
   const contentSelector = 'iframe, img, video, canvas, object, embed, a[href]';
   const current = slot => {
@@ -43,7 +56,7 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
       if (document.hidden || !frame.isConnected || frame.src !== source || !unit.element.contains(frame)
           || frame.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) return false;
       const { left, top, width, height } = frame.getBoundingClientRect();
-      return width >= 727 && height >= 89 && [.25, .75].every(x => [.25, .75].every(y =>
+      return width >= slotWidth - 1 && height >= slotHeight - 1 && [.25, .75].every(x => [.25, .75].every(y =>
         document.elementFromPoint(left + width * x, top + height * y) === frame));
     };
     let last;
@@ -112,7 +125,7 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
       if (ramp.settings.roadblockActive) return 'roadblock';
       const house = (ramp.activeConfig || ramp.settings.config || ramp.configurations)?.houseAds;
       if (!house || Array.isArray(house)) return 'unknownHouse';
-      if (house['728x90']) return 'house';
+      if (house[size]) return 'house';
       const content = container.querySelector(contentSelector);
       if (previous && fill === previous && content === previous.frame && container.querySelectorAll(contentSelector).length === 1
           && unit.element.contains(content)) return;
@@ -136,7 +149,8 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
         });
       }
       const reason = active !== run ? 'auction' : blocked() || (retained() && previous.visibleMs < 30000 ? 'iframe' : null);
-      const reply = await send('blank', { candidate: !reason, reason: reason || 'eligible', retained: !reason && !!retained() });
+      const reply = await send('blank', { candidate: !reason, reason: reason || 'eligible', retained: !reason && !!retained(),
+        ...(size !== '728x90' && { size }) });
       if (reason || active !== run || !reply?.token || blocked()) return;
       const token = reply.token;
       let timer, observation, since, step = 'offer';
@@ -190,11 +204,12 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
         if (hosted) link.target = '_top';
         img.referrerPolicy = 'no-referrer';
         img.alt = 'Advertisement · ' + data.client;
-        img.width = 728;
-        img.height = 90;
+        img.width = slotWidth;
+        img.height = slotHeight;
         img.onerror = stop;
         img.onload = () => {
-          if (!valid() || (hosted && (img.naturalWidth !== 728 || img.naturalHeight !== 90))) return stop();
+          if (!valid() || ((hosted || data.creativeSize) && img.naturalWidth + 'x' + img.naturalHeight !== (data.creativeSize || size))) return stop();
+          if (!fitBanner(link, img, size, data.creativeSize)) return stop();
           if (retained()) {
             if (!previous.visible() || previous.visibleMs < 30000) return stop();
             forgetFill();

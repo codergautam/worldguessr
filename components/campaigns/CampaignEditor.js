@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import NextImage from 'next/image';
 import { LuArrowUpRight, LuCheck, LuCopy, LuImagePlus, LuLink2, LuX } from 'react-icons/lu';
-import { sizes, dateKey, daysBetween, offsetDay, summary, isHostedUrl } from '@/shared/campaigns';
+import { sizes, dateKey, daysBetween, offsetDay, summary, isHostedUrl, otherWideSize } from '@/shared/campaigns';
 import { automaticDelivery, deliveryLabels } from '@/shared/bannerDelivery';
 import { demo, number, usd } from './CampaignStats';
 import s from './campaigns.module.css';
@@ -62,6 +62,8 @@ export function Editor({ campaign, close, submit }) {
   const needs728 = recorded && campaign.size !== '728x90';
   const fixedSize = ['measure', 'backfill'].includes(input.delivery);
   const size = fixedSize ? '728x90' : input.size;
+  const otherSize = otherWideSize(size);
+  const [scaleWide, setScaleWide] = useState(campaign?.scaleWide === true);
   const image = (hosted ? urls : uploads)[size] || '';
   const needsDestination = automatic || (hosted && !!image);
   const duration = daysBetween(input.start, input.end) + 1;
@@ -70,6 +72,7 @@ export function Editor({ campaign, close, submit }) {
     setBusy(true);
     try { await submit({
       ...input, size, image, cap: Number(input.cap), cpm: Number(input.cpm),
+      scaleWide: !!otherSize && scaleWide,
       allowedCountries: automatic ? regions.trim().toUpperCase().split(/[,\s]+/).filter(Boolean) : undefined,
       allAges: automatic && event.currentTarget.elements.allAges.checked
     }); }
@@ -104,6 +107,10 @@ export function Editor({ campaign, close, submit }) {
           {Object.entries(deliveryLabels).map(([mode, label]) => <option key={mode} value={mode} disabled={needs728 && mode === 'backfill'}>{label}</option>)}
         </select></label>
         <label>Banner size<select value={size} onChange={field('size').onChange} disabled={fixedSize || (recorded && !manualHistory)}>{sizes.map(size => <option key={size} value={size}>{size.replace('x', ' × ')}</option>)}</select></label>
+        {automatic && otherSize && <label className={s.full + ' ' + s.approval}>
+          <input type="checkbox" name="scaleWide" checked={scaleWide} onChange={e => setScaleWide(e.target.checked)} />
+          Also scale to fit {otherSize.replace('x', ' × ')} slots
+        </label>}
         {recorded && <small className={s.full}>{manualHistory
           ? 'Campaigns with manual totals must stay in Manual reporting.'
           : 'Changing delivery keeps past stats, CPM and banner size.'}</small>}
@@ -135,7 +142,7 @@ export function Editor({ campaign, close, submit }) {
           <small className={s.full}>Saves paused. {input.delivery === 'sweep'
             ? 'Replaces Playwire on matching game and home banners after play starts. Pacing and limits still apply.'
             : input.delivery === 'outbid'
-              ? 'Beat the highest visible header bid on new slots. Google’s final price is hidden, so revenue can fall.' + (size === '728x90' ? ' Also fills empty game slots.' : '')
+              ? 'Beat the highest visible header bid on new slots. Google’s final price is hidden, so revenue can fall.' + (size === '728x90' || (otherSize && scaleWide) ? ' Also fills empty game slots.' : '')
               : 'Activate after review to serve only on empty Playwire slots.'}</small>
         </>}
       </div>

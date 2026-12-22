@@ -14,6 +14,24 @@ const ad = { name: 'One', client: 'Example', start: today, end: today, cpm: 1.5,
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('direct campaign delivery', () => {
+  it('offers only the two wide sizes to compatible clients when scaling is enabled', async () => {
+    const wide = { ...ad, scaleWide: true };
+    expect(validateCampaign(wide, [])).toBeUndefined();
+    for (const patch of [{ scaleWide: 'true' }, { size: '300x250' }]) {
+      expect(validateCampaign({ ...wide, ...patch }, [])).toBeTruthy();
+    }
+    const list = [wide];
+    vi.spyOn(Campaign, 'find').mockReturnValue({ select: () => ({ lean: async () => list }) });
+    const modes = supportsScaling => delivery({ method: 'POST', headers: {}, body: { action: 'modes', supportsScaling } },
+      { set() {}, json: data => data });
+    expect(await modes(false)).toEqual({ '320x50': 'outbid' });
+    expect(await modes(true)).toEqual({ '320x50': 'outbid', '728x90': 'outbid' });
+    list.push({ ...ad, delivery: 'sweep', size: '728x90' });
+    expect(await modes(true)).toEqual({ '320x50': 'outbid', '728x90': 'sweep' });
+    list.splice(0, 1);
+    expect(await modes(true)).toEqual({ '728x90': 'sweep' });
+  });
+
   it.each(['sweep', 'outbid'])('checks approval and creative for %s', delivery => {
     for (const size of ['728x90', '320x50', '300x250']) {
       const input = { ...ad, delivery, size };

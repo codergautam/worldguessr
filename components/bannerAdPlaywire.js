@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { rampQue, sweepVideoUnits } from "./utils/playwire";
 import sendEvent from "./utils/sendEvent";
-import { bindBackfill } from "./utils/bannerDelivery";
+import { bindBackfill, sendDelivery } from "./utils/bannerDelivery";
 import { campaignModes, startDirect } from "./utils/directBanner";
 import getPlatform from "./utils/getPlatform";
 
@@ -116,12 +116,16 @@ function PlaywireAd({
       if (!alive || !adDivRef.current) return;
       // A missing or incompatible event API must never interrupt spaAds.
       try {
-        if (site && game && unitType === "standard_iab_head2" && fallbackRef.current) {
+        if (site && game && (sizeKey === "728x90" || sizeKey === "320x50") && fallbackRef.current) {
           const gpt = window.googletag ||= {};
           (gpt.cmd ||= []).push(() => {
             if (!alive || !adDivRef.current || !fallbackRef.current) return;
             try {
-              unbind = bindBackfill(adDivRef.current, fallbackRef.current, gpt.pubads(), window.ramp);
+              const send = async (action, data) => {
+                if (sizeKey === "320x50" && action === "blank" && !(await campaignModes())?.[sizeKey]) return;
+                return sendDelivery(action, data);
+              };
+              unbind = bindBackfill(adDivRef.current, fallbackRef.current, gpt.pubads(), window.ramp, send, sizeKey);
             } catch (e) {}
           });
         }

@@ -1,4 +1,4 @@
-import { sendDelivery } from './bannerDelivery';
+import { fitBanner, sendDelivery } from './bannerDelivery';
 import { usdCpm } from './adRevenue';
 import { sweepVideoUnits } from './playwire';
 import { isHostedUrl } from '../../shared/campaigns';
@@ -100,8 +100,10 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
       img.src = ad.image;
       await img.decode();
       if (!current() || released) return;
-      if (document.hidden || !eligible() || img.naturalWidth + 'x' + img.naturalHeight !== size || occupied()) return fail();
+      if (document.hidden || !eligible() || img.naturalWidth + 'x' + img.naturalHeight !== (ad.creativeSize || size) || occupied()) return fail();
       const link = document.createElement('a');
+      const fitted = fitBanner(link, img, size, ad.creativeSize);
+      if (!fitted) return fail();
       link.target = isHostedUrl(ad.image) ? '_top' : '_blank';
       link.rel = 'sponsored noopener noreferrer';
       link.style.display = img.style.display = 'block';
@@ -118,7 +120,7 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
         const now = performance.now();
         if (!current() || !eligible() || now - start > 10000) return fail();
         const { left, top, width, height } = img.getBoundingClientRect();
-        if (document.hidden || now - last > 500 || width < img.naturalWidth - 1 || height < img.naturalHeight - 1
+        if (document.hidden || now - last > 500 || width < fitted.width - 1 || height < fitted.height - 1
             || img.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false
             || ![.25, .75].every(x => [.25, .75].every(y =>
               host.parentElement.contains(document.elementFromPoint(left + width * x, top + height * y))))) reset();

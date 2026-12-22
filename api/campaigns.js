@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import countries from 'i18n-iso-countries';
 import User from '../models/User.js';
 import Campaign from '../models/Campaign.js';
-import { sizes, dateKey, daysBetween, offsetDay, isHostedUrl } from '../shared/campaigns.js';
+import { sizes, dateKey, daysBetween, offsetDay, isHostedUrl, otherWideSize } from '../shared/campaigns.js';
 import { validComparison } from '../shared/campaignProfit.js';
 import { automaticDelivery, canBackfill } from '../shared/bannerDelivery.js';
 import { BannerInventory } from '../models/BannerInventory.js';
@@ -16,6 +16,9 @@ export function validateCampaign(input, days) {
   const { name, client, size, start, end, cap, cpm, destination, image } = input;
   if (![name, client].every(s => typeof s === 'string' && s.trim() && s.length <= 100)) return 'Enter a campaign name and client.';
   if (!sizes.includes(size)) return 'Choose a banner size.';
+  if (input.scaleWide !== undefined && (typeof input.scaleWide !== 'boolean' || (input.scaleWide && !otherWideSize(size)))) {
+    return 'Scaling is available only for 728 × 90 and 320 × 50 banners.';
+  }
   if (!validDate(start) || !validDate(end) || start > end || daysBetween(start, end) > 365) return 'Choose a date range of up to 366 days.';
   if (!Number.isInteger(cap) || cap < 1 || cap > 1e10) return 'Enter a positive whole impression goal up to 10 billion.';
   if (!Number.isFinite(cpm) || cpm <= 0 || cpm > 100000 || Number(cpm.toFixed(2)) !== cpm) return 'Enter a positive CPM with up to two decimals.';
@@ -45,6 +48,7 @@ export function validateCampaign(input, days) {
 export function reportData(c) {
   const { name, client, size, start, end, cap, cpm, paused, days, updatedAt } = c;
   const report = { name, client, size, start, end, cap, cpm, paused, days, updatedAt };
+  if (c.scaleWide && automaticDelivery(c.delivery)) report.scaleWide = true;
   // Status needs this mode. The other modes stay private.
   if (c.delivery === 'measure') report.delivery = 'measure';
   return report;
@@ -119,6 +123,7 @@ export default async function handler(req, res) {
     if (automatic) c.allowedCountries = [...new Set(input.allowedCountries)];
     else if (delivery === 'manual') c.allowedCountries = undefined;
     if (c.size !== size) c.comparison = undefined;
+    if (input.scaleWide !== undefined || c.size !== size) c.scaleWide = input.scaleWide === true;
     c.delivery = delivery;
     c.allAges = automatic;
     c.set({ name: name.trim(), client: client.trim(), size, start, end, cap, cpm, destination, image });

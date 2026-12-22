@@ -1,4 +1,5 @@
 export const sizes = ['728x90', '300x250', '320x50'];
+export const otherWideSize = size => size === '728x90' ? '320x50' : size === '320x50' ? '728x90' : null;
 export function isHostedUrl(value) {
   if (typeof value !== 'string' || value.length > 2048 || !/^https:\/\/[^\s"'<>\\]+$/i.test(value)) return false;
   try {

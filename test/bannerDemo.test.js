@@ -301,6 +301,20 @@ describe('client reports', () => {
     expect((await edit('backfill')).data.backfillImpressions).toBe(15);
   });
 
+  it('opts a running campaign into both wide slots without changing its creative or spend', async () => {
+    vi.spyOn(User, 'exists').mockResolvedValue({ _id: 'admin' });
+    const ad = { ...input, delivery: 'outbid', image: 'https://example.org/tag', allAges: true, allowedCountries: ['CA'] };
+    const c = new Campaign({ ...ad, days: [{ date: today, impressions: 4, clicks: 1 }], __v: 2 });
+    vi.spyOn(c, 'save').mockResolvedValue(c);
+    vi.spyOn(Campaign, 'findById').mockResolvedValue(c);
+    expect(c.scaleWide).toBeFalsy();
+    const edit = patch => post({ action: 'edit', id: c.id, secret: 'admin', version: 2, input: { ...ad, ...patch } });
+    expect((await edit({ scaleWide: true })).data.toObject()).toMatchObject({ ...ad, scaleWide: true, paused: true });
+    expect((await edit({})).data.scaleWide).toBe(true);
+    expect((await edit({ scaleWide: false })).data.scaleWide).toBe(false);
+    expect(summary(c, today)).toMatchObject({ impressions: 4, clicks: 1, spend: 0.006 });
+  });
+
   it('saves edited backfill paused and leaves activation to an admin', async () => {
     vi.spyOn(User, 'exists').mockResolvedValue({ _id: 'admin' });
     const ad = { ...input, delivery: 'backfill', allAges: true, image: 'data:image/png;base64,YQ==', allowedCountries: ['CA'] };

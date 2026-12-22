@@ -3,12 +3,13 @@ import { isIPv6, SocketAddress } from 'node:net';
 import { clientIp, createIpLimiter } from '../serverUtils/ipThrottle.js';
 import Campaign from '../models/Campaign.js';
 import { BannerInventory, BannerNetworkDay, BannerTicket } from '../models/BannerInventory.js';
-import { dateKey, sizes, summary } from '../shared/campaigns.js';
+import { dateKey, sizes, summary, otherWideSize } from '../shared/campaigns.js';
 import { countryCode, blankReasons, deliveryLabels } from '../shared/bannerDelivery.js';
 
 const origins = ['https://www.worldguessr.com', 'https://worldguessr.com'];
-const active = (date, country, delivery = 'backfill', size = '728x90') => ({
-  delivery, allAges: true, paused: false, size,
+const active = (date, country, delivery = 'backfill', size = '728x90', alternate) => ({
+  delivery, allAges: true, paused: false,
+  ...(alternate ? { $or: [{ size }, { size: alternate, scaleWide: true }] } : { size }),
   allowedCountries: { $in: ['*', country] },
   start: { $lte: date }, end: { $gte: date }
 });
@@ -95,28 +96,38 @@ export async function delivery(req, res) {
   const now = new Date();
   const date = dateKey(now);
   const noAd = () => res.json({ ok: false });
-  const count = (country, fields) => {
+  const count = (country, fields, slotSize) => {
     const inc = { ...fields };
     for (const [key, n] of Object.entries(fields)) inc['countries.' + country + '.' + key] = n;
-    return BannerInventory.updateOne({ _id: date }, { $inc: inc }, { upsert: true });
+    // Keep the existing UTC date range and measurement baselines exclusive to 728 × 90.
+    const _id = slotSize === '320x50' ? '320x50:' + date : date;
+    return BannerInventory.updateOne({ _id }, { $inc: inc }, { upsert: true });
   };
   if (req.method !== 'POST') return res.sendStatus(405);
   const country = countryCode(req.headers?.['cf-ipcountry']);
   // Older tabs don't check hosted image dimensions before clearing a retained ad.
   // The version check in reserve binds the offer to this same creative.
   const image = req.body?.supportsHosted === true ? /^(?:data:image\/|https:\/\/)/i : /^data:image\//i;
-  const candidates = (country, mode, size) => Campaign.find({ ...active(date, country, mode, size), image })
-    .select('delivery size start end cap cpm destination days.date days.impressions days.clicks __v').lean();
+  const scaling = req.body?.supportsScaling === true;
+  const candidates = (country, mode, size) => Campaign.find({ ...active(date, country, mode, size, scaling && otherWideSize(size)), image })
+    .select('delivery size scaleWide start end cap cpm destination days.date days.impressions days.clicks __v').lean();
   if (action === 'modes') {
     // A hint for new slots only. Recheck eligibility at reservation and view.
     const modes = {};
-    for (const c of await candidates(country, { $in: ['sweep', 'outbid'] }, { $in: sizes })) {
+    const deliveries = scaling ? Object.keys(deliveryLabels) : ['sweep', 'outbid'];
+    for (const c of await candidates(country, { $in: deliveries }, { $in: sizes })) {
       const { impressions, target } = summary(c, date);
-      if (impressions < target && modes[c.size] !== 'sweep') modes[c.size] = c.delivery;
+      if (impressions >= target) continue;
+      const other = scaling && c.scaleWide && otherWideSize(c.size);
+      for (const size of other ? [c.size, other] : [c.size]) {
+        if (c.delivery === 'backfill') {
+          if (size === '320x50' && other) modes[size] ??= 'backfill';
+        } else if (modes[size] !== 'sweep') modes[size] = c.delivery;
+      }
     }
     return res.json(modes);
   }
-  const offer = async (list, key, region, direct) => {
+  const offer = async (list, key, region, direct, slotSize) => {
     if (!list.length) return noAd();
     const release = await claimAd(date, network(req));
     if (!release) return noAd();
@@ -127,15 +138,16 @@ export async function delivery(req, res) {
       if (!ad) await release();
     }
     if (!ad) return noAd();
-    const fields = { state: 'offered', campaign: ad._id, version: ad.__v, delivery: ad.delivery, size: ad.size,
+    const fields = { state: 'offered', campaign: ad._id, version: ad.__v, delivery: ad.delivery, size: ad.size, slotSize,
       nextAt: new Date(Date.now() + 1000) };
     if (direct) {
       await BannerTicket.create({ ...fields, direct: true, _id: key, date, country: region, expires: new Date(+now + 15000) });
     } else {
       await BannerTicket.updateOne({ _id: key }, { $set: fields });
-      await count(region, { offered: 1 });
+      await count(region, { offered: 1 }, slotSize);
     }
-    return res.json({ image: ad.image, destination: ad.destination, client: ad.client, ...(direct && { token: key }) });
+    return res.json({ image: ad.image, destination: ad.destination, client: ad.client, ...(direct && { token: key }),
+      ...(ad.size !== slotSize && { creativeSize: ad.size }) });
   };
   if (action === 'direct') {
     const { size, mode, bid } = req.body;
@@ -143,10 +155,11 @@ export async function delivery(req, res) {
     if (mode === 'outbid' && (!Number.isFinite(bid) || bid <= 0)) return noAd();
     let list = await candidates(country, mode, size);
     if (mode === 'outbid') list = list.filter(c => c.cpm > bid).sort((a, b) => b.cpm - a.cpm);
-    return offer(list, randomUUID(), country, true);
+    return offer(list, randomUUID(), country, true, size);
   }
   if (action === 'blank') {
-    if (typeof candidate !== 'boolean') return res.sendStatus(400);
+    const { size = '728x90' } = req.body;
+    if (typeof candidate !== 'boolean' || (size !== '728x90' && !(scaling && size === '320x50'))) return res.sendStatus(400);
     const fields = { blanks: 1, candidates: Number(candidate), viewable: 0, offered: 0, impressions: 0 };
     // Older tabs have no retained flag. Keep the comparison on the same
     // population for both blanks and viewable opportunities.
@@ -155,10 +168,10 @@ export async function delivery(req, res) {
     if (typeof reason === 'string' && Object.hasOwn(blankReasons, reason) && candidate === (reason === 'eligible')) {
       fields['reasons.' + reason] = 1;
     }
-    await count(country, fields);
+    await count(country, fields, size);
     if (!candidate) return noAd();
     const key = randomUUID();
-    await BannerTicket.create({ _id: key, state: 'blank', date, country, retained: rotation ? retained : undefined,
+    await BannerTicket.create({ _id: key, state: 'blank', date, country, slotSize: size, retained: rotation ? retained : undefined,
       nextAt: new Date(+now + 1000), expires: new Date(+now + 25000) });
     return res.json({ token: key });
   }
@@ -172,16 +185,16 @@ export async function delivery(req, res) {
     const fields = { viewable: 1 };
     if (typeof ticket.retained === 'boolean') fields['rotation.viewable'] = 1;
     if (ticket.retained) fields['rotation.recovered'] = 1;
-    await count(ticket.country, fields);
-    // A queue slot can carry over into a match. Let all three modes compete
-    // for a confirmed empty 728 there without interrupting a Playwire fill.
-    const list = await candidates(ticket.country, { $in: Object.keys(deliveryLabels) });
-    return offer(list, token, ticket.country, false);
+    const size = ticket.slotSize || '728x90';
+    await count(ticket.country, fields, size);
+    const list = await candidates(ticket.country, { $in: Object.keys(deliveryLabels) }, size);
+    // Small in-game blanks are new inventory. Existing campaigns must opt in.
+    return offer(size === '320x50' ? list.filter(c => c.scaleWide) : list, token, ticket.country, false, size);
   }
   if (action === 'view') {
     if (!await countView(ticket, now)) return noAd();
     await BannerTicket.updateOne({ _id: token }, { $set: { state: 'viewed', expires: new Date(+now + 30000) } });
-    if (!ticket.direct) await count(ticket.country, { impressions: 1 });
+    if (!ticket.direct) await count(ticket.country, { impressions: 1 }, ticket.slotSize);
     return res.json({ ok: true });
   }
   const result = await Campaign.updateOne({ _id: ticket.campaign, 'days.date': date }, { $inc: {

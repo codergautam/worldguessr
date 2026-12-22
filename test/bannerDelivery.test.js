@@ -38,7 +38,7 @@ describe('incremental inventory', () => {
 
 // Chromium reports the slot and its image as not visible whenever the game's
 // transparent navbar lies over them, so paint visibility is false throughout.
-function stack(covered = false) {
+function stack(covered = false, size = '728x90') {
   const handlers = {};
   const pubads = {
     addEventListener: (name, fn) => { handlers[name] = fn; },
@@ -70,7 +70,7 @@ function stack(covered = false) {
     }
     disconnect() {}
   });
-  const stop = bindBackfill(container, host, pubads, ramp, send);
+  const stop = bindBackfill(container, host, pubads, ramp, send, size);
   const request = () => handlers.slotRequested({ slot });
   const render = (isEmpty = true, slotContentChanged = !isEmpty) => handlers.slotRenderEnded({ slot, isEmpty, slotContentChanged });
   function paid(early = false) {
@@ -101,6 +101,28 @@ function stack(covered = false) {
 
 describe('incremental banner lifecycle', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it('fits a verified wide creative inside a small blank and limits the click area to the image', async () => {
+    vi.useFakeTimers();
+    const s = stack(false, '320x50');
+    const destination = 'https://example.org';
+    s.send.mockResolvedValueOnce({ token: 'one' }).mockResolvedValueOnce({
+      image: 'https://cdn.example.org/ad', creativeSize: '728x90', destination
+    });
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(s.send.mock.calls[0][1].size).toBe('320x50');
+    Object.assign(s.img, { style: {}, naturalWidth: 728, naturalHeight: 90 });
+    s.img.onload();
+    const link = s.host.append.mock.calls[0][0];
+    expect(parseFloat(link.style.width)).toBe(320);
+    expect(parseFloat(link.style.height)).toBeCloseTo(320 * 90 / 728);
+    expect(link.href).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(link.href).toBe(destination);
+    s.request();
+    expect(s.host.replaceChildren).toHaveBeenCalled();
+    s.stop();
+  });
   it.each([728, 320])('checks a hosted image of width %i before releasing a retained ad', async width => {
     vi.useFakeTimers();
     const s = stack();

@@ -9,6 +9,7 @@ const schema = new mongoose.Schema({
   name: String,
   client: String,
   size: String,
+  scaleWide: Boolean,
   start: String,
   end: String,
   cap: Number,
