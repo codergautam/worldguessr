@@ -20,6 +20,7 @@ const active = (date, country, delivery = 'backfill', size = '728x90', alternate
 // Ads one network can be served per UTC day, which bounds what a script can bill.
 // Schools share an address, so this must stay well above one player's day.
 export const NETWORK_DAILY_ADS = 200;
+const HOLD_MS = 15000;
 const limited = createIpLimiter({ max: 240, windowMs: 60000 });
 
 // One IPv6 customer controls at least a /64, so count that as a single network.
@@ -47,24 +48,27 @@ async function claimAd(date, key) {
 
 function reservation(campaign, date, now, outbid) {
   const { impressions, target } = summary(campaign, date);
-  if (!outbid) return { campaign, impressions, target };
-  // Spread today's remaining allocation (including carryover) across the UTC day.
-  // Empty slots can still fill all the way to the end-of-day target.
-  const previous = impressions - (campaign.days.find(day => day.date === date)?.impressions || 0);
-  const elapsed = +now - Date.parse(date);
-  const pace = previous + Math.ceil((target - previous) * elapsed / 86400000);
-  return { campaign, impressions, target: Math.min(target, pace) };
+  let limit = target;
+  if (campaign.delivery !== 'sweep') {
+    // Spread today's allocation, including carryover, across the UTC day.
+    // Let blanks go first, with time for one expired hold and a retry before midnight.
+    const previous = impressions - (campaign.days.find(day => day.date === date)?.impressions || 0);
+    const elapsed = +now - Date.parse(date) + (outbid ? 0 : 2 * HOLD_MS);
+    limit = Math.min(target, previous + Math.ceil((target - previous) * elapsed / 86400000));
+  }
+  const held = campaign.holds?.filter(hold => hold.expires > now).length || 0;
+  if (impressions + held < limit) return { campaign, target: limit };
 }
 
 async function reserve(campaigns, date, now, token, country) {
   const live = { $filter: { input: { $ifNull: ['$holds', []] }, as: 'hold', cond: { $gt: ['$$hold.expires', now] } } };
-  const expires = new Date(+now + 15000);
+  const expires = new Date(+now + HOLD_MS);
   // Give every under-paced campaign a chance. The database checks the cap again
   // together with in-flight reservations so parallel tabs cannot oversell it.
   const start = campaigns.every(({ campaign }) => campaign.delivery === 'outbid') ? 0 : Math.floor(Math.random() * campaigns.length);
   for (let i = 0; i < campaigns.length; i++) {
-    const { campaign: c, impressions, target } = campaigns[(start + i) % campaigns.length];
-    if (impressions >= target || !/^https:\/\//i.test(c.destination)) continue;
+    const { campaign: c, target } = campaigns[(start + i) % campaigns.length];
+    if (!/^https:\/\//i.test(c.destination)) continue;
     const ad = await Campaign.findOneAndUpdate({
       ...active(date, country, c.delivery, c.size), _id: c._id, __v: c.__v,
       $expr: { $lt: [{ $add: [{ $sum: '$days.impressions' }, { $size: live }] }, target] }
@@ -134,7 +138,7 @@ export async function delivery(req, res) {
   const image = req.body?.supportsHosted === true ? /^(?:data:image\/|https:\/\/)/i : /^data:image\//i;
   const scaling = req.body?.supportsScaling === true;
   const candidates = (country, mode, size) => Campaign.find({ ...active(date, country, mode, size, scaling && otherWideSize(size)), image })
-    .select('delivery size scaleWide start end cap cpm destination days.date days.impressions days.clicks __v').lean();
+    .select('delivery size scaleWide start end cap cpm destination days.date days.impressions days.clicks holds.expires __v').lean();
   if (action === 'modes') {
     // A hint for new slots only. Recheck eligibility at reservation and view.
     const modes = {};
@@ -157,9 +161,9 @@ export async function delivery(req, res) {
   const offer = async (list, key, region, direct, slotSize) => {
     if (!list.length) return noAd();
     const outbid = direct && req.body.mode === 'outbid';
-    const choices = list.map(c => reservation(c, date, now, outbid));
-    if (outbid && choices.every(({ impressions, target }) => impressions >= target)) {
-      recordOutbid(slotSize, 'onPace');
+    const choices = list.map(c => reservation(c, date, now, outbid)).filter(Boolean);
+    if (!choices.length) {
+      if (outbid) recordOutbid(slotSize, 'onPace');
       return noAd();
     }
     const release = await claimAd(date, network(req));
@@ -182,7 +186,7 @@ export async function delivery(req, res) {
     if (direct) {
       const comparison = ad.size === slotSize ? ad.comparison : { netRpm: ad.comparison?.netRpm };
       const opportunityCpm = ad.delivery === 'outbid' ? req.body.bid : playwireRates(comparison, cachedSample(slotSize)).rpm;
-      await BannerTicket.create({ ...fields, direct: true, opportunityCpm, _id: key, date, country: region, expires: new Date(+now + 15000) });
+      await BannerTicket.create({ ...fields, direct: true, opportunityCpm, _id: key, date, country: region, expires: new Date(+now + HOLD_MS) });
     } else {
       await BannerTicket.updateOne({ _id: key }, { $set: fields });
       await count(region, { offered: 1 }, slotSize);

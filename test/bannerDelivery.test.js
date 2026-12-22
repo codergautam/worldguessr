@@ -536,11 +536,16 @@ describe('banner abuse limits', () => {
     expect(quota).not.toHaveBeenCalled();
     due = [{ ...live, cap: 0 }];
     expect(await offer(ip)).toBe(false);
+    expect(quota).not.toHaveBeenCalled();
+    due = [live];
+    // A competing tab can take the last slot after the pacing check.
+    Campaign.findOneAndUpdate.mockReturnValueOnce({ lean: async () => null });
+    expect(await offer(ip)).toBe(false);
     const [key, update] = quota.mock.calls[0];
     expect(key._id).not.toContain(ip);
     expect(update[0].$set.offers.$min[0]).toBe(NETWORK_DAILY_ADS);
     expect(quota).toHaveBeenLastCalledWith(key, { $inc: { offers: -1 } });
-    due = [live];
+    Campaign.findOneAndUpdate.mockClear();
     quota.mockResolvedValueOnce({ modifiedCount: 0, upsertedCount: 0 });
     expect(await offer(ip)).toBe(false);
     expect(Campaign.findOneAndUpdate).not.toHaveBeenCalled();
