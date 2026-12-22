@@ -1,6 +1,7 @@
 
 import sendableMap from "../../components/utils/sendableMap.js";
 import Map from "../../models/Map.js";
+import { LISTED_MAPS } from "../../serverUtils/deadLocations.js";
 import User from "../../models/User.js";
 import { cosmeticsForUserIds } from "../../serverUtils/userCosmetics.js";
 
@@ -51,10 +52,10 @@ export default async function searchMaps(req, res) {
 
   try {
     let maps = await Map.find({
-      accepted: true,
+      ...LISTED_MAPS,
       ...(tokenClauses.length > 1 ? { $and: tokenClauses } : tokenClauses[0]),
     })
-      .select('-data')
+      .select('-data -deadLocs')
       .lean()
       .sort({ hearts: -1 })
       .limit(50)

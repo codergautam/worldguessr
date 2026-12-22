@@ -18,6 +18,7 @@ import UserStatsService from './components/utils/userStatsService.js';
 import { purgeUserCascade } from './serverUtils/purgeUserCascade.js';
 import { retryPendingRefunds } from './serverUtils/eloRefunds.js';
 import { runModPay } from './serverUtils/modPay/weeks.js';
+import { checkMapLocations } from './serverUtils/checkMapLocations.js';
 import { scheduleAligned, nextUtcMidnight } from './serverUtils/scheduleAligned.js';
 import { dayKeyUTC } from './serverUtils/stamps/periods.js';
 // Timers go through safeInterval so one throwing job cannot take the whole cron
@@ -667,6 +668,19 @@ const runModPayJob = async () => {
 };
 
 startAlignedJob('modPay', nextUtcMidnight, dayKeyUTC, runModPayJob);
+
+// ============================================================================
+// DEAD MAP LOCATIONS (daily 00:00 UTC)
+// Finds community map locations with no Street View imagery so games can skip
+// them, and hides maps left with too few. Each map is saved as it finishes, so an interrupted run resumes.
+// ============================================================================
+
+const runDeadMapLocations = async () => {
+  const r = await checkMapLocations();
+  console.log(`[CRON:deadMapLocations] Checked ${r.checked} of ${r.due} due map(s), ${r.dead} dead location(s) in ${r.withDead}, ${r.hidden} hidden`);
+};
+
+startAlignedJob('deadMapLocations', nextUtcMidnight, dayKeyUTC, runDeadMapLocations);
 
 // ============================================================================
 // STAMP LEDGER RECONCILIATION SWEEP (every 5 minutes)

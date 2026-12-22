@@ -3,6 +3,7 @@ import officialCountryMaps from "../../public/officialCountryMaps.json" with { t
 import Map from "../../models/Map.js";
 import User from "../../models/User.js";
 import msToTime from "../../components/msToTime.js";
+import { liveLocations } from "../../serverUtils/deadLocations.js";
 
 export default async function handler(req, res) {
   // Per-user response (hearted flag, creator/staff visibility of unaccepted
@@ -69,7 +70,7 @@ export default async function handler(req, res) {
 
   const isCreatorOrStaff = session.token && (authorSecret === session.token.secret || staff);
 
-  if (!map.accepted && !isCreatorOrStaff) {
+  if ((!map.accepted || map.tooFewLocs) && !isCreatorOrStaff) {
     return res.status(404).json({ message: 'Map not accepted or no permission to view' });
   }
 
@@ -77,6 +78,8 @@ export default async function handler(req, res) {
   const hearted = session.hearted_maps ? session.hearted_maps.has(map._id.toString()) : false;
   const responseData = {
     ...map,
+    data: liveLocations(map),
+    deadLocs: undefined,
     created_by: authorUser?.username,
     // The author document is already loaded above (for the creator/staff
     // permission check), so the glow costs nothing extra here.

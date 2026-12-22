@@ -46,6 +46,20 @@ const mapSchema = new mongoose.Schema({
   locationsCnt: {
     type: Number,
   },
+  // Keys of the locations with no Street View imagery, and when they were last
+  // checked. Written by the nightly deadMapLocations job, see
+  // serverUtils/deadLocations.js.
+  deadLocs: {
+    type: [String],
+    default: undefined
+  },
+  panoCheckedAt: {
+    type: Date,
+  },
+  // Fewer than MIN_LOCATIONS still have imagery: hidden from every public list.
+  tooFewLocs: {
+    type: Boolean,
+  },
   description_short: {
     type: String,
     required: true

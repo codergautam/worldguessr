@@ -17,6 +17,7 @@ const filter = new Filter();
 import countries from '../../public/countries.json' with { type: "json" };
 import officialCountryMaps from '../../public/officialCountryMaps.json' with { type: "json" };
 import { clearMapCaches } from '../../serverUtils/mapCache.js';
+import { hasTooFewLocations } from '../../serverUtils/deadLocations.js';
 
 // Function to convert latitude and longitude to Cartesian coordinates
 function latLngToCartesian(lat, lng) {
@@ -354,6 +355,8 @@ export default async function handler(req, res) {
     map.name = name;
     map.data = validation.locationsData;
     map.locationsCnt = validation.locationsData.length;
+    // Replacing the dead locations brings a hidden map straight back.
+    map.tooFewLocs = hasTooFewLocations(map);
     map.description_short = description_short;
     map.description_long = description_long;
     // map.in_review= user.instant_accept_maps ? false : true;

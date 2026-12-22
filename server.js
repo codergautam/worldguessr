@@ -76,6 +76,7 @@ __registerCacheStat('recachegoose.itemCount', () => {
 import findLatLongRandom from './components/findLatLongServer.js';
 import path from 'path';
 import MapModel from './models/Map.js';
+import { liveLocations } from './serverUtils/deadLocations.js';
 import bodyParser from 'body-parser';
 import countries from './public/countries.json' with { type: "json" };
 import countryMaxDists from './public/countryMaxDists.json' with { type: "json" }; // ChinaGuessr (temporary)
@@ -460,7 +461,7 @@ app.get('/mapLocations/:slug', async (req, res) => {
   }
   res.json({
     ready: true,
-    locations: map.data,
+    locations: liveLocations(map),
     name: map.name,
     official: map.official,
     maxDist: map.maxDist

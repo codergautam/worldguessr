@@ -1,4 +1,5 @@
 import Map from "../../models/Map.js";
+import { LISTED_MAPS } from "../../serverUtils/deadLocations.js";
 
 // GET /api/map/count → { count } of accepted community maps. Public and
 // identical for everyone; cached an hour at the model and at the HTTP layer.
@@ -8,7 +9,7 @@ export default async function handler(req, res) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return res.status(405).json({ message: "Method not allowed" });
   }
-  const count = await Map.countDocuments({ accepted: true }).cache(3600, "mapCount");
+  const count = await Map.countDocuments(LISTED_MAPS).cache(3600, "mapCount");
   res.set("Cache-Control", "public, max-age=3600");
   return res.json({ count });
 }

@@ -5,6 +5,7 @@ import officialCountryMaps from '../../public/officialCountryMaps.json' with { t
 import shuffle from "../../utils/shuffle.js";
 import { registerStat } from '../../serverUtils/statRegistry.js';
 import { cosmeticsForUserIds } from '../../serverUtils/userCosmetics.js';
+import { LISTED_MAPS } from '../../serverUtils/deadLocations.js';
 
 /* Creator name-glows for a batch of maps: ONE query for the whole section,
  * never one per tile. A discovery section is up to 100 maps and this endpoint
@@ -112,11 +113,11 @@ async function backfillCreatorName(map) {
 async function rebuildDiscovery(method) {
   let query;
   if (method === "recent") {
-    query = Map.find({ accepted: true }).sort({ lastUpdated: -1 });
+    query = Map.find(LISTED_MAPS).sort({ lastUpdated: -1 });
   } else if (method === "popular") {
-    query = Map.find({ accepted: true }).sort({ hearts: -1 });
+    query = Map.find(LISTED_MAPS).sort({ hearts: -1 });
   } else {
-    query = Map.find({ accepted: true, spotlight: true }).allowDiskUse(true);
+    query = Map.find({ ...LISTED_MAPS, spotlight: true }).allowDiskUse(true);
   }
   const maps = await query.select(MAP_LIST_FIELDS).limit(100).lean();
 
@@ -245,7 +246,7 @@ export default async function handler(req, res) {
     // data included — for 3.5s responses and tens of MB of hydration.
     // description_long rides along for the staff/creator branch of sendableMap.
     const likedMaps = user.hearted_maps
-      ? await Map.find({ _id: { $in: Array.from(user.hearted_maps.keys()) } })
+      ? await Map.find({ _id: { $in: Array.from(user.hearted_maps.keys()) }, tooFewLocs: { $ne: true } })
           .select({ ...MAP_LIST_FIELDS, description_long: 1 })
           .lean()
       : [];

@@ -5,6 +5,7 @@ import officialCountryMaps from '../../public/officialCountryMaps.json' with {ty
 import countryMaxDists from '../../public/countryMaxDists.json' with {type: "json"};
 
 import MapModel from "../../models/Map.js";
+import { liveLocations } from "../../serverUtils/deadLocations.js";
 import findLatLongRandom from '../../components/findLatLongServer.js';
 import {games, players, playersInQueue } from '../../serverUtils/states.js';
 import { getRandomPointInCountry } from "../../components/randomLoc.server.js";
@@ -1834,8 +1835,10 @@ export default class Game {
         return;
       }
 
+      let locs = liveLocations(map);
+
       // find the exten
-      const mappedLatLongs = map.data.map((l) => fromLonLat([l.lng, l.lat], 'EPSG:4326'));
+      const mappedLatLongs = locs.map((l) => fromLonLat([l.lng, l.lat], 'EPSG:4326'));
       let extent = boundingExtent(mappedLatLongs);
 
       this.extent = extent;
@@ -1847,7 +1850,6 @@ export default class Game {
       });
 
       // get n random from the list
-      let locs = map.data;
       if(locs.length < this.rounds) {
         // send error to all players
         this.sendAllPlayers({

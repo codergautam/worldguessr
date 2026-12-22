@@ -1,4 +1,5 @@
 import Map from "../../models/Map.js";
+import { LISTED_MAPS } from "../../serverUtils/deadLocations.js";
 
 // GET /api/map/sitemap?page=N → one XML sitemap page of accepted community
 // maps, as https://www.worldguessr.com/map/<slug>, 45,000 per page (the
@@ -38,7 +39,7 @@ export default async function handler(req, res) {
   // Same gate as isIndexableMap in shared/mapSeo.js: a community map needs
   // 100+ plays or 3+ hearts to be worth a search result. Thin maps still
   // have pages; they are just not advertised to crawlers.
-  const maps = await Map.find({ accepted: true, $or: [{ plays: { $gte: 100 } }, { hearts: { $gte: 3 } }] })
+  const maps = await Map.find({ ...LISTED_MAPS, $or: [{ plays: { $gte: 100 } }, { hearts: { $gte: 3 } }] })
     .select("slug lastUpdated created_at")
     .sort({ _id: 1 })
     .skip((page - 1) * SITEMAP_PAGE_SIZE)
