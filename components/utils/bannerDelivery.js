@@ -14,11 +14,14 @@ export async function sendDelivery(action, data) {
 // Observe one declaration. Only the separate WG host is writable. RAMP keeps
 // ownership of its element, auction schedule and visibility for the whole game.
 export function bindBackfill(container, host, pubads, ramp, send = sendDelivery) {
-  let pending, active, seen = false;
+  let pending, active, used = false;
   const current = slot => {
     const unit = ramp.settings?.slots?.[slot.getSlotElementId()];
     return unit?.slot === slot && unit.element?.isConnected && container.contains(unit.element) ? unit : null;
   };
+  const inGame = () => container.dataset.backfill === 'yes';
+  // One slot can span queue, match and requeue. Allow one offer per match.
+  const matches = new MutationObserver(() => { if (!inGame()) used = false; });
   function clear() {
     const old = active;
     active = null;
@@ -29,22 +32,23 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
     const unit = current(slot);
     if (!unit) return;
     clear();
-    pending = { slot, unit, first: !seen && unit.refreshes === 0 && unit.imps === 0 };
-    seen = true;
+    pending = { slot, unit, refreshes: unit.refreshes, imps: unit.imps };
   }
   function rendered({ slot, isEmpty }) {
     if (active?.slot === slot) clear();
     if (pending?.slot !== slot) return;
-    const { unit, first } = pending;
+    const { unit, refreshes, imps } = pending;
     pending = null;
+    const first = inGame() && !used;
+    if (first) used = true;
     if (isEmpty !== true || current(slot) !== unit) return;
     // RAMP increments refreshes when bidding starts. A counted banner can
     // stay clickable until slotRequested, but never start a new ad mid-bid.
     let counted = false;
     const free = () => {
       const house = (ramp.activeConfig || ramp.settings.config || ramp.configurations)?.houseAds;
-      return first && container.isConnected && container.dataset.backfill === 'yes'
-        && current(slot) === unit && unit.imps === 0 && (counted || unit.refreshes === 0) && unit.isEmpty === true
+      return first && container.isConnected && inGame()
+        && current(slot) === unit && unit.imps === imps && (counted || unit.refreshes === refreshes) && unit.isEmpty === true
         && unit.rules?.refresh?.blankAdSetting === 'next' && !ramp.settings.roadblockActive
         && house && !Array.isArray(house) && !house['728x90']
         && !container.querySelector('iframe, img, video, canvas, object, embed, a[href]');
@@ -58,29 +62,36 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
       const reply = await send('blank', { candidate });
       if (!candidate || active !== run || !reply?.token || !free()) return;
       const token = reply.token;
-      let timer, observation, step = 'offer';
+      let timer, observation, since, step = 'offer';
       const valid = () => active === run && free();
       const visible = () => {
-        if (document.hidden || !observation || observation.intersectionRatio < .5) return false;
         if (observation.isVisible !== false) return true;
-        // A transparent, empty host can fail paint visibility. Check the slot
-        // underneath before offering. Never use this fallback to bill an image.
-        if (step !== 'offer' || host.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) return false;
-        const { left, top, width, height } = observation.intersectionRect;
-        return width > 0 && height > 0 && [.25, .75].every(x => [.25, .75].every(y =>
+        // Chromium counts the transparent navbar over the slot as covering it.
+        // Hit testing skips it but still finds dialogs and other real covers.
+        if (host.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) return false;
+        const { left, top, width, height } = host.getBoundingClientRect();
+        return [.25, .75].every(x => [.25, .75].every(y =>
           host.parentElement.contains(document.elementFromPoint(left + width * x, top + height * y))));
       };
+      // Nothing reports a cover opening or closing under the navbar, so sample
+      // until the slot has stayed clear for a full second.
       const check = () => {
         clearTimeout(timer);
         if (!valid()) return stop();
-        if (step && visible()) timer = setTimeout(() => advance().catch(stop), 1000);
+        if (!step || document.hidden || !(observation?.intersectionRatio >= .5)) {
+          since = null;
+          return;
+        }
+        if (!visible()) since = null;
+        else since ??= Date.now();
+        if (since !== null && Date.now() - since >= 1000) advance().catch(stop);
+        else timer = setTimeout(check, 250);
       };
       const stop = () => { if (active === run) clear(); };
       const advance = async () => {
-        if (!valid()) return stop();
-        if (!step || !visible()) return;
         const action = step;
         step = null;
+        since = null;
         const data = await send(action, { token });
         if (!valid() || !data) return stop();
         if (action === 'view') {
@@ -144,11 +155,13 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
       observer.observe(host);
     }).catch(() => { if (active === run) clear(); });
   }
+  matches.observe(container, { attributes: true, attributeFilter: ['data-backfill'] });
   pubads.addEventListener('slotRequested', requested);
   pubads.addEventListener('slotRenderEnded', rendered);
   return () => {
     pending = null;
     clear();
+    matches.disconnect();
     pubads.removeEventListener('slotRequested', requested);
     pubads.removeEventListener('slotRenderEnded', rendered);
   };

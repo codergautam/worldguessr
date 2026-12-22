@@ -33,6 +33,8 @@ describe('incremental inventory', () => {
   });
 });
 
+// Chromium reports the slot and its image as not visible whenever the game's
+// transparent navbar lies over them, so paint visibility is false throughout.
 function stack(covered = false) {
   const handlers = {};
   const pubads = {
@@ -46,7 +48,8 @@ function stack(covered = false) {
   let creative = false;
   const container = { isConnected: true, dataset: { backfill: 'yes' }, contains: e => e === element,
     querySelector: () => creative ? {} : null };
-  const host = { parentElement: { contains: node => node === element }, replaceChildren: vi.fn(), append: vi.fn() };
+  const host = { parentElement: { contains: node => node === element }, replaceChildren: vi.fn(), append: vi.fn(),
+    getBoundingClientRect: () => ({ left: 0, top: 5, width: 728, height: 90 }) };
   const send = vi.fn(async action => action === 'blank' ? { token: 'one' } : action === 'offer'
     ? { image: 'img', destination: 'https://example.org', client: 'Demo' } : { ok: true });
   const img = {};
@@ -54,13 +57,13 @@ function stack(covered = false) {
   doc.elementFromPoint = () => covered ? {} : element;
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
-  let mutation;
-  vi.stubGlobal('MutationObserver', class { constructor(fn) { mutation = fn; } observe() {} disconnect() {} });
+  const observers = new Set();
+  const mutation = () => [...observers].forEach(fn => fn());
+  vi.stubGlobal('MutationObserver', class { constructor(fn) { this.fn = fn; } observe() { observers.add(this.fn); } disconnect() { observers.delete(this.fn); } });
   vi.stubGlobal('IntersectionObserver', class {
     constructor(fn) { this.fn = fn; }
     observe(target) {
-      this.fn([{ target, intersectionRatio: 1, intersectionRect: { left: 0, top: 5, width: 728, height: 90 },
-        isVisible: target === img && !covered }]);
+      this.fn([{ target, intersectionRatio: 1, isVisible: false }]);
     }
     disconnect() {}
   });
@@ -69,8 +72,10 @@ function stack(covered = false) {
   const render = (isEmpty = true) => handlers.slotRenderEnded({ slot, isEmpty });
   return { request, render, send, stop, host, img, handlers, ramp, unit, container,
     cover() { covered = true; },
-    startAuction() { unit.refreshes++; mutation?.(); },
-    takeover() { creative = true; mutation?.(); } };
+    uncover() { covered = false; },
+    inMatch(yes) { container.dataset.backfill = yes ? 'yes' : 'no'; mutation(); },
+    startAuction() { unit.refreshes++; mutation(); },
+    takeover() { creative = true; mutation(); } };
 }
 
 describe('incremental banner lifecycle', () => {
@@ -87,12 +92,11 @@ describe('incremental banner lifecycle', () => {
     s.stop();
     expect(s.handlers).toEqual({});
   });
-  it.each(['house', 'active house', 'refresh', 'creative', 'hidden', 'covered', 'disallowed', 'immediate'])('does not offer on %s', async reason => {
+  it.each(['house', 'active house', 'creative', 'hidden', 'covered', 'disallowed', 'immediate'])('does not offer on %s', async reason => {
     vi.useFakeTimers();
     const s = stack(reason === 'covered');
     if (reason === 'house') s.ramp.configurations.houseAds['728x90'] = {};
     if (reason === 'active house') s.ramp.activeConfig = { houseAds: { '728x90': {} } };
-    if (reason === 'refresh') s.unit.refreshes = 1;
     if (reason === 'creative') s.takeover();
     if (reason === 'hidden') document.hidden = true;
     if (reason === 'disallowed') s.container.dataset.backfill = 'no';
@@ -198,6 +202,51 @@ describe('incremental banner lifecycle', () => {
     s.cover();
     await vi.advanceTimersByTimeAsync(200);
     expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank']);
+    s.stop();
+  });
+  it('waits for a covered slot or image to clear, then needs a full clear second', async () => {
+    vi.useFakeTimers();
+    const s = stack(true);
+    const actions = () => s.send.mock.calls.map(c => c[0]);
+    s.request(); s.render();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(actions()).toEqual(['blank']);
+    s.uncover();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(actions()).toEqual(['blank']);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(actions()).toEqual(['blank', 'offer']);
+    s.img.onload();
+    await vi.advanceTimersByTimeAsync(500);
+    s.cover();
+    await vi.advanceTimersByTimeAsync(300);
+    s.uncover();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(actions()).toEqual(['blank', 'offer']);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(actions()).toEqual(['blank', 'offer', 'view']);
+    s.stop();
+  });
+  it('offers on the first request of each match when one slot spans the queue', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    const actions = () => s.send.mock.calls.splice(0).map(c => c[0]);
+    const next = async () => {
+      s.startAuction();
+      s.request(); s.render();
+      await vi.advanceTimersByTimeAsync(5000);
+      return actions();
+    };
+    s.inMatch(false);
+    s.request(); s.render(false);
+    s.unit.imps++;
+    expect(await next()).toEqual(['blank']);
+    s.inMatch(true);
+    expect(await next()).toEqual(['blank', 'offer']);
+    expect(await next()).toEqual(['blank']);
+    s.inMatch(false);
+    s.inMatch(true);
+    expect(await next()).toEqual(['blank', 'offer']);
     s.stop();
   });
   it('only counts a loaded creative after a second, and removes it on refresh', async () => {
