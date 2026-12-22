@@ -14,7 +14,9 @@
 // A same-zone fetch() from a Worker goes to the origin (Pages), not back
 // through this route, so fetching the shell cannot recurse.
 
-import { mapTitle, mapDescription, isIndexableMap, mapFallbackShort } from "../../../shared/mapSeo.js";
+import { mapTitle, mapDescription, isIndexableMap, mapFallbackShort, mapQuiz } from "../../../shared/mapSeo.js";
+import { landingKey, landingPath } from "../../../shared/modes/landings.js";
+import en from "../../../public/locales/en/common.json" with { type: "json" };
 
 const SLUG_RE = /^[a-z0-9_-]{1,80}$/i;
 const MAP_DATA_TTL = 3600; // seconds
@@ -251,11 +253,13 @@ export function buildSeo(d, slug, env) {
   if (creator) factItems.push(`<li>Created by ${esc(creator)}</li>`);
   if (updated) factItems.push(`<li>Updated ${esc(updated)}</li>`);
 
+  const quiz = mapQuiz(d);
   const bodyBlock = `
 <section id="map-seo" style="max-width:760px;margin:24px auto 48px;padding:0 20px;color:#fff;font-family:Lexend,sans-serif;line-height:1.5">
   <h1>${esc(name)}</h1>
   ${short ? `<p>${esc(short)}</p>` : ""}
   ${longParas.map((p) => `<p>${esc(p)}</p>`).join("\n  ")}
+  ${quiz ? `<p><a href="${attr(landingPath(quiz))}" style="color:#fff">${esc(en[landingKey(quiz, "Heading")])}</a></p>` : ""}
   ${tipParas.length ? `<h2>How to recognize ${esc(name)}</h2>\n  ${tipParas.map((p) => `<p>${esc(p)}</p>`).join("\n  ")}` : ""}
   ${factItems.length ? `<ul>${factItems.join("")}</ul>` : ""}
   <p>

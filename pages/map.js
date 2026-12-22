@@ -7,9 +7,12 @@ import { useTranslation } from '@/components/useTranslations'
 import config from '@/clientConfig';
 import { getHeaders } from '@/components/auth/auth';
 import { toast } from 'react-toastify';
-import { asset, stripBase, localePath } from '@/lib/basePath';
+import { asset, stripBase, localePath, localizedPath } from '@/lib/basePath';
 import { GlowName, nameGlowProps, GLOW_DARK } from '@/components/utils/usernameWithFlag';
-import { mapTitle, mapDescription, isIndexableMap, mapFallbackShort } from '@/shared/mapSeo';
+import { mapTitle, mapDescription, isIndexableMap, mapFallbackShort, mapQuiz } from '@/shared/mapSeo';
+import { landingKey, landingPath } from '@/shared/modes/landings';
+import { isCrazyGamesHost } from '@/components/utils/getPlatform';
+import sendEvent from '@/components/utils/sendEvent';
 import WavingFlag from '@/components/ui/WavingFlag';
 import { MapLaunch } from '@/components/MapLaunch';
 import Navbar from '@/components/ui/navbar';
@@ -56,8 +59,9 @@ function MapBanner({ data, active }) {
 
 export default function MapPage({ }) {
   const router = useRouter();
-  const { t: text } = useTranslation('common');
+  const { t: text, lang } = useTranslation('common');
   const [mapData, setMapData] = useState({});
+  const quiz = isMainSite && !isCrazyGamesHost() && mapQuiz(mapData);
   const [launchTarget, setLaunchTarget] = useState(null);
   const launching = !!launchTarget;
   const [bannerVisible, setBannerVisible] = useState(false);
@@ -307,13 +311,19 @@ export default function MapPage({ }) {
 
         {mapData.name && (
           <div className={`${styles.content} ${styles.rest}`}>
-            {(mapData.description_long || mapData.recognitionTips) && (
+            {(mapData.description_long || mapData.recognitionTips || quiz) && (
               <section className={styles.about}>
                 {mapData.description_long && (
                   <>
                     <h2 className="map-section-title">{text('aboutThisMap')}</h2>
                     {mapData.description_long.split('\n').filter((l) => l.trim()).map((line, index) => <p key={index}>{line}</p>)}
                   </>
+                )}
+                {quiz && (
+                  <a className={styles.quizLink} href={asset(localizedPath(landingPath(quiz), lang))}
+                    onClick={() => sendEvent('quiz_region_click', { quiz_source: 'map', quiz_mode: quiz.mode, quiz_region: quiz.region })}>
+                    {text(landingKey(quiz, 'Heading'))} <FaArrowRight aria-hidden="true" />
+                  </a>
                 )}
                 {/* Country maps: the recognition guide from officialCountryMaps.json.
                     The edge Worker prints the same paragraphs into the raw HTML. */}

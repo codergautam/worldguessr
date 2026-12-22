@@ -372,6 +372,27 @@
   overflow-wrap: anywhere;
 }
 
+.quizLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  color: #aff1bd;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.quizLink svg {
+  flex-shrink: 0;
+  font-size: 0.8em;
+}
+
+.quizLink:hover {
+  color: #fff;
+}
+
 .browse {
   display: flex;
   width: max-content;

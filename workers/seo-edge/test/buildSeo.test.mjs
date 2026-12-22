@@ -97,8 +97,12 @@ for (const slug of slugs) {
   console.log("description:", seo.description, `(${seo.description.length})`);
   console.log("head tags:\n" + seo.headTags);
   console.log("body block:\n" + seo.bodyBlock);
+  // Only the fixed cleanup script may follow the crawlable map and quiz links.
+  const cleanup = '<script>(function(){var s=document.getElementById("map-seo");if(s)s.remove();})();</script>';
+  assert.ok(seo.bodyBlock.endsWith(cleanup));
   for (const [k, v] of Object.entries(seo)) {
-    if (typeof v === "string" && /<script>|javascript:/i.test(v.replace(/<script type="application\/ld\+json">/g, ""))) {
+    const content = k === "bodyBlock" ? v.slice(0, -cleanup.length) : v;
+    if (typeof content === "string" && /<script\b|javascript:/i.test(content.replace(/<script type="application\/ld\+json">/g, ""))) {
       throw new Error(`unescaped content in ${k}`);
     }
   }

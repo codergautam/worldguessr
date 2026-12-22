@@ -2,6 +2,18 @@
 // pages/map.js (the hydrated page) and by workers/seo-edge (the raw HTML a
 // crawler gets), so the two can never disagree. Pure: no platform APIs.
 
+import { QUIZ_COUNTRY_BY_CODE } from './modes/data/countries.js';
+import { landingForBoard } from './modes/landings.js';
+
+// Community slugs are user-chosen. Only link maps checked to cover the region.
+const continentMaps = { europe: 'Europe', africa: 'Africa', asia: 'Asia' };
+
+export function mapQuiz({ countryCode, slug }) {
+  if (!countryCode) return landingForBoard('countries', continentMaps[slug]);
+  return landingForBoard('states', countryCode)
+    || landingForBoard('countries', QUIZ_COUNTRY_BY_CODE[countryCode]?.continent);
+}
+
 export const MAP_META_TAIL = "Play it on WorldGuessr, a free GeoGuessr alternative. No account needed.";
 const SNIPPET_MAX = 158;
 
