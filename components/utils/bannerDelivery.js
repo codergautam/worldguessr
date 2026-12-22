@@ -99,7 +99,10 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
           counted = true;
           link.href = destination;
           link.style.pointerEvents = 'auto';
-          link.onclick = () => { if (valid()) send('click', { token }).catch(() => {}); };
+          const click = () => { if (valid()) send('click', { token }).catch(() => {}); };
+          link.onclick = click;
+          // A middle click opens the link without a click event.
+          link.onauxclick = event => { if (event.button === 1) click(); };
           return;
         }
         if (!data.image || !data.destination) return stop();

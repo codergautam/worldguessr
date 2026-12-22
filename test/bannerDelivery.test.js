@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canBackfill, countryCode, countryTotals, countryRows, inventorySummary } from '../shared/bannerDelivery.js';
 import { bindBackfill } from '../components/utils/bannerDelivery.js';
+import handler, { NETWORK_DAILY_ADS, delivery, network } from '../api/bannerDelivery.js';
+import { BannerInventory, BannerNetworkDay, BannerTicket } from '../models/BannerInventory.js';
+import Campaign from '../models/Campaign.js';
 
 const campaign = { delivery: 'backfill', size: '728x90', name: 'City', client: 'Example', destination: 'https://example.org', image: 'banner', allAges: true };
 describe('incremental inventory', () => {
@@ -261,10 +264,71 @@ describe('incremental banner lifecycle', () => {
     expect(s.send).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1);
     const link = s.host.append.mock.calls[0][0];
-    link.onclick();
+    link.onauxclick({ button: 2 });
+    expect(s.send).toHaveBeenCalledTimes(3);
+    link.onauxclick({ button: 1 });
     expect(s.send.mock.calls.map(c => c[0])).toEqual(['blank', 'offer', 'view', 'click']);
     s.request();
     expect(s.host.replaceChildren).toHaveBeenCalledOnce();
     s.stop();
+  });
+});
+
+describe('banner abuse limits', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const from = ip => ({ headers: { 'cf-connecting-ip': ip, 'x-forwarded-for': String(Math.random()) } });
+  const response = () => ({ set() {}, status(code) { this.code = code; return this; }, send() {},
+    sendStatus(code) { this.code = code; }, json(data) { this.data = data; } });
+
+  it('identifies a network by the Cloudflare address and the IPv6 /64', () => {
+    expect(network(from('203.0.113.9'))).toBe('203.0.113.9');
+    expect(network(from('::ffff:203.0.113.9'))).toBe('203.0.113.9');
+    expect(network(from('::ffff:cb00:7109'))).toBe('203.0.113.9');
+    expect(network(from('2001:db8:1:2:aaaa::1'))).toBe('2001:db8:1:2');
+    expect(network(from('2001:0DB8:0001:0002::1'))).toBe('2001:db8:1:2');
+    expect(network(from('2001:db8:1:2:3:4:5:6'))).toBe('2001:db8:1:2');
+    expect(network(from('2001:db8::1'))).toBe('2001:db8:0:0');
+    expect(network(from('::1'))).toBe('0:0:0:0');
+  });
+  it('stops requests that rotate the forwarded header', async () => {
+    const codes = [];
+    for (let i = 0; i < 241; i++) {
+      const res = response();
+      await handler({ method: 'POST', ...from('198.51.100.1') }, res);
+      codes.push(res.code);
+    }
+    expect(codes.slice(0, 240).every(code => code === 403)).toBe(true);
+    expect(codes[240]).toBe(429);
+  });
+  it('charges the network quota only for reserved ads and stops at a capped counter', async () => {
+    const quota = vi.spyOn(BannerNetworkDay, 'updateOne').mockResolvedValue({ modifiedCount: 1 });
+    vi.spyOn(BannerInventory, 'updateOne').mockResolvedValue({});
+    vi.spyOn(BannerTicket, 'updateOne').mockResolvedValue({});
+    vi.spyOn(BannerTicket, 'findOneAndUpdate').mockReturnValue({ lean: async () => ({ country: 'CA' }) });
+    const live = { ...campaign, _id: 'one', start: '2020-01-01', end: '2020-01-01', cap: 1e6, cpm: 1, days: [] };
+    let due = [];
+    vi.spyOn(Campaign, 'find').mockReturnValue({ select: () => ({ lean: async () => due }) });
+    vi.spyOn(Campaign, 'findOneAndUpdate').mockReturnValue({ lean: async () => live });
+    const offer = async ip => {
+      const res = response();
+      await delivery({ method: 'POST', body: { action: 'offer', token: 'x'.repeat(36) }, ...from(ip) }, res);
+      return !!res.data.image;
+    };
+    const ip = '198.51.100.2';
+    expect(await offer(ip)).toBe(false);
+    expect(quota).not.toHaveBeenCalled();
+    due = [{ ...live, cap: 0 }];
+    expect(await offer(ip)).toBe(false);
+    const [key, update] = quota.mock.calls[0];
+    expect(key._id).not.toContain(ip);
+    expect(update[0].$set.offers.$min[0]).toBe(NETWORK_DAILY_ADS);
+    expect(quota).toHaveBeenLastCalledWith(key, { $inc: { offers: -1 } });
+    due = [live];
+    quota.mockResolvedValueOnce({ modifiedCount: 0, upsertedCount: 0 });
+    expect(await offer(ip)).toBe(false);
+    expect(Campaign.findOneAndUpdate).not.toHaveBeenCalled();
+    quota.mockResolvedValueOnce({ modifiedCount: 0, upsertedCount: 1 });
+    expect(await offer('198.51.100.3')).toBe(true);
+    expect(quota.mock.calls.at(-1)[0]).not.toEqual(key);
   });
 });

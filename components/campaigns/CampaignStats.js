@@ -27,7 +27,7 @@ export async function request(action, args = {}) {
     body: JSON.stringify({ ...args, action, secret })
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.message || 'Unable to load the campaign.');
+  if (!res.ok) throw Object.assign(new Error(data.message || 'Unable to load the campaign.'), { status: res.status });
   return data;
 }
 

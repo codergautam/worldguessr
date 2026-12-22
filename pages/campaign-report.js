@@ -14,8 +14,10 @@ export default function CampaignReport() {
       try {
         const data = await request('report', { key });
         if (current === seq) setCampaign(data);
-      } catch {
+      } catch (err) {
         if (current !== seq) return;
+        // Keep the last stats through a failed refresh. Only a 404 means revoked.
+        if (err.status !== 404) return setMessage('Unable to load the report. Trying again…');
         setCampaign(null);
         setMessage('Report unavailable. Check the link or ask for a new one.');
       }

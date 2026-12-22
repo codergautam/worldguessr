@@ -225,6 +225,9 @@ describe('client reports', () => {
     expect(data.name).toEqual(record.name);
     expect(data.days).toEqual(days);
     for (const field of ['_id', 'reportKey', 'image', 'destination', 'comparison']) expect(data).not.toHaveProperty(field);
+    expect(data).not.toHaveProperty('delivery');
+    record.delivery = 'measure';
+    expect(summary((await post({ action: 'report', key })).data, today).status).toBe('Measuring');
     delete record.reportKey;
     expect((await post({ action: 'report', key })).code).toBe(404);
   });

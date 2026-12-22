@@ -39,7 +39,10 @@ export function validateCampaign(input, days) {
 // Client reports never include a management ID, destination URL, upload or share key.
 export function reportData(c) {
   const { name, client, size, start, end, cap, cpm, paused, days, updatedAt } = c;
-  return { name, client, size, start, end, cap, cpm, paused, days, updatedAt };
+  const report = { name, client, size, start, end, cap, cpm, paused, days, updatedAt };
+  // Status needs this mode. The other modes stay private.
+  if (c.delivery === 'measure') report.delivery = 'measure';
+  return report;
 }
 
 export default async function handler(req, res) {

@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import ratelimit from '../components/utils/ratelimitMiddleware.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { isIPv6, SocketAddress } from 'node:net';
+import { clientIp, createIpLimiter } from '../serverUtils/ipThrottle.js';
 import Campaign from '../models/Campaign.js';
-import { BannerInventory, BannerTicket } from '../models/BannerInventory.js';
+import { BannerInventory, BannerNetworkDay, BannerTicket } from '../models/BannerInventory.js';
 import { dateKey, summary } from '../shared/campaigns.js';
 import { countryCode } from '../shared/bannerDelivery.js';
 
@@ -12,8 +13,35 @@ const active = (date, country) => ({
   start: { $lte: date }, end: { $gte: date }
 });
 
-async function reserve(date, now, token, country) {
-  const campaigns = await Campaign.find(active(date, country)).select('start end cap cpm destination days.date days.impressions days.clicks __v').lean();
+// Ads one network can be served per UTC day, which bounds what a script can bill.
+// Schools share an address, so this must stay well above one player's day.
+export const NETWORK_DAILY_ADS = 200;
+const limited = createIpLimiter({ max: 240, windowMs: 60000 });
+
+// One IPv6 customer controls at least a /64, so count that as a single network.
+export function network(req) {
+  const address = clientIp(req);
+  if (!isIPv6(address)) return address;
+  const ip = new SocketAddress({ address, family: 'ipv6' }).address;
+  if (ip.startsWith('::ffff:') && ip.includes('.')) return ip.slice(7);
+  const [head, tail] = ip.split('::').map(part => part.split(':').filter(Boolean));
+  const zeros = tail ? Array(Math.max(0, 8 - head.length - tail.length)).fill('0') : [];
+  return [...head, ...zeros, ...(tail || [])].slice(0, 4).join(':');
+}
+
+// Share the quota across API restarts without storing raw network addresses.
+// A capped increment leaves the document unchanged once all offers are used.
+async function claimAd(date, key) {
+  const _id = createHash('sha256').update(date + '|' + key).digest('hex');
+  const expires = new Date(Date.parse(date) + 86400000);
+  const result = await BannerNetworkDay.updateOne({ _id }, [{ $set: {
+    offers: { $min: [NETWORK_DAILY_ADS, { $add: [{ $ifNull: ['$offers', 0] }, 1] }] }, expires
+  } }], { upsert: true });
+  if (!result.upsertedCount && !result.modifiedCount) return null;
+  return () => BannerNetworkDay.updateOne({ _id }, { $inc: { offers: -1 } });
+}
+
+async function reserve(campaigns, date, now, token, country) {
   const live = { $filter: { input: { $ifNull: ['$holds', []] }, as: 'hold', cond: { $gt: ['$$hold.expires', now] } } };
   const expires = new Date(+now + 15000);
   // Give every under-paced campaign a chance. The database checks the cap again
@@ -87,7 +115,16 @@ export async function delivery(req, res) {
   if (!ticket || !ticket.country) return noAd();
   if (action === 'offer') {
     await count(ticket.country, { viewable: 1 });
-    const ad = await reserve(date, now, token, ticket.country);
+    const campaigns = await Campaign.find(active(date, ticket.country)).select('start end cap cpm destination days.date days.impressions days.clicks __v').lean();
+    if (!campaigns.length) return noAd();
+    const release = await claimAd(date, network(req));
+    if (!release) return noAd();
+    let ad;
+    try {
+      ad = await reserve(campaigns, date, now, token, ticket.country);
+    } finally {
+      if (!ad) await release();
+    }
     if (!ad) return noAd();
     await BannerTicket.updateOne({ _id: token }, { $set: {
       state: 'offered', campaign: ad._id, version: ad.__v, nextAt: new Date(Date.now() + 1000)
@@ -107,7 +144,8 @@ export async function delivery(req, res) {
   return res.json({ ok: result.modifiedCount === 1 });
 }
 
-export default ratelimit((req, res) => {
+export default function handler(req, res) {
+  if (limited(network(req))) return res.status(429).send('Too Many Requests');
   if (!origins.includes(req.headers.origin)) return res.sendStatus(403);
   return delivery(req, res);
-}, 240, 60000);
+}

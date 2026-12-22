@@ -10,5 +10,10 @@ const ticket = new mongoose.Schema({
   expires: { type: Date, expires: 0 }, campaign: mongoose.Schema.Types.ObjectId, version: Number
 }, { versionKey: false });
 
+const networkDay = new mongoose.Schema({
+  _id: String, offers: Number, expires: { type: Date, expires: 0 }
+}, { versionKey: false });
+
 export const BannerInventory = mongoose.models.BannerInventory || mongoose.model('BannerInventory', inventory);
 export const BannerTicket = mongoose.models.BannerTicket || mongoose.model('BannerTicket', ticket);
+export const BannerNetworkDay = mongoose.models.BannerNetworkDay || mongoose.model('BannerNetworkDay', networkDay);
