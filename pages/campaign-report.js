@@ -42,7 +42,7 @@ export default function CampaignReport() {
         <div><h1>{campaign.name}</h1>
           <p>{campaign.client} · {dateLabel(campaign.start, true)} – {dateLabel(campaign.end, true)}</p>
         </div>
-        <Status value={summary(campaign).status} />
+        <Status c={campaign} stats={summary(campaign)} />
       </div>
       <CampaignStats c={campaign} />
     </> : <p className={s.empty}>{message}</p>}

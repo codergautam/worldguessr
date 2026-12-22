@@ -51,7 +51,7 @@ function CampaignList({ items, samples, create, open, share, inventory }) {
               </span>
               <span>{c.name}<small>{c.client}</small></span>
             </button></td>
-            <td><Status value={stats.status} /></td>
+            <td><Status c={c} stats={stats} compact /></td>
             <td>{dateLabel(c.start)} – {dateLabel(c.end)}<small>{c.size.replace('x', ' × ')} · {usd(c.cpm)} CPM</small></td>
             <td><Delivery c={c} stats={stats} /></td>
             <td>{number(stats.clicks)}</td><td>{stats.impressions ? percent(stats.ctr) : '—'}</td>
@@ -95,15 +95,15 @@ export default function Campaigns() {
   const open = (c, profit) => router.push('/campaigns?id=' + c._id + (profit ? '&view=profit' : ''));
   const showProfit = router.query.view === 'profit';
   useEffect(() => {
-    if (!router.isReady || demo || (id && !showProfit)) return;
+    if (!router.isReady || demo) return;
     let active = true;
     const load = () => request('bidders').then(data => {
       if (active) setSamples(data);
     }).catch(() => {});
-    load();
+    if (!id || showProfit) load();
     const timer = setInterval(() => {
       if (document.hidden) return;
-      load();
+      if (!id || showProfit) load();
       if (id) request('get', { id }).then(data => {
         if (active) setCampaign(current => current?._id === id && current.__v === data.__v ? data : current);
       }).catch(() => {});
@@ -143,7 +143,7 @@ export default function Campaigns() {
           </div>
         </div>
         <div className={s.tools}>
-          <Status value={stats.status} />
+          <Status c={campaign} stats={stats} />
           {!['Completed', 'Ended'].includes(stats.status) && <button onClick={() => act(campaign.paused ? 'resume' : 'pause')}>
             {campaign.paused ? <><LuPlay />{automaticDelivery(campaign.delivery) ? 'Activate' : 'Resume'}</> : <><LuPause />Pause</>}
           </button>}

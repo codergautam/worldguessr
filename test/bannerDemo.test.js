@@ -1,9 +1,9 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { createSimulator, examples } from '../scripts/banner-demo/campaign.js';
 import { dailyReport, summary, totals } from '../shared/campaigns.js';
-import { inventoryRevenue, inventorySince } from '../shared/bannerDelivery.js';
+import { dailyPacing, inventoryRevenue, inventorySince } from '../shared/bannerDelivery.js';
 import { estimateProfit, validComparison } from '../shared/campaignProfit.js';
-import handler, { validateCampaign } from '../api/campaigns.js';
+import handler, { reportData, validateCampaign } from '../api/campaigns.js';
 import Campaign from '../models/Campaign.js';
 import User from '../models/User.js';
 
@@ -75,6 +75,32 @@ describe('measure-only inventory revenue', () => {
 });
 
 describe('campaign delivery', () => {
+  it('shows the same daily cap to admins and clients and resets it at UTC midnight', () => {
+    const day = { date: today, impressions: 166666, clicks: 64, countries: { US: { impressions: 8000, clicks: 3 } } };
+    const c = { ...input, delivery: 'backfill', days: [day] };
+    for (const campaign of [c, reportData(c)]) {
+      const pacing = date => dailyPacing(campaign, summary(campaign, date), date);
+      expect(pacing(today).cap.toFixed(2)).toBe('250.00');
+      expect(pacing(today).reached).toBe(true);
+      expect(pacing('2026-12-22').reached).toBe(false);
+      day.impressions--;
+      expect(pacing(today).reached).toBe(false);
+      day.impressions++;
+    }
+  });
+
+  it('includes unused impressions and never announces a restart on inactive campaigns', () => {
+    const c = { ...input, delivery: 'outbid', cpm: 2, cap: 300000, end: '2026-12-23',
+      days: [{ date: today, impressions: 80000, clicks: 0 }, { date: '2026-12-22', impressions: 120000, clicks: 0 }] };
+    const pacing = campaign => dailyPacing(campaign, summary(campaign, '2026-12-22'), '2026-12-22');
+    expect(pacing(c)).toEqual({ cap: 240, reached: true });
+    expect(pacing({ ...c, paused: true }).reached).toBe(false);
+    expect(pacing({ ...c, cap: 200000 }).reached).toBe(false);
+    expect(pacing({ ...c, delivery: 'measure' })).toBeNull();
+    expect(pacing({ ...c, delivery: 'manual' })).toBeNull();
+    expect(pacing(reportData({ ...c, delivery: 'manual' }))).toBeNull();
+  });
+
   it('counts a placement and click once and rejects placements belonging to other campaigns', () => {
     const run = createSimulator();
     const c = { ...input, id: 'one', days: [] };

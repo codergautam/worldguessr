@@ -6,7 +6,7 @@ import { Chart, CategoryScale, LinearScale, PointElement, LineElement, BarElemen
 import { Line } from 'react-chartjs-2';
 import config from '@/clientConfig';
 import { dailyReport, dateKey, offsetDay, summary, totals } from '@/shared/campaigns';
-import { countryName, countryRows, countryTotals } from '@/shared/bannerDelivery';
+import { countryName, countryRows, countryTotals, dailyPacing } from '@/shared/bannerDelivery';
 import s from './campaigns.module.css';
 
 const Image = NextImage.default || NextImage;
@@ -50,8 +50,15 @@ export function Shell({ report = false, children }) {
   </div>;
 }
 
-export function Status({ value }) {
-  return <span className={s.badge} data-state={value}>{value}</span>;
+export function Status({ c, stats, compact = false }) {
+  const pacing = dailyPacing(c, stats);
+  if (!pacing?.reached) return <span className={s.badge} data-state={stats.status}>{stats.status}</span>;
+  const label = usd(pacing.cap) + ' daily cap reached';
+  if (compact) return <span className={s.badge} data-state="Capped" title={label}>Capped</span>;
+  return <span className={s.capped} role="status">
+    <span className={s.badge} data-state="Capped">{label}</span>
+    <small>Delivery resumes at 00:00 UTC</small>
+  </span>;
 }
 
 export function Delivery({ c, stats }) {
@@ -124,7 +131,9 @@ export function CountryFilter({ countries, value, change }) {
 }
 
 export function CampaignStats({ c }) {
-  const { budget, spend, ...stats } = summary(c);
+  const stats = summary(c);
+  const { budget, spend } = stats;
+  const pacing = dailyPacing(c, stats);
   const [country, setCountry] = useState('');
   const countries = countryTotals(c.days, fields);
   const byCountry = c.days.some(day => day.countries);
@@ -205,6 +214,7 @@ export function CampaignStats({ c }) {
           <dt>Impressions</dt><dd>{(stats.impressions / c.cap * 100).toFixed(1)}%</dd>
           <dt className={s.full}><Delivery c={c} stats={stats} /></dt>
           <dt>Budget</dt><dd>{usd(budget)}</dd>
+          {pacing && <><dt>Daily cap</dt><dd>{usd(pacing.cap)}</dd></>}
           <dt>Remaining</dt><dd>{usd(Math.max(0, budget - spend))}</dd>
           <dt>CPM</dt><dd>{usd(c.cpm)}</dd>
           <dt>Banner size</dt><dd>{c.size.replace('x', ' × ')}</dd>

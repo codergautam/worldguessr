@@ -109,7 +109,8 @@ main.wrap { padding: 36px 0 54px }
 .page .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 450; padding: 4px 10px; border-radius: 20px; color: #54627a; background: #eef1f6 }
 .badge::before { content: ''; background: currentColor; width: 6px; height: 6px; border-radius: 50% }
 .page [data-state=Active] { color: #136b54; background: #e7f7ef }
-.page [data-state=Scheduled] { color: #3958b2; background: var(--soft) }
+.page [data-state=Scheduled], .page [data-state=Capped] { color: #3958b2; background: var(--soft) }
+.capped { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 10px }
 .page [data-state=Paused] { color: #995c0d; background: #fff4dc }
 .delivery { font-size: 13px; min-width: 130px }
 .delivery span { color: var(--muted); font-size: 12px; font-weight: 370 }
@@ -263,14 +264,14 @@ main.wrap { padding: 36px 0 54px }
   .metrics .spark { display: none }
   .table table, .table tbody { display: block }
   .table thead { display: none }
-  .table tbody tr { display: grid; grid-template-columns: 1fr auto auto; align-items: center; padding: 16px; border-top: 1px solid var(--line); gap: 14px 8px }
+  .table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; padding: 16px; border-top: 1px solid var(--line); gap: 14px 8px }
   .table tbody td { padding: 0 !important; border: 0 }
   .table tbody td:nth-child(4) { grid-row: 2; grid-column: 1/3 }
   .table tbody td:last-child { grid-area: 1/3/2/4 }
   .table tbody td:nth-child(7) { display: block; grid-row: 2; grid-column: 3 }
   .table td:nth-child(7) small { display: none }
   .table td:nth-child(4) .delivery { width: 80%; min-width: 0 }
-  .page .name { gap: 8px; font-size: 13px }
+  .page .name { max-width: 100%; gap: 8px; font-size: 13px }
   .page .avatar { width: 32px; height: 32px; font-size: 12px }
   .name > span:last-child { max-width: 32vw }
   .page .badge { font-size: 11px; padding-inline: 7px }

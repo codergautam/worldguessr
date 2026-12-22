@@ -3,6 +3,19 @@ import { daysBetween, offsetDay, dateKey, summary } from './campaigns.js';
 export const deliveryLabels = { backfill: 'Unfilled only', sweep: 'Full sweep', outbid: 'Outbid Playwire' };
 export const automaticDelivery = mode => typeof mode === 'string' && Object.hasOwn(deliveryLabels, mode);
 
+export function dailyPacing(c, stats, today = dateKey(Date.now())) {
+  // Shared reports omit the serving mode. Only tracked campaigns have country counts or scaling.
+  const trackedReport = !c.delivery && (c.scaleWide || c.days.some(day => day.countries));
+  if (!automaticDelivery(c.delivery) && !trackedReport) return null;
+  const active = stats.status === 'Active';
+  // Delivery enforces a cumulative impression target. Unused impressions carry forward.
+  const previous = stats.impressions - (stats.days.find(day => day.date === today)?.impressions || 0);
+  return {
+    cap: active ? Math.max(0, stats.target - previous) * c.cpm / 1000 : stats.budget / stats.duration,
+    reached: active && stats.impressions >= stats.target
+  };
+}
+
 // Only general-audience banners can use this placement. Restricted campaigns
 // remain measurement-only until there's verified age and territory eligibility.
 export function canBackfill(c) {
