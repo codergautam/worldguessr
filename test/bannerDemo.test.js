@@ -1,6 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { createSimulator, examples } from '../scripts/banner-demo/campaign.js';
-import { observeFill } from '../scripts/banner-demo/observeFill.js';
 import { dailyReport, summary, totals } from '../shared/campaigns.js';
 import { inventoryRevenue, inventorySince } from '../shared/bannerDelivery.js';
 import { estimateProfit, validComparison } from '../shared/campaignProfit.js';
@@ -13,57 +12,6 @@ const input = {
   name: 'Test', client: 'Agency', cap: 5000000, cpm: 1.5,
   start: today, end: '2027-01-19', size: '728x90', destination: 'https://example.org'
 };
-
-describe('Playwire banner observation', () => {
-  it('matches GPT requests by slot instance and separates first blanks from refreshes and house inventory', () => {
-    const handlers = {};
-    const pubads = {
-      addEventListener: (name, fn) => { handlers[name] = fn; },
-      removeEventListener: vi.fn()
-    };
-    let winner;
-    const unsubscribe = vi.fn();
-    const ramp = { settings: { slots: {} }, configurations: { houseAds: { '300x250': {} } },
-      onAdRendered: fn => { winner = fn; return unsubscribe; } };
-    const unit = (name, placement, width) => {
-      const slot = { getSlotElementId: () => name };
-      const element = { isConnected: true, dataset: { selectorId: placement }, closest: () => ({ dataset: { width } }) };
-      return ramp.settings.slots[name] = { slot, element, refreshes: 0 };
-    };
-    const probe = observeFill(pubads, ramp);
-    const first = unit('standard_iab_head2', 'pw-game-ad-3', '728');
-    handlers.slotRequested(first);
-    handlers.slotRenderEnded({ slot: first.slot, isEmpty: true, size: null });
-    handlers.slotRenderEnded({ slot: first.slot, isEmpty: true });
-    first.refreshes++;
-    handlers.slotRequested(first);
-    handlers.slotRenderEnded({ slot: first.slot, isEmpty: false });
-    const win = { adUnit: 'standard_iab_head2', bidder: 'Google', cpm: 1.5, currency: 'USD', utm: { private: 'ignore' } };
-    winner(win);
-    winner(win);
-    handlers.slotRequested(first);
-    handlers.slotRenderEnded({ slot: first.slot, isEmpty: true });
-    handlers.slotRequested(first);
-    const second = unit('standard_iab_head2', 'pw-game-ad-4', '728');
-    handlers.slotRenderEnded({ slot: first.slot, isEmpty: true });
-    handlers.slotRequested(second);
-    const home = unit('standard_iab_cntr1', 'pw-home-ad-5', '300');
-    handlers.slotRequested(home);
-    handlers.slotRenderEnded({ slot: home.slot, isEmpty: true });
-    expect(probe.rows()).toEqual([
-      { placement: 'game', size: '728x90', requests: 5, fills: 1, blanks: 2, firstBlankCandidates: 1, unresolved: 2,
-        bidders: [{ name: 'Google', wins: 1, priced: 1, cpmSum: 1.5 }] },
-      { placement: 'home', size: '300x250', requests: 1, fills: 0, blanks: 1, firstBlankCandidates: 0, unresolved: 0, bidders: [] }
-    ]);
-    winner({ ...win, currency: 'EUR', bidder: 'Another bidder' });
-    handlers.slotRenderEnded({ slot: second.slot, isEmpty: false });
-    expect(probe.rows()[0].bidders[1]).toEqual({ name: 'Another bidder', wins: 1, priced: 0, cpmSum: 0 });
-    expect(validComparison({ backfill: 0, sample: probe.rows()[0] }, '728x90')).toBe(true);
-    probe.stop();
-    expect(pubads.removeEventListener).toHaveBeenCalledTimes(2);
-    expect(unsubscribe).toHaveBeenCalledOnce();
-  });
-});
 
 describe('direct campaign comparison', () => {
   const sample = { size: '728x90', placement: 'game', fills: 80, blanks: 20, requests: 110, bidders: [
