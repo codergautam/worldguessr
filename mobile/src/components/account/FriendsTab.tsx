@@ -362,6 +362,7 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontFamily: 'Lexend',
     fontSize: 14,
+    letterSpacing: 0, // iOS can reuse the party code field's wide placeholder spacing.
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
@@ -444,7 +445,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontFamily: 'Lexend-SemiBold',
     fontSize: 14,
-    textDecorationLine: 'underline',
   },
   // userName's `flex: 1` used to make the request row's <Text> eat the space
   // left over by the action buttons. It is now INSIDE <PlayerName>, where it

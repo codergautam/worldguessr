@@ -20,6 +20,7 @@ import { translatedHost } from './translatedHost';
 import { quizRoundChip } from './quizRoundChip';
 import { devQuizShortProps, QUIZ_TEST_ROUNDS } from '@/shared/dev/quizDevShort';
 import QuizResults from './QuizResults';
+import QuizMapGuard, { QuizLoadError } from './QuizMapGuard';
 import PartyQuizRenderer from './PartyQuizRenderer';
 
 // Sounds in play are the kit's own MapFinder tones; WG only passes its volume
@@ -91,10 +92,7 @@ function useHost(session, mode, region) {
   }), [text, lang, session, current, volume, translated]);
   const pending = !current?.data;
   const status = current?.failed
-    ? <div className="mf-banner wg-quiz-load-error" role="alert">
-        {text('errorLoadingMap')}
-        <button type="button" className="mf-btn mf-btn--primary" onClick={() => { setBoard(null); retry(n => n + 1); }}>{text('retry')}</button>
-      </div>
+    ? <QuizLoadError t={text} onRetry={() => { setBoard(null); retry(n => n + 1); }} />
     : <div className="mf-banner mf-display wg-quiz-loading" role="status">{text('loading')}</div>;
   return { host, pending, status };
 }
@@ -191,7 +189,7 @@ export function SoloRound({ mode, region, islands, session, onLogin, fallback: F
     });
   };
   if (pending) return <Fallback mode={mode}>{!standby && status}</Fallback>;
-  return (
+  const screen = (
     <Run
       {...host}
       postRun={saveRun}
@@ -212,12 +210,17 @@ export function SoloRound({ mode, region, islands, session, onLogin, fallback: F
       onPlayAgain={playAgain}
     />
   );
+  return <QuizMapGuard t={host.t} standby={standby}>{screen}</QuizMapGuard>;
 }
 
 export function QuizHistory({ party, session, reviewBackRef }) {
   const { host, pending, status } = useHost(session, party.gameData.mode, party.gameData.region);
   if (pending) return <div className="wg-quiz-stage wg-quiz-party-stage">{status}</div>;
-  return <PartyQuizRenderer gameData={party.gameData} myId={party.seat} blocked {...{ host, reviewBackRef }} />;
+  return (
+    <QuizMapGuard t={host.t}>
+      <PartyQuizRenderer gameData={party.gameData} myId={party.seat} blocked {...{ host, reviewBackRef }} />
+    </QuizMapGuard>
+  );
 }
 
 const trackParty = partyQuizAnalytics(sendEvent);
@@ -248,7 +251,7 @@ export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, back
       return false;
     }
   };
-  return (
+  const screen = (
     <PartyQuizRenderer
       {...{ host, send, timeOffset, reviewBackRef }}
       onExit={gd.host ? () => backBtnPressed() : undefined}
@@ -258,4 +261,5 @@ export function PartyRound({ multiplayerState, ws, timeOffset = 0, session, back
       leaving={leaving}
     />
   );
+  return <QuizMapGuard t={host.t}>{screen}</QuizMapGuard>;
 }

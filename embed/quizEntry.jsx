@@ -31,6 +31,7 @@ import { cityIntel } from '@/components/quiz/cityIntel';
 import { translatedHost } from '@/components/quiz/translatedHost';
 import { quizRoundChip } from '@/components/quiz/quizRoundChip';
 import QuizResults from '@/components/quiz/QuizResults';
+import QuizMapGuard from '@/components/quiz/QuizMapGuard';
 import PartyQuizRenderer from '@/components/quiz/PartyQuizRenderer';
 import useRoundInsets from '@/components/quiz/useRoundInsets';
 // Facts and capital names in the player's language (web loads them from
@@ -207,7 +208,7 @@ function Run({ run, reviewBackRef }) {
   if (run.party) {
     const { gameData, seat, timeOffset, blocked } = run.party;
     if (!gameData) return null;
-    return (
+    const screen = (
       <PartyQuizRenderer
         {...{ gameData, host, timeOffset, blocked }}
         myId={seat}
@@ -217,6 +218,7 @@ function Run({ run, reviewBackRef }) {
         send={(pick) => postOut({ type: OUTBOUND.QUIZ_PARTY_INTENT, gameId, runId, pick })}
       />
     );
+    return <QuizMapGuard t={t}>{screen}</QuizMapGuard>;
   }
 
   const region = run.region || defaultRegion(run.mode);
@@ -225,7 +227,7 @@ function Run({ run, reviewBackRef }) {
   // too: its one entrance fade in place of the kit's, and the card's place on
   // tablets. A board (Languages) shows at once, as on web.
   const board = quizOf(run.mode)?.input === 'choice';
-  return (
+  const screen = (
     <div ref={setStage} className={`wg-quiz-stage wg-quiz-native${board ? ' wg-quiz-stage--instant' : ''}`}>
       <Screen
         {...host}
@@ -253,6 +255,7 @@ function Run({ run, reviewBackRef }) {
       />
     </div>
   );
+  return <QuizMapGuard t={t} standby={run.standby}>{screen}</QuizMapGuard>;
 }
 
 function App() {
