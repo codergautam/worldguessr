@@ -230,7 +230,7 @@ describe('incremental banner lifecycle', () => {
     expect(actions()).toEqual(['blank', 'offer', 'view']);
     s.stop();
   });
-  it('offers on the first request of each match when one slot spans the queue', async () => {
+  it('checks every empty refresh in a match but skips the queue on the same slot', async () => {
     vi.useFakeTimers();
     const s = stack();
     const actions = () => s.send.mock.calls.splice(0).map(c => c[0]);
@@ -246,10 +246,50 @@ describe('incremental banner lifecycle', () => {
     expect(await next()).toEqual(['blank']);
     s.inMatch(true);
     expect(await next()).toEqual(['blank', 'offer']);
-    expect(await next()).toEqual(['blank']);
+    expect(await next()).toEqual(['blank', 'offer']);
     s.inMatch(false);
+    expect(await next()).toEqual(['blank']);
     s.inMatch(true);
     expect(await next()).toEqual(['blank', 'offer']);
+    s.stop();
+  });
+  it('uses fresh tickets on consecutive blanks between paid fills without changing Playwire refreshes', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    s.request(); s.render(false);
+    s.unit.imps++;
+    for (const token of ['a', 'b']) {
+      s.startAuction();
+      s.request();
+      s.send.mockResolvedValueOnce({ token });
+      s.render();
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(s.send).toHaveBeenLastCalledWith('offer', { token });
+      s.img.onload();
+      await vi.advanceTimersByTimeAsync(28900);
+      expect(s.send).toHaveBeenLastCalledWith('view', { token });
+    }
+    s.startAuction();
+    s.request();
+    expect(s.host.replaceChildren).toHaveBeenCalledTimes(2);
+    s.render(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(s.send.mock.calls.map(([action]) => action)).toEqual(['blank', 'offer', 'view', 'blank', 'offer', 'view']);
+    expect(s.ramp.blockRefresh).not.toHaveBeenCalled();
+    s.stop();
+  });
+  it('measures each refresh once even when no direct ad is due', async () => {
+    vi.useFakeTimers();
+    const s = stack();
+    for (const token of ['a', 'b']) {
+      s.send.mockResolvedValueOnce({ token }).mockResolvedValueOnce({ ok: false });
+      s.startAuction();
+      s.request(); s.render(); s.render();
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(s.send).toHaveBeenLastCalledWith('offer', { token });
+    }
+    expect(s.send).toHaveBeenCalledTimes(4);
+    expect(s.host.append).not.toHaveBeenCalled();
     s.stop();
   });
   it('only counts a loaded creative after a second, and removes it on refresh', async () => {

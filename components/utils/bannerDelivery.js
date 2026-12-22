@@ -14,14 +14,12 @@ export async function sendDelivery(action, data) {
 // Observe one declaration. Only the separate WG host is writable. RAMP keeps
 // ownership of its element, auction schedule and visibility for the whole game.
 export function bindBackfill(container, host, pubads, ramp, send = sendDelivery) {
-  let pending, active, used = false;
+  let pending, active;
   const current = slot => {
     const unit = ramp.settings?.slots?.[slot.getSlotElementId()];
     return unit?.slot === slot && unit.element?.isConnected && container.contains(unit.element) ? unit : null;
   };
   const inGame = () => container.dataset.backfill === 'yes';
-  // One slot can span queue, match and requeue. Allow one offer per match.
-  const matches = new MutationObserver(() => { if (!inGame()) used = false; });
   function clear() {
     const old = active;
     active = null;
@@ -35,19 +33,19 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
     pending = { slot, unit, refreshes: unit.refreshes, imps: unit.imps };
   }
   function rendered({ slot, isEmpty }) {
-    if (active?.slot === slot) clear();
+    if (active?.slot === slot && isEmpty !== true) clear();
+    // Consume each Playwire request once, including refreshes on the same slot.
     if (pending?.slot !== slot) return;
     const { unit, refreshes, imps } = pending;
     pending = null;
-    const first = inGame() && !used;
-    if (first) used = true;
     if (isEmpty !== true || current(slot) !== unit) return;
+    const inGameAtRender = inGame();
     // RAMP increments refreshes when bidding starts. A counted banner can
     // stay clickable until slotRequested, but never start a new ad mid-bid.
     let counted = false;
     const free = () => {
       const house = (ramp.activeConfig || ramp.settings.config || ramp.configurations)?.houseAds;
-      return first && container.isConnected && inGame()
+      return container.isConnected && inGame()
         && current(slot) === unit && unit.imps === imps && (counted || unit.refreshes === refreshes) && unit.isEmpty === true
         && unit.rules?.refresh?.blankAdSetting === 'next' && !ramp.settings.roadblockActive
         && house && !Array.isArray(house) && !house['728x90']
@@ -58,7 +56,7 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
     active = run;
     Promise.resolve().then(async () => {
       if (active !== run) return;
-      const candidate = !!free();
+      const candidate = inGameAtRender && !!free();
       const reply = await send('blank', { candidate });
       if (!candidate || active !== run || !reply?.token || !free()) return;
       const token = reply.token;
@@ -158,13 +156,11 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery)
       observer.observe(host);
     }).catch(() => { if (active === run) clear(); });
   }
-  matches.observe(container, { attributes: true, attributeFilter: ['data-backfill'] });
   pubads.addEventListener('slotRequested', requested);
   pubads.addEventListener('slotRenderEnded', rendered);
   return () => {
     pending = null;
     clear();
-    matches.disconnect();
     pubads.removeEventListener('slotRequested', requested);
     pubads.removeEventListener('slotRenderEnded', rendered);
   };
