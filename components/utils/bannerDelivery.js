@@ -24,9 +24,8 @@ export function fitBanner(link, img, slotSize, creativeSize = slotSize) {
   return { width: w * scale, height: h * scale };
 }
 
-// RAMP owns the slot and auction schedule. Only GPT can retire a retained
-// creative, and only after a fresh no-fill with a replacement ready to show.
-export function bindBackfill(container, host, pubads, ramp, send = sendDelivery, size = '728x90') {
+// Both deferred auctions and confirmed blanks use the same visible-time clock.
+export function bindBackfill(container, host, pubads, ramp, send = sendDelivery, size = '728x90', rotation = {}) {
   const [slotWidth, slotHeight] = size.split('x').map(Number);
   let pending, active, fill;
   const contentSelector = 'iframe, img, video, canvas, object, embed, a[href]';
@@ -86,6 +85,23 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
     active = null;
     old?.stop?.();
   }
+  // A deferred auction precedes slotRequested. Only retire the exact paid
+  // frame we observed, and only when the new image is ready to take its place.
+  rotation.remaining = unit => {
+    if (pending || current(unit.slot) !== unit) return Infinity;
+    const content = container.querySelector(contentSelector);
+    if (!content && fill?.unit !== unit) return 0;
+    if (fill?.unit !== unit || !fill.frame || content !== fill.frame || !pubads.clear
+        || container.querySelectorAll(contentSelector).length !== 1 || !fill.visible()) return Infinity;
+    return Math.max(0, 30000 - fill.visibleMs);
+  };
+  rotation.take = unit => {
+    if (rotation.remaining(unit) !== 0) return false;
+    clear();
+    if (fill?.unit !== unit) return true;
+    forgetFill();
+    return pubads.clear([unit.slot]) && !container.querySelector(contentSelector);
+  };
   function requested({ slot }) {
     if (active?.slot === slot) clear();
     const unit = current(slot);
@@ -111,6 +127,7 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
     }
     if (isEmpty !== true) return;
     if (slotContentChanged !== false || loaded) forgetFill();
+    if (rotation.trackOnly) return;
     const previous = fill?.unit === unit && fill.frame && typeof pubads.clear === 'function' ? fill : null;
     const inGameAtRender = inGame();
     // RAMP increments refreshes when bidding starts. A counted banner can

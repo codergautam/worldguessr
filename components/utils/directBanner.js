@@ -1,5 +1,5 @@
 import { fitBanner, sendDelivery } from './bannerDelivery';
-import { usdCpm } from './adRevenue';
+import { AUCTION_MAX_AGE_MS, usdCpm } from './adRevenue';
 import { sweepVideoUnits } from './playwire';
 import { isHostedUrl } from '../../shared/campaigns';
 
@@ -13,19 +13,24 @@ export function campaignModes() {
   return lookup;
 }
 
+const DECISION_MS = 1200;
+const HANDOFF_MS = 2000;
+const amazonQuote = (ramp, id) => ramp.settings.amazonSlots?.find(slot => slot.slotID === id)?.bidResponse;
+
 // PageOS has finished header bidding at pw-ad-loaded. Google hasn't bid yet.
 // Reject ambiguous prices instead of treating them as zero.
 export function headerPrice(ramp, id, started) {
   const bids = window.__pwpbjs__?.getHighestCpmBids?.(id);
   if (!Array.isArray(bids) || !Array.isArray(ramp.settings.amazonSlots)) return;
+  const now = Date.now();
   let best = 0;
   for (const bid of bids) {
     const price = usdCpm(bid);
     if (!price || bid.currency !== 'USD' || bid.adUnitCode !== id
-        || !(bid.requestTimestamp >= started && bid.requestTimestamp <= Date.now())) return;
+        || !(bid.requestTimestamp >= Math.max(started, now - AUCTION_MAX_AGE_MS) && bid.requestTimestamp <= now)) return;
     best = Math.max(best, price);
   }
-  const amazon = ramp.settings.amazonSlots.find(slot => slot.slotID === id)?.bidResponse;
+  const amazon = amazonQuote(ramp, id);
   if (amazon?.amzniid || amazon?.amznbid) {
     const price = Number(amazon.amznbid);
     if (!amazon.hasBid || !Number.isFinite(price) || price <= 0) return;
@@ -34,20 +39,23 @@ export function headerPrice(ramp, id, started) {
   return best || undefined;
 }
 
-// Only compete on a fresh declaration. Once RAMP renders, it owns that slot
-// and every refresh. Never replace a paid iframe or request a manual refresh.
+// PageOS defers both the initial auction and its own automatic refreshes.
+// Release each losing auction once, without requesting a manual refresh.
 export function startDirect({ container, host, ramp, size, eligible, makeUnit, normal,
-  modes = campaignModes, send = sendDelivery }) {
+  modes = campaignModes, send = sendDelivery, rotation }) {
   let dispose;
   function cycle() {
-    let done = false, released = false, unit, pubads, deadline, sampling, started;
+    let done = false, released = false, unit, pubads, deadline, sampling, started, round, creative, lastAmazon;
+    // PageOS replaces this callback even on retries that reuse the refresh count.
+    const currentRound = () => unit?.__renderDeferredSlot ?? unit?.refreshes;
     const current = () => !done && container.isConnected && (!unit ||
       (ramp.settings.slots[unit.id] === unit && container.contains(unit.element)));
     const occupied = () => container.querySelector('iframe, img, video, canvas, object, embed, a[href]');
     function clearCreative() {
       clearTimeout(deadline);
       clearInterval(sampling);
-      host.replaceChildren();
+      creative?.remove();
+      creative = null;
       document.removeEventListener('visibilitychange', reset);
     }
     function cleanup() {
@@ -75,8 +83,9 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
       render();
     }
     function requested({ slot }) {
-      if (slot !== unit.slot || released) return;
+      if (slot !== unit.slot) return;
       // The SDK can bypass deferred rendering. Never declare over its ad.
+      round = currentRound();
       released = true;
       clearCreative();
     }
@@ -85,22 +94,30 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
       try { ramp.renderDeferredAd(unit.id); }
       catch { released = false; fallback(); }
     }
-    const retry = () => { cleanup(); cycle(); };
+    const retry = () => {
+      const restart = current();
+      cleanup();
+      if (restart) cycle();
+    };
     let visibleSince;
     function reset() { visibleSince = undefined; }
     async function show(mode, bid) {
-      const fail = mode === 'outbid' ? release : fallback;
+      const auction = round, refreshes = unit?.refreshes;
+      const valid = () => current() && !released && auction === round && auction === currentRound() && refreshes === unit?.refreshes;
+      const fail = () => {
+        if (valid()) mode === 'outbid' ? release() : fallback();
+      };
       clearTimeout(deadline);
-      deadline = setTimeout(fail, 1200);
+      deadline = setTimeout(fail, DECISION_MS);
       const ad = await send('direct', { mode, size, bid });
-      if (!current() || released) return;
+      if (!valid()) return;
       if (!ad?.token || !ad.image || !ad.destination || !eligible() || document.hidden) return fail();
       const img = new Image();
       img.referrerPolicy = 'no-referrer';
       img.src = ad.image;
       await img.decode();
-      if (!current() || released) return;
-      if (document.hidden || !eligible() || img.naturalWidth + 'x' + img.naturalHeight !== (ad.creativeSize || size) || occupied()) return fail();
+      if (!valid()) return;
+      if (document.hidden || !eligible() || img.naturalWidth + 'x' + img.naturalHeight !== (ad.creativeSize || size)) return fail();
       const link = document.createElement('a');
       const fitted = fitBanner(link, img, size, ad.creativeSize);
       if (!fitted) return fail();
@@ -109,6 +126,20 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
       link.style.display = img.style.display = 'block';
       img.alt = 'Advertisement · ' + ad.client;
       link.append(img);
+      // The SDK's refresh clock can start just before the paid iframe loads.
+      // Bound the wait and keep the existing ad in place until the handoff.
+      if (unit && rotation?.remaining) {
+        const remaining = rotation.remaining(unit);
+        if (remaining > HANDOFF_MS) return fail();
+        if (remaining) {
+          clearTimeout(deadline);
+          await new Promise(resolve => setTimeout(resolve, remaining + 50));
+          if (!valid()) return;
+        }
+        if (document.hidden || !eligible() || ramp.settings.roadblockActive || !rotation.take(unit)) return fail();
+      }
+      if (!valid() || occupied()) return fail();
+      creative = link;
       host.append(link);
       const token = ad.token;
       clearTimeout(deadline);
@@ -118,7 +149,8 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
       let last = start;
       sampling = setInterval(async () => {
         const now = performance.now();
-        if (!current() || !eligible() || now - start > 10000) return fail();
+        if (!valid()) return clearCreative();
+        if (!eligible() || now - start > 10000) return fail();
         const { left, top, width, height } = img.getBoundingClientRect();
         if (document.hidden || now - last > 500 || width < fitted.width - 1 || height < fitted.height - 1
             || img.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false
@@ -129,7 +161,7 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
         if (!(now - visibleSince >= 1000)) return;
         clearInterval(sampling);
         const view = await send('view', { token }).catch(() => null);
-        if (!current() || released) return;
+        if (!valid()) return;
         if (!view?.ok) return fail();
         link.href = ad.destination;
         link.style.pointerEvents = 'auto';
@@ -139,21 +171,37 @@ export function startDirect({ container, host, ramp, size, eligible, makeUnit, n
     }
     function loaded({ detail }) {
       if (detail?.slot !== unit.id || !current()) return;
-      if (released) return render();
-      if (!started || !detail.hbFilled || document.hidden || !eligible() || ramp.settings.roadblockActive) return release();
+      const auction = currentRound();
+      if (auction == null) {
+        released = false;
+        return release();
+      }
+      if (round === auction) return;
+      clearCreative();
+      reset();
+      round = auction;
+      released = false;
+      const since = Math.max(started, unit.lastRenderedTime || 0);
+      started = Date.now() + 1; // Exclude bids stamped in the just-completed auction.
       try {
-        const bid = headerPrice(ramp, unit.id, started);
-        started = null;
+        // Amazon may leave the prior quote attached after a no-bid.
+        const amazon = amazonQuote(ramp, unit.id);
+        const quote = amazon?.amzniid || (amazon?.amznbid && amazon);
+        const stale = quote && quote === lastAmazon;
+        lastAmazon = quote;
+        if (stale || !detail.hbFilled || document.hidden || !eligible() || ramp.settings.roadblockActive
+            || rotation?.remaining?.(unit) > DECISION_MS + HANDOFF_MS) return release();
+        const bid = headerPrice(ramp, unit.id, since);
         if (!bid) return release();
-        show('outbid', bid).catch(release);
+        show('outbid', bid).catch(() => { if (auction === round && auction === currentRound()) release(); });
       } catch { release(); }
     }
     async function run() {
       deadline = setTimeout(fallback, 250);
       const mode = (await modes())?.[size];
       if (!current()) return;
-      if (!eligible() || document.hidden || !['outbid', 'sweep'].includes(mode) || ramp.settings?.roadblockActive) return fallback();
       const deferred = mode === 'outbid';
+      if ((!deferred && (mode !== 'sweep' || !eligible())) || document.hidden || ramp.settings?.roadblockActive) return fallback();
       if (deferred && (!ramp.requestAd || !ramp.renderDeferredAd || !ramp.addUnits)) return fallback();
       clearTimeout(deadline);
       deadline = setTimeout(fallback, 6000);

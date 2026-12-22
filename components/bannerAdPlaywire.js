@@ -110,13 +110,14 @@ function PlaywireAd({
     let alive = true, unbind, stopDirect, cancelSweep;
     const site = getPlatform() === "worldguessr" && window.top === window.self;
     const game = selectorId === "pw-game-ad";
+    const rotation = { trackOnly: !game };
     if (site) campaignModes();
 
     const cancelDeclare = rampQue(() => {
       if (!alive || !adDivRef.current) return;
       // A missing or incompatible event API must never interrupt spaAds.
       try {
-        if (site && game && (sizeKey === "728x90" || sizeKey === "320x50") && fallbackRef.current) {
+        if (site && (game || (selectorId === "pw-home-ad" && startedGame)) && fallbackRef.current) {
           const gpt = window.googletag ||= {};
           (gpt.cmd ||= []).push(() => {
             if (!alive || !adDivRef.current || !fallbackRef.current) return;
@@ -125,7 +126,7 @@ function PlaywireAd({
                 if (sizeKey === "320x50" && action === "blank" && !(await campaignModes())?.[sizeKey]) return;
                 return sendDelivery(action, data);
               };
-              unbind = bindBackfill(adDivRef.current, fallbackRef.current, gpt.pubads(), window.ramp, send, sizeKey);
+              unbind = bindBackfill(adDivRef.current, fallbackRef.current, gpt.pubads(), window.ramp, send, sizeKey, rotation);
             } catch (e) {}
           });
         }
@@ -148,9 +149,9 @@ function PlaywireAd({
       };
       const eligible = () => alive && (game ? adDivRef.current?.dataset.backfill === "yes"
         : selectorId === "pw-home-ad" && startedGame);
-      if (!site || !eligible() || !fallbackRef.current) return normal();
+      if (!site || (!game && !eligible()) || !fallbackRef.current) return normal();
       stopDirect = startDirect({ container: adDivRef.current, host: fallbackRef.current,
-        ramp: window.ramp, size: sizeKey, eligible, makeUnit, normal });
+        ramp: window.ramp, size: sizeKey, eligible, makeUnit, normal, rotation });
     });
 
     return () => {

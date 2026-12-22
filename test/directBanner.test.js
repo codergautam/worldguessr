@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validateCampaign } from '../api/campaigns.js';
 import { headerPrice, startDirect } from '../components/utils/directBanner.js';
+import { bindBackfill } from '../components/utils/bannerDelivery.js';
 import { delivery } from '../api/bannerDelivery.js';
 import Campaign from '../models/Campaign.js';
 import { BannerInventory, BannerNetworkDay, BannerTicket } from '../models/BannerInventory.js';
@@ -77,8 +78,9 @@ describe('Playwire competition', () => {
   function setup() {
     vi.useFakeTimers();
     const normal = vi.fn(), send = vi.fn(async () => ({ ok: false }));
-    const slot = {}, unit = { id: 'one', type: 'banner', element: {}, slot };
-    const container = { isConnected: true, contains: () => true, querySelector: () => null };
+    const slot = { getSlotElementId: () => 'one', getSlotId: () => 'test' };
+    const unit = { id: 'one', type: 'banner', element: { isConnected: true, contains: () => true }, slot, refreshes: 0 };
+    const container = { isConnected: true, dataset: { backfill: 'yes' }, contains: () => true, querySelector: () => null };
     const pubads = new EventTarget(), win = new EventTarget();
     const bid = { adUnitCode: unit.id, cpm: 1, currency: 'USD', requestTimestamp: Date.now() };
     const ramp = {
@@ -88,10 +90,15 @@ describe('Playwire competition', () => {
     vi.stubGlobal('window', Object.assign(win, { ramp, googletag: { pubads: () => pubads },
       __pwpbjs__: { getHighestCpmBids: () => [bid] } }));
     vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
-    const loaded = () => win.dispatchEvent(new CustomEvent('pw-ad-loaded', { detail: { slot: 'one', hbFilled: true } }));
+    const loaded = (hbFilled = true) => win.dispatchEvent(new CustomEvent('pw-ad-loaded', { detail: { slot: 'one', hbFilled } }));
     const run = options => startDirect({ normal, send, ramp, container, makeUnit: () => ({ type: 'banner' }),
       size: '320x50', host: { replaceChildren() {} }, eligible: () => true, modes: async () => ({ '320x50': 'outbid' }), ...options });
-    return { normal, send, slot, pubads, bid, ramp, loaded, run };
+    const refresh = () => {
+      unit.refreshes++;
+      bid.requestTimestamp = Date.now();
+      loaded();
+    };
+    return { normal, send, slot, pubads, bid, ramp, loaded, run, refresh, unit, container };
   }
   it('compares current USD prices and passes opaque or stale demand to Playwire', () => {
     const { bid, ramp } = setup();
@@ -107,21 +114,172 @@ describe('Playwire competition', () => {
     ramp.settings.amazonSlots.length = 0;
     bid.requestTimestamp--;
     expect(price()).toBeUndefined();
+    expect(headerPrice(ramp, 'one', 0)).toBe(1);
+    bid.requestTimestamp -= 60000;
+    expect(headerPrice(ramp, 'one', 0)).toBeUndefined();
   });
-  it('releases the original auction on a loss and passes future refreshes straight through', async () => {
-    const { run, loaded, normal, send, ramp } = setup();
+  it('compares a fresh price on every automatic refresh without starting extra auctions', async () => {
+    const { run, loaded, normal, send, ramp, refresh, bid } = setup();
     const stop = run();
     await vi.advanceTimersByTimeAsync(1);
     expect(ramp.requestAd).toHaveBeenCalledWith('banner');
     loaded();
     await vi.advanceTimersByTimeAsync(5);
     expect(send).toHaveBeenCalledWith('direct', { size: '320x50', mode: 'outbid', bid: 1 });
-    loaded();
+    await vi.advanceTimersByTimeAsync(30000);
+    bid.cpm = 0.8;
+    refresh();
+    loaded(); // Duplicate event for the same auction.
+    await vi.advanceTimersByTimeAsync(1);
     stop();
     loaded();
     expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith('direct', { size: '320x50', mode: 'outbid', bid: 0.8 });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(ramp.requestAd).toHaveBeenCalledOnce();
+    expect(normal).not.toHaveBeenCalled();
+  });
+  it('arms a queue slot without competing until the player enters the match', async () => {
+    const { run, loaded, send, ramp, refresh, normal } = setup();
+    let playing = false;
+    const stop = run({ eligible: () => playing });
+    await vi.advanceTimersByTimeAsync(1);
+    loaded();
+    expect(send).not.toHaveBeenCalled();
+    expect(ramp.renderDeferredAd).toHaveBeenCalledOnce();
+    playing = true;
+    await vi.advanceTimersByTimeAsync(30000);
+    refresh();
+    await vi.advanceTimersByTimeAsync(1);
     expect(send).toHaveBeenCalledOnce();
     expect(normal).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('releases stale Prebid and Amazon quotes, then competes again on fresh demand', async () => {
+    const { run, loaded, refresh, bid, ramp, unit, send } = setup();
+    const amazon = { slotID: unit.id, bidResponse: { hasBid: true, amzniid: 'old', amznbid: '1.2' } };
+    ramp.settings.amazonSlots.push(amazon);
+    const stop = run();
+    await vi.advanceTimersByTimeAsync(1);
+    loaded();
+    await vi.advanceTimersByTimeAsync(30000);
+    refresh(); // New Prebid price, but Amazon still has the previous auction's quote.
+    await vi.advanceTimersByTimeAsync(30000);
+    unit.refreshes++;
+    amazon.bidResponse = null;
+    bid.requestTimestamp -= 1;
+    loaded(); // Stale Prebid.
+    await vi.advanceTimersByTimeAsync(30000);
+    amazon.bidResponse = { hasBid: true, amzniid: 'new', amznbid: '1.1' };
+    refresh();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send.mock.calls.map(([, data]) => data.bid)).toEqual([1.2, 1.1]);
+    expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(4);
+    stop();
+  });
+
+  it('handles a new deferred callback even if the SDK reused its refresh count', async () => {
+    const { run, loaded, unit, send, bid, ramp } = setup();
+    const stop = run();
+    await vi.advanceTimersByTimeAsync(1);
+    unit.__renderDeferredSlot = vi.fn();
+    loaded();
+    await vi.advanceTimersByTimeAsync(30000);
+    unit.__renderDeferredSlot = vi.fn();
+    bid.requestTimestamp = Date.now();
+    loaded();
+    loaded();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('ignores a late rejection from a timed-out auction during a fresh decision', async () => {
+    const { run, loaded, send, ramp, refresh } = setup();
+    let rejectFirst, resolveSecond;
+    send.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve; }));
+    const stop = run();
+    await vi.advanceTimersByTimeAsync(1);
+    loaded();
+    await vi.advanceTimersByTimeAsync(1201);
+    expect(ramp.renderDeferredAd).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(29000);
+    refresh();
+    rejectFirst(new Error('late'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ramp.renderDeferredAd).toHaveBeenCalledOnce();
+    resolveSecond({ ok: false });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it.each(['first load', 'no header bid', 'paid', 'hidden', 'changed', 'decode error'])('verifies the creative before handoff (%s)', async scenario => {
+    const { container, pubads, ramp, slot, run, refresh, send, loaded } = setup();
+    const bounds = () => ({ left: 0, top: 0, width: 320, height: 50 });
+    const frame = Object.assign(new EventTarget(), { id: 'google_ads_iframe_test', isConnected: true, getBoundingClientRect: bounds });
+    let paid = null;
+    container.querySelector = () => paid;
+    container.querySelectorAll = () => paid ? [paid] : [];
+    pubads.clear = vi.fn(() => { paid = null; return true; });
+    document.elementFromPoint = () => paid || container;
+    const link = { style: {}, append: vi.fn(), remove: vi.fn() };
+    document.createElement = () => link;
+    vi.stubGlobal('Image', class {
+      style = {}; naturalWidth = 728; naturalHeight = 90;
+      decode = async () => { if (scenario === 'decode error') throw new Error('image failed'); };
+      getBoundingClientRect = bounds;
+    });
+    const host = { parentElement: container, append: vi.fn(), replaceChildren: vi.fn() };
+    const rotation = {};
+    const unbind = bindBackfill(container, host, pubads, ramp, send, '320x50', rotation);
+    const stop = run({ host, rotation });
+    const event = type => pubads.dispatchEvent(Object.assign(new Event(type), { slot, isEmpty: false }));
+    await vi.advanceTimersByTimeAsync(1);
+    const first = scenario === 'first load';
+    const noBid = scenario === 'no header bid';
+    if (!first) {
+      loaded(!noBid);
+      await vi.advanceTimersByTimeAsync(1);
+      event('slotRequested');
+      event('slotRenderEnded');
+      await vi.advanceTimersByTimeAsync(500);
+      paid = frame;
+      event('slotOnload');
+      await vi.advanceTimersByTimeAsync(29500);
+    }
+    send.mockResolvedValueOnce({ token: 'offer', image: 'https://example.org/image', creativeSize: '728x90', destination: ad.destination })
+      .mockResolvedValue({ ok: true });
+    if (first) loaded();
+    else refresh();
+    await vi.advanceTimersByTimeAsync(499);
+    expect(pubads.clear).not.toHaveBeenCalled();
+    if (scenario === 'hidden') document.hidden = true;
+    if (scenario === 'changed') frame.src = 'new';
+    await vi.advanceTimersByTimeAsync(300);
+    if (['hidden', 'changed', 'decode error'].includes(scenario)) {
+      expect(pubads.clear).not.toHaveBeenCalled();
+      expect(host.append).not.toHaveBeenCalled();
+      expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(2);
+      stop();
+      unbind();
+      return;
+    }
+    if (first) expect(pubads.clear).not.toHaveBeenCalled();
+    else expect(pubads.clear).toHaveBeenCalledWith([slot]);
+    expect(host.append).toHaveBeenCalledOnce();
+    expect(link.href).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(link.href).toBe(ad.destination);
+    expect(send.mock.calls.map(([action]) => action)).toEqual(first || noBid ? ['direct', 'view'] : ['direct', 'direct', 'view']);
+    expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(first ? 0 : 1);
+    await vi.advanceTimersByTimeAsync(29000);
+    expect(ramp.requestAd).toHaveBeenCalledTimes(2);
+    stop();
+    unbind();
   });
   it('cannot replace an ad if GPT requests the slot before the decision arrives', async () => {
     const { run, pubads, slot, normal, ramp, loaded } = setup();
