@@ -6,6 +6,8 @@ import { automaticDelivery, deliveryLabels } from '@/shared/bannerDelivery';
 import { demo, number, usd } from './CampaignStats';
 import s from './campaigns.module.css';
 
+const Image = NextImage.default || NextImage;
+
 export function Dialog({ title, close, children }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -28,9 +30,12 @@ function HostedPreview({ image, destination }) {
     <button type="button" className={s.secondary} onClick={() => setShow(true)}>Preview</button>
   </div>;
   return <a className={s.full} target="_top" href={destination} rel="sponsored noreferrer">
-    <NextImage unoptimized src={image} width={728} height={90} alt="Banner preview" referrerPolicy="no-referrer"
+    <Image unoptimized loading="eager" src={image} width={728} height={90} alt="Banner preview" referrerPolicy="no-referrer"
       style={{ maxWidth: '100%', height: 'auto', border: 0 }}
-      onError={() => setError('Could not load the hosted banner.')}
+      ref={img => {
+        // Site error tracking can stop resource errors before onError fires.
+        img?.decode?.().catch(() => { if (img.isConnected) setError('Could not load the hosted banner.'); });
+      }}
       onLoad={({ currentTarget: img }) => {
         if (img.naturalWidth !== 728 || img.naturalHeight !== 90) setError('The hosted banner must be 728 × 90.');
       }} />
