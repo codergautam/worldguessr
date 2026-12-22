@@ -87,12 +87,21 @@ export function bindBackfill(container, host, pubads, ramp, send = sendDelivery,
   }
   // A deferred auction precedes slotRequested. Only retire the exact paid
   // frame we observed, and only when the new image is ready to take its place.
-  rotation.remaining = unit => {
-    if (pending || current(unit.slot) !== unit) return Infinity;
+  rotation.remaining = (unit, report) => {
+    const blocked = reason => {
+      report?.(reason);
+      return Infinity;
+    };
+    if (pending) return blocked('pending');
+    if (current(unit.slot) !== unit) return blocked('slotChanged');
     const content = container.querySelector(contentSelector);
     if (!content && fill?.unit !== unit) return 0;
-    if (fill?.unit !== unit || !fill.frame || content !== fill.frame || !pubads.clear
-        || container.querySelectorAll(contentSelector).length !== 1 || !fill.visible()) return Infinity;
+    if (fill?.unit !== unit) return blocked('unknownFrame');
+    if (!fill.frame) return blocked('frameMissing');
+    if (content !== fill.frame) return blocked('otherContent');
+    if (!pubads.clear) return blocked('clearMissing');
+    if (container.querySelectorAll(contentSelector).length !== 1) return blocked('otherContent');
+    if (!fill.visible()) return blocked('frameHidden');
     return Math.max(0, 30000 - fill.visibleMs);
   };
   rotation.take = unit => {

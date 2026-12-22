@@ -5,6 +5,7 @@ import Campaign from '../models/Campaign.js';
 import { BannerInventory, BannerNetworkDay, BannerTicket } from '../models/BannerInventory.js';
 import { dateKey, sizes, summary, otherWideSize } from '../shared/campaigns.js';
 import { countryCode, blankReasons, deliveryLabels } from '../shared/bannerDelivery.js';
+import { recordOutbid } from './outbidDiagnostics.js';
 
 const origins = ['https://www.worldguessr.com', 'https://worldguessr.com'];
 const active = (date, country, delivery = 'backfill', size = '728x90', alternate) => ({
@@ -130,14 +131,20 @@ export async function delivery(req, res) {
   const offer = async (list, key, region, direct, slotSize) => {
     if (!list.length) return noAd();
     const release = await claimAd(date, network(req));
-    if (!release) return noAd();
+    if (!release) {
+      if (direct && req.body.mode === 'outbid') recordOutbid(slotSize, 'networkCap');
+      return noAd();
+    }
     let ad;
     try {
       ad = await reserve(list, date, now, key, region);
     } finally {
       if (!ad) await release();
     }
-    if (!ad) return noAd();
+    if (!ad) {
+      if (direct && req.body.mode === 'outbid') recordOutbid(slotSize, 'reservationFailed');
+      return noAd();
+    }
     const fields = { state: 'offered', campaign: ad._id, version: ad.__v, delivery: ad.delivery, size: ad.size, slotSize,
       nextAt: new Date(Date.now() + 1000) };
     if (direct) {
@@ -146,6 +153,7 @@ export async function delivery(req, res) {
       await BannerTicket.updateOne({ _id: key }, { $set: fields });
       await count(region, { offered: 1 }, slotSize);
     }
+    if (direct && ad.delivery === 'outbid') recordOutbid(slotSize, 'issued');
     return res.json({ image: ad.image, destination: ad.destination, client: ad.client, ...(direct && { token: key }),
       ...(ad.size !== slotSize && { creativeSize: ad.size }) });
   };
@@ -154,7 +162,11 @@ export async function delivery(req, res) {
     if (!sizes.includes(size) || !['sweep', 'outbid'].includes(mode)) return res.sendStatus(400);
     if (mode === 'outbid' && (!Number.isFinite(bid) || bid <= 0)) return noAd();
     let list = await candidates(country, mode, size);
-    if (mode === 'outbid') list = list.filter(c => c.cpm > bid).sort((a, b) => b.cpm - a.cpm);
+    if (mode === 'outbid') {
+      const matched = list.length;
+      list = list.filter(c => c.cpm > bid).sort((a, b) => b.cpm - a.cpm);
+      recordOutbid(size, !matched ? 'noCampaign' : list.length ? 'priceWon' : 'priceLost');
+    }
     return offer(list, randomUUID(), country, true, size);
   }
   if (action === 'blank') {
@@ -195,6 +207,7 @@ export async function delivery(req, res) {
     if (!await countView(ticket, now)) return noAd();
     await BannerTicket.updateOne({ _id: token }, { $set: { state: 'viewed', expires: new Date(+now + 30000) } });
     if (!ticket.direct) await count(ticket.country, { impressions: 1 }, ticket.slotSize);
+    else if (ticket.delivery === 'outbid') recordOutbid(ticket.slotSize, 'counted');
     return res.json({ ok: true });
   }
   const result = await Campaign.updateOne({ _id: ticket.campaign, 'days.date': date }, { $inc: {

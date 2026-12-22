@@ -100,6 +100,52 @@ describe('Playwire competition', () => {
     };
     return { normal, send, slot, pubads, bid, ramp, loaded, run, refresh, unit, container };
   }
+  it('distinguishes a missing header fill, a stale price and a submitted refresh without changing releases', async () => {
+    const { run, loaded, send, ramp, unit, refresh } = setup();
+    const diagnose = vi.fn();
+    const stop = run({ diagnose });
+    await vi.advanceTimersByTimeAsync(1);
+    loaded(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    unit.refreshes++;
+    loaded();
+    await vi.advanceTimersByTimeAsync(30000);
+    refresh();
+    loaded();
+    await vi.advanceTimersByTimeAsync(1);
+    stop();
+    expect(diagnose.mock.calls).toEqual([
+      ['320x50', 'initial', 'selected'], ['320x50', 'initial', 'requested'],
+      ['320x50', 'initial', 'noHeaderFill'], ['320x50', 'refresh', 'stalePrebid'],
+      ['320x50', 'refresh', 'submitted'], ['320x50', 'refresh', 'duplicate'],
+      ['320x50', 'refresh', 'noOffer']
+    ]);
+    expect(send).toHaveBeenCalledOnce();
+    expect(ramp.renderDeferredAd).toHaveBeenCalledTimes(3);
+  });
+
+  it('classifies an opaque Amazon bid with an impression ID separately from empty APS responses', () => {
+    const { ramp } = setup();
+    const report = vi.fn();
+    const bidResponse = { amznbid: '2', amzniid: 'id' };
+    ramp.settings.amazonSlots.push({ slotID: 'one', bidResponse });
+    expect(headerPrice(ramp, 'one', 0, report)).toBeUndefined();
+    expect(report).toHaveBeenLastCalledWith('opaqueAmazon');
+  });
+
+  it('distinguishes SDK setup failure from a deferred auction timeout', async () => {
+    const { run, ramp, normal } = setup();
+    const diagnose = vi.fn();
+    ramp.addUnits.mockRejectedValueOnce(new Error('SDK'));
+    run({ diagnose });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(diagnose).toHaveBeenLastCalledWith('320x50', 'initial', 'addUnitsFailed');
+    run({ diagnose });
+    await vi.advanceTimersByTimeAsync(6001);
+    expect(diagnose).toHaveBeenLastCalledWith('320x50', 'initial', 'eventTimeout');
+    expect(normal).toHaveBeenCalledTimes(2);
+  });
+
   it('compares current USD prices and passes opaque or stale demand to Playwire', () => {
     const { bid, ramp } = setup();
     const price = () => headerPrice(ramp, 'one', Date.now());
@@ -117,6 +163,17 @@ describe('Playwire competition', () => {
     expect(headerPrice(ramp, 'one', 0)).toBe(1);
     bid.requestTimestamp -= 60000;
     expect(headerPrice(ramp, 'one', 0)).toBeUndefined();
+  });
+
+  it('continues to compete when the diagnostics transport fails', async () => {
+    const { run, loaded, send, ramp } = setup();
+    const stop = run({ diagnose: () => { throw new Error('telemetry unavailable'); } });
+    await vi.advanceTimersByTimeAsync(1);
+    loaded();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledOnce();
+    expect(ramp.renderDeferredAd).toHaveBeenCalledOnce();
+    stop();
   });
   it('compares a fresh price on every automatic refresh without starting extra auctions', async () => {
     const { run, loaded, normal, send, ramp, refresh, bid } = setup();
