@@ -141,7 +141,7 @@ const StreetView = ({
         backgroundColor: "#1a1a2e", // Dark background to prevent white flash during loading
       }}
       id="streetview"
-      title="Street View"
+      aria-label="Street View"
     />
     {blink && (
       <div
