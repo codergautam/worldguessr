@@ -57,12 +57,12 @@ main.wrap { padding: 36px 0 54px }
 }
 .box { overflow: hidden }
 .liveInventory .line { flex-wrap: wrap; gap: 8px }
-.liveInventory h2 small { display: inline-block; white-space: nowrap }
-.liveInventory .metrics { margin-block: 12px }
+.liveInventory .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 12px }
 .liveInventory .metrics > div:last-child strong { color: var(--blue) }
 .liveInventory details { margin-top: 10px; font-size: 13px; max-width: 460px }
 .liveInventory summary { color: var(--blue); cursor: pointer; margin-bottom: 8px }
 .liveInventory details .line { padding-block: 6px; border-bottom: 1px solid var(--line) }
+.liveInventory details p { margin-block: 8px }
 .liveInventory > h2 { margin: 26px 0 12px }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 26px }
 .metrics > div, .metrics button { position: relative; padding: 20px 22px; text-align: left }

@@ -97,29 +97,31 @@ export function LiveInventory({ campaign }) {
   if (unknown > 0) reasons.push(['Reason unavailable', unknown]);
   return <section className={s.liveInventory} aria-label="Sitewide inventory">
     <div className={s.line}>
-      <h2>Sitewide inventory today <small>728 × 90 · {start?._id === today && 'Since ' + start.asOf.slice(11, 19) + ' '}UTC</small></h2>
-      <div className={s.filters}>
-        <small>{updated && 'Updated ' + updated.toISOString().slice(11, 19) + ' UTC · '}Every 30s</small>
-        <button className={s.secondary} onClick={refresh}>Refresh</button>
-      </div>
+      <h2>Sitewide inventory today</h2>
+      <button className={s.secondary} onClick={refresh}>Refresh</button>
     </div>
     {error && <p role="alert" className={s.error}>{error} Trying again…</p>}
     <div className={s.metrics}>
-      {['Blanks', 'Eligible', 'Viewable'].map((label, i) => <div key={label}>
-        <span className={s.label}>{label}</span><strong>{data ? number(row?.[fields[i]] || 0) : '—'}</strong>
-      </div>)}
+      <div><span className={s.label}>Viewable slots</span><strong>{data ? number(row?.viewable || 0) : '—'}</strong></div>
       <div><span className={s.label}>Potential revenue</span><strong>{data ? usd(revenue.today) : '—'}</strong></div>
     </div>
-    <p>{revenue.start && revenue.start < today && <b>{usd(revenue.total)} potential since {dateLabel(revenue.start)}. </b>}
-      Estimate at {usd(campaign.cpm)} CPM if every viewable slot were billable, up to the pacing limit and before audience filters.</p>
-    {rotation?.blanks > 0 && <p>
-      <b>30s refresh check</b> · {number(rotation.viewable || 0)} of {number(rotation.blanks)} blanks were viewable
-      {' '}({((rotation.viewable || 0) * 100 / rotation.blanks).toFixed(1)}%). Includes <b>{number(rotation.recovered || 0)}</b> where the previous ad had been visible for 30 seconds.
-    </p>}
-    {excluded > 0 && <details>
-      <summary>Why {number(excluded)} blanks were excluded</summary>
-      {reasons.map(([label, count]) => <div className={s.line} key={label}><span>{label}</span><b>{number(count)}</b></div>)}
-    </details>}
+    <details>
+      <summary>Inventory details</summary>
+      <p>728 × 90 · {start?._id === today && 'Since ' + start.asOf.slice(11, 19) + ' UTC · '}
+        {updated && 'Updated ' + updated.toISOString().slice(11, 19) + ' UTC · '}Every 30s</p>
+      <p>{revenue.start && revenue.start < today && <b>{usd(revenue.total)} potential since {dateLabel(revenue.start)}. </b>}
+        Estimated at {usd(campaign.cpm)} CPM, capped by pacing and before audience filters.</p>
+      <div className={s.line}><span>Blanks</span><b>{data ? number(row?.blanks || 0) : '—'}</b></div>
+      <div className={s.line}><span>Eligible</span><b>{data ? number(row?.candidates || 0) : '—'}</b></div>
+      {rotation?.blanks > 0 && <p>
+        <b>30s refresh check</b> · {number(rotation.viewable || 0)} of {number(rotation.blanks)} blanks were viewable
+        {' '}({((rotation.viewable || 0) * 100 / rotation.blanks).toFixed(1)}%). Includes <b>{number(rotation.recovered || 0)}</b> where the previous ad had been visible for 30 seconds.
+      </p>}
+      {excluded > 0 && <details>
+        <summary>Why {number(excluded)} blanks were excluded</summary>
+        {reasons.map(([label, count]) => <div className={s.line} key={label}><span>{label}</span><b>{number(count)}</b></div>)}
+      </details>}
+    </details>
     <h2>Campaign results</h2>
   </section>;
 }
