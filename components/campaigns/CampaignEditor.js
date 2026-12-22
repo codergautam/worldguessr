@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import NextImage from 'next/image';
 import { LuArrowUpRight, LuCheck, LuCopy, LuImagePlus, LuLink2, LuX } from 'react-icons/lu';
-import { sizes, dateKey, daysBetween, offsetDay, summary } from '@/shared/campaigns';
+import { sizes, dateKey, daysBetween, offsetDay, summary, isHostedUrl } from '@/shared/campaigns';
 import { demo, number, usd } from './CampaignStats';
 import s from './campaigns.module.css';
 
@@ -17,6 +18,24 @@ export function Dialog({ title, close, children }) {
   </dialog>;
 }
 
+function HostedPreview({ image, destination }) {
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState('');
+  if (error) return <p className={s.full + ' ' + s.error} role="alert">{error}</p>;
+  if (!show) return <div className={s.full + ' ' + s.line}>
+    <small>Preview requests the image from the advertiser.</small>
+    <button type="button" className={s.secondary} onClick={() => setShow(true)}>Preview</button>
+  </div>;
+  return <a className={s.full} target="_top" href={destination} rel="sponsored noreferrer">
+    <NextImage unoptimized src={image} width={728} height={90} alt="Banner preview" referrerPolicy="no-referrer"
+      style={{ maxWidth: '100%', height: 'auto', border: 0 }}
+      onError={() => setError('Could not load the hosted banner.')}
+      onLoad={({ currentTarget: img }) => {
+        if (img.naturalWidth !== 728 || img.naturalHeight !== 90) setError('The hosted banner must be 728 × 90.');
+      }} />
+  </a>;
+}
+
 export function Editor({ campaign, close, submit }) {
   const start = dateKey(Date.now());
   const [input, setInput] = useState(() => {
@@ -28,6 +47,7 @@ export function Editor({ campaign, close, submit }) {
   const [busy, setBusy] = useState(false);
   const [regions, setRegions] = useState(() => campaign?.allowedCountries?.join(', ') || '');
   const automatic = input.delivery === 'backfill';
+  const hosted = input.delivery === 'measure' && !input.image.startsWith('data:');
   const duration = daysBetween(input.start, input.end) + 1;
   async function save(event) {
     event.preventDefault();
@@ -61,13 +81,24 @@ export function Editor({ campaign, close, submit }) {
           <div>Budget <b>{usd(input.cap * input.cpm / 1000)}</b></div>
           <div>{duration > 0 && `${duration} days · ${number(Math.round(input.cap / duration))} views/day`}</div>
         </div>
-        <label>Delivery<select {...field('delivery')} disabled={!!campaign?.days.length}
+        <label>Delivery<select {...field('delivery')} disabled={!!campaign?.days.length || !!(hosted && input.image)}
           onChange={e => setInput({ ...input, delivery: e.target.value, size: e.target.value === 'manual' ? input.size : '728x90' })}>
           <option value="manual">Manual reporting</option><option value="measure">Measure only</option>
           <option value="backfill">Unfilled only</option>
         </select></label>
         <label>Banner size<select {...field('size')} disabled={input.delivery !== 'manual'}>{sizes.map(size => <option key={size} value={size}>{size.replace('x', ' × ')}</option>)}</select></label>
         {input.delivery === 'measure' && <p className={s.full}>Measure available 728 × 90 inventory without showing an ad or charging the client.</p>}
+        {hosted && <>
+          <label className={s.full}>Hosted image URL <small>Optional</small>
+            <input type="url" placeholder="https://" {...field('image')} />
+          </label>
+          {input.image && <>
+            <label className={s.full}>Destination<input required type="url" placeholder="https://" {...field('destination')} /></label>
+            <small className={s.full}>Hosted banners are preview only. Clear the image URL to change delivery.</small>
+            {isHostedUrl(input.image) && isHostedUrl(input.destination) &&
+              <HostedPreview key={input.image + ' ' + input.destination} image={input.image} destination={input.destination} />}
+          </>}
+        </>}
         {automatic && <>
           <label className={s.full}>Approved countries
             <input required value={regions} onChange={e => setRegions(e.target.value)} placeholder="Two-letter codes, separated by commas" />

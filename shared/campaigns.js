@@ -1,4 +1,12 @@
 export const sizes = ['728x90', '300x250', '320x50'];
+export function isHostedUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048 || !/^https:\/\/[^\s"'<>\\]+$/i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  } catch { return false; }
+}
+
 export const dateKey = time => new Date(time).toISOString().slice(0, 10);
 export const offsetDay = (date, days) => dateKey(Date.parse(date) + days * 86400000);
 export const daysBetween = (start, end) => (Date.parse(end) - Date.parse(start)) / 86400000;

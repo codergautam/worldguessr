@@ -155,6 +155,16 @@ describe('campaign delivery', () => {
       expect(validateCampaign({ ...ad, allowedCountries }, [])).toBeUndefined();
     }
   });
+  it('only stores HTTPS hosted banners as measurement drafts', () => {
+    const ad = { ...input, delivery: 'measure', image: 'https://cdn.example.org/serve/?cid=5' };
+    expect(validateCampaign(ad, [])).toBeUndefined();
+    for (const patch of [
+      { image: 'http://cdn.example.org/img' }, { image: 'https://name:pass@example.org' },
+      { image: '<img src=x>' }, { image: 'https://example.org/" onerror="bad' },
+      { destination: '' }, { destination: 'javascript:test' }, { size: '320x50' },
+      { delivery: 'manual' }, { delivery: 'backfill', allAges: true, allowedCountries: ['*'] }
+    ]) expect(validateCampaign({ ...ad, ...patch }, [])).toBeTruthy();
+  });
 });
 
 async function post(body) {
@@ -195,6 +205,22 @@ describe('client reports', () => {
       expect((await post({ action, secret: 'staff' })).code).toBe(403);
     }
     expect(exists).toHaveBeenCalledWith({ secret: 'staff', admin: true });
+  });
+
+  it('keeps hosted URLs and query parameters on edit without fetching a banner', async () => {
+    vi.spyOn(User, 'exists').mockResolvedValue({ _id: 'admin' });
+    const c = new Campaign({ ...input, delivery: 'measure', __v: 0, paused: true });
+    vi.spyOn(c, 'save').mockResolvedValue(c);
+    vi.spyOn(Campaign, 'findById').mockResolvedValue(c);
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+    const ad = { ...input, delivery: 'measure', image: 'https://cdn.example.org/serve/?cid=5',
+      destination: 'https://example.org/visit?bta=42&nci=1' };
+    const args = { id: c.id, secret: 'admin', version: 0, action: 'edit' };
+    for (const name of ['Draft', 'Renamed']) {
+      const response = await post({ ...args, input: { ...ad, name } });
+      expect(response.data.toObject()).toMatchObject({ ...ad, name, paused: true, allAges: false });
+    }
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('saves edited backfill paused and leaves activation to an admin', async () => {
