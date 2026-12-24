@@ -4,14 +4,18 @@
   <meta charset="utf-8">
   <link rel="stylesheet" href="popup.css">
 </head>
-<body>
+<body hidden>
   <header>
     <img src="../icons/icon48.png" alt="" width="28" height="28">
     <h1>WorldGuessr Addons</h1>
-    <span class="status" id="status" data-state="checking"><span class="dot"></span><span id="status-text"></span></span>
+    <span class="status"><span class="dot"></span>Active</span>
   </header>
-  <p id="detail" class="detail"></p>
-  <a id="open" class="button" href="https://www.worldguessr.com" target="_blank" hidden>Open WorldGuessr</a>
+  <form id="features" class="features">
+    <label><span>Compass at the top</span><input type="checkbox" role="switch" name="topCompass"></label>
+    <label><span>N key in Moving mode<small>N faces north, NN looks at the road</small></span><input type="checkbox" role="switch" name="northKey"></label>
+    <label><span>Hide the phone button<small>Google’s motion tracking</small></span><input type="checkbox" role="switch" name="hideMotionButton"></label>
+  </form>
+  <script src="../src/settings.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

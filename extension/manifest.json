@@ -9,6 +9,7 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "permissions": ["storage"],
   "action": {
     "default_title": "WorldGuessr Addons",
     "default_popup": "popup/popup.html"
@@ -20,7 +21,16 @@
         "https://*.worldguessr.com/*",
         "http://localhost/*"
       ],
-      "js": ["src/worldguessr-page.js"],
+      "js": ["src/settings.js", "src/worldguessr-page.js", "src/top-compass.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.google.com/maps/embed/*",
+        "https://*.google.com/maps/embed/*"
+      ],
+      "js": ["src/settings.js"],
+      "all_frames": true,
       "run_at": "document_start"
     },
     {

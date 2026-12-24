@@ -2167,12 +2167,21 @@ const CustomStreetView = ({
 
   useEffect(() => {
     // N faces north and NN looks down, the same as one or two compass clicks.
+    // Opening the chat or pressing Send leaves the focus outside its text box,
+    // so N waits until the player clicks away from an open chat.
+    let clickedChat = false;
+    const onPress = (e) => { clickedChat = !!e.target.closest?.('.gameChatParent'); };
     const onNorthKey = (e) => {
       if (e.key?.toLowerCase() !== 'n' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!isTypingTarget(e.target)) clickCompassFace({ detail: 0 });
+      if (isTypingTarget(e.target) || (clickedChat && document.querySelector('.chatPanel'))) return;
+      clickCompassFace({ detail: 0 });
     };
+    window.addEventListener('pointerdown', onPress, true);
     window.addEventListener('keydown', onNorthKey);
-    return () => window.removeEventListener('keydown', onNorthKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('keydown', onNorthKey);
+    };
   }, []);
 
   useEffect(() => {

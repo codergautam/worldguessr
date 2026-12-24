@@ -165,6 +165,11 @@ function PlaywireAd({
 
   if (!size || !unitType || !isClient) return null;
 
+  // The in-game slot is pulled up 10px for Playwire's label strip
+  // (.topAdFixed in globals.scss). A campaign image has no strip, so it sits
+  // 10px lower, and the slot is 10px taller to hold it.
+  const labelStrip = isClient === true && selectorId === "pw-game-ad" ? 10 : 0;
+
   return (
     <div
       className={`playwire-ad-slot${isClient === "debug" ? " pw-debug" : ""}`}
@@ -172,6 +177,7 @@ function PlaywireAd({
       style={{
         position: "relative",
         display: "inline-block",
+        height: size[1] + labelStrip,
       }}
     >
       {showAdvertisementText && (
@@ -225,7 +231,7 @@ function PlaywireAd({
         )}
       </div>
       {isClient === true &&
-        <div ref={fallbackRef} style={{ position: "absolute", top: selectorId === "pw-game-ad" ? 10 : 0,
+        <div ref={fallbackRef} style={{ position: "absolute", top: labelStrip,
           left: 0, width: size[0], height: size[1], pointerEvents: "none" }} />}
     </div>
   );
