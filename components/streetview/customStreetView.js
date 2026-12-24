@@ -75,6 +75,9 @@ const metaUrl = p =>
   + encodeURIComponent(p)
   + '!4m57!1e1!1e2!1e3!1e4!1e5!1e6!1e8!1e12!2m1!1e1!4m1!1i48!5m1!1e1!5m1!1e2!6m1!1e1!6m1!1e2!9m36!1m3!1e2!2b1!3e2!1m3!1e2!2b0!3e3!1m3!1e3!2b1!3e2!1m3!1e3!2b0!3e3!1m3!1e8!2b0!3e3!1m3!1e1!2b0!3e3!1m3!1e4!2b0!3e3!1m3!1e10!2b1!3e2!1m3!1e10!2b0!3e3';
 
+const isTypingTarget = t =>
+  t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+
 // providerId: 'google' (default) or 'baidu' (ChinaGuessr, temporary). Fixed for
 // the engine's lifetime — a provider switch always arrives with latLong nulled
 // first, which unmounts the canvas and rebuilds the engine anyway.
@@ -1185,8 +1188,6 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
     anchor = { x: e.clientX, y: e.clientY };
   };
 
-  const isTypingTarget = t =>
-    t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
   const onKeyDown = e => {
     if (isFrozen() || isTypingTarget(e.target)) return;
     if (moveBusy) { e.preventDefault(); return; }
@@ -2163,6 +2164,16 @@ const CustomStreetView = ({
     if (doubleClick) engine.faceNorthDown();
     else engine.faceNorth();
   };
+
+  useEffect(() => {
+    // N faces north and NN looks down, the same as one or two compass clicks.
+    const onNorthKey = (e) => {
+      if (e.key?.toLowerCase() !== 'n' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!isTypingTarget(e.target)) clickCompassFace({ detail: 0 });
+    };
+    window.addEventListener('keydown', onNorthKey);
+    return () => window.removeEventListener('keydown', onNorthKey);
+  }, []);
 
   useEffect(() => {
     if (!hasCoords || !canvasRef.current) return;
