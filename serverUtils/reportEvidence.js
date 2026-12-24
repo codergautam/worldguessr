@@ -1,4 +1,5 @@
-import { CUTS, loadCheatScore } from './cheatScore.js';
+import haversineDistance from '../components/utils/haversineDistance.js';
+import { CUTS, isPinpoint, loadCheatScore } from './cheatScore.js';
 
 // The AI score saved on a cheating report when it is filed, so the mod queue can
 // show the clear cases first. It only orders the queue: it never bans anyone and
@@ -37,13 +38,16 @@ export async function evidenceForReport(reason, accountId, filing) {
 // counts a short game for less: 5 of 5 beats 1 of 1.
 export function gameFacts(game, accountId) {
   const guesses = (game?.rounds || [])
-    .map(round => (round.playerGuesses || []).find(g => g.accountId === accountId))
-    .filter(Boolean);
+    .map(round => ({ ...(round.playerGuesses || []).find(g => g.accountId === accountId), location: round.location }))
+    .filter(g => g.accountId);
   if (!guesses.length) return null;
   const high = guesses.filter(g => g.points >= 4900).length;
   const times = guesses.map(g => g.timeTaken).sort((a, b) => a - b);
+  const meters = (g) => (g.guessLat == null || g.guessLong == null ? null
+    : haversineDistance(g.location.lat, g.location.long, g.guessLat, g.guessLong) * 1000);
   return {
     rounds: guesses.length,
+    pinpoint: guesses.filter(g => isPinpoint(meters(g), g.timeTaken)).length,
     high,
     average: Math.round(guesses.reduce((sum, g) => sum + g.points, 0) / guesses.length),
     time: Math.round(times[Math.floor((times.length - 1) / 2)]), // median seconds
@@ -51,10 +55,10 @@ export function gameFacts(game, accountId) {
   };
 }
 
-// Most revealing game first; then better scores, then faster guesses. Reports
+// Most fast pinpoint guesses first, then the most revealing game, better scores, faster guesses. Reports
 // with no game to judge keep their order at the end.
 export function byRevealing(a, b) {
   const [x, y] = [a.gameFacts, b.gameFacts];
   if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1);
-  return y.rank - x.rank || y.average - x.average || x.time - y.time;
+  return y.pinpoint - x.pinpoint || y.rank - x.rank || y.average - x.average || x.time - y.time;
 }

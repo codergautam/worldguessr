@@ -292,19 +292,28 @@ export default async function handler(req, res) {
   }
 }
 
-// Worked out from the player's current games each time a profile opens. A failed
-// read hides the score, never the profile. No score during a ban: the ban closed
-// the reports the score counts, so a banned cheater would look clean.
+// Worked out from the player's games each time a profile opens. A failed read
+// hides the score, never the profile. A banned player is scored as they were just
+// before the ban: it closed the reports the score counts, so scored today a banned
+// cheater would look clean.
 async function currentCheatScore(user) {
-  const banned = user.banned && !(user.banType === 'temporary' && user.banExpiresAt && new Date(user.banExpiresAt) <= new Date());
+  const banned = Boolean(user.banned && !(user.banType === 'temporary' && user.banExpiresAt && new Date(user.banExpiresAt) <= new Date()));
   if (!hasModel) return null;
-  if (banned) return { banned: true };
   try {
-    const score = await loadEvidence(user._id.toString());
-    return score && { ...score, confidence: confidenceOf(score.chance) };
+    let at;
+    if (banned) {
+      const ban = await ModerationLog.findOne({
+        'targetUser.accountId': user._id.toString(),
+        actionType: { $in: ['ban_permanent', 'ban_temporary'] }
+      }).sort({ createdAt: -1 }).select('createdAt').lean();
+      if (!ban) return { banned };
+      at = new Date(ban.createdAt - 60_000); // the reports close moments before the log is saved
+    }
+    const score = await loadEvidence(user._id.toString(), { at });
+    return score && { ...score, confidence: confidenceOf(score.chance), ...(banned && { banned }) };
   } catch (error) {
     console.error('[cheatScore] failed:', error?.message || error);
-    return null;
+    return banned ? { banned } : null;
   }
 }
 

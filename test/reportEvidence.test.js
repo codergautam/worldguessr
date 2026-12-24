@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Game from '../models/Game.js';
 import Report from '../models/Report.js';
+import ModerationLog from '../models/ModerationLog.js';
 import getReports from '../api/mod/getReports.js';
 import submitReport from '../api/submitReport.js';
 import { run as backfill } from '../scripts/backfillReportEvidence.js';
@@ -66,7 +67,7 @@ describe('cheat score', () => {
 });
 
 describe('most revealing report first', () => {
-  const facts = (...guesses) => gameFacts({ rounds: guesses.map(([points, timeTaken]) => ({ playerGuesses: [{ accountId: 'x', points: 0, timeTaken: 1 }, { accountId: ME, points, timeTaken }] })) }, ME);
+  const facts = (...guesses) => gameFacts({ rounds: guesses.map(([points, timeTaken, km]) => ({ location: LOC, playerGuesses: [{ accountId: 'x', points: 0, timeTaken: 1 }, { accountId: ME, points, timeTaken, guessLat: LOC.lat + (km ?? 9) / 111, guessLong: LOC.long }] })) }, ME);
 
   it('describes the reported player only', () => {
     expect(facts([5000, 5], [4900, 9], [100, 60])).toMatchObject({ rounds: 3, high: 2, average: 3333, time: 9 });
@@ -79,6 +80,13 @@ describe('most revealing report first', () => {
     const order = [null, facts([5000, 5]), facts([100, 5]), facts(...Array(5).fill([5000, 40])), full, null]
       .map((gameFacts, id) => ({ id, gameFacts })).sort(byRevealing).map(r => r.id);
     expect(order).toEqual([4, 3, 1, 2, 0, 5]);
+  });
+
+  it.skipIf(!hasModel)('puts one fast exact guess before five strong rounds', () => {
+    const exact = facts([4711, 23], [2595, 34], [5000, 5, 0]);
+    expect(exact.pinpoint).toBe(1);
+    expect(byRevealing({ gameFacts: exact }, { gameFacts: facts(...Array(5).fill([4920, 15])) })).toBeLessThan(0);
+    expect(facts([5000, 60, 0], [5000, 10, 0.5]).pinpoint).toBe(0); // too slow, too far
   });
 });
 
@@ -197,14 +205,25 @@ describe.skipIf(!uri)('report queue order on MongoDB', () => {
     expect((await open('New')).targetUser.cheatScore).toMatchObject({ rounds: 0, chance: null });
     expect((await open('self')).targetUser.cheatScore).toBeNull();
 
-    // A ban hides the score until it is lifted or runs out.
+  });
+
+  it.skipIf(!hasModel)('scores a banned player as they were before the ban', async () => {
+    const open = async (username) => (await call(lookup, { secret: 'Mod', username })).targetUser.cheatScore;
+    await saveGame('Obvious', { strong: 5 }, { gameId: 'old', createdAt: new Date(Date.now() - 864e5) });
+    await report('Obvious', 'RepA', { createdAt: new Date(Date.now() - 80_000_000) });
+    await report('Obvious', 'RepB', { createdAt: new Date(Date.now() - 80_000_000) });
+    const before = await open('Obvious');
+
     const ban = (fields) => User.updateOne({ username: 'Obvious' }, { banned: true, ...fields });
     await ban({ banType: 'permanent' });
-    expect((await open('Obvious')).targetUser.cheatScore).toEqual({ banned: true });
-    await ban({ banType: 'temporary', banExpiresAt: new Date(Date.now() + 60_000) });
-    expect((await open('Obvious')).targetUser.cheatScore).toEqual({ banned: true });
+    expect(await open('Obvious')).toEqual({ banned: true }); // no record of when
+    const bannedAt = new Date(Date.now() + 61_000); // after every game above
+    await Report.updateMany({ 'reportedUser.username': 'Obvious' }, { status: 'action_taken', actionTaken: 'ban_permanent', reviewedAt: bannedAt });
+    await ModerationLog.create({ targetUser: { accountId: id('Obvious'), username: 'Obvious' }, moderator: { accountId: id('Mod'), username: 'Mod' }, actionType: 'ban_permanent', reason: 'test', createdAt: bannedAt });
+    expect(await open('Obvious')).toEqual({ ...before, banned: true });
+
     await ban({ banType: 'temporary', banExpiresAt: new Date(Date.now() - 60_000) });
-    expect((await open('Obvious')).targetUser.cheatScore.rounds).toBe(40);
+    expect((await open('Obvious')).banned).toBeUndefined();
   });
 
   it.skipIf(!hasModel)('counts old games and 2v2 team wins, not games after the report', async () => {
@@ -220,6 +239,15 @@ describe.skipIf(!uri)('report queue order on MongoDB', () => {
     await backfill();
     await report('New', 'RepA', { auto: true });
     expect(names(await queue())[0]).toBe('New');
+  });
+
+  it.skipIf(!hasModel)('flags a fast exact guess in a reported game only, even with few rounds', async () => {
+    await saveGame('New', {}, { gameId: 'exact', rounds: [round(0, 5000, id('New')), round(3000, 100, id('New'))] });
+    expect(await loadEvidence(id('New'))).toMatchObject({ pinpoint: 0, chance: null, tier: TIER.normal });
+    expect(await loadEvidence(id('New'), { filing: { reporterId: id('RepA'), gameId: 'exact' } })).toMatchObject({ pinpoint: 1, chance: 95, tier: TIER.obvious });
+    await saveGame('Weak', {}, { gameId: 'exact2', rounds: [round(0, 5000, id('Weak'))] });
+    await report('Weak', 'RepA', { gameId: 'exact2' });
+    expect(await loadEvidence(id('Weak'))).toMatchObject({ rounds: 41, pinpoint: 1, chance: 95 });
   });
 
   it('sorts Unclear by chance and each player by their most revealing game', async () => {

@@ -296,7 +296,7 @@ export default async function handler(req, res) {
       // read only loses that order.
       const cheating = groupedReports.flatMap(g => g.reports).filter(r => r.reason === 'cheating');
       const games = await Game.find({ gameId: { $in: [...new Set(cheating.map(r => r.gameId))] } })
-        .select('gameId rounds.playerGuesses.accountId rounds.playerGuesses.points rounds.playerGuesses.timeTaken')
+        .select('gameId rounds.location.lat rounds.location.long rounds.playerGuesses.accountId rounds.playerGuesses.guessLat rounds.playerGuesses.guessLong rounds.playerGuesses.points rounds.playerGuesses.timeTaken')
         .maxTimeMS(3000).lean()
         .catch(error => { console.error('[getReports] reported games:', error.message); return []; });
       const gameById = new Map(games.map(game => [game.gameId, game]));

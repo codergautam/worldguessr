@@ -168,17 +168,11 @@ const VERDICTS = {
   0: { label: '❔ Unclear', tone: 'verdictUnclear' },
   '-1': { label: '✅ Likely not cheating', tone: 'verdictClean' }
 };
+const pinpointText = (count) => `${count} fast exact guess${count === 1 ? '' : 'es'}`;
 const CheatVerdict = ({ score, tier }) => {
   if (!score) return null;
-  if (score.banned) {
-    return (
-      <div className={`${styles.verdict} ${styles.verdictUnclear}`} title="The AI score only works for players who are not banned.">
-        <div className={styles.verdictMain}><strong>⛔ Already banned</strong></div>
-      </div>
-    );
-  }
   const known = score.chance != null;
-  const verdict = VERDICTS[known ? tier : 0];
+  const verdict = VERDICTS[known && !score.banned ? tier : 0];
   const percent = (count) => `${Math.round((count / score.rounds) * 100)}%`;
   return (
     <div
@@ -186,12 +180,13 @@ const CheatVerdict = ({ score, tier }) => {
       title="Chance a moderator would ban this player for cheating, learned from past rulings. A hint, not proof: open a game before you ban."
     >
       <div className={styles.verdictMain}>
-        <strong>{known ? verdict.label : '❔ Not enough games'}</strong>
-        {known && <span className={styles.verdictChance}>AI: {score.chance}% cheating</span>}
+        <strong>{score.banned ? '⛔ Already banned' : known ? verdict.label : '❔ Not enough games'}</strong>
+        {known && <span className={styles.verdictChance}>AI: {score.chance}% cheating{score.banned && ' before the ban'}</span>}
         {known && <span className={styles.verdictConfidence}>{score.confidence} confidence</span>}
       </div>
       {score.rounds > 0 && (
         <div className={styles.verdictFacts}>
+          {score.pinpoint > 0 && <span className={styles.pinpoint}>{pinpointText(score.pinpoint)} in reported games</span>}
           <span>{percent(score.high)} of rounds 4,900+{score.highTime != null && `, usually in ${score.highTime}s`}</span>
           <span>{percent(score.near)} within 1 km</span>
           <span>{score.rounds} ranked and 2v2 rounds</span>
@@ -342,6 +337,7 @@ const ReportList = memo(function ReportList({
                     {renderTeamReportContext(report)}
                     {report.gameFacts && (
                       <span className={styles.gameFacts}>
+                        {report.gameFacts.pinpoint > 0 && <><span className={styles.pinpoint}>{pinpointText(report.gameFacts.pinpoint)}</span>{' · '}</>}
                         {report.gameFacts.high} of {report.gameFacts.rounds} round{report.gameFacts.rounds !== 1 && 's'} 4,900+
                         {' · '}average {report.gameFacts.average.toLocaleString()}
                         {' · '}usually {report.gameFacts.time}s

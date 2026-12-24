@@ -63,6 +63,7 @@ const reportSchema = new mongoose.Schema({
       high: { type: Number, required: true }, // rounds at 4,900+ points
       near: { type: Number, required: true }, // guesses within 1 km
       highTime: { type: Number }, // median seconds on the 4,900+ rounds
+      pinpoint: { type: Number }, // fast exact guesses in reported games
       chance: { type: Number }, // percent, null with too few rounds
       tier: { type: Number, required: true } // TIER: 2 obvious, 1 likely, 0 normal, -1 weak
     }, { _id: false })

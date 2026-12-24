@@ -49,6 +49,14 @@ const quantile = (a, p) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(p
 
 const isHigh = (r) => r.points >= 4900;
 
+// A guess on the exact spot, too fast to have searched for it. Nearly every player
+// with one in a reported game was banned, even those the trees scored low, so one
+// is enough for `chance`. Elsewhere in a long history a single one can be luck, so
+// only reported games count. The limits { meters, seconds, chance } are in the
+// model file to keep them private.
+export const isPinpoint = (meters, time) => Boolean(model?.pinpoint)
+  && meters != null && meters < model.pinpoint.meters && time < model.pinpoint.seconds;
+
 // rounds: { points, meters (null = no guess), time (s), reported, game }.
 // Names must match the training script.
 function gameplay(rounds, wins, games) {
@@ -135,7 +143,8 @@ export function confidenceOf(chance) {
 // Scores a player as of `at`, from every ranked and 2v2 game they had played by
 // then, reported or not, plus their report history.
 // `filing` is a report about to be saved: { reporterId, gameId }.
-// `chance` is a whole percent, or null with too few rounds to judge. Returns
+// `chance` is a whole percent, or null with too few rounds to judge and no
+// pinpoint guess. Returns
 // null without the model.
 export async function loadCheatScore(accountId, { at = new Date(), filing = null } = {}) {
   if (!hasModel) return null;
@@ -159,11 +168,12 @@ export async function loadCheatScore(accountId, { at = new Date(), filing = null
     ]).option({ maxTimeMS: 3000 }),
     User.findById(accountId).select('created_at').lean(),
     Report.find({ 'reportedUser.accountId': accountId, reason: 'cheating', auto: { $ne: true }, createdAt: { $lte: at } })
-      .select('reportedBy.accountId gameId status createdAt').maxTimeMS(3000).lean(),
+      .select('reportedBy.accountId gameId status createdAt reviewedAt').maxTimeMS(3000).lean(),
     ModerationLog.countDocuments({ 'targetUser.accountId': accountId, actionType: { $in: BANS }, createdAt: { $lt: at } }).maxTimeMS(3000)
   ]);
 
-  const open = reports.filter(r => r.status === 'pending');
+  // Still waiting for a decision at `at`, even if a moderator closed them since.
+  const open = reports.filter(r => r.status === 'pending' || r.reviewedAt >= at);
   const idsOf = (list) => [...list.map(r => r.reportedBy?.accountId), filing?.reporterId].filter(Boolean);
   const reporters = [...new Set(idsOf(open))];
   const reportedGames = new Set([...open.map(r => r.gameId), filing?.gameId]);
@@ -191,8 +201,10 @@ export async function loadCheatScore(accountId, { at = new Date(), filing = null
     high: highTimes.length,
     near: rounds.filter(r => r.meters != null && r.meters < 1000).length,
     highTime: highTimes.length ? Math.round(quantile(highTimes, 0.5)) : null, // median seconds
+    pinpoint: rounds.filter(r => r.reported && isPinpoint(r.meters, r.time)).length,
     chance: null
   };
+  if (score.pinpoint) score.chance = model.pinpoint.chance;
   if (rounds.length < MIN_ROUNDS) return score;
 
   // How the people behind the open reports did on earlier cheating reports.
@@ -204,7 +216,7 @@ export async function loadCheatScore(accountId, { at = new Date(), filing = null
   }).select('actionTaken').maxTimeMS(3000).lean() : [];
   const reporterBans = past.filter(r => BANS.includes(r.actionTaken)).length;
 
-  score.chance = Math.round(100 * predict({
+  const chance = Math.round(100 * predict({
     rounds,
     wins,
     games: games.length,
@@ -216,6 +228,6 @@ export async function loadCheatScore(accountId, { at = new Date(), filing = null
     ageDays: user?.created_at ? (at - user.created_at) / DAY : 0
   }));
   // Never claim certainty.
-  score.chance = Math.min(99, Math.max(1, score.chance));
+  score.chance = Math.min(99, Math.max(1, chance, score.chance));
   return score;
 }

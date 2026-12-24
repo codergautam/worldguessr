@@ -2373,3 +2373,8 @@
 .reportGameInfo .openFirst {
   color: #ffa657;
 }
+
+.pinpoint {
+  color: #ff7b72;
+  font-weight: 700;
+}
