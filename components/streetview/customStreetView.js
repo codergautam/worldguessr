@@ -194,7 +194,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
   let vYaw = 0, vPitch = 0;
   let anchor = { x: 0, y: 0 };
   let lastYawOut = null;
-  let spinDir = 0, yawAnim = null;
+  let spinDir = 0, yawAnim = null, pitchAnim = null;
   const keys = new Set();
   // ChinaGuessr (temporary): movement state stays dormant for every other
   // provider. renderFov is the visual punch without changing user zoom state.
@@ -1045,7 +1045,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
   const moveLocked = () => moveBusy && !approachTransition;
   const onPointerDown = e => {
     if (isFrozen() || moveLocked()) return;
-    spinDir = 0; yawAnim = null; // a real drag always beats the compass control
+    spinDir = 0; yawAnim = null; pitchAnim = null; // a real drag always beats the compass control
     canvas.setPointerCapture(e.pointerId);
     touchFling = e.pointerType === 'touch';
     pointers.set(e.pointerId, {
@@ -1213,6 +1213,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
     // way through, the ease ends early and the fling carries on. Reset-to-north
     // would then finish pointing anywhere.
     vYaw = 0; vPitch = 0;
+    pitchAnim = null;
     yawAnim = yaw + wrapPi(target - yaw); // short way round
   }
   function nudgeYaw(dir) {
@@ -1223,12 +1224,18 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
   function setSpin(dir) {
     if (isFrozen() || moveBusy) { spinDir = 0; return; }
     spinDir = dir;
-    if (dir) { yawAnim = null; vYaw = 0; vPitch = 0; }
+    if (dir) { yawAnim = null; pitchAnim = null; vYaw = 0; vPitch = 0; }
   }
   function faceNorth() {
     if (isFrozen() || moveBusy) return;
     spinDir = 0;
     animYawTo(0);
+  }
+  function faceNorthDown() {
+    if (isFrozen() || moveBusy) return;
+    spinDir = 0;
+    animYawTo(0);
+    pitchAnim = clampPitch(-PI / 2);
   }
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -1378,7 +1385,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
     }
     const token = ++moveToken;
     moveBusy = true;
-    spinDir = 0; yawAnim = null; vYaw = 0; vPitch = 0;
+    spinDir = 0; yawAnim = null; pitchAnim = null; vYaw = 0; vPitch = 0;
     fovT = fov;
     keys.clear();
     if (navHover) clearNavHover();
@@ -1516,7 +1523,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
     // this is tuned by eye, not copied).
     pitch = aspect < 1 ? -20 * D2R : 0;
     vYaw = 0; vPitch = 0;
-    spinDir = 0; yawAnim = null; // a compass press from the last round must not follow us here
+    spinDir = 0; yawAnim = null; pitchAnim = null; // a compass press from the last round must not follow us here
     fov = fovT = FOV_MAX; // GSV default view = zoom 1 equivalent, fully zoomed out
     renderFov = fov;
     anchor = { x: cssW / 2, y: cssH / 2 };
@@ -1598,7 +1605,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
     // window keydown still lands, and a held arrow through a conceal would
     // silently drift the round off its stamped bearing.
     if (isFrozen() || gate) {
-      spinDir = 0; yawAnim = null; vYaw = 0; vPitch = 0;
+      spinDir = 0; yawAnim = null; pitchAnim = null; vYaw = 0; vPitch = 0;
       if (keys.size) keys.clear();
     }
 
@@ -1618,16 +1625,23 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
       yaw += (yawAnim - yaw) * (1 - Math.exp(-dt / 0.13));
       if (Math.abs(yawAnim - yaw) < 8e-4) { yaw = yawAnim; yawAnim = null; }
     }
+    if (pitchAnim !== null && !dragging) {
+      pitch += (pitchAnim - pitch) * (1 - Math.exp(-dt / 0.13));
+      if (Math.abs(pitchAnim - pitch) < 8e-4) { pitch = pitchAnim; pitchAnim = null; }
+    }
     if (keys.size) {
       const r = fov * 0.9 * dt;
       const movingKeys = navigationEnabled();
       const rotateLeft = keys.has('ArrowLeft') || (movingKeys && keys.has('a'));
       const rotateRight = keys.has('ArrowRight') || (movingKeys && keys.has('d'));
-      if (rotateLeft || rotateRight) yawAnim = null;
+      const tiltUp = !movingKeys && keys.has('ArrowUp');
+      const tiltDown = !movingKeys && keys.has('ArrowDown');
+      if (rotateLeft || rotateRight) { yawAnim = null; pitchAnim = null; }
+      if (tiltUp || tiltDown) pitchAnim = null;
       if (rotateLeft) yaw -= r;
       if (rotateRight) yaw += r;
-      if (!movingKeys && keys.has('ArrowUp')) pitch = clampPitch(pitch + r);
-      if (!movingKeys && keys.has('ArrowDown')) pitch = clampPitch(pitch - r);
+      if (tiltUp) pitch = clampPitch(pitch + r);
+      if (tiltDown) pitch = clampPitch(pitch - r);
       if (keys.has('+') || keys.has('=')) fovT = Math.max(FOV_MIN, fovT * Math.exp(-1.4 * dt));
       if (keys.has('-') || keys.has('_')) fovT = Math.min(FOV_MAX, fovT * Math.exp(1.4 * dt));
     }
@@ -1905,6 +1919,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, uAlpha); }`;
     nudgeYaw,
     setSpin,
     faceNorth,
+    faceNorthDown,
     prewarm,
     setGate,
     // ChinaGuessr (temporary): overlay and movement APIs.
@@ -2138,6 +2153,16 @@ const CustomStreetView = ({
   const keyStep = (dir) => (e) => {
     if (e.detail === 0 && engineRef.current) engineRef.current.nudgeYaw(dir);
   };
+  const compassClickAtRef = useRef(-Infinity);
+  const clickCompassFace = (e) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const now = Date.now();
+    const doubleClick = e.detail > 1 || now - compassClickAtRef.current <= 400;
+    compassClickAtRef.current = now;
+    if (doubleClick) engine.faceNorthDown();
+    else engine.faceNorth();
+  };
 
   useEffect(() => {
     if (!hasCoords || !canvasRef.current) return;
@@ -2295,8 +2320,8 @@ const CustomStreetView = ({
           </button>
         )}
         <button type="button" className="sv-compass__face"
-          aria-label="Reset the view to north"
-          disabled={frozen} onClick={() => engineRef.current && engineRef.current.faceNorth()}>
+          aria-label="Reset the view to north; double-click to look down at the road"
+          disabled={frozen} onClick={clickCompassFace}>
           <svg viewBox="0 0 40 40" aria-hidden="true">
             <circle cx="20" cy="20" r="15.5" fill="rgba(255,255,255,0.17)" />
             <g ref={roseRef}>
