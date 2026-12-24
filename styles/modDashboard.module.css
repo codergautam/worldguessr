@@ -976,8 +976,11 @@
 .reportEvidence {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 16px;
-  padding: 12px 20px 0;
+  padding: 12px 20px;
+  background: #0d1117;
+  border-bottom: 1px solid #30363d;
   color: #c9d1d9;
   font-size: 0.85rem;
 }

@@ -1,13 +1,14 @@
 import User from '../../models/User.js';
 import Report from '../../models/Report.js';
 import ModerationLog from '../../models/ModerationLog.js';
+import { TIER } from '../../serverUtils/reportEvidence.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed' });
   }
 
-  const { secret, status, reason, gameType, limit = 50, skip = 0, showAll = false } = req.body;
+  const { secret, status, reason, gameType, priority, limit = 50, skip = 0, showAll = false } = req.body;
 
   // Validate secret
   if (!secret || typeof secret !== 'string') {
@@ -150,8 +151,9 @@ export default async function handler(req, res) {
     stats.pendingByGameType = pendingGameTypeCounts;
 
     // For pending reports, we want to group by reported user and order by:
-    // 1. Number of reports against user (descending)
-    // 2. Oldest report date (ascending) - so oldest reports are seen first
+    // 1. Game evidence (serverUtils/reportEvidence.js): obvious, likely, normal, weak
+    // 2. Number of reports against user (descending)
+    // 3. Oldest report date (ascending) - so oldest reports are seen first
     
     // If filtering by pending status (and not requesting all), use the special grouping logic
     if (status === 'pending' && !wantAllReports) {
@@ -169,6 +171,33 @@ export default async function handler(req, res) {
         pendingMatchQuery.gameType = gameType;
       }
       
+      // One tier per player, from their latest cheating report. Weak also needs
+      // a single reporter and nothing but cheating reports, so a player several
+      // people reported, or one reported for something else, is never set aside.
+      const tierAccumulators = {
+        latestCheating: { $max: { $cond: [{ $eq: ['$reason', 'cheating'] }, { at: '$createdAt', evidence: '$evidence' }, null] } },
+        reporters: { $addToSet: '$reportedBy.accountId' },
+        otherReasons: { $sum: { $cond: [{ $eq: ['$reason', 'cheating'] }, 0, 1] } }
+      };
+      const setTier = {
+        $set: {
+          evidence: '$latestCheating.evidence',
+          tier: {
+            $let: {
+              vars: { tier: { $ifNull: ['$latestCheating.evidence.tier', TIER.normal] } },
+              in: {
+                $cond: [
+                  { $and: [{ $eq: ['$$tier', TIER.weak] }, { $or: [{ $gt: [{ $size: '$reporters' }, 1] }, { $gt: ['$otherReasons', 0] }] }] },
+                  TIER.normal,
+                  '$$tier'
+                ]
+              }
+            }
+          }
+        }
+      };
+      const tierFilter = Object.hasOwn(TIER, priority) ? TIER[priority] : null;
+
       // Get pending reports grouped by reported user
       const groupedReports = await Report.aggregate([
         { $match: pendingMatchQuery },
@@ -179,12 +208,16 @@ export default async function handler(req, res) {
             reports: { $push: '$$ROOT' },
             reportCount: { $sum: 1 },
             oldestReportDate: { $min: '$createdAt' },
-            auto: { $max: '$auto' }
+            auto: { $max: '$auto' },
+            ...tierAccumulators
           }
         },
+        setTier,
+        ...(tierFilter === null ? [] : [{ $match: { tier: tierFilter } }]),
         {
           $sort: {
             auto: -1,             // Automatic bans waiting for a decision first
+            tier: -1,             // Then the strongest game evidence
             reportCount: -1,      // Users with more reports first
             oldestReportDate: 1   // Then by oldest report (so old reports aren't forgotten)
           }
@@ -262,6 +295,8 @@ export default async function handler(req, res) {
         },
         reportCount: group.reportCount,
         oldestReportDate: group.oldestReportDate,
+        evidence: group.evidence,
+        tier: group.tier,
         reports: group.reports.map(report => ({
           ...report,
           reporterStats: reporterDataMap[report.reportedBy.accountId] || {
@@ -272,21 +307,29 @@ export default async function handler(req, res) {
         }))
       }));
 
-      // Get total count of users with pending reports (with optional reason filter)
-      const totalUsersWithPendingReports = await Report.aggregate([
+      // Players per tier (with the reason and game-type filters): the priority
+      // dropdown's counts, and the pagination total.
+      const tierCounts = await Report.aggregate([
         { $match: pendingMatchQuery },
-        { $group: { _id: '$reportedUser.accountId' } },
-        { $count: 'total' }
+        { $group: { _id: '$reportedUser.accountId', ...tierAccumulators } },
+        setTier,
+        { $group: { _id: '$tier', count: { $sum: 1 } } }
       ]);
+      stats.pendingByPriority = Object.fromEntries(
+        Object.entries(TIER).map(([name, tier]) => [name, tierCounts.find(t => t._id === tier)?.count || 0])
+      );
+      const totalPlayers = tierFilter === null
+        ? tierCounts.reduce((sum, t) => sum + t.count, 0)
+        : stats.pendingByPriority[priority];
 
       return res.status(200).json({
         groupedReports: enrichedGroups,
         stats,
         pagination: {
-          total: totalUsersWithPendingReports[0]?.total || 0,
+          total: totalPlayers,
           limit,
           skip,
-          hasMore: skip + groupedReports.length < (totalUsersWithPendingReports[0]?.total || 0)
+          hasMore: skip + groupedReports.length < totalPlayers
         },
         isGrouped: true
       });

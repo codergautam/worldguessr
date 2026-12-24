@@ -1,6 +1,7 @@
 import User, { USERNAME_COLLATION } from '../../models/User.js';
 import Game from '../../models/Game.js';
 import Report from '../../models/Report.js';
+import { evidenceForReport } from '../../serverUtils/reportEvidence.js';
 import { requireSupportKey, str, logSupportAction } from '../../serverUtils/support/auth.js';
 import { loadOwnedAccount } from '../../serverUtils/support/loadOwnedAccount.js';
 
@@ -83,6 +84,7 @@ export default async function handler(req, res) {
     gameId: game.gameId,
     gameType: game.gameType,
     relationship,
+    evidence: await evidenceForReport(reason, String(targetId)),
   });
 
   await logSupportAction({

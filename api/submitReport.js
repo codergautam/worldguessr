@@ -1,6 +1,7 @@
 import User from '../models/User.js';
 import Report from '../models/Report.js';
 import Game from '../models/Game.js';
+import { evidenceForReport } from '../serverUtils/reportEvidence.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -174,6 +175,7 @@ export default async function handler(req, res) {
       gameId,
       gameType,
       relationship,
+      evidence: await evidenceForReport(reason, finalReportedUserAccountId),
       status: 'pending'
     });
 

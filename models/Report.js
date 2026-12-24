@@ -54,6 +54,18 @@ const reportSchema = new mongoose.Schema({
     enum: [null, 'teammate', 'opponent']
   },
 
+  // Cheating reports: how the reported player's recent ranked and 2v2 rounds
+  // looked when this was filed (serverUtils/reportEvidence.js). Orders the mod
+  // queue. No default: other reasons and failed reads do not carry it.
+  evidence: {
+    type: new mongoose.Schema({
+      rounds: { type: Number, required: true },
+      high: { type: Number, required: true }, // rounds at 4,900+ points
+      near: { type: Number, required: true }, // guesses within 1 km
+      tier: { type: Number, required: true } // TIER: 2 obvious, 1 likely, 0 normal, -1 weak
+    }, { _id: false })
+  },
+
   // Status tracking
   status: {
     type: String,
