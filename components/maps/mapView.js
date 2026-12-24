@@ -4,6 +4,7 @@ import { FaSearch, FaPlus, FaArrowLeft, FaMapMarkedAlt, FaChevronDown, FaChevron
 import MakeMapForm from "./makeMap";
 import MapTile from "./mapTile";
 import config from "@/clientConfig";
+import gameStorage from "@/components/utils/localStorage";
 import { useMapSearch } from "../hooks/useMapSearch";
 import { asset } from '@/lib/basePath';
 import nameFromCode from "../utils/nameFromCode";
@@ -447,6 +448,7 @@ export default function MapView({
                             <input id="showRoadName"
                             type="checkbox" checked={!gameOptions.hideRoadLabels} onChange={(e) => {
                                 setGameOptions({ ...gameOptions, hideRoadLabels: !e.target.checked })
+                                gameStorage.setItem("hideRoadLabels", String(!e.target.checked));
                             }} />
                         </div>
                         )}

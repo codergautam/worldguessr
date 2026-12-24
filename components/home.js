@@ -382,6 +382,12 @@ export default function Home({ initialScreen, dailyBootstrap, initialLocation = 
     // ChinaGuessr (temporary): mirror for the popstate handler, same idea as screenRef.
     const gameOptionsRef = useRef(gameOptions);
     gameOptionsRef.current = gameOptions;
+    // Restored after mount so the first render still matches the server's HTML.
+    useEffect(() => {
+        if (gameStorage.getItem("hideRoadLabels") === "true") {
+            setGameOptions((prev) => ({ ...prev, hideRoadLabels: true }));
+        }
+    }, []);
     // The mode-screen units (see the import note), for effects and listeners
     // registered before they are created further down.
     const modeScreensRef = useRef([]);
