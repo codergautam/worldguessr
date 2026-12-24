@@ -48,3 +48,77 @@
   gap: 12px;
   padding: 12px 16px 0;
 }
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.or {
+  margin: 20px 0;
+  color: #8b949e;
+}
+
+.qr {
+  display: block;
+  margin: 0 auto 16px;
+  border-radius: 8px;
+}
+
+.card .small {
+  font-size: 0.85rem;
+}
+
+.small code {
+  display: block;
+  margin-top: 6px;
+  color: #e6edf3;
+  user-select: all;
+}
+
+.codeForm label {
+  display: block;
+  margin-bottom: 10px;
+  color: #c9d1d9;
+}
+
+.codeRow {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.code {
+  width: 140px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 1.2rem;
+  letter-spacing: 0.2em;
+  text-align: center;
+  color: #e6edf3;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+}
+
+.link {
+  margin-top: 16px;
+  padding: 8px;
+  font: inherit;
+  color: #8b949e;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.addKey .error {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .addKey {
+    flex-wrap: wrap;
+  }
+}

@@ -29,7 +29,7 @@ export async function requireModSession(req, res, next) {
     const user = secret && typeof secret === 'string' ? await User.findOne({ secret }, { _id: 1, staff: 1 }).lean() : null;
     if (!user?.staff) return res.status(403).json({ message: 'Unauthorized - staff access required' });
     if (!(await hasModSession(req, user._id))) {
-      return res.status(401).json({ code: 'PASSKEY_REQUIRED', message: 'Unlock the dashboard with your passkey or security key' });
+      return res.status(401).json({ code: 'PASSKEY_REQUIRED', message: 'Unlock the dashboard first' });
     }
   } catch (error) {
     console.error('[modSession] check failed:', error?.message || error);

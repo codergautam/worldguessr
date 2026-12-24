@@ -1,26 +1,34 @@
 import mongoose from 'mongoose';
 
-// Passkeys and security keys that unlock the mod dashboard, on top of the
-// normal account login. Lost every key? Delete that mod's ModPasskey and
+// Passkeys, security keys and authenticator apps that unlock the mod
+// dashboard, on top of the normal account login. Lost every one? Delete that mod's ModPasskey and
 // ModSession rows by hand, and the next visit to /mod sets up a new one.
 const modPasskeySchema = new mongoose.Schema({
   userId: { type: String, required: true },
-  // 0 for the first key, then 1, 2... Unique per user, so two first-time
+  type: { type: String, enum: ['passkey', 'app'], default: 'passkey' },
+  // 0 for the first one, then 1, 2... Unique per user, so two first-time
   // setups racing each other cannot both succeed.
   slot: { type: Number, required: true },
-  credentialId: { type: String, required: true },
-  publicKey: { type: String, required: true }, // base64url
+  credentialId: { type: String, required: true }, // 'app:<userId>' for an app, so one app per user
+  publicKey: { type: String }, // passkey only, base64url
+  totpSecret: { type: String }, // app only
+  // Passkey: its signature counter. App: the last 30-second step used, so a
+  // code works once.
   counter: { type: Number, default: 0 },
+  // App only: wrong codes in the current window.
+  tries: { type: Number, default: 0 },
+  triesResetAt: { type: Date, default: () => new Date(0) },
   transports: { type: [String], default: [] },
   createdAt: { type: Date, default: Date.now },
 });
 modPasskeySchema.index({ userId: 1, slot: 1 }, { unique: true });
 modPasskeySchema.index({ credentialId: 1 }, { unique: true });
 
-// One WebAuthn challenge: used once, by the user and for the step it was made for.
+// One setup or unlock in progress, for one user and one step. For an app,
+// challenge is the secret waiting for its first code.
 const modChallengeSchema = new mongoose.Schema({
   userId: { type: String, required: true },
-  type: { type: String, enum: ['register', 'login'], required: true },
+  type: { type: String, enum: ['register', 'login', 'app'], required: true },
   challenge: { type: String, required: true },
   expiresAt: { type: Date, required: true, expires: 0 },
 });

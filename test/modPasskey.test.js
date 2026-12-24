@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The passkey step in front of /api/mod: a stolen account login alone must not
 // open the dashboard. Uses a software key that makes real signatures.
@@ -14,12 +14,19 @@ vi.mock('../models/ModPasskey.js', () => ({
     find: ({ userId }) => ({ sort: () => ({ lean: async () => db.keys.filter(k => k.userId === userId) }) }),
     create: async (row) => {
       if (db.keys.some(k => k.credentialId === row.credentialId || (k.userId === row.userId && k.slot === row.slot))) throw Object.assign(new Error('E11000'), { code: 11000 });
-      db.keys.push({ _id: ++db.n, ...row });
+      db.keys.push({ _id: ++db.n, tries: 0, triesResetAt: new Date(0), ...row });
     },
-    updateOne: async ({ _id }, { $set }) => { Object.assign(db.keys.find(k => k._id === _id), $set); },
+    updateOne: async ({ _id, ...f }, { $set, $inc }) => {
+      const k = db.keys.find(k => k._id === _id);
+      const hit = Object.entries(f).every(([n, c]) => ('$lt' in c ? k[n] < c.$lt : k[n] <= c.$lte));
+      if (hit) { Object.assign(k, $set); if ($inc) k.tries += $inc.tries; }
+      return { modifiedCount: hit ? 1 : 0 };
+    },
   },
   ModChallenge: {
     create: async (row) => { const r = { _id: String(++db.n).padStart(24, '0'), ...row }; db.challenges.push(r); return r; },
+    findOne: (f) => ({ lean: async () => db.challenges.find(c => c._id === f._id && c.userId === f.userId && c.type === f.type && c.expiresAt > f.expiresAt.$gt) || null }),
+    deleteOne: async ({ _id }) => { db.challenges = db.challenges.filter(c => c._id !== _id); },
     findOneAndDelete: async (f) => {
       const i = db.challenges.findIndex(c => c._id === f._id && c.userId === f.userId && c.type === f.type && c.expiresAt > f.expiresAt.$gt);
       return i < 0 ? null : db.challenges.splice(i, 1)[0];
@@ -33,6 +40,7 @@ vi.mock('../models/ModPasskey.js', () => ({
 
 const { default: handler } = await import('../api/mod/passkey.js');
 const { requireModSession } = await import('../serverUtils/modSession.js');
+const { matchTotp, newTotpSecret, totpCode } = await import('../serverUtils/totp.js');
 
 const ORIGIN = 'https://www.worldguessr.com';
 const makeRes = () => ({ code: 200, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } });
@@ -103,9 +111,9 @@ describe('gate', () => {
 describe('keys', () => {
   it('sets up a key, then unlocks with it', async () => {
     const key = softKey();
-    expect((await call({ action: 'status' })).body).toEqual({ enrolled: false, verified: false });
+    expect((await call({ action: 'status' })).body).toMatchObject({ enrolled: false, verified: false });
     await enroll(key);
-    expect((await call({ action: 'status' })).body).toEqual({ enrolled: true, verified: false });
+    expect((await call({ action: 'status' })).body).toMatchObject({ enrolled: true, verified: false });
     const { body } = await call({ action: 'loginOptions' });
     const response = key.login(body.options);
     const ok = await call({ action: 'login', challengeId: body.challengeId, response });
@@ -138,5 +146,69 @@ describe('keys', () => {
     expect(await attempt(o => key.login(o))).toBe(200);
     expect((await call({ action: 'status' }, { origin: 'https://evil.example' })).code).toBe(403);
     expect((await call({ action: 'status', secret: 's-player' })).code).toBe(403);
+  });
+});
+
+describe('authenticator app', () => {
+  const T0 = 1_800_000_000_000;
+  const now = () => Math.floor(Date.now() / 30000);
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: T0 }); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => vi.useRealTimers());
+  const addApp = async (opts) => {
+    const { body } = await call({ action: 'appSetup' }, opts);
+    const res = await call({ action: 'appAdd', challengeId: body.challengeId, code: totpCode(body.secret, now()) }, opts);
+    return { secret: body.secret, uri: body.uri, res };
+  };
+  const wrong = secret => ['000000', '111111', '222222', '333333'].find(c => matchTotp(secret, c) === null);
+
+  it('makes the codes from RFC 6238', () => {
+    const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'; // "12345678901234567890"
+    for (const [seconds, code] of [[59, '287082'], [1111111109, '081804'], [1234567890, '005924'], [2000000000, '279037'], [20000000000, '353130']]) {
+      expect(totpCode(secret, Math.floor(seconds / 30))).toBe(code);
+    }
+    expect(newTotpSecret()).toMatch(/^[A-Z2-7]{32}$/);
+  });
+
+  it('is saved only after a right code, then unlocks once per code', async () => {
+    const { body } = await call({ action: 'appSetup' });
+    expect(body.uri).toContain(`secret=${body.secret}`);
+    expect((await call({ action: 'appAdd', challengeId: body.challengeId, code: wrong(body.secret) })).code).toBe(400);
+    expect(db.keys).toHaveLength(0);
+    const added = await call({ action: 'appAdd', challengeId: body.challengeId, code: totpCode(body.secret, now()) });
+    expect(await gate('/takeAction', { token: added.body.token })).toBe('open');
+    expect((await call({ action: 'status' })).body).toEqual({ enrolled: true, verified: false, hasKey: false, hasApp: true });
+
+    expect((await call({ action: 'appLogin', code: totpCode(body.secret, now()) })).code).toBe(400); // setup used it
+    vi.setSystemTime(T0 + 60_000);
+    const code = totpCode(body.secret, now());
+    const ok = await call({ action: 'appLogin', code });
+    expect(await gate('/takeAction', { token: ok.body.token })).toBe('open');
+    expect((await call({ action: 'appLogin', code })).code).toBe(400);
+  });
+
+  it('stops guessing after 5 wrong codes, even with the right one, for an hour', async () => {
+    const { secret } = await addApp();
+    vi.setSystemTime(T0 + 60_000);
+    const tries = await Promise.all(Array.from({ length: 8 }, () => call({ action: 'appLogin', code: wrong(secret) })));
+    expect(tries.map(t => t.code).sort()).toEqual([400, 400, 400, 400, 400, 429, 429, 429]);
+    expect((await call({ action: 'appLogin', code: totpCode(secret, now()) })).code).toBe(429);
+    vi.setSystemTime(T0 + 62 * 60_000);
+    expect((await call({ action: 'appLogin', code: totpCode(secret, now()) })).code).toBe(200);
+  });
+
+  it('a stolen login cannot add an app or a key once either exists', async () => {
+    const early = (await call({ action: 'appSetup' })).body;
+    const { token } = (await enroll(softKey())).body;
+    expect((await call({ action: 'appSetup' })).code).toBe(401);
+    expect((await call({ action: 'appAdd', challengeId: early.challengeId, code: totpCode(early.secret, now()) })).code).toBe(401);
+    expect((await addApp({ token })).res.code).toBe(200);
+    expect((await call({ action: 'appSetup' }, { token })).code).toBe(400); // one app per mod
+    db.keys = db.keys.filter(k => k.type === 'app');
+    expect((await call({ action: 'registerOptions' })).code).toBe(401);
+  });
+
+  it('rejects codes that are not 6 digits as text', async () => {
+    await addApp();
+    for (const code of [undefined, 123456, '12345', { $ne: '' }]) expect((await call({ action: 'appLogin', code })).code).toBe(400);
   });
 });

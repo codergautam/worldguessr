@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import ModDashboard from '../components/modDashboard';
-import { AddKeyButton, ModLock } from '../components/ModLock';
+import { AddBackup, ModLock } from '../components/ModLock';
 import { LOCKED_EVENT, modFetch, modStatus } from '@/lib/modApi';
 import config from '@/clientConfig';
 
@@ -10,7 +10,7 @@ export default function ModPage() {
   const [session, setSession] = useState(null);
   const [modPay, setModPay] = useState(null);
   const [loading, setLoading] = useState(true);
-  // null = unlocked, otherwise { enrolled } for the lock screen
+  // null = unlocked, otherwise the passkey status for the lock screen
   const [lock, setLock] = useState(null);
   const [unlocks, setUnlocks] = useState(0);
   const router = useRouter();
@@ -18,7 +18,7 @@ export default function ModPage() {
   // The session ran out mid-use: cover the dashboard but keep it mounted, so
   // whatever the mod was typing is still there after unlocking.
   useEffect(() => {
-    const onLocked = () => setLock({ enrolled: true });
+    const onLocked = () => modStatus().then(setLock).catch(() => setLock({ enrolled: true, hasKey: true, hasApp: true }));
     window.addEventListener(LOCKED_EVENT, onLocked);
     return () => window.removeEventListener(LOCKED_EVENT, onLocked);
   }, []);
@@ -46,7 +46,7 @@ export default function ModPage() {
             throw e;
           });
           if (!status.verified) {
-            setLock({ enrolled: status.enrolled });
+            setLock(status);
             setLoading(false);
             return;
           }
@@ -145,7 +145,7 @@ export default function ModPage() {
 
   const lockScreen = lock && (
     <ModLock
-      enrolled={lock.enrolled}
+      status={lock}
       onUnlocked={() => {
         setLock(null);
         if (!session) { setLoading(true); setUnlocks(n => n + 1); }
@@ -181,7 +181,7 @@ export default function ModPage() {
       </Head>
 
       {lockScreen}
-      <AddKeyButton />
+      <AddBackup />
       <ModDashboard session={session} modPay={modPay} />
     </>
   );
