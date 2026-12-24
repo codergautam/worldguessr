@@ -8,7 +8,7 @@ import submitReport from '../api/submitReport.js';
 import { run as backfill } from '../scripts/backfillReportEvidence.js';
 import lookup from '../api/mod/userLookup.js';
 import { confidenceOf, hasModel, predict } from '../serverUtils/cheatScore.js';
-import { TIER, evidenceForReport, tierOf } from '../serverUtils/reportEvidence.js';
+import { TIER, evidenceForReport, loadEvidence, tierOf } from '../serverUtils/reportEvidence.js';
 
 const LOC = { lat: 48.8584, long: 2.2945 };
 const ME = 'acc1';
@@ -32,7 +32,7 @@ const score = (mix, extra = {}) => predict({
     const g = r.playerGuesses[1];
     return { points: g.points, meters: Math.round((g.guessLat - LOC.lat) * 111000), time: extra.time ?? 40, reported: false, game: 0 };
   }),
-  wins: 1, games: 2, reporters: 1, reporters30: 1, reporterBans: 0, reporterMisses: 0, priorBans: 0, ageDays: 30, ...extra
+  wins: [0], games: 1, reporters: 1, reporters30: 1, reporterBans: 0, reporterMisses: 0, priorBans: 0, ageDays: 30, ...extra
 });
 
 describe('cheat score', () => {
@@ -44,9 +44,19 @@ describe('cheat score', () => {
 
   it.skipIf(!hasModel)('works with no high rounds, no guesses on the map and no reports', () => {
     const p = predict({ rounds: Array.from({ length: 10 }, () => ({ points: 0, meters: null, time: 60, reported: true, game: 0 })),
-      wins: 0, games: 0, reporters: 0, reporters30: 0, reporterBans: 0, reporterMisses: 0, priorBans: 0, ageDays: 0 });
+      wins: [], games: 1, reporters: 0, reporters30: 0, reporterBans: 0, reporterMisses: 0, priorBans: 0, ageDays: 0 });
     expect(p).toBeGreaterThan(0);
     expect(p).toBeLessThan(0.5);
+  });
+
+  it.skipIf(!hasModel)('is not fooled by a long honest history before the cheating', () => {
+    const game = (g, mix) => rounds(mix).map(() => ({ points: mix.strong ? 4990 : 2000, meters: mix.strong ? 500 : 3e6, time: 10, reported: false, game: g }));
+    const history = (cheating) => predict({
+      rounds: Array.from({ length: 400 }, (_, g) => game(g, g < cheating ? { strong: 5 } : { plain: 5 })).flat(),
+      wins: [], games: 400, reporters: 1, reporters30: 1, reporterBans: 0, reporterMisses: 0, priorBans: 0, ageDays: 400
+    });
+    expect(history(0)).toBeLessThan(0.15);
+    expect(history(40)).toBeGreaterThan(0.6);
   });
 
   it('sorts into tiers and confidence', () => {
@@ -57,7 +67,7 @@ describe('cheat score', () => {
 
 describe('evidenceForReport', () => {
   it('skips other reasons and survives a failed read', async () => {
-    const find = vi.spyOn(Game, 'find').mockImplementation(() => { throw new Error('down'); });
+    const find = vi.spyOn(Game, 'aggregate').mockImplementation(() => { throw new Error('down'); });
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await evidenceForReport('other', ME)).toBeUndefined();
     expect(find).not.toHaveBeenCalled();
@@ -156,6 +166,7 @@ describe.skipIf(!uri)('report queue order on MongoDB', () => {
     expect(await Report.countDocuments({ 'evidence.chance': { $exists: true } })).toBe(0);
     expect(await backfill()).toMatchObject({ players: 6, reports: 8, failed: 0 });
     expect(await backfill()).toMatchObject({ players: 0, reports: 0 });
+    expect(await backfill({ all: true, dryRun: true })).toMatchObject({ players: 6, reports: 0 });
     expect(await Report.countDocuments({ reason: 'other', evidence: { $exists: true } })).toBe(0);
     const chance = async (name) => (await Report.findOne({ 'reportedUser.username': name, reason: 'cheating' }).lean()).evidence.chance;
     expect(await chance('Obvious')).toBeGreaterThan(await chance('Weak'));
@@ -177,6 +188,14 @@ describe.skipIf(!uri)('report queue order on MongoDB', () => {
     expect((await open('Obvious')).targetUser.cheatScore).toEqual({ banned: true });
     await ban({ banType: 'temporary', banExpiresAt: new Date(Date.now() - 60_000) });
     expect((await open('Obvious')).targetUser.cheatScore.rounds).toBe(40);
+  });
+
+  it.skipIf(!hasModel)('counts old games and 2v2 team wins, not games after the report', async () => {
+    const old = new Date(Date.now() - 200 * 864e5);
+    await saveGame('New', { strong: 5, plain: 5 }, { createdAt: old, gameType: '2v2' });
+    await saveGame('New', { plain: 5 }, { gameId: 'later' });
+    expect(await loadEvidence(id('New'))).toMatchObject({ rounds: 15, high: 5 });
+    expect(await loadEvidence(id('New'), { at: new Date(+old + 1000) })).toMatchObject({ rounds: 10, high: 5 });
   });
 
   it('keeps automatic bans first', async () => {

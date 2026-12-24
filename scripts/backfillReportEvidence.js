@@ -3,10 +3,11 @@
  * Backfill: AI score for pending cheating reports filed before reports carried
  * one (serverUtils/reportEvidence.js), so the mod queue can sort them.
  *
- * Only sets `evidence` on pending reports that lack a score. Reads each reported
- * player's games up to their latest such report. Idempotent.
+ * Only sets `evidence` on pending reports that lack a score, or on all of them
+ * with --all (after the model changes). Reads each reported player's games up to
+ * their latest such report. Idempotent.
  *
- * Run:  node scripts/backfillReportEvidence.js [--dry-run]
+ * Run:  node scripts/backfillReportEvidence.js [--dry-run] [--all]
  */
 
 import 'dotenv/config';
@@ -19,8 +20,8 @@ import { TIER, loadEvidence } from '../serverUtils/reportEvidence.js';
 const WORKERS = 4; // gentle on the live database
 
 // Uses the current mongoose connection (the caller connects and disconnects).
-export async function run({ dryRun = false } = {}) {
-  const filter = { status: 'pending', reason: 'cheating', 'evidence.chance': { $exists: false } };
+export async function run({ dryRun = false, all = false } = {}) {
+  const filter = { status: 'pending', reason: 'cheating', ...(!all && { 'evidence.chance': { $exists: false } }) };
   const targets = await Report.aggregate([
     { $match: { ...filter, 'reportedUser.accountId': { $ne: null } } },
     { $group: { _id: '$reportedUser.accountId', latest: { $max: '$createdAt' } } }
@@ -64,7 +65,7 @@ async function main() {
   }
   console.log(`Connecting to MongoDB...${dryRun ? ' (DRY RUN — no writes)' : ''}`);
   await mongoose.connect(process.env.MONGODB, { autoIndex: false });
-  console.log(await run({ dryRun }));
+  console.log(await run({ dryRun, all: process.argv.includes('--all') }));
   await mongoose.disconnect();
 }
 

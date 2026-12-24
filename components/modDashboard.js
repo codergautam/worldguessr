@@ -194,7 +194,7 @@ const CheatVerdict = ({ score, tier }) => {
         <div className={styles.verdictFacts}>
           <span>{percent(score.high)} of rounds 4,900+{score.highTime != null && `, usually in ${score.highTime}s`}</span>
           <span>{percent(score.near)} within 1 km</span>
-          <span>{score.rounds} recent ranked and 2v2 rounds</span>
+          <span>{score.rounds} ranked and 2v2 rounds</span>
         </div>
       )}
     </div>
