@@ -2313,6 +2313,7 @@ export default function ModDashboard({ session, modPay }) {
 
                   {/* Game History */}
                   <GameHistory
+                    key={targetUser._id}
                     session={session}
                     targetUserId={targetUser._id}
                     targetUserData={targetUser}

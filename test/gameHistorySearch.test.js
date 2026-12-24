@@ -71,6 +71,20 @@ describe.skipIf(!uri)('History player search', () => {
     expect(empty.typeCounts).toEqual(team.typeCounts);
   });
 
+  it('searches another player’s games for staff only', async () => {
+    const { insertedId } = await User.collection.insertOne({ username: 'Mod', secret: 'mod', staff: true });
+    const targetUserId = String((await User.collection.findOne({ username: 'Alex' }))._id);
+    const call = async (secret) => {
+      let status;
+      const res = { status(code) { status = code; return this; }, json(data) { return { status, ...data }; } };
+      return gameHistory({ method: 'POST', body: { secret, targetUserId, player: 'lex', gameType: '', page: 1, limit: 10 } }, res);
+    };
+    const found = await call('mod');
+    expect(found.games.map(game => game.gameId)).toEqual(['duel', 'teammate']);
+    expect((await call('test')).status).toBe(403);
+    await User.collection.deleteOne({ _id: insertedId });
+  });
+
   it('treats punctuation literally and restores all games when cleared', async () => {
     expect((await search('le')).games).toEqual([]);
     expect((await search('x.j')).pagination.totalGames).toBe(2);

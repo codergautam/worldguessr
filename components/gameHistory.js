@@ -32,7 +32,7 @@ function HistoryName({ name, glow }) {
 export default function GameHistory(props) {
   const { t: text } = useTranslation("common");
   const [gameType, setGameType] = useState('');
-  const { targetUserData } = props;
+  const { targetUserData, setPage } = props;
   const [counts, setCounts] = useState(null);
   const filters = historyFilters(counts || {});
   const totalGames = filters.find(filter => filter.value === gameType)?.count;
@@ -40,9 +40,14 @@ export default function GameHistory(props) {
   const [player, setPlayer] = useState('');
 
   useEffect(() => {
-    const timer = setTimeout(() => setPlayer(search.trim()), search.trim() ? 300 : 0);
+    const next = search.trim();
+    if (next === player) return;
+    const timer = setTimeout(() => {
+      setPlayer(next);
+      setPage?.(1); // the mod dashboard keeps the page outside this component
+    }, next ? 300 : 0);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, player, setPage]);
 
   return (
     <div className={styles.gameHistory}>
@@ -77,34 +82,32 @@ export default function GameHistory(props) {
           {counts && text('totalGames', { count: totalGames })}
         </span>
       </div>
-      {!props.targetUserId && (
-        <div className={styles.controls}>
-          <label className={styles.searchBox}>
-            <FiSearch aria-hidden />
-            <input
-              className={styles.playerSearch}
-              type="search"
-              aria-label={text('historySearchOpponent')}
-              placeholder={text('historySearchOpponent')}
-              value={search}
-              maxLength={64}
-              autoCapitalize="none"
-              spellCheck={false}
-              onChange={event => setSearch(event.target.value)}
-            />
-          </label>
-          <label className={styles.typeFilter} data-active={!!gameType}>
-            <FiSliders aria-hidden />
-            <span>{text(GAME_TYPES[gameType]?.labelKey || 'historyAllGames')}</span>
-            <FiChevronDown aria-hidden />
-            <select aria-label={text('gameType')} value={gameType} onChange={event => setGameType(event.target.value)}>
-              {filters.map(({ value, labelKey, count }) => (
-                <option key={value} value={value}>{text(labelKey)} ({count.toLocaleString()})</option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
+      <div className={styles.controls}>
+        <label className={styles.searchBox}>
+          <FiSearch aria-hidden />
+          <input
+            className={styles.playerSearch}
+            type="search"
+            aria-label={text('historySearchOpponent')}
+            placeholder={text('historySearchOpponent')}
+            value={search}
+            maxLength={64}
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={event => setSearch(event.target.value)}
+          />
+        </label>
+        <label className={styles.typeFilter} data-active={!!gameType}>
+          <FiSliders aria-hidden />
+          <span>{text(GAME_TYPES[gameType]?.labelKey || 'historyAllGames')}</span>
+          <FiChevronDown aria-hidden />
+          <select aria-label={text('gameType')} value={gameType} onChange={event => { setGameType(event.target.value); setPage?.(1); }}>
+            {filters.map(({ value, labelKey, count }) => (
+              <option key={value} value={value}>{text(labelKey)} ({count.toLocaleString()})</option>
+            ))}
+          </select>
+        </label>
+      </div>
       <HistoryResults key={gameType + ':' + player} {...props} player={player} gameType={gameType} onCounts={setCounts} />
     </div>
   );
