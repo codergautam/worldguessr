@@ -95,6 +95,7 @@ import cityGen from './serverUtils/cityGen.js';
 import { registerCacheBusRoute } from './serverUtils/cacheBus.js';
 import { registerStat, getAllStats } from './serverUtils/statRegistry.js';
 import User from './models/User.js';
+import { requireModSession } from './serverUtils/modSession.js';
 function currentDate() {
   return new Date().toLocaleString("en-US", { timeZone: "America/Chicago" });
 }
@@ -289,6 +290,8 @@ app.get('/debug/stats', (req, res) => {
 
 registerCacheBusRoute(app);
 
+// Before the routes: every /api/mod call needs a passkey-unlocked session.
+app.use('/api/mod', requireModSession);
 loadFolder(apiFolder);
 
 registerStat('server.allCountriesCache', () => allCountriesCache.length);

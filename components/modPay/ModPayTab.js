@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import dash from '../../styles/modDashboard.module.css';
 import s from '../../styles/modPay.module.css';
 import { REASONS } from '../../serverUtils/modPay/score.js';
+import { modFetch } from '@/lib/modApi';
 
 // Mod dashboard "Earnings" tab. Mods see their own weekly amounts (amounts
 // only, never work counts). Admins see the payouts page instead, and can open
@@ -19,7 +20,7 @@ const share = sixths => ({ 6: '1', 3: '1/2', 2: '1/3' }[sixths] || `${sixths}/6`
 const toCents = v => (/^\d+(\.\d{1,2})?$/.test(String(v).trim()) ? Math.round(Number(v) * 100) : null);
 
 async function api(path, body) {
-  const res = await fetch(window.cConfig.apiUrl + path, {
+  const res = await modFetch(window.cConfig.apiUrl + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));

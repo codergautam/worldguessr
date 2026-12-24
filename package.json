@@ -45,6 +45,8 @@
     "@mapfinder/quiz-kit": "file:vendor/mapfinder-quiz-kit-0.1.0.tgz",
     "@osm_borders/maritime_10m": "^1.1.0",
     "@react-oauth/google": "^0.12.1",
+    "@simplewebauthn/browser": "13.2.2",
+    "@simplewebauthn/server": "13.2.2",
     "@smastrom/react-rating": "^1.5.0",
     "axios": "^1.7.7",
     "bad-words": "^4.0.0",

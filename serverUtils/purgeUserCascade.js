@@ -14,6 +14,7 @@ import StampLedger from '../models/StampLedger.js';
 import StampQuests from '../models/StampQuests.js';
 import ModPayProfile from '../models/ModPayProfile.js';
 import ModPayout from '../models/ModPayout.js';
+import { ModPasskey, ModSession } from '../models/ModPasskey.js';
 import { addBannedIdentity } from './bannedIdentities.js';
 import { refundEloForReportedGames } from './eloRefunds.js';
 import { anonymizeForumUser } from './syncForumUser.js';
@@ -357,6 +358,10 @@ export async function purgeUserCascade(
   deletionStats.modPayoutsDeleted =
     (await ModPayout.deleteMany({ userId: accountId, status: { $in: ['pending', 'failed'] } })).deletedCount || 0;
   await ModPayout.updateMany({ userId: accountId }, { $unset: { email: '' } });
+
+  // 14. Mod dashboard keys and unlocked sessions.
+  await ModPasskey.deleteMany({ userId: accountId });
+  await ModSession.deleteMany({ userId: accountId });
 
   return deletionStats;
 }

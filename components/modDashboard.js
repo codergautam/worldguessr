@@ -7,6 +7,7 @@ import ReportActionButtons from './ReportActionButtons';
 import ModPayTab from './modPay/ModPayTab';
 import styles from '../styles/modDashboard.module.css';
 import { navigate } from '@/lib/basePath';
+import { modFetch } from '@/lib/modApi';
 import { STARTING_ELO } from '@/components/utils/ratingFlags';
 import { eloRefundSummary } from '../shared/profile/eloRefundSummary.js';
 
@@ -616,7 +617,7 @@ export default function ModDashboard({ session, modPay }) {
     setMultipleMatches(null);
 
     try {
-      const response = await fetch(window.cConfig?.apiUrl + '/api/mod/userLookup', {
+      const response = await modFetch(window.cConfig?.apiUrl + '/api/mod/userLookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -676,7 +677,7 @@ export default function ModDashboard({ session, modPay }) {
     setGamePerspectiveId(targetUserId || reportedAccountId || null);
 
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/gameDetails', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/gameDetails', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -719,7 +720,7 @@ export default function ModDashboard({ session, modPay }) {
     setMultipleMatches(null);
 
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/userLookup', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/userLookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -771,7 +772,7 @@ export default function ModDashboard({ session, modPay }) {
     setUserHistory(null);
 
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/userLookup', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/userLookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -814,7 +815,7 @@ export default function ModDashboard({ session, modPay }) {
     const priorityFilter = priorityArg ?? selectedPriority;
 
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/getReports', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/getReports', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -879,7 +880,7 @@ export default function ModDashboard({ session, modPay }) {
     setNameReviewLoading(true);
 
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/nameReviewQueue', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/nameReviewQueue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -904,7 +905,7 @@ export default function ModDashboard({ session, modPay }) {
   const fetchAuditLogs = async (page = 1, filterOverrides = {}) => {
     setAuditLogsLoading(true);
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/auditLogs', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/auditLogs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -939,7 +940,7 @@ export default function ModDashboard({ session, modPay }) {
     const m = month ?? activityMonth;
     setActivityLoading(true);
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/modActivity', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/modActivity', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -967,7 +968,7 @@ export default function ModDashboard({ session, modPay }) {
   const fetchSuspects = async (days, minPoints, minRounds) => {
     setSuspectsLoading(true);
     try {
-      const response = await fetch(window.cConfig?.apiUrl+'/api/mod/suspicious5k', {
+      const response = await modFetch(window.cConfig?.apiUrl+'/api/mod/suspicious5k', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1117,7 +1118,7 @@ export default function ModDashboard({ session, modPay }) {
         body.suspiciousGameIds = selectedGames.map(g => g.gameId);
       }
 
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/takeAction', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/takeAction', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -1177,7 +1178,7 @@ export default function ModDashboard({ session, modPay }) {
     setError(null);
 
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/deleteUser', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/deleteUser', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1219,7 +1220,7 @@ export default function ModDashboard({ session, modPay }) {
     setError(null);
 
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/takeAction', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/takeAction', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1265,7 +1266,7 @@ export default function ModDashboard({ session, modPay }) {
     setError(null);
 
     try {
-      const response = await fetch(window.cConfig.apiUrl + '/api/mod/reviewNameChange', {
+      const response = await modFetch(window.cConfig.apiUrl + '/api/mod/reviewNameChange', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

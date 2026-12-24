@@ -2,14 +2,26 @@ import { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import ModDashboard from '../components/modDashboard';
+import { AddKeyButton, ModLock } from '../components/ModLock';
+import { LOCKED_EVENT, modFetch, modStatus } from '@/lib/modApi';
 import config from '@/clientConfig';
 
 export default function ModPage() {
   const [session, setSession] = useState(null);
   const [modPay, setModPay] = useState(null);
   const [loading, setLoading] = useState(true);
+  // null = unlocked, otherwise { enrolled } for the lock screen
+  const [lock, setLock] = useState(null);
+  const [unlocks, setUnlocks] = useState(0);
   const router = useRouter();
 
+  // The session ran out mid-use: cover the dashboard but keep it mounted, so
+  // whatever the mod was typing is still there after unlocking.
+  useEffect(() => {
+    const onLocked = () => setLock({ enrolled: true });
+    window.addEventListener(LOCKED_EVENT, onLocked);
+    return () => window.removeEventListener(LOCKED_EVENT, onLocked);
+  }, []);
 
   useEffect(() => {
     const checkSession = async () => {
@@ -28,15 +40,26 @@ export default function ModPage() {
             return;
           }
 
+          // 404: this API does not have the passkey step yet.
+          const status = await modStatus().catch(e => {
+            if (e.status === 404) return { verified: true };
+            throw e;
+          });
+          if (!status.verified) {
+            setLock({ enrolled: status.enrolled });
+            setLoading(false);
+            return;
+          }
+
           // Loaded alongside the session so the Earnings tab is there on the first paint.
-          const modPayStatus = fetch(window.cConfig.apiUrl + '/api/mod/earnings', {
+          const modPayStatus = modFetch(window.cConfig.apiUrl + '/api/mod/earnings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ secret, action: 'me', statusOnly: true }),
           }).then(r => (r.ok ? r.json() : null)).catch(() => null);
 
           // Verify the secret and get user data
-          const response = await fetch(window.cConfig.apiUrl + '/api/mod/userLookup', {
+          const response = await modFetch(window.cConfig.apiUrl + '/api/mod/userLookup', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -72,7 +95,7 @@ export default function ModPage() {
     };
 
     checkSession();
-  }, [router]);
+  }, [router, unlocks]);
 
   if (loading) {
     return (
@@ -120,8 +143,18 @@ export default function ModPage() {
     );
   }
 
+  const lockScreen = lock && (
+    <ModLock
+      enrolled={lock.enrolled}
+      onUnlocked={() => {
+        setLock(null);
+        if (!session) { setLoading(true); setUnlocks(n => n + 1); }
+      }}
+    />
+  );
+
   if (!session) {
-    return null; // Will redirect
+    return lockScreen; // null: will redirect
   }
 
   return (
@@ -147,6 +180,8 @@ export default function ModPage() {
         </style>
       </Head>
 
+      {lockScreen}
+      <AddKeyButton />
       <ModDashboard session={session} modPay={modPay} />
     </>
   );
