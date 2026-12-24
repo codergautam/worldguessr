@@ -161,6 +161,21 @@ const renderTeamReportContext = (report) => (
   </>
 );
 
+// Why a player sits where they do in the queue (serverUtils/reportEvidence.js).
+const TIER_LABELS = { 2: '🎯 Obvious', 1: '🔎 Likely', '-1': '💤 Weak' };
+const renderEvidence = ({ evidence, tier }) => {
+  if (!evidence?.rounds) return null;
+  const percent = (count) => `${Math.round((count / evidence.rounds) * 100)}%`;
+  return (
+    <div className={styles.reportEvidence} title="Ranked and 2v2 rounds in the 30 days before the latest report">
+      {TIER_LABELS[tier] && <strong>{TIER_LABELS[tier]}</strong>}
+      <span>{percent(evidence.high)} of rounds 4,900+</span>
+      <span>{percent(evidence.near)} within 1 km</span>
+      <span>{evidence.rounds} rounds</span>
+    </div>
+  );
+};
+
 // Typing in search or an action modal should not rebuild every report on the page.
 const ReportList = memo(function ReportList({
   isGrouped, groupedReports, flatReports, highlightedUserId, highlightedReportId,
@@ -257,6 +272,8 @@ const ReportList = memo(function ReportList({
                 onAction={handleReportAction}
               />
             </div>
+
+            {renderEvidence(group)}
 
             {/* Individual Reports */}
             {group.reports.map((report) => (
@@ -386,7 +403,8 @@ const ReportList = memo(function ReportList({
   );
 });
 
-export default function ModDashboard({ session }) {
+// modPay: { enabled, admin }, or null when unavailable, which hides the Earnings tab.
+export default function ModDashboard({ session, modPay }) {
   const { t: text } = useTranslation("common");
   const [activeTab, setActiveTab] = useState('users'); // 'users', 'reports', 'nameReview'
   const [usernameInput, setUsernameInput] = useState('');
@@ -396,26 +414,19 @@ export default function ModDashboard({ session }) {
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
   const [selectedGame, setSelectedGame] = useState(null);
-  // Mod pay: null until known; { enabled: false } hides the Earnings tab.
-  const [modPay, setModPay] = useState(null);
-  useEffect(() => {
-    if (!session?.token?.secret) return;
-    fetch(window.cConfig.apiUrl + '/api/mod/earnings', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: session.token.secret, action: 'me', statusOnly: true }),
-    }).then(r => (r.ok ? r.json() : null)).then(setModPay).catch(() => {});
-  }, [session?.token?.secret]);
 
   // Reports state
   const [groupedReports, setGroupedReports] = useState([]);
   const [flatReports, setFlatReports] = useState([]);
   const [isGrouped, setIsGrouped] = useState(true);
   const [reportsLoading, setReportsLoading] = useState(false);
+  const reportsRequest = useRef(0);
   const [reportsError, setReportsError] = useState(null);
   const [reportsStats, setReportsStats] = useState(null);
   const [selectedStatus, setSelectedStatus] = useState('pending');
   const [selectedReason, setSelectedReason] = useState('all'); // 'all', 'cheating', 'inappropriate_username', 'other'
   const [selectedGameType, setSelectedGameType] = useState('all'); // 'all', 'ranked_duel', '2v2', 'unranked_multiplayer', 'private_multiplayer'
+  const [selectedPriority, setSelectedPriority] = useState('all'); // 'all', 'obvious', 'likely', 'normal', 'weak'
   const [gameLoading, setGameLoading] = useState(false);
   const [reportedUserId, setReportedUserId] = useState(null);
   // Perspective actually requested for the OPEN game view. Passing the
@@ -758,15 +769,18 @@ export default function ModDashboard({ session }) {
   }, [session?.token?.secret]);
 
   // Fetch reports
-  const fetchReports = async (status = 'pending', reason = 'all', page = 1, gameTypeArg = null) => {
-    setReportsLoading(true);
+  const fetchReports = async (status = 'pending', reason = 'all', page = 1, gameTypeArg = null, keepList = false, priorityArg = null) => {
+    const request = ++reportsRequest.current; // only the newest response may fill the list
+    setReportsLoading(!keepList);
     setReportsError(null);
 
-    const limit = 20;
+    // Pending pages list players, each with several reports, so they hold fewer.
+    const limit = status === 'pending' ? 10 : 20;
     const skip = (page - 1) * limit;
     // Explicit arg wins (filter-change handlers pass the fresh value to dodge
     // stale-closure state); otherwise the current dropdown selection applies.
     const gameTypeFilter = gameTypeArg ?? selectedGameType;
+    const priorityFilter = priorityArg ?? selectedPriority;
 
     try {
       const response = await fetch(window.cConfig.apiUrl + '/api/mod/getReports', {
@@ -777,6 +791,7 @@ export default function ModDashboard({ session }) {
           status: status === 'all' ? undefined : status,
           reason: reason === 'all' ? undefined : reason,
           gameType: gameTypeFilter === 'all' ? undefined : gameTypeFilter,
+          priority: priorityFilter === 'all' ? undefined : priorityFilter,
           showAll: status === 'all',
           limit,
           skip
@@ -785,6 +800,7 @@ export default function ModDashboard({ session }) {
 
       if (response.ok) {
         const data = await response.json();
+        if (request !== reportsRequest.current) return;
         // Ensure pendingByReason exists for backward compatibility with old server
         if (data.stats && !data.stats.pendingByReason) {
           data.stats.pendingByReason = {
@@ -815,13 +831,15 @@ export default function ModDashboard({ session }) {
         });
       } else {
         const errorData = await response.json();
+        if (request !== reportsRequest.current) return;
         setReportsError(errorData.message || 'Failed to fetch reports');
       }
     } catch (error) {
+      if (request !== reportsRequest.current) return;
       console.error('Error fetching reports:', error);
       setReportsError('Network error occurred');
     } finally {
-      setReportsLoading(false);
+      if (request === reportsRequest.current) setReportsLoading(false);
     }
   };
 
@@ -963,6 +981,7 @@ export default function ModDashboard({ session }) {
     if (status !== 'pending') {
       setSelectedReason('all');
       setSelectedGameType('all');
+      setSelectedPriority('all');
     }
     fetchReports(status, status === 'pending' ? selectedReason : 'all', 1, status === 'pending' ? selectedGameType : 'all');
   };
@@ -975,6 +994,11 @@ export default function ModDashboard({ session }) {
   const handleGameTypeFilterChange = (gameType) => {
     setSelectedGameType(gameType);
     fetchReports(selectedStatus, selectedReason, 1, gameType);
+  };
+
+  const handlePriorityFilterChange = (priority) => {
+    setSelectedPriority(priority);
+    fetchReports(selectedStatus, selectedReason, 1, null, false, priority);
   };
 
   const handleReportsPageChange = (newPage) => {
@@ -1078,7 +1102,16 @@ export default function ModDashboard({ session }) {
         setRestoreStreak('');
         setRestoreStreakMode('');
         setSelectedGames([]); // Clear flagged-evidence selection after a successful action
-        fetchReports(selectedStatus, selectedReason, reportsPagination.page); // Refresh reports
+        // Drop the handled reports now and refresh behind the list, so the mod keeps their place.
+        const handled = new Set(reportIds);
+        const hasMore = flatReports.length > 0 || groupedReports.some(g => g.reports.some(r => !handled.has(r._id)));
+        setGroupedReports(groups => groups
+          .map(g => {
+            const reports = g.reports.filter(r => !handled.has(r._id));
+            return reports.length === g.reports.length ? g : { ...g, reports, reportCount: reports.length };
+          })
+          .filter(g => g.reports.length > 0));
+        fetchReports(selectedStatus, selectedReason, reportsPagination.page, null, hasMore);
         // Also refresh user data if we're currently in user lookup tab
         if (targetUser && activeTab === 'users') {
           lookupUser();
@@ -2371,6 +2404,19 @@ export default function ModDashboard({ session }) {
                       <option value="2v2">🛡️ 2v2 ({reportsStats?.pendingByGameType?.['2v2'] || 0})</option>
                       <option value="unranked_multiplayer">🎲 Unranked ({reportsStats?.pendingByGameType?.unranked_multiplayer || 0})</option>
                       <option value="private_multiplayer">🔒 Private ({reportsStats?.pendingByGameType?.private_multiplayer || 0})</option>
+                    </select>
+                    <label htmlFor="report-priority">Priority:</label>
+                    <select
+                      id="report-priority"
+                      value={selectedPriority}
+                      onChange={(e) => handlePriorityFilterChange(e.target.value)}
+                      className={styles.statusFilter}
+                    >
+                      <option value="all">All, strongest first</option>
+                      <option value="obvious">🎯 Obvious ({reportsStats?.pendingByPriority?.obvious || 0} players)</option>
+                      <option value="likely">🔎 Likely ({reportsStats?.pendingByPriority?.likely || 0} players)</option>
+                      <option value="normal">Normal ({reportsStats?.pendingByPriority?.normal || 0} players)</option>
+                      <option value="weak">💤 Weak ({reportsStats?.pendingByPriority?.weak || 0} players)</option>
                     </select>
                   </>
                 )}

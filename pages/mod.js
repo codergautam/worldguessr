@@ -6,6 +6,7 @@ import config from '@/clientConfig';
 
 export default function ModPage() {
   const [session, setSession] = useState(null);
+  const [modPay, setModPay] = useState(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
 
@@ -26,6 +27,13 @@ export default function ModPage() {
             router.push('/');
             return;
           }
+
+          // Loaded alongside the session so the Earnings tab is there on the first paint.
+          const modPayStatus = fetch(window.cConfig.apiUrl + '/api/mod/earnings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ secret, action: 'me', statusOnly: true }),
+          }).then(r => (r.ok ? r.json() : null)).catch(() => null);
 
           // Verify the secret and get user data
           const response = await fetch(window.cConfig.apiUrl + '/api/mod/userLookup', {
@@ -49,6 +57,7 @@ export default function ModPage() {
               user: data.targetUser
             };
             console.log('Session created:', sessionData);
+            setModPay(await modPayStatus);
             setSession(sessionData);
           } else {
             console.log('Failed to verify secret, redirecting to home');
@@ -138,7 +147,7 @@ export default function ModPage() {
         </style>
       </Head>
 
-      <ModDashboard session={session} />
+      <ModDashboard session={session} modPay={modPay} />
     </>
   );
 }

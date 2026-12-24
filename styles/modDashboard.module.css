@@ -477,8 +477,6 @@
 }
 
 .reportCard {
-  content-visibility: auto;
-  contain-intrinsic-height: auto 200px;
   background: #0d1117;
   border: 1px solid #30363d;
   border-radius: 8px;
@@ -973,6 +971,15 @@
   border-radius: 12px;
   font-size: 0.8rem;
   font-weight: 700;
+}
+
+.reportEvidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 12px 20px 0;
+  color: #c9d1d9;
+  font-size: 0.85rem;
 }
 
 .groupActions {
