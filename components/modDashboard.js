@@ -301,7 +301,7 @@ const ReportList = memo(function ReportList({
             {group.evidence?.chance !== undefined && <CheatVerdict score={group.evidence} tier={group.tier} />}
 
             {/* Individual Reports */}
-            {group.reports.map((report) => (
+            {group.reports.map((report, index) => (
               <div key={report._id} className={styles.reportCard}>
                 <div className={styles.reportHeader}>
                   <div className={styles.reportMeta}>
@@ -340,6 +340,16 @@ const ReportList = memo(function ReportList({
                     </span>
                     <span>{report.gameType.replace(/_/g, ' ')}</span>
                     {renderTeamReportContext(report)}
+                    {report.gameFacts && (
+                      <span className={styles.gameFacts}>
+                        {report.gameFacts.high} of {report.gameFacts.rounds} round{report.gameFacts.rounds !== 1 && 's'} 4,900+
+                        {' · '}average {report.gameFacts.average.toLocaleString()}
+                        {' · '}usually {report.gameFacts.time}s
+                      </span>
+                    )}
+                    {index === 0 && report.gameFacts && group.reports.some(r => r.gameId !== report.gameId) && (
+                      <strong className={styles.openFirst}>👀 Open this game first</strong>
+                    )}
                   </div>
                 </div>
               </div>

@@ -1,7 +1,8 @@
 import User from '../../models/User.js';
+import Game from '../../models/Game.js';
 import Report from '../../models/Report.js';
 import ModerationLog from '../../models/ModerationLog.js';
-import { TIER } from '../../serverUtils/reportEvidence.js';
+import { TIER, byRevealing, gameFacts } from '../../serverUtils/reportEvidence.js';
 import { confidenceOf, hasModel } from '../../serverUtils/cheatScore.js';
 
 export default async function handler(req, res) {
@@ -214,13 +215,14 @@ export default async function handler(req, res) {
           }
         },
         setTier,
-        { $set: { clarity: { $ifNull: [{ $multiply: ['$tier', '$evidence.chance'] }, 0] } } },
+        // No score sits mid-Unclear: it is unknown, not innocent.
+        { $set: { suspicion: { $ifNull: ['$evidence.chance', 40] } } },
         ...(tierFilter === null ? [] : [{ $match: { tier: tierFilter } }]),
         {
           $sort: {
             auto: -1,             // Automatic bans waiting for a decision first
             tier: -1,             // Then the highest AI score
-            clarity: -1,          // Clearest first inside obvious, likely and weak
+            suspicion: tierFilter === TIER.weak ? 1 : -1, // Most suspicious first; the not-cheating list starts with its clearest
             reportCount: -1,      // Users with more reports first
             oldestReportDate: 1   // Then by oldest report (so old reports aren't forgotten)
           }
@@ -290,6 +292,15 @@ export default async function handler(req, res) {
       // Co-reported linkage across the whole page of groups (one query).
       await attachCoReported(groupedReports.flatMap(g => g.reports));
 
+      // The reported games, to put each player's most revealing one first. A failed
+      // read only loses that order.
+      const cheating = groupedReports.flatMap(g => g.reports).filter(r => r.reason === 'cheating');
+      const games = await Game.find({ gameId: { $in: [...new Set(cheating.map(r => r.gameId))] } })
+        .select('gameId rounds.playerGuesses.accountId rounds.playerGuesses.points rounds.playerGuesses.timeTaken')
+        .maxTimeMS(3000).lean()
+        .catch(error => { console.error('[getReports] reported games:', error.message); return []; });
+      const gameById = new Map(games.map(game => [game.gameId, game]));
+
       // Enrich reports with reporter stats and status info
       const enrichedGroups = groupedReports.map(group => ({
         reportedUser: {
@@ -302,12 +313,13 @@ export default async function handler(req, res) {
         tier: group.tier,
         reports: group.reports.map(report => ({
           ...report,
+          gameFacts: report.reason === 'cheating' ? gameFacts(gameById.get(report.gameId), group.reportedUser.accountId) : null,
           reporterStats: reporterDataMap[report.reportedBy.accountId] || {
             helpfulReports: 0,
             unhelpfulReports: 0
           },
           reporterStatus: reporterDataMap[report.reportedBy.accountId] || {}
-        }))
+        })).sort(byRevealing)
       }));
 
       // Players per tier (with the reason and game-type filters): the priority

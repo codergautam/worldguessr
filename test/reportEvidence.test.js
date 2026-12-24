@@ -8,7 +8,7 @@ import submitReport from '../api/submitReport.js';
 import { run as backfill } from '../scripts/backfillReportEvidence.js';
 import lookup from '../api/mod/userLookup.js';
 import { confidenceOf, hasModel, predict } from '../serverUtils/cheatScore.js';
-import { TIER, evidenceForReport, loadEvidence, tierOf } from '../serverUtils/reportEvidence.js';
+import { TIER, byRevealing, evidenceForReport, gameFacts, loadEvidence, tierOf } from '../serverUtils/reportEvidence.js';
 
 const LOC = { lat: 48.8584, long: 2.2945 };
 const ME = 'acc1';
@@ -62,6 +62,23 @@ describe('cheat score', () => {
   it('sorts into tiers and confidence', () => {
     expect([99, 90, 89, 70, 69, 16, 15, 1, null].map(tierOf)).toEqual([2, 2, 1, 1, 0, 0, -1, -1, 0]);
     expect([95, 85, 60, 31, 30, 5].map(confidenceOf)).toEqual(['high', 'medium', 'low', 'low', 'medium', 'medium']);
+  });
+});
+
+describe('most revealing report first', () => {
+  const facts = (...guesses) => gameFacts({ rounds: guesses.map(([points, timeTaken]) => ({ playerGuesses: [{ accountId: 'x', points: 0, timeTaken: 1 }, { accountId: ME, points, timeTaken }] })) }, ME);
+
+  it('describes the reported player only', () => {
+    expect(facts([5000, 5], [4900, 9], [100, 60])).toMatchObject({ rounds: 3, high: 2, average: 3333, time: 9 });
+    expect(gameFacts({ rounds: [{ playerGuesses: [] }] }, ME)).toBeNull();
+    expect(gameFacts(undefined, ME)).toBeNull();
+  });
+
+  it('puts a full strong game before a short one, then faster guesses', () => {
+    const full = facts(...Array(5).fill([5000, 9]));
+    const order = [null, facts([5000, 5]), facts([100, 5]), facts(...Array(5).fill([5000, 40])), full, null]
+      .map((gameFacts, id) => ({ id, gameFacts })).sort(byRevealing).map(r => r.id);
+    expect(order).toEqual([4, 3, 1, 2, 0, 5]);
   });
 });
 
@@ -203,6 +220,19 @@ describe.skipIf(!uri)('report queue order on MongoDB', () => {
     await backfill();
     await report('New', 'RepA', { auto: true });
     expect(names(await queue())[0]).toBe('New');
+  });
+
+  it('sorts Unclear by chance and each player by their most revealing game', async () => {
+    await report('Plain', 'RepA', { evidence: evidence(20) });
+    await report('Likely', 'RepA', { evidence: evidence(65) });
+    await report('New', 'RepB', { reason: 'other' });
+    await saveGame('Plain', { strong: 5 }, { gameId: 'best' });
+    await report('Plain', 'RepB', { gameId: 'best', createdAt: new Date(1000), evidence: evidence(20) });
+    await report('Plain', 'RepB', { gameId: 'gone', createdAt: new Date(2000), evidence: evidence(20) });
+    const { groupedReports } = await queue();
+    expect(groupedReports.map(g => g.reportedUser.username)).toEqual(['Likely', 'New', 'Plain']);
+    expect(groupedReports[2].reports.map(r => r.gameId)).toEqual(['best', 'g_Plain', 'gone']);
+    expect(groupedReports[2].reports[0].gameFacts).toMatchObject({ rounds: 5, high: 5, average: 4950, time: 5 });
   });
 
   it('uses the latest cheating report', async () => {

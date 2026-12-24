@@ -627,7 +627,8 @@
 
 .reportGameInfo {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   padding-top: 12px;
   border-top: 1px solid #30363d;
   font-size: 0.85rem;
@@ -2364,4 +2365,11 @@
   color: #3fb950;
   font-size: 0.8rem;
   font-weight: 600;
+}
+.gameFacts {
+  color: #c9d1d9;
+}
+
+.reportGameInfo .openFirst {
+  color: #ffa657;
 }

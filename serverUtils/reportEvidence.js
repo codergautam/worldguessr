@@ -31,3 +31,30 @@ export async function evidenceForReport(reason, accountId, filing) {
     return undefined;
   }
 }
+
+// How the reported player did in one reported game, for picking which game a
+// moderator should open first. `rank` is higher for more rounds of 4,900+, and
+// counts a short game for less: 5 of 5 beats 1 of 1.
+export function gameFacts(game, accountId) {
+  const guesses = (game?.rounds || [])
+    .map(round => (round.playerGuesses || []).find(g => g.accountId === accountId))
+    .filter(Boolean);
+  if (!guesses.length) return null;
+  const high = guesses.filter(g => g.points >= 4900).length;
+  const times = guesses.map(g => g.timeTaken).sort((a, b) => a - b);
+  return {
+    rounds: guesses.length,
+    high,
+    average: Math.round(guesses.reduce((sum, g) => sum + g.points, 0) / guesses.length),
+    time: Math.round(times[Math.floor((times.length - 1) / 2)]), // median seconds
+    rank: high / (guesses.length + 2)
+  };
+}
+
+// Most revealing game first; then better scores, then faster guesses. Reports
+// with no game to judge keep their order at the end.
+export function byRevealing(a, b) {
+  const [x, y] = [a.gameFacts, b.gameFacts];
+  if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1);
+  return y.rank - x.rank || y.average - x.average || x.time - y.time;
+}
