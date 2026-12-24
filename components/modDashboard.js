@@ -161,17 +161,42 @@ const renderTeamReportContext = (report) => (
   </>
 );
 
-// Why a player sits where they do in the queue (serverUtils/reportEvidence.js).
-const TIER_LABELS = { 2: '🎯 Obvious', 1: '🔎 Likely', '-1': '💤 Weak' };
-const renderEvidence = ({ evidence, tier }) => {
-  if (!evidence?.rounds) return null;
-  const percent = (count) => `${Math.round((count / evidence.rounds) * 100)}%`;
+// The AI score (serverUtils/cheatScore.js), on report cards and player profiles.
+const VERDICTS = {
+  2: { label: '🚨 Check first', tone: 'verdictObvious' },
+  1: { label: '⚠️ Likely cheating', tone: 'verdictLikely' },
+  0: { label: '❔ Unclear', tone: 'verdictUnclear' },
+  '-1': { label: '✅ Likely not cheating', tone: 'verdictClean' }
+};
+const CheatVerdict = ({ score, tier }) => {
+  if (!score) return null;
+  if (score.banned) {
+    return (
+      <div className={`${styles.verdict} ${styles.verdictUnclear}`} title="The AI score only works for players who are not banned.">
+        <div className={styles.verdictMain}><strong>⛔ Already banned</strong></div>
+      </div>
+    );
+  }
+  const known = score.chance != null;
+  const verdict = VERDICTS[known ? tier : 0];
+  const percent = (count) => `${Math.round((count / score.rounds) * 100)}%`;
   return (
-    <div className={styles.reportEvidence} title="Ranked and 2v2 rounds in the 30 days before the latest report">
-      {TIER_LABELS[tier] && <strong>{TIER_LABELS[tier]}</strong>}
-      <span>{percent(evidence.high)} of rounds 4,900+</span>
-      <span>{percent(evidence.near)} within 1 km</span>
-      <span>{evidence.rounds} rounds</span>
+    <div
+      className={`${styles.verdict} ${styles[verdict.tone]}`}
+      title="Chance a moderator would ban this player for cheating, learned from past rulings. A hint, not proof: open a game before you ban."
+    >
+      <div className={styles.verdictMain}>
+        <strong>{known ? verdict.label : '❔ Not enough games'}</strong>
+        {known && <span className={styles.verdictChance}>AI: {score.chance}% cheating</span>}
+        {known && <span className={styles.verdictConfidence}>{score.confidence} confidence</span>}
+      </div>
+      {score.rounds > 0 && (
+        <div className={styles.verdictFacts}>
+          <span>{percent(score.high)} of rounds 4,900+{score.highTime != null && `, usually in ${score.highTime}s`}</span>
+          <span>{percent(score.near)} within 1 km</span>
+          <span>{score.rounds} recent ranked and 2v2 rounds</span>
+        </div>
+      )}
     </div>
   );
 };
@@ -273,7 +298,7 @@ const ReportList = memo(function ReportList({
               />
             </div>
 
-            {renderEvidence(group)}
+            {group.evidence?.chance !== undefined && <CheatVerdict score={group.evidence} tier={group.tier} />}
 
             {/* Individual Reports */}
             {group.reports.map((report) => (
@@ -2222,6 +2247,8 @@ export default function ModDashboard({ session, modPay }) {
                       </div>
                     )}
 
+                    <CheatVerdict score={targetUser.cheatScore} tier={targetUser.cheatScore?.tier} />
+
                     {/* Moderation Actions */}
                     <div className={styles.userActions}>
                       {targetUser.banned ? (
@@ -2406,19 +2433,23 @@ export default function ModDashboard({ session, modPay }) {
                       <option value="unranked_multiplayer">🎲 Unranked ({reportsStats?.pendingByGameType?.unranked_multiplayer || 0})</option>
                       <option value="private_multiplayer">🔒 Private ({reportsStats?.pendingByGameType?.private_multiplayer || 0})</option>
                     </select>
-                    <label htmlFor="report-priority">Priority:</label>
-                    <select
-                      id="report-priority"
-                      value={selectedPriority}
-                      onChange={(e) => handlePriorityFilterChange(e.target.value)}
-                      className={styles.statusFilter}
-                    >
-                      <option value="all">All, strongest first</option>
-                      <option value="obvious">🎯 Obvious ({reportsStats?.pendingByPriority?.obvious || 0} players)</option>
-                      <option value="likely">🔎 Likely ({reportsStats?.pendingByPriority?.likely || 0} players)</option>
-                      <option value="normal">Normal ({reportsStats?.pendingByPriority?.normal || 0} players)</option>
-                      <option value="weak">💤 Weak ({reportsStats?.pendingByPriority?.weak || 0} players)</option>
-                    </select>
+                    {reportsStats?.pendingByPriority && (
+                      <>
+                        <label htmlFor="report-priority">Priority:</label>
+                        <select
+                          id="report-priority"
+                          value={selectedPriority}
+                          onChange={(e) => handlePriorityFilterChange(e.target.value)}
+                          className={styles.statusFilter}
+                        >
+                          <option value="all">All, strongest first</option>
+                          <option value="obvious">🚨 Check first ({reportsStats?.pendingByPriority?.obvious || 0} players)</option>
+                          <option value="likely">⚠️ Likely cheating ({reportsStats?.pendingByPriority?.likely || 0} players)</option>
+                          <option value="normal">❔ Unclear ({reportsStats?.pendingByPriority?.normal || 0} players)</option>
+                          <option value="weak">✅ Likely not cheating ({reportsStats?.pendingByPriority?.weak || 0} players)</option>
+                        </select>
+                      </>
+                    )}
                   </>
                 )}
 

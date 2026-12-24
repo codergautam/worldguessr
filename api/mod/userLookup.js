@@ -4,6 +4,8 @@ import Report from '../../models/Report.js';
 import ModerationLog from '../../models/ModerationLog.js';
 import NameChangeRequest from '../../models/NameChangeRequest.js';
 import { eloRefundHistory } from '../../serverUtils/eloRefundHistory.js';
+import { confidenceOf, hasModel } from '../../serverUtils/cheatScore.js';
+import { loadEvidence } from '../../serverUtils/reportEvidence.js';
 import { rating2v2 } from '../../components/utils/eloSystem.js';
 
 const SEARCH_FIELDS = '_id username totalXp elo elo2v2 banned banType pendingNameChange staff created_at';
@@ -278,7 +280,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ message: 'Username or accountId is required' });
     }
 
-    const response = await buildUserResponse(targetUser);
+    const response = await buildUserResponse(targetUser, searchType !== 'self');
     return res.status(200).json(response);
 
   } catch (error) {
@@ -290,7 +292,23 @@ export default async function handler(req, res) {
   }
 }
 
-async function buildUserResponse(targetUser) {
+// Worked out from the player's current games each time a profile opens. A failed
+// read hides the score, never the profile. No score during a ban: the ban closed
+// the reports the score counts, so a banned cheater would look clean.
+async function currentCheatScore(user) {
+  const banned = user.banned && !(user.banType === 'temporary' && user.banExpiresAt && new Date(user.banExpiresAt) <= new Date());
+  if (!hasModel) return null;
+  if (banned) return { banned: true };
+  try {
+    const score = await loadEvidence(user._id.toString());
+    return score && { ...score, confidence: confidenceOf(score.chance) };
+  } catch (error) {
+    console.error('[cheatScore] failed:', error?.message || error);
+    return null;
+  }
+}
+
+async function buildUserResponse(targetUser, withCheatScore = true) {
   // Base response
   const response = {
     targetUser: {
@@ -317,7 +335,8 @@ async function buildUserResponse(targetUser) {
       scheduledDeletionAt: targetUser.scheduledDeletionAt || null,
       deletionRequestedAt: targetUser.deletionRequestedAt || null,
       staff: targetUser.staff,
-      reporterStats: targetUser.reporterStats || { helpfulReports: 0, unhelpfulReports: 0 }
+      reporterStats: targetUser.reporterStats || { helpfulReports: 0, unhelpfulReports: 0 },
+      cheatScore: withCheatScore ? await currentCheatScore(targetUser) : null
     }
   };
 

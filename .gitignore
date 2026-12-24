@@ -110,3 +110,6 @@ data/season0-peaks.json
 target/
 .scratch-compare/
 research/
+
+# Private: see serverUtils/cheatScore.js
+serverUtils/cheatModel.json

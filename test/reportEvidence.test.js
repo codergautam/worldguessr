@@ -6,7 +6,9 @@ import Report from '../models/Report.js';
 import getReports from '../api/mod/getReports.js';
 import submitReport from '../api/submitReport.js';
 import { run as backfill } from '../scripts/backfillReportEvidence.js';
-import { TIER, evidenceForReport, scoreEvidence } from '../serverUtils/reportEvidence.js';
+import lookup from '../api/mod/userLookup.js';
+import { confidenceOf, hasModel, predict } from '../serverUtils/cheatScore.js';
+import { TIER, evidenceForReport, tierOf } from '../serverUtils/reportEvidence.js';
 
 const LOC = { lat: 48.8584, long: 2.2945 };
 const ME = 'acc1';
@@ -25,31 +27,31 @@ const rounds = ({ strong = 0, near = 0, plain = 0 }, id) => [
   ...Array.from({ length: near }, () => round(0.5, 100, id)),
   ...Array.from({ length: plain }, () => round(3000, 2000, id))
 ];
-const tier = (mix) => scoreEvidence([{ rounds: rounds(mix) }], ME).tier;
+const score = (mix, extra = {}) => predict({
+  rounds: rounds(mix).map(r => {
+    const g = r.playerGuesses[1];
+    return { points: g.points, meters: Math.round((g.guessLat - LOC.lat) * 111000), time: extra.time ?? 40, reported: false, game: 0 };
+  }),
+  wins: 1, games: 2, reporters: 1, reporters30: 1, reporterBans: 0, reporterMisses: 0, priorBans: 0, ageDays: 30, ...extra
+});
 
-describe('scoreEvidence', () => {
-  it('counts only the reported player, and a missed guess as a plain round', () => {
-    expect(scoreEvidence([{ rounds: [round(20, 4900), round(0.5, 4899), round(null, 0)] }, { rounds: [round(3000, 1, 'someone')] }], ME))
-      .toMatchObject({ rounds: 3, high: 1, near: 1 });
+describe('cheat score', () => {
+  it.skipIf(!hasModel)('rises with exact guesses and with more reporters', () => {
+    expect(score({ plain: 60 })).toBeLessThan(0.15);
+    expect(score({ strong: 30, near: 10, plain: 20 })).toBeGreaterThan(0.6);
+    expect(score({ strong: 15, plain: 45 }, { reporters: 5, reporters30: 5 })).toBeGreaterThan(score({ strong: 15, plain: 45 }));
   });
 
-  it('sorts into tiers at the calibrated cuts', () => {
-    expect(tier({ strong: 40, plain: 60 })).toBe(TIER.obvious);
-    expect(tier({ near: 10, plain: 90 })).toBe(TIER.obvious);
-    expect(tier({ strong: 39, plain: 61 })).toBe(TIER.likely);
-    expect(tier({ near: 5, plain: 95 })).toBe(TIER.likely);
-    expect(tier({ strong: 24, near: 4, plain: 72 })).toBe(TIER.normal);
-    expect(tier({ strong: 5, plain: 95 })).toBe(TIER.normal);
-    expect(tier({ strong: 4, plain: 96 })).toBe(TIER.weak);
-    expect(tier({ near: 1, plain: 99 })).toBe(TIER.normal);
+  it.skipIf(!hasModel)('works with no high rounds, no guesses on the map and no reports', () => {
+    const p = predict({ rounds: Array.from({ length: 10 }, () => ({ points: 0, meters: null, time: 60, reported: true, game: 0 })),
+      wins: 0, games: 0, reporters: 0, reporters30: 0, reporterBans: 0, reporterMisses: 0, priorBans: 0, ageDays: 0 });
+    expect(p).toBeGreaterThan(0);
+    expect(p).toBeLessThan(0.5);
   });
 
-  it('does not judge a player on too few rounds', () => {
-    expect(tier({})).toBe(TIER.normal);
-    expect(tier({ strong: 9 })).toBe(TIER.normal);
-    expect(tier({ strong: 10 })).toBe(TIER.obvious);
-    expect(tier({ plain: 29 })).toBe(TIER.normal);
-    expect(tier({ plain: 30 })).toBe(TIER.weak);
+  it('sorts into tiers and confidence', () => {
+    expect([99, 90, 89, 70, 69, 16, 15, 1, null].map(tierOf)).toEqual([2, 2, 1, 1, 0, 0, -1, -1, 0]);
+    expect([95, 85, 60, 31, 30, 5].map(confidenceOf)).toEqual(['high', 'medium', 'low', 'low', 'medium', 'medium']);
   });
 });
 
@@ -117,33 +119,64 @@ describe.skipIf(!uri)('report queue order on MongoDB', () => {
     await report('WeakTwice', 'RepB', { gameId: 'g2' });
   };
 
-  it('backfills old reports, then sorts, filters and counts by tier', async () => {
-    await fileAll();
-    // Before the backfill: most reports first, as today.
-    expect(names(await queue()).slice(0, 2)).toEqual(['WeakTwice', 'WeakOther']);
+  const evidence = (chance) => ({ rounds: 40, high: 0, near: 0, chance, tier: tierOf(chance) });
 
-    expect(await backfill({ dryRun: true })).toMatchObject({ players: 6, reports: 0, obvious: 1, likely: 1, normal: 1, weak: 3 });
-    expect(await Report.countDocuments({ evidence: { $exists: true } })).toBe(0);
-    expect(await backfill()).toMatchObject({ players: 6, reports: 8, failed: 0 });
-    expect(await backfill()).toMatchObject({ players: 0, reports: 0 });
-    expect(await Report.countDocuments({ reason: 'other', evidence: { $exists: true } })).toBe(0);
+  it.skipIf(!hasModel)('sorts, filters and counts by tier, clearest first', async () => {
+    await report('Obvious', 'RepA', { evidence: evidence(91) });
+    await report('New', 'RepA', { evidence: evidence(98) });
+    await report('Likely', 'RepA', { evidence: evidence(75) });
+    await report('Plain', 'RepA', { evidence: evidence(50) });
+    await report('Weak', 'RepA', { evidence: evidence(5) });
+    // Two reporters, or another reason, keeps a player out of Weak.
+    for (const by of ['RepA', 'RepB']) await report('WeakTwice', by, { evidence: evidence(5) });
+    await report('WeakOther', 'RepA', { evidence: evidence(5) });
+    await report('WeakOther', 'RepA', { reason: 'other', gameId: 'g2' });
+    await report('WeakOther', 'RepB', { reason: 'other', gameId: 'g2' });
 
     const data = await queue();
-    // Two reporters, or another reason, keeps a player out of Weak.
-    expect(names(data)).toEqual(['Obvious', 'Likely', 'WeakTwice', 'WeakOther', 'Plain', 'Weak']);
-    expect(data.groupedReports[0]).toMatchObject({ tier: TIER.obvious, evidence: { rounds: 40, high: 20, near: 0 } });
-    expect(data.stats.pendingByPriority).toEqual({ obvious: 1, likely: 1, normal: 3, weak: 1 });
-    expect(data.pagination.total).toBe(6);
+    expect(names(data).slice(0, 3)).toEqual(['New', 'Obvious', 'Likely']);
+    expect(names(data).at(-1)).toBe('Weak');
+    expect(data.groupedReports[0]).toMatchObject({ tier: TIER.obvious, evidence: { chance: 98, confidence: 'high' } });
+    expect(data.stats.pendingByPriority).toEqual({ obvious: 2, likely: 1, normal: 3, weak: 1 });
+    expect(data.pagination.total).toBe(7);
 
     const weak = await queue({ priority: 'weak' });
     expect(names(weak)).toEqual(['Weak']);
     expect(weak.pagination).toMatchObject({ total: 1, hasMore: false });
-    expect(weak.stats.pendingByPriority.obvious).toBe(1);
-    expect(names(await queue({ priority: 'constructor' }))).toHaveLength(6);
-
+    expect(names(await queue({ priority: 'constructor' }))).toHaveLength(7);
     const page = await queue({ priority: 'normal', limit: 2, skip: 2 });
-    expect(names(page)).toEqual(['Plain']);
+    expect(names(page)).toHaveLength(1);
     expect(page.pagination).toMatchObject({ total: 3, hasMore: false });
+  });
+
+  it.skipIf(!hasModel)('backfills reports with no AI score, once', async () => {
+    await fileAll();
+    await Report.updateMany({ 'reportedUser.username': 'Obvious' }, { $set: { evidence: { rounds: 40, high: 20, near: 0, tier: 2 } } });
+    expect(await backfill({ dryRun: true })).toMatchObject({ players: 6, reports: 0 });
+    expect(await Report.countDocuments({ 'evidence.chance': { $exists: true } })).toBe(0);
+    expect(await backfill()).toMatchObject({ players: 6, reports: 8, failed: 0 });
+    expect(await backfill()).toMatchObject({ players: 0, reports: 0 });
+    expect(await Report.countDocuments({ reason: 'other', evidence: { $exists: true } })).toBe(0);
+    const chance = async (name) => (await Report.findOne({ 'reportedUser.username': name, reason: 'cheating' }).lean()).evidence.chance;
+    expect(await chance('Obvious')).toBeGreaterThan(await chance('Weak'));
+  });
+
+  it.skipIf(!hasModel)('scores any profile a mod opens, from unreported games too', async () => {
+    const open = (username) => call(lookup, { secret: 'Mod', username });
+    const { targetUser } = await open('Obvious');
+    expect(targetUser.cheatScore).toMatchObject({ rounds: 40, high: 20, near: 0, highTime: 5, tier: tierOf(targetUser.cheatScore.chance) });
+    expect(targetUser.cheatScore.chance).toBeGreaterThan((await open('Weak')).targetUser.cheatScore.chance);
+    expect((await open('New')).targetUser.cheatScore).toMatchObject({ rounds: 0, chance: null });
+    expect((await open('self')).targetUser.cheatScore).toBeNull();
+
+    // A ban hides the score until it is lifted or runs out.
+    const ban = (fields) => User.updateOne({ username: 'Obvious' }, { banned: true, ...fields });
+    await ban({ banType: 'permanent' });
+    expect((await open('Obvious')).targetUser.cheatScore).toEqual({ banned: true });
+    await ban({ banType: 'temporary', banExpiresAt: new Date(Date.now() + 60_000) });
+    expect((await open('Obvious')).targetUser.cheatScore).toEqual({ banned: true });
+    await ban({ banType: 'temporary', banExpiresAt: new Date(Date.now() - 60_000) });
+    expect((await open('Obvious')).targetUser.cheatScore.rounds).toBe(40);
   });
 
   it('keeps automatic bans first', async () => {
@@ -154,14 +187,15 @@ describe.skipIf(!uri)('report queue order on MongoDB', () => {
   });
 
   it('uses the latest cheating report', async () => {
-    const evidence = (t) => ({ rounds: 40, high: 0, near: 0, tier: t });
-    await report('Plain', 'RepA', { createdAt: new Date(1000), evidence: evidence(TIER.obvious) });
-    await report('Plain', 'RepA', { createdAt: new Date(2000), evidence: evidence(TIER.likely), gameId: 'g2' });
+    await report('Plain', 'RepA', { createdAt: new Date(1000), evidence: evidence(95) });
+    await report('Plain', 'RepA', { createdAt: new Date(2000), evidence: evidence(75), gameId: 'g2' });
     expect((await queue()).groupedReports[0].tier).toBe(TIER.likely);
   });
 
-  it('scores a report when a player files it', async () => {
+  it.skipIf(!hasModel)('scores a report when a player files it', async () => {
     await call(submitReport, { secret: 'RepA', reason: 'cheating', description: 'always exact spot', gameId: 'g_Obvious', gameType: 'ranked_duel' }, 201);
-    expect((await Report.findOne().lean()).evidence).toEqual({ rounds: 40, high: 20, near: 0, tier: TIER.obvious });
+    const saved = (await Report.findOne().lean()).evidence;
+    expect(saved).toMatchObject({ rounds: 40, high: 20, near: 0, highTime: 5, tier: tierOf(saved.chance) });
+    expect(saved.chance).toBeGreaterThan(0);
   });
 });

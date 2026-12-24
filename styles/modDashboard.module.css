@@ -973,16 +973,57 @@
   font-weight: 700;
 }
 
-.reportEvidence {
+.verdict {
+  --tone: #8b949e;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 20px;
+  background: color-mix(in srgb, var(--tone) 14%, #0d1117);
+  border-bottom: 1px solid #30363d;
+}
+
+.verdictObvious { --tone: #f85149; }
+.verdictLikely { --tone: #d29922; }
+.verdictClean { --tone: #3fb950; }
+
+.verdictMain,
+.verdictFacts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 16px;
-  padding: 12px 20px;
-  background: #0d1117;
-  border-bottom: 1px solid #30363d;
+}
+
+.verdictMain strong {
+  color: var(--tone);
+  font-size: 1.1rem;
+}
+
+.verdictChance {
+  color: white;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.verdictConfidence::first-letter {
+  text-transform: uppercase;
+}
+
+.verdictConfidence,
+.verdictFacts {
   color: #c9d1d9;
   font-size: 0.85rem;
+}
+
+.verdictConfidence {
+  display: inline-block;
+}
+
+.userCard .verdict {
+  margin: 12px 0;
+  border: 1px solid #30363d;
+  border-radius: 8px;
 }
 
 .groupActions {

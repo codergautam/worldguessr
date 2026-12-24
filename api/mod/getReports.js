@@ -2,6 +2,7 @@ import User from '../../models/User.js';
 import Report from '../../models/Report.js';
 import ModerationLog from '../../models/ModerationLog.js';
 import { TIER } from '../../serverUtils/reportEvidence.js';
+import { confidenceOf, hasModel } from '../../serverUtils/cheatScore.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -151,7 +152,7 @@ export default async function handler(req, res) {
     stats.pendingByGameType = pendingGameTypeCounts;
 
     // For pending reports, we want to group by reported user and order by:
-    // 1. Game evidence (serverUtils/reportEvidence.js): obvious, likely, normal, weak
+    // 1. AI score (serverUtils/reportEvidence.js): obvious, likely, normal, weak
     // 2. Number of reports against user (descending)
     // 3. Oldest report date (ascending) - so oldest reports are seen first
     
@@ -213,11 +214,13 @@ export default async function handler(req, res) {
           }
         },
         setTier,
+        { $set: { clarity: { $ifNull: [{ $multiply: ['$tier', '$evidence.chance'] }, 0] } } },
         ...(tierFilter === null ? [] : [{ $match: { tier: tierFilter } }]),
         {
           $sort: {
             auto: -1,             // Automatic bans waiting for a decision first
-            tier: -1,             // Then the strongest game evidence
+            tier: -1,             // Then the highest AI score
+            clarity: -1,          // Clearest first inside obvious, likely and weak
             reportCount: -1,      // Users with more reports first
             oldestReportDate: 1   // Then by oldest report (so old reports aren't forgotten)
           }
@@ -295,7 +298,7 @@ export default async function handler(req, res) {
         },
         reportCount: group.reportCount,
         oldestReportDate: group.oldestReportDate,
-        evidence: group.evidence,
+        evidence: hasModel && group.evidence && { ...group.evidence, confidence: confidenceOf(group.evidence.chance) },
         tier: group.tier,
         reports: group.reports.map(report => ({
           ...report,
@@ -318,9 +321,11 @@ export default async function handler(req, res) {
       stats.pendingByPriority = Object.fromEntries(
         Object.entries(TIER).map(([name, tier]) => [name, tierCounts.find(t => t._id === tier)?.count || 0])
       );
+      const byPriority = stats.pendingByPriority;
+      if (!hasModel) delete stats.pendingByPriority; // the dashboard then hides the filter
       const totalPlayers = tierFilter === null
         ? tierCounts.reduce((sum, t) => sum + t.count, 0)
-        : stats.pendingByPriority[priority];
+        : byPriority[priority];
 
       return res.status(200).json({
         groupedReports: enrichedGroups,

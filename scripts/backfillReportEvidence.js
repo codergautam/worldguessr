@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Backfill: score the game evidence for pending cheating reports filed before
- * reports carried it (serverUtils/reportEvidence.js), so the mod queue can sort them.
+ * Backfill: AI score for pending cheating reports filed before reports carried
+ * one (serverUtils/reportEvidence.js), so the mod queue can sort them.
  *
- * Only sets `evidence` on pending reports that lack it. Reads each reported
+ * Only sets `evidence` on pending reports that lack a score. Reads each reported
  * player's games up to their latest such report. Idempotent.
  *
  * Run:  node scripts/backfillReportEvidence.js [--dry-run]
@@ -13,13 +13,14 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 import { pathToFileURL } from 'url';
 import Report from '../models/Report.js';
+import { hasModel } from '../serverUtils/cheatScore.js';
 import { TIER, loadEvidence } from '../serverUtils/reportEvidence.js';
 
 const WORKERS = 4; // gentle on the live database
 
 // Uses the current mongoose connection (the caller connects and disconnects).
 export async function run({ dryRun = false } = {}) {
-  const filter = { status: 'pending', reason: 'cheating', evidence: { $exists: false } };
+  const filter = { status: 'pending', reason: 'cheating', 'evidence.chance': { $exists: false } };
   const targets = await Report.aggregate([
     { $match: { ...filter, 'reportedUser.accountId': { $ne: null } } },
     { $group: { _id: '$reportedUser.accountId', latest: { $max: '$createdAt' } } }
@@ -32,7 +33,7 @@ export async function run({ dryRun = false } = {}) {
     while (next < targets.length) {
       const { _id: accountId, latest } = targets[next++];
       try {
-        const evidence = await loadEvidence(accountId, latest);
+        const evidence = await loadEvidence(accountId, { at: latest });
         summary[tierName[evidence.tier]]++;
         if (dryRun) continue;
         // Reports filed since the list was read score themselves.
@@ -55,6 +56,10 @@ async function main() {
   const dryRun = process.argv.includes('--dry-run');
   if (!process.env.MONGODB) {
     console.error('MONGODB env variable not set');
+    process.exit(1);
+  }
+  if (!hasModel) {
+    console.error('serverUtils/cheatModel.json is missing: every report would be saved without a score');
     process.exit(1);
   }
   console.log(`Connecting to MongoDB...${dryRun ? ' (DRY RUN — no writes)' : ''}`);

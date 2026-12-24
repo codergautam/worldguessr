@@ -84,7 +84,7 @@ export default async function handler(req, res) {
     gameId: game.gameId,
     gameType: game.gameType,
     relationship,
-    evidence: await evidenceForReport(reason, String(targetId)),
+    evidence: await evidenceForReport(reason, String(targetId), { reporterId: String(reporterId), gameId: game.gameId }),
   });
 
   await logSupportAction({

@@ -175,7 +175,7 @@ export default async function handler(req, res) {
       gameId,
       gameType,
       relationship,
-      evidence: await evidenceForReport(reason, finalReportedUserAccountId),
+      evidence: await evidenceForReport(reason, finalReportedUserAccountId, { reporterId: reporter._id.toString(), gameId }),
       status: 'pending'
     });
 
