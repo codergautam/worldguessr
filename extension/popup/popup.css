@@ -1,3 +1,6 @@
+html { background: #112b18; }
+/* Keeps the size and the background, so the popup opens green at full height. */
+.loading > * { visibility: hidden; }
 body {
   width: 260px;
   margin: 0;
@@ -24,3 +27,10 @@ h1 { flex: 1; font-size: 15px; font-weight: 600; margin: 0; }
 .features input:checked { background: #3fae5f; }
 .features input:checked::after { transform: translateX(16px); }
 .features input:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+.discord {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin-top: 16px; padding: 9px; border-radius: 8px;
+  background: #5865f2; color: #ffffff; font-weight: 600; text-decoration: none;
+}
+.discord:hover { background: #4752c4; }
+.discord:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }

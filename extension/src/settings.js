@@ -1,7 +1,7 @@
 // The popup's switches. Runs in the popup, on WorldGuessr tabs and in Google's
 // frame. In the last two it lists the switched-off features on <html>, because
 // street-view-frame.js runs in the page's world and cannot read chrome.storage.
-const WG_FEATURES = ["topCompass", "northKey", "hideMotionButton"];
+const WG_FEATURES = ["topCompass", "northKey"];
 
 const readFeatures = () => chrome.storage.sync.get(Object.fromEntries(WG_FEATURES.map((name) => [name, true])));
 

@@ -368,11 +368,15 @@
    border, real size. The 18px accent-color native box read as a stray dot
    next to the styled dropdown. */
 .map-option-roads {
+  /* Its own line, below Mode and Timer. */
+  order: 1;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
   color: white;
   font-size: 1rem;
+  justify-content: center;
 }
 
 .map-option-timer input[type="checkbox"],

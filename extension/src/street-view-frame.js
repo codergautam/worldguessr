@@ -5,8 +5,8 @@
 // change does not reload the frame, so it is followed live via hashchange.
 // It also reports the heading to top-compass.js, and turns the view north on N
 // and down at the road on NN, as WorldGuessr's own viewer does in No Move.
-// It hides Google's motion-tracking button (the phone icon) as well. The popup
-// can switch the N keys and the hidden button off (see settings.js).
+// Google's motion-tracking button (the phone icon) is always hidden. The popup
+// can switch the N keys off (see settings.js).
 (() => {
   "use strict";
   if (window.top === window) return;
@@ -30,7 +30,7 @@
   const appliers = [];
   let hidden = false;
   const featureOff = (feature) => (document.documentElement.dataset.wgAddonsOff ?? "").split(" ").includes(feature);
-  const forcedOff = (key) => (key === "motionTrackingControl" ? !featureOff("hideMotionButton") : hidden);
+  const forcedOff = (key) => key === "motionTrackingControl" || hidden;
 
   const style = document.createElement("style");
   style.textContent = "html[data-wg-hide-labels] :is(.gm-iv-address,.gm-iv-address-description,.gm-iv-address-link){display:none!important}";
@@ -43,17 +43,12 @@
   }
   sync();
   window.addEventListener("hashchange", sync);
-  new MutationObserver(sync).observe(document.documentElement, { attributeFilter: ["data-wg-addons-off"] });
 
   // Remembers what Google asked for so showing them again restores it.
   function track(panorama, initial) {
     const set = panorama.set;
     const setOptions = panorama.setOptions;
-    const wanted = {
-      showRoadLabels: initial.showRoadLabels ?? true,
-      addressControl: initial.addressControl,
-      motionTrackingControl: initial.motionTrackingControl ?? true,
-    };
+    const wanted = { showRoadLabels: initial.showRoadLabels ?? true, addressControl: initial.addressControl };
     panorama.set = function (key, value) {
       if (!KEYS.includes(key)) return set.call(this, key, value);
       wanted[key] = value;
