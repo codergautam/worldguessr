@@ -2,7 +2,9 @@ import { createHash, randomBytes } from 'crypto';
 import User from '../models/User.js';
 import { ModSession } from '../models/ModPasskey.js';
 
-const SESSION_MS = 12 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Counted from the last use, so a mod who keeps coming back stays unlocked until they sign out.
+const SESSION_MS = 30 * DAY_MS;
 // passkey is how a session is made. appealCredits is the Discord bot, which has its own key.
 const OPEN_PATHS = new Set(['/passkey', '/appealCredits']);
 
@@ -18,7 +20,12 @@ export async function hasModSession(req, userId) {
   const token = req.headers['x-mod-session'];
   if (!token || typeof token !== 'string') return false;
   // expiresAt is checked here too: Mongo's TTL cleanup runs up to a minute late.
-  return !!(await ModSession.findOne({ tokenHash: hash(token), userId: String(userId), expiresAt: { $gt: new Date() } }).lean());
+  const session = await ModSession.findOne({ tokenHash: hash(token), userId: String(userId), expiresAt: { $gt: new Date() } }).lean();
+  if (!session) return false;
+  // Renewed at most once a day, not on every request.
+  const expiresAt = new Date(Date.now() + SESSION_MS);
+  if (expiresAt - session.expiresAt > DAY_MS) await ModSession.updateOne({ tokenHash: session.tokenHash }, { $set: { expiresAt } });
+  return true;
 }
 
 /** Sits in front of every /api/mod route (server.js), so a new one is covered by default. */

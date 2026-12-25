@@ -35,12 +35,15 @@ vi.mock('../models/ModPasskey.js', () => ({
   ModSession: {
     create: async (row) => { db.sessions.push(row); },
     findOne: (f) => ({ lean: async () => db.sessions.find(s => s.tokenHash === f.tokenHash && s.userId === f.userId && s.expiresAt > f.expiresAt.$gt) || null }),
+    updateOne: async ({ tokenHash }, { $set }) => { Object.assign(db.sessions.find(s => s.tokenHash === tokenHash), $set); },
   },
 }));
 
 const { default: handler } = await import('../api/mod/passkey.js');
 const { requireModSession } = await import('../serverUtils/modSession.js');
 const { matchTotp, newTotpSecret, totpCode } = await import('../serverUtils/totp.js');
+
+const { qrSvgPath } = await import('../shared/qr/qrCode.js');
 
 const ORIGIN = 'https://www.worldguessr.com';
 const makeRes = () => ({ code: 200, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } });
@@ -106,6 +109,20 @@ describe('gate', () => {
     db.sessions[0].expiresAt = new Date(Date.now() - 1);
     expect(await gate('/takeAction', { token })).toBe(401);
   });
+
+  it('stays open while it is used, and runs out after 30 days away', async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { token } = (await enroll(softKey())).body;
+      for (let i = 0; i < 4; i++) {
+        vi.setSystemTime(Date.now() + 20 * DAY);
+        expect(await gate('/takeAction', { token })).toBe('open');
+      }
+      vi.setSystemTime(Date.now() + 31 * DAY);
+      expect(await gate('/takeAction', { token })).toBe(401);
+    } finally { vi.useRealTimers(); }
+  });
 });
 
 describe('keys', () => {
@@ -167,6 +184,12 @@ describe('authenticator app', () => {
       expect(totpCode(secret, Math.floor(seconds / 30))).toBe(code);
     }
     expect(newTotpSecret()).toMatch(/^[A-Z2-7]{32}$/);
+  });
+
+  it('fits the setup QR code for the longest username', async () => {
+    db.users[0].username = 'W'.repeat(30); // the limit for older accounts
+    const { body } = await call({ action: 'appSetup' });
+    expect(qrSvgPath(body.uri)).not.toBeNull();
   });
 
   it('is saved only after a right code, then unlocks once per code', async () => {

@@ -42,6 +42,7 @@ export function publishSession(token) {
 
 export function signOut() {
   window.localStorage.removeItem("wg_secret");
+  window.localStorage.removeItem("wg_mod_session");
   window.localStorage.removeItem("wg_session_cache");
   // Guest id is cleared alongside the secret so a different account signing
   // in on the same device can't auto-absorb the previous user's orphaned

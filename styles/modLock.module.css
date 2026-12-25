@@ -6,6 +6,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
+  overflow-y: auto;
   background: #0d1117;
   color: #e6edf3;
   font-family: "Lexend", "Lexend Fallback", sans-serif;
@@ -14,6 +15,7 @@
 .card {
   width: 100%;
   max-width: 400px;
+  margin: auto; /* keeps the top reachable when the card is taller than the window */
   padding: 32px 24px;
   text-align: center;
   background: #161b22;
@@ -62,6 +64,9 @@
 
 .qr {
   display: block;
+  /* 6px per module for a 41-module code with its margin: big enough for phone cameras. */
+  width: 294px;
+  max-width: 100%;
   margin: 0 auto 16px;
   border-radius: 8px;
 }

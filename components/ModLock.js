@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import { addApp, addKey, modStatus, startApp, unlock, unlockWithApp } from '@/lib/modApi';
+import QrCode from './ui/QrCode';
 import dash from '../styles/modDashboard.module.css';
 import styles from '../styles/modLock.module.css';
 
@@ -42,24 +42,19 @@ function CodeForm({ label, button, run, onDone }) {
   );
 }
 
-// setup: what startApp returned, plus the QR image
+// setup: what startApp returned
 function AppSetup({ setup, onDone, onCancel }) {
   return (
     <>
       <h1 id="modLockTitle">Set up an authenticator app</h1>
       <p>Scan this with an app like Google Authenticator, Authy or 1Password.</p>
-      <img className={styles.qr} src={setup.qr} alt="QR code for your authenticator app" width={200} height={200} />
+      <QrCode className={styles.qr} value={setup.uri} label="QR code for your authenticator app" />
       <p className={styles.small}>Can&apos;t scan it? Enter this key: <code>{setup.secret.match(/.{4}/g).join(' ')}</code></p>
       <CodeForm label="Then enter the 6-digit code it shows" button="Confirm" run={code => addApp(setup.challengeId, code)} onDone={onDone} />
       <button className={styles.link} onClick={onCancel}>Cancel</button>
     </>
   );
 }
-
-const beginApp = async () => {
-  const setup = await startApp();
-  return { ...setup, qr: await QRCode.toDataURL(setup.uri, { width: 400, margin: 2 }) };
-};
 
 const Screen = ({ children }) => (
   <div className={styles.screen} role="dialog" aria-modal="true" aria-labelledby="modLockTitle">
@@ -74,14 +69,14 @@ export function ModLock({ status, onUnlocked }) {
   // An API from before authenticator apps only sends enrolled.
   const hasKey = status.hasKey ?? enrolled;
   const key = useStep(enrolled ? unlock : addKey, onUnlocked);
-  const app = useStep(beginApp, setSetup);
+  const app = useStep(startApp, setSetup);
 
   if (setup) return <Screen><AppSetup setup={setup} onDone={onUnlocked} onCancel={() => setSetup(null)} /></Screen>;
   if (!enrolled) {
     return (
       <Screen>
         <h1 id="modLockTitle">Protect the mod dashboard</h1>
-        <p>Add a passkey, security key or authenticator app to continue. You will need it each time you open the dashboard.</p>
+        <p>Add a passkey, security key or authenticator app to continue. You will need it again after you sign out, or after 30 days away.</p>
         <div className={styles.choices}>
           <button className={dash.approveBtn} onClick={() => key.go()} disabled={key.busy || app.busy} autoFocus>
             {key.busy ? 'Waiting for your key...' : 'Add a passkey or security key'}
@@ -116,7 +111,7 @@ export function AddBackup() {
   const [hasApp, setHasApp] = useState(true); // hides the button until we know
   const [setup, setSetup] = useState(null);
   const key = useStep(addKey, () => setAdded('Backup key added'));
-  const app = useStep(beginApp, setSetup);
+  const app = useStep(startApp, setSetup);
 
   useEffect(() => { modStatus().then(s => setHasApp(s.hasApp ?? true)).catch(() => {}); }, []);
 
