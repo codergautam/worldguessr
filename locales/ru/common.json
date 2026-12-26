@@ -999,6 +999,7 @@
   "leaderboardAllCountries": "Все страны",
   "leaderboardYourDuos": "Твои дуэты",
   "leaderboardTopDuos": "Лучшие дуэты",
+  "leaderboardTopDuosDay": "Лучшие дуэты (24 ч)",
   "leaderboardInCountry": "{{heading}} · {{country}}",
   "leaderboardTopRanked": "Лучшие рейтинговые игроки",
   "leaderboardTop2v2Players": "Лучшие игроки 2v2",
