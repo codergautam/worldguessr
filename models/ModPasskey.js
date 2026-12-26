@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
 
 // Passkeys, security keys and authenticator apps that unlock the mod
-// dashboard, on top of the normal account login. Lost every one? Delete that mod's ModPasskey and
-// ModSession rows by hand, and the next visit to /mod sets up a new one.
+// dashboard, on top of the normal account login. Optional: a mod with none
+// only needs the login. Lost every one? Delete that mod's ModPasskey and
+// ModSession rows by hand, and /mod opens with just the login again.
 const modPasskeySchema = new mongoose.Schema({
   userId: { type: String, required: true },
   type: { type: String, enum: ['passkey', 'app'], default: 'passkey' },

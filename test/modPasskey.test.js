@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The passkey step in front of /api/mod: a stolen account login alone must not
-// open the dashboard. Uses a software key that makes real signatures.
+// open the dashboard of a mod who turned 2FA on. Uses a software key that makes real signatures.
 
 const db = vi.hoisted(() => ({ users: [], keys: [], challenges: [], sessions: [], n: 0 }));
 
@@ -11,6 +11,8 @@ vi.mock('../models/User.js', () => ({
 }));
 vi.mock('../models/ModPasskey.js', () => ({
   ModPasskey: {
+    exists: async ({ userId }) => db.keys.find(k => k.userId === userId) || null,
+    deleteMany: async ({ userId }) => { db.keys = db.keys.filter(k => k.userId !== userId); },
     find: ({ userId }) => ({ sort: () => ({ lean: async () => db.keys.filter(k => k.userId === userId) }) }),
     create: async (row) => {
       if (db.keys.some(k => k.credentialId === row.credentialId || (k.userId === row.userId && k.slot === row.slot))) throw Object.assign(new Error('E11000'), { code: 11000 });
@@ -33,6 +35,7 @@ vi.mock('../models/ModPasskey.js', () => ({
     },
   },
   ModSession: {
+    deleteMany: async ({ userId }) => { db.sessions = db.sessions.filter(s => s.userId !== userId); },
     create: async (row) => { db.sessions.push(row); },
     findOne: (f) => ({ lean: async () => db.sessions.find(s => s.tokenHash === f.tokenHash && s.userId === f.userId && s.expiresAt > f.expiresAt.$gt) || null }),
     updateOne: async ({ tokenHash }, { $set }) => { Object.assign(db.sessions.find(s => s.tokenHash === tokenHash), $set); },
@@ -92,7 +95,25 @@ beforeEach(() => {
 });
 
 describe('gate', () => {
-  it('blocks the account login on its own, and leaves only the two open paths', async () => {
+  it('opens with just the login for a mod without 2FA, and never for a player', async () => {
+    expect(await gate('/takeAction')).toBe('open');
+    expect(await gate('/takeAction', { secret: 's-player' })).toBe(403);
+    await enroll(softKey());
+    expect(await gate('/takeAction')).toBe(401);
+    expect(await gate('/takeAction', { secret: 's-mod2' })).toBe('open'); // someone else's 2FA
+  });
+
+  it('can be turned off, but only from an unlocked dashboard', async () => {
+    const { token } = (await enroll(softKey())).body;
+    expect((await call({ action: 'turnOff' })).code).toBe(401);
+    expect(await gate('/takeAction')).toBe(401);
+    expect((await call({ action: 'turnOff' }, { token })).code).toBe(200);
+    expect(db.sessions).toHaveLength(0);
+    expect(await gate('/takeAction')).toBe('open');
+  });
+
+  it('with 2FA on, blocks the login on its own, and leaves only the two open paths', async () => {
+    await enroll(softKey());
     expect(await gate('/takeAction')).toBe(401);
     expect(await gate('/someFutureRoute')).toBe(401);
     expect(await gate('/takeAction', { token: 'made-up' })).toBe(401);
@@ -104,6 +125,7 @@ describe('gate', () => {
 
   it('opens with a session, for its own user, until it expires', async () => {
     const { token } = (await enroll(softKey())).body;
+    db.keys.push({ userId: 'u2', slot: 0, credentialId: 'other' });
     expect(await gate('/takeAction', { token })).toBe('open');
     expect(await gate('/takeAction', { token, secret: 's-mod2' })).toBe(401);
     db.sessions[0].expiresAt = new Date(Date.now() - 1);
@@ -128,7 +150,7 @@ describe('gate', () => {
 describe('keys', () => {
   it('sets up a key, then unlocks with it', async () => {
     const key = softKey();
-    expect((await call({ action: 'status' })).body).toMatchObject({ enrolled: false, verified: false });
+    expect((await call({ action: 'status' })).body).toMatchObject({ enrolled: false, verified: true });
     await enroll(key);
     expect((await call({ action: 'status' })).body).toMatchObject({ enrolled: true, verified: false });
     const { body } = await call({ action: 'loginOptions' });

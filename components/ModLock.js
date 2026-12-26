@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addApp, addKey, modStatus, startApp, unlock, unlockWithApp } from '@/lib/modApi';
+import { addApp, addKey, modStatus, startApp, turnOff, unlock, unlockWithApp } from '@/lib/modApi';
 import QrCode from './ui/QrCode';
 import dash from '../styles/modDashboard.module.css';
 import styles from '../styles/modLock.module.css';
@@ -62,31 +62,12 @@ const Screen = ({ children }) => (
   </div>
 );
 
-/** Covers the mod dashboard until a passkey, security key or authenticator app unlocks it. */
+/** For mods with 2FA on: covers the dashboard until a passkey, security key or authenticator app unlocks it. */
 export function ModLock({ status, onUnlocked }) {
-  const [setup, setSetup] = useState(null);
-  const { enrolled } = status;
   // An API from before authenticator apps only sends enrolled.
-  const hasKey = status.hasKey ?? enrolled;
-  const key = useStep(enrolled ? unlock : addKey, onUnlocked);
-  const app = useStep(startApp, setSetup);
+  const hasKey = status.hasKey ?? status.enrolled;
+  const key = useStep(unlock, onUnlocked);
 
-  if (setup) return <Screen><AppSetup setup={setup} onDone={onUnlocked} onCancel={() => setSetup(null)} /></Screen>;
-  if (!enrolled) {
-    return (
-      <Screen>
-        <h1 id="modLockTitle">Protect the mod dashboard</h1>
-        <p>Add a passkey, security key or authenticator app to continue. You will need it again after you sign out, or after 30 days away.</p>
-        <div className={styles.choices}>
-          <button className={dash.approveBtn} onClick={() => key.go()} disabled={key.busy || app.busy} autoFocus>
-            {key.busy ? 'Waiting for your key...' : 'Add a passkey or security key'}
-          </button>
-          <button className={dash.refreshBtn} onClick={() => app.go()} disabled={key.busy || app.busy}>Use an authenticator app</button>
-        </div>
-        <ErrorText>{key.error || app.error}</ErrorText>
-      </Screen>
-    );
-  }
   return (
     <Screen>
       <h1 id="modLockTitle">Unlock the mod dashboard</h1>
@@ -105,31 +86,42 @@ export function ModLock({ status, onUnlocked }) {
   );
 }
 
-/** Adds another key, or an authenticator app, from an unlocked dashboard. */
-export function AddBackup() {
-  const [added, setAdded] = useState(null);
-  const [hasApp, setHasApp] = useState(true); // hides the button until we know
+/** Optional 2FA, from an open dashboard: turn it on, add a backup, or turn it off. */
+export function TwoFactor() {
+  const [status, setStatus] = useState(null); // hides the buttons until we know
+  const [note, setNote] = useState(null);
   const [setup, setSetup] = useState(null);
-  const key = useStep(addKey, () => setAdded('Backup key added'));
+  const refresh = () => modStatus().then(setStatus).catch(() => {});
+  const done = (text) => { setSetup(null); setNote(text); refresh(); };
+  const key = useStep(addKey, () => done('Key added'));
   const app = useStep(startApp, setSetup);
+  const off = useStep(turnOff, () => done('2FA is off'));
+  const busy = key.busy || app.busy || off.busy;
+  const start = (step) => { setNote(null); step.go(); };
 
-  useEffect(() => { modStatus().then(s => setHasApp(s.hasApp ?? true)).catch(() => {}); }, []);
+  useEffect(() => { refresh(); }, []);
 
+  if (!status) return null;
   return (
     <div className={styles.addKey}>
-      {setup && (
-        <Screen>
-          <AppSetup setup={setup} onCancel={() => setSetup(null)} onDone={() => { setSetup(null); setHasApp(true); setAdded('Authenticator app added'); }} />
-        </Screen>
+      {setup && <Screen><AppSetup setup={setup} onCancel={() => setSetup(null)} onDone={() => done('Authenticator app added')} /></Screen>}
+      <span role="status">{note}</span>
+      <ErrorText>{key.error || app.error || off.error}</ErrorText>
+      {!status.enrolled && <span>2FA (optional)</span>}
+      {!status.hasApp && (
+        <button className={dash.refreshBtn} onClick={() => start(app)} disabled={busy}>Add an authenticator app</button>
       )}
-      <span role="status">{added}</span>
-      <ErrorText>{key.error || app.error}</ErrorText>
-      {!hasApp && (
-        <button className={dash.refreshBtn} onClick={() => { setAdded(null); app.go(); }} disabled={app.busy}>Add an authenticator app</button>
-      )}
-      <button className={dash.refreshBtn} onClick={() => { setAdded(null); key.go(); }} disabled={key.busy}>
-        {key.busy ? 'Waiting for your key...' : 'Add a backup key'}
+      <button className={dash.refreshBtn} onClick={() => start(key)} disabled={busy}>
+        {key.busy ? 'Waiting for your key...' : status.enrolled ? 'Add a backup key' : 'Add a passkey or security key'}
       </button>
+      {status.enrolled && (
+        <button
+          className={dash.refreshBtn} disabled={busy}
+          onClick={() => { if (window.confirm('Turn off 2FA? This removes all your keys and your authenticator app.')) start(off); }}
+        >
+          Turn off 2FA
+        </button>
+      )}
     </div>
   );
 }

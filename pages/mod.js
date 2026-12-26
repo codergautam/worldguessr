@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import ModDashboard from '../components/modDashboard';
-import { AddBackup, ModLock } from '../components/ModLock';
+import { ModLock, TwoFactor } from '../components/ModLock';
 import { LOCKED_EVENT, modFetch, modStatus } from '@/lib/modApi';
 import config from '@/clientConfig';
 
@@ -18,7 +18,7 @@ export default function ModPage() {
   // The session ran out mid-use: cover the dashboard but keep it mounted, so
   // whatever the mod was typing is still there after unlocking.
   useEffect(() => {
-    const onLocked = () => modStatus().then(setLock).catch(() => setLock({ enrolled: true, hasKey: true, hasApp: true }));
+    const onLocked = () => modStatus().then(s => setLock(s.verified ? null : s)).catch(() => setLock({ enrolled: true, hasKey: true, hasApp: true }));
     window.addEventListener(LOCKED_EVENT, onLocked);
     return () => window.removeEventListener(LOCKED_EVENT, onLocked);
   }, []);
@@ -181,7 +181,7 @@ export default function ModPage() {
       </Head>
 
       {lockScreen}
-      <AddBackup />
+      <TwoFactor />
       <ModDashboard session={session} modPay={modPay} />
     </>
   );

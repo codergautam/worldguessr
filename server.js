@@ -290,7 +290,7 @@ app.get('/debug/stats', (req, res) => {
 
 registerCacheBusRoute(app);
 
-// Before the routes: every /api/mod call needs a passkey-unlocked session.
+// Before the routes: every /api/mod call needs staff, and an unlocked session if that mod set up 2FA.
 app.use('/api/mod', requireModSession);
 loadFolder(apiFolder);
 

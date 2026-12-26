@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'crypto';
 import User from '../models/User.js';
-import { ModSession } from '../models/ModPasskey.js';
+import { ModPasskey, ModSession } from '../models/ModPasskey.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Counted from the last use, so a mod who keeps coming back stays unlocked until they sign out.
@@ -28,14 +28,17 @@ export async function hasModSession(req, userId) {
   return true;
 }
 
-/** Sits in front of every /api/mod route (server.js), so a new one is covered by default. */
+/**
+ * Sits in front of every /api/mod route (server.js), so a new one is covered by default.
+ * 2FA is optional: only a mod who has set it up needs an unlocked session.
+ */
 export async function requireModSession(req, res, next) {
   if (OPEN_PATHS.has(req.path)) return next();
   try {
     const secret = req.body?.secret;
     const user = secret && typeof secret === 'string' ? await User.findOne({ secret }, { _id: 1, staff: 1 }).lean() : null;
     if (!user?.staff) return res.status(403).json({ message: 'Unauthorized - staff access required' });
-    if (!(await hasModSession(req, user._id))) {
+    if (!(await hasModSession(req, user._id)) && await ModPasskey.exists({ userId: String(user._id) })) {
       return res.status(401).json({ code: 'PASSKEY_REQUIRED', message: 'Unlock the dashboard first' });
     }
   } catch (error) {

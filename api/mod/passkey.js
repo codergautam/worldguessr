@@ -3,12 +3,12 @@ import {
   verifyAuthenticationResponse, verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import User from '../../models/User.js';
-import { ModChallenge, ModPasskey } from '../../models/ModPasskey.js';
+import { ModChallenge, ModPasskey, ModSession } from '../../models/ModPasskey.js';
 import { createModSession, hasModSession } from '../../serverUtils/modSession.js';
 import { matchTotp, newTotpSecret } from '../../serverUtils/totp.js';
 
 /**
- * Passkey, security key or authenticator app step for the mod dashboard (staff only)
+ * Optional passkey, security key or authenticator app step for the mod dashboard (staff only)
  *
  * action 'status'          -> { enrolled, verified, hasKey, hasApp }
  * action 'registerOptions' -> start adding a key
@@ -18,6 +18,7 @@ import { matchTotp, newTotpSecret } from '../../serverUtils/totp.js';
  * action 'appSetup'        -> start adding an authenticator app
  * action 'appAdd'          -> save it once its first code is right, and unlock
  * action 'appLogin'        -> check a code, and unlock
+ * action 'turnOff'         -> remove every key and app (needs an unlocked dashboard)
  *
  * The first key or app only needs the account login. Every later one needs an
  * unlocked dashboard, so a stolen login cannot add its own.
@@ -76,7 +77,15 @@ export default async function handler(req, res) {
   const verified = await hasModSession(req, userId);
   const known = keys.map(k => ({ id: k.credentialId, transports: k.transports }));
 
-  if (action === 'status') return res.status(200).json({ enrolled: rows.length > 0, verified, hasKey: keys.length > 0, hasApp: !!app });
+  if (action === 'status') return res.status(200).json({ enrolled: rows.length > 0, verified: verified || !rows.length, hasKey: keys.length > 0, hasApp: !!app });
+
+  if (action === 'turnOff') {
+    if (rows.length && !verified) return res.status(401).json({ code: 'PASSKEY_REQUIRED', message: 'Unlock the dashboard first' });
+    await ModPasskey.deleteMany({ userId });
+    await ModSession.deleteMany({ userId });
+    console.log(`[modPasskey] ${user.username} (${userId}) turned 2FA off`);
+    return res.status(200).json({ ok: true });
+  }
 
   if (['registerOptions', 'register', 'appSetup', 'appAdd'].includes(action)) {
     if (rows.length && !verified) return res.status(401).json({ code: 'PASSKEY_REQUIRED', message: 'Unlock the dashboard first' });
