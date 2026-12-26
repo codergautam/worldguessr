@@ -4,6 +4,7 @@ import { registerStat } from '../serverUtils/statRegistry.js';
 import { MIGRATION_AT } from '../components/utils/ratingFlags.js';
 import { rankQueryRating } from '../components/utils/eloSystem.js';
 import Duo from '../models/Duo.js';
+import { read2v2Day } from '../serverUtils/day2v2.js';
 import { VALID_COUNTRY_CODES } from '../serverUtils/timezoneToCountry.js';
 
 // Cache for leaderboard data
@@ -269,7 +270,73 @@ async function getUserDailyRank(username, isXp = true, country = null) {
 }
 
 /**
- * The ranked 2v2 board: all-time only, sorted by elo2v2, hiding accounts with
+ * Both past-day 2v2 boards for every flag, best first, without banned players
+ * or those waiting on a name change. The promise is what gets cached, so
+ * requests arriving together share one read.
+ */
+function day2v2Boards() {
+  const cached = getCachedData('day2v2');
+  if (cached) return cached;
+  const boards = (async () => {
+    const { gains, duos } = await read2v2Day();
+    const ids = new Set([...gains.keys(), ...duos.flatMap(d => [d.a, d.b])]);
+    const users = await User.find({ _id: { $in: [...ids] }, banned: { $ne: true }, pendingNameChange: { $ne: true } })
+      .select('username countryCode cosmetics.equipped.nameGlow').lean().maxTimeMS(5000);
+    const byId = new Map(users.filter(u => u.username).map(u => [u._id.toString(), duoPlayer(u)]));
+    return {
+      climbers: [...gains]
+        .filter(([id, gain]) => gain > 0 && byId.has(id))
+        .map(([id, gain]) => ({ id, elo: gain, ...byId.get(id) }))
+        .sort((x, y) => y.elo - x.elo),
+      duos: duos
+        .filter(d => byId.has(d.a) && byId.has(d.b))
+        .map(d => ({ ...d, players: [byId.get(d.a), byId.get(d.b)] }))
+        .sort((x, y) => y.wins - x.wins || x.losses - y.losses),
+    };
+  })();
+  setCachedData('day2v2', boards);
+  boards.catch(() => cache.delete('day2v2'));
+  return boards;
+}
+
+/** The past-day side of handle2v2 (`duos` false) and handleDuos (true), in the same response shapes. */
+async function handleDay2v2(req, res, myUsername, country, duos) {
+  const [boards, me] = await Promise.all([
+    day2v2Boards(),
+    myUsername && User.findOne({ username: myUsername }).collation(USERNAME_COLLATION)
+      .select('countryCode cosmetics.equipped.nameGlow').lean().maxTimeMS(2000),
+  ]);
+  const myId = me?._id.toString();
+  const mine = {
+    myCountryCode: me?.countryCode || null,
+    myNameGlow: me?.cosmetics?.equipped?.nameGlow || null,
+  };
+
+  if (!duos) {
+    const rows = boards.climbers.filter(r => !country || r.countryCode === country).map(r => ({ ...r }));
+    assignRanks(rows, (x, y) => x.elo === y.elo);
+    const row = rows.find(r => r.id === myId);
+    return res.status(200).json({
+      leaderboard: rows.slice(0, 100).map(({ id, ...r }) => ({ ...r, eloToday: r.elo })),
+      myRank: row?.rank ?? null,
+      myElo: row?.elo ?? null,
+      ...mine,
+    });
+  }
+
+  const rows = boards.duos.filter(r => !country || r.players.every(p => p.countryCode === country)).map(r => ({ ...r }));
+  assignRanks(rows, (x, y) => x.wins === y.wins && x.losses === y.losses);
+  const myRows = rows.filter(r => r.a === myId || r.b === myId);
+  return res.status(200).json({
+    leaderboard: rows.slice(0, 100).map(({ a, b, ...r }) => r),
+    myDuos: myRows.slice(0, MY_DUOS_SHOWN).map(({ a, b, players, ...r }) => ({ ...r, partner: players[a === myId ? 1 : 0] })),
+    myDuoCount: myRows.length,
+    ...mine,
+  });
+}
+
+/**
+ * The all-time ranked 2v2 board, sorted by elo2v2, hiding accounts with
  * no rated 2v2 in the activity window unless the viewer asks to see them.
  * Same response shape as the 1v1 board, with `elo` carrying the 2v2 rating.
  */
@@ -504,6 +571,9 @@ export default async function handler(req, res) {
   const country = countryParam || null;
 
   try {
+    if (pastDay && ['duos', 'elo2v2'].includes(req.query.mode)) {
+      return await handleDay2v2(req, res, myUsername, country, req.query.mode === 'duos');
+    }
     if (req.query.mode === 'duos') return await handleDuos(req, res, myUsername, country);
     if (req.query.mode === 'elo2v2') return await handle2v2(req, res, myUsername, country);
 

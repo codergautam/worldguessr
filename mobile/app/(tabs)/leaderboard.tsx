@@ -234,8 +234,7 @@ export default function LeaderboardScreen() {
   const request = useMemo(() => ({
     mode: apiMode,
     username: session?.username,
-    // The 2v2 boards are all-time only.
-    pastDay: mode !== 'elo2v2' && timePeriod === 'daily',
+    pastDay: timePeriod === 'daily',
     includeInactive: showInactive && mode !== 'xp' && timePeriod === 'allTime',
     country,
   }), [apiMode, mode, timePeriod, session?.username, showInactive, country]);
@@ -434,10 +433,11 @@ export default function LeaderboardScreen() {
   };
 
   // The activity window is in force on this board (the server only sends the
-  // field then). Duos are lifetime records with no window.
+  // field then). Duos and past-day boards have no window.
   const activityDays = !error && apiMode !== 'duos' ? data.activityWindowDays ?? 0 : 0;
-  const boardHeading = apiMode === 'duos' ? t('leaderboardTopDuos', undefined, 'Top duos')
-    : mode === 'elo2v2' ? t('leaderboardTop2v2Players', undefined, 'Top 2v2 players')
+  const boardHeading = apiMode === 'duos'
+    ? (isDailyLeaderboard ? t('leaderboardTopDuosDay', undefined, 'Top duos (24h)') : t('leaderboardTopDuos', undefined, 'Top duos'))
+    : mode === 'elo2v2' && !isDailyLeaderboard ? t('leaderboardTop2v2Players', undefined, 'Top 2v2 players')
     : mode === 'xp'
       ? (isDailyLeaderboard ? t('leaderboardTopXpDay', undefined, 'Most XP (24h)') : t('leaderboardTopXp', undefined, 'Most XP'))
       : (isDailyLeaderboard ? t('leaderboardTopClimbersDay', undefined, 'Top climbers (24h)') : t('leaderboardTopRanked', undefined, 'Top ranked players'));
@@ -609,28 +609,22 @@ export default function LeaderboardScreen() {
             <View style={styles.titleSide} />
           </View>
 
-          {/* One full-width row of boards, then the switch that board has
-              (time, or Duos / Players on 2v2, which has no daily board) beside
-              the flag filter. */}
+          {/* One full-width row of boards, then the time switch beside the flag
+              filter. 2v2 adds Duos / Players below. */}
           <BoardSwitch
             labels={[t('ELO'), t('leaderboardTab2v2', undefined, '2v2'), t('xp')]}
             index={team ? 1 : mode === 'xp' ? 2 : 0}
-            onSelect={i => {
-              setMode((['elo', 'elo2v2', 'xp'] as const)[i]);
-              if (i === 1) setTimePeriod('allTime');
-            }}
+            onSelect={i => setMode((['elo', 'elo2v2', 'xp'] as const)[i])}
           />
 
           <View style={styles.filterRow}>
-            <Animated.View style={[styles.boardGroup, labelsStyle]}>
+            <View style={styles.boardGroup}>
               <BoardSwitch
-                labels={team
-                  ? [t('leaderboardDuos', undefined, 'Duos'), t('leaderboardPlayers', undefined, 'Players')]
-                  : [t('allTime'), t('pastDay')]}
-                index={Number(team ? board2v2 === 'players' : timePeriod === 'daily')}
-                onSelect={i => team ? setBoard2v2(i ? 'players' : 'duos') : setTimePeriod(i ? 'daily' : 'allTime')}
+                labels={[t('allTime'), t('pastDay')]}
+                index={Number(isDailyLeaderboard)}
+                onSelect={i => setTimePeriod(i ? 'daily' : 'allTime')}
               />
-            </Animated.View>
+            </View>
             {/* A minor filter: the chosen flag (or a globe) on a small chip. */}
             <Pressable
               accessibilityRole="button"
@@ -647,6 +641,15 @@ export default function LeaderboardScreen() {
               <Ionicons name="chevron-down" size={13} color="rgba(255, 255, 255, 0.7)" />
             </Pressable>
           </View>
+          {team && (
+            <Animated.View style={[styles.teamRow, labelsStyle]}>
+              <BoardSwitch
+                labels={[t('leaderboardDuos', undefined, 'Duos'), t('leaderboardPlayers', undefined, 'Players')]}
+                index={Number(board2v2 === 'players')}
+                onSelect={i => setBoard2v2(i ? 'players' : 'duos')}
+              />
+            </Animated.View>
+          )}
           <Modal
             transparent
             statusBarTranslucent
@@ -1079,6 +1082,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   boardGroup: { flex: 1 },
+  teamRow: { alignSelf: 'stretch', marginTop: 8 },
   countryButton: {
     height: 44,
     width: 60,

@@ -999,6 +999,7 @@
   "leaderboardAllCountries": "Alle Länder",
   "leaderboardYourDuos": "Deine Duos",
   "leaderboardTopDuos": "Top-Duos",
+  "leaderboardTopDuosDay": "Top-Duos (24 Std.)",
   "leaderboardInCountry": "{{heading}} in {{country}}",
   "leaderboardTopRanked": "Beste Ranglistenspieler",
   "leaderboardTop2v2Players": "Beste 2v2-Spieler",

@@ -151,7 +151,7 @@ const Leaderboard = ({ }) => {
   const { t: text, lang } = useTranslation("common");
 
   // Which tabs are SELECTED (drives the buttons + what to fetch).
-  // mode: 'elo' (ranked 1v1), 'elo2v2' (ranked 2v2, all-time only) or 'xp'.
+  // mode: 'elo' (ranked 1v1), 'elo2v2' (ranked 2v2) or 'xp'.
   // board2v2: under 2v2, 'duos' (pairs by wins together) or 'players' (2v2 Elo).
   // country: a flag code, or null for everyone.
   const [view, setView] = useState({ pastDay: false, mode: 'elo', showInactive: false, board2v2: 'duos', country: null });
@@ -185,9 +185,6 @@ const Leaderboard = ({ }) => {
   // "flash of + before loading" bug.
   const switchView = (patch) => {
     const next = { ...view, ...patch };
-    // The 2v2 board has no daily view: picking one leaves the other.
-    if (patch.mode === 'elo2v2') next.pastDay = false;
-    if (patch.pastDay && view.mode === 'elo2v2') next.mode = 'elo';
     if (Object.keys(next).every(key => next[key] === view[key])) return;
     if (next.showInactive !== view.showInactive) rowsBefore.current = snapshotRows(next);
     setView(next);
@@ -344,18 +341,25 @@ const Leaderboard = ({ }) => {
 
   const countryDialog = useRef(null);
   const team = view.mode === 'elo2v2';
-  const secondOption = team ? view.board2v2 === 'players' : view.pastDay;
-  const options = team
-    ? [withFallback(text, 'leaderboardDuos', 'Duos'), withFallback(text, 'leaderboardPlayers', 'Players')]
-    : [text('allTime'), text('pastDay')];
+  // A two-way switch: [label, selected, what picking it changes] for each side.
+  const boardSwitch = (options, className = '') => (
+    <div className={`${styles.boardControls} ${className}`} style={{ '--index': options.findIndex(([, on]) => on) }}>
+      {options.map(([label, on, patch]) => (
+        <button key={label} type="button" aria-pressed={on} onClick={() => switchView(patch)}>
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
   const countryLabel = view.country ? nameFromCode(view.country, lang) : withFallback(text, 'leaderboardAllCountries', 'All countries');
   const exitToGame = () => window.location.replace(navigate('/') + (inCrazyGames ? '?crazygames=true' : ''));
   // The activity window is in force on this board (the server only sends the
-  // field then). Duos are lifetime records with no window.
+  // field then). Duos and past-day boards have no window.
   const activityDays = result.forMode !== 'duos' && leaderboardData?.activityWindowDays > 0
     ? leaderboardData.activityWindowDays : 0;
-  const boardHeading = result.forMode === 'duos' ? withFallback(text, 'leaderboardTopDuos', 'Top duos')
-    : result.forMode === 'elo2v2' ? withFallback(text, 'leaderboardTop2v2Players', 'Top 2v2 players')
+  const boardHeading = result.forMode === 'duos'
+    ? (result.forPastDay ? withFallback(text, 'leaderboardTopDuosDay', 'Top duos (24h)') : withFallback(text, 'leaderboardTopDuos', 'Top duos'))
+    : result.forMode === 'elo2v2' && !result.forPastDay ? withFallback(text, 'leaderboardTop2v2Players', 'Top 2v2 players')
     : result.forMode === 'xp'
       ? (result.forPastDay ? withFallback(text, 'leaderboardTopXpDay', 'Most XP (24h)') : withFallback(text, 'leaderboardTopXp', 'Most XP'))
       : (result.forPastDay ? withFallback(text, 'leaderboardTopClimbersDay', 'Top climbers (24h)') : withFallback(text, 'leaderboardTopRanked', 'Top ranked players'));
@@ -423,18 +427,10 @@ const Leaderboard = ({ }) => {
                 </button>
               ))}
             </div>
-            <div className={styles.boardControls} style={{ '--index': Number(secondOption) }}>
-              {options.map((label, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  aria-pressed={i === Number(secondOption)}
-                  onClick={() => switchView(team ? { board2v2: i ? 'players' : 'duos' } : { pastDay: !!i })}
-                >
-                  <span key={label}>{label}</span>
-                </button>
-              ))}
-            </div>
+            {boardSwitch([
+              [text('allTime'), !view.pastDay, { pastDay: false }],
+              [text('pastDay'), view.pastDay, { pastDay: true }],
+            ])}
             <button
               type="button"
               className={`${styles.countryButton} ${view.country ? styles.countryButtonOn : ''}`}
@@ -450,6 +446,10 @@ const Leaderboard = ({ }) => {
               </span>
               <FiChevronDown size={14} aria-hidden />
             </button>
+            {team && boardSwitch([
+              [withFallback(text, 'leaderboardDuos', 'Duos'), view.board2v2 === 'duos', { board2v2: 'duos' }],
+              [withFallback(text, 'leaderboardPlayers', 'Players'), view.board2v2 === 'players', { board2v2: 'players' }],
+            ], styles.teamControls)}
           </div>
           <CountryDialog
             dialogRef={countryDialog}
