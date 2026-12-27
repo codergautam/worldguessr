@@ -43,17 +43,12 @@
   margin: 16px 0 0;
 }
 
-.addKey {
+.twoFactor {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
   padding: 12px 16px 0;
-}
-
-.or {
-  margin: 20px 0;
-  color: #8b949e;
 }
 
 .qr {
@@ -112,12 +107,12 @@
   text-decoration: underline;
 }
 
-.addKey .error {
+.twoFactor .error {
   margin: 0;
 }
 
 @media (max-width: 480px) {
-  .addKey {
+  .twoFactor {
     flex-wrap: wrap;
   }
 }

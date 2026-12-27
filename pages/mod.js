@@ -10,15 +10,14 @@ export default function ModPage() {
   const [session, setSession] = useState(null);
   const [modPay, setModPay] = useState(null);
   const [loading, setLoading] = useState(true);
-  // null = unlocked, otherwise the passkey status for the lock screen
-  const [lock, setLock] = useState(null);
+  const [locked, setLocked] = useState(false);
   const [unlocks, setUnlocks] = useState(0);
   const router = useRouter();
 
   // The session ran out mid-use: cover the dashboard but keep it mounted, so
   // whatever the mod was typing is still there after unlocking.
   useEffect(() => {
-    const onLocked = () => modStatus().then(s => setLock(s.verified ? null : s)).catch(() => setLock({ enrolled: true, hasKey: true, hasApp: true }));
+    const onLocked = () => modStatus().then(s => setLocked(!s.verified)).catch(() => setLocked(true));
     window.addEventListener(LOCKED_EVENT, onLocked);
     return () => window.removeEventListener(LOCKED_EVENT, onLocked);
   }, []);
@@ -40,13 +39,9 @@ export default function ModPage() {
             return;
           }
 
-          // 404: this API does not have the passkey step yet.
-          const status = await modStatus().catch(e => {
-            if (e.status === 404) return { verified: true };
-            throw e;
-          });
+          const status = await modStatus();
           if (!status.verified) {
-            setLock(status);
+            setLocked(true);
             setLoading(false);
             return;
           }
@@ -79,7 +74,6 @@ export default function ModPage() {
               },
               user: data.targetUser
             };
-            console.log('Session created:', sessionData);
             setModPay(await modPayStatus);
             setSession(sessionData);
           } else {
@@ -143,11 +137,10 @@ export default function ModPage() {
     );
   }
 
-  const lockScreen = lock && (
+  const lockScreen = locked && (
     <ModLock
-      status={lock}
       onUnlocked={() => {
-        setLock(null);
+        setLocked(false);
         if (!session) { setLoading(true); setUnlocks(n => n + 1); }
       }}
     />
